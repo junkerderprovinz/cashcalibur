@@ -21,6 +21,7 @@ mod people;
 mod places;
 mod projects;
 mod rates;
+mod receipts;
 mod recurring;
 mod rules;
 mod secrets;

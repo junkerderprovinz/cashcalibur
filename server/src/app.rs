@@ -10,10 +10,10 @@ use tokio::sync::broadcast;
 use tower_http::compression::CompressionLayer;
 
 use crate::auth::{self, Who};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::outside::Outside;
 use crate::secrets::Vault;
-use crate::{commands, db, export, import, state, ways, web};
+use crate::{commands, db, export, import, receipts, state, ways, web};
 
 #[derive(Clone)]
 pub struct App(Arc<Inner>);
@@ -27,6 +27,8 @@ pub struct Inner {
     pub outside: Outside,
     /// Password checks run one at a time, so guessing in parallel gains nothing.
     pub sign_in_turn: tokio::sync::Mutex<()>,
+    /// Held while files in the data folder are written, copied or cleared away.
+    pub files: tokio::sync::Mutex<()>,
     changed: broadcast::Sender<i64>,
 }
 
@@ -54,6 +56,7 @@ impl App {
             dir,
             outside: Outside::default(),
             sign_in_turn: tokio::sync::Mutex::new(()),
+            files: tokio::sync::Mutex::new(()),
             changed: broadcast::channel(16).0,
         }))
     }
@@ -69,6 +72,13 @@ impl App {
 
     pub fn today(&self) -> Date {
         (self.today)()
+    }
+
+    /// A folder beside the database, made when it is first needed.
+    pub fn folder(&self, name: &str) -> Result<PathBuf> {
+        let folder = self.dir.as_ref().ok_or(Error::Invalid("no_data_folder"))?.join(name);
+        std::fs::create_dir_all(&folder)?;
+        Ok(folder)
     }
 
     /// The database for work that belongs to no person, such as signing in.
@@ -111,9 +121,10 @@ impl App {
             .route("/banks/{name}/fetch", post(ways::fetch_now))
             .route("/import/look", post(import::look).layer(DefaultBodyLimit::max(import::LARGEST)))
             .route("/import", post(import::take).layer(DefaultBodyLimit::max(import::LARGEST)))
+            .route("/bookings/{id}/receipt", put(receipts::put).get(receipts::show).delete(receipts::remove).layer(DefaultBodyLimit::max(receipts::LARGEST)))
             .route("/export.csv", get(export::table))
             .route_layer(middleware::from_fn_with_state(self.clone(), auth::require));
-        let gone = || async { crate::error::Error::NotFound };
+        let gone = || async { Error::NotFound };
         Router::new()
             .nest("/api", open.merge(closed).fallback(gone))
             .route("/health", get(|| async { "ok" }))

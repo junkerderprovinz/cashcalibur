@@ -1,0 +1,116 @@
+//! Photos and papers of a purchase, as files under names nobody can guess.
+
+use std::collections::HashSet;
+
+use axum::Json;
+use axum::body::Bytes;
+use axum::extract::rejection::BytesRejection;
+use axum::extract::{Extension, Path, Query, State};
+use axum::http::{HeaderMap, HeaderValue, header};
+use axum::response::{IntoResponse, Response};
+use rusqlite::params;
+use serde_json::Value;
+
+use crate::app::App;
+use crate::auth::Who;
+use crate::bookings;
+use crate::commands::Answer;
+use crate::error::{Error, Result};
+use crate::ids::Id;
+use crate::secrets::random;
+use crate::state::Since;
+
+pub const LARGEST: usize = 15 << 20;
+pub const FOLDER: &str = "receipts";
+
+/// The endings receipts are stored under, with their type for the browser.
+const KINDS: [(&str, &str); 4] = [("jpg", "image/jpeg"), ("png", "image/png"), ("webp", "image/webp"), ("pdf", "application/pdf")];
+
+/// Goes by the content, since a name or a type can claim anything.
+fn ending(file: &[u8]) -> Option<&'static str> {
+    match file {
+        [0xff, 0xd8, 0xff, ..] => Some("jpg"),
+        [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n', ..] => Some("png"),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("webp"),
+        [b'%', b'P', b'D', b'F', b'-', ..] => Some("pdf"),
+        _ => None,
+    }
+}
+
+/// Whether a name is one this module gives.
+pub fn is_name(name: &str) -> bool {
+    name.split_once('.').is_some_and(|(stem, ending)| {
+        stem.len() == 32 && stem.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) && KINDS.iter().any(|(e, _)| *e == ending)
+    })
+}
+
+pub async fn put(
+    State(app): State<App>,
+    Extension(who): Extension<Who>,
+    Path(id): Path<Id>,
+    Query(known): Query<Since>,
+    file: std::result::Result<Bytes, BytesRejection>,
+) -> Result<Json<Answer>> {
+    let file = file.map_err(|_| Error::Invalid("file_too_large"))?;
+    let ending = ending(&file).ok_or(Error::Invalid("receipt_unknown"))?;
+    let name = format!("{}.{ending}", hex::encode(random::<16>()?));
+    {
+        let _files = app.files.lock().await;
+        bookings::must_see(&*app.read(&who)?, id)?;
+        tokio::fs::write(app.folder(FOLDER)?.join(&name), &file).await?;
+        name_it(&app, &who, id, Some(&name))?;
+    }
+    tidy(&app).await?;
+    Answer::new(&app, &who, known.since, Value::Null)
+}
+
+pub async fn remove(State(app): State<App>, Extension(who): Extension<Who>, Path(id): Path<Id>, Query(known): Query<Since>) -> Result<Json<Answer>> {
+    name_it(&app, &who, id, None)?;
+    tidy(&app).await?;
+    Answer::new(&app, &who, known.since, Value::Null)
+}
+
+fn name_it(app: &App, who: &Who, id: Id, name: Option<&str>) -> Result {
+    app.write(who, |db| {
+        bookings::must_see(db, id)?;
+        db.execute("UPDATE booking SET receipt = ? WHERE id = ?", params![name, id])?;
+        Ok(())
+    })
+}
+
+pub async fn show(State(app): State<App>, Extension(who): Extension<Who>, Path(id): Path<Id>) -> Result<Response> {
+    let sql = "SELECT receipt FROM temp.seen_booking WHERE id = ? AND receipt IS NOT NULL";
+    let name: String = app.read(&who)?.query_row(sql, [id], |r| r.get(0))?;
+    let bytes = tokio::fs::read(app.folder(FOLDER)?.join(&name)).await?;
+    let (_, kind) = KINDS.into_iter().find(|(e, _)| name.ends_with(e)).ok_or(Error::NotFound)?;
+    let mut head = HeaderMap::new();
+    head.insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
+    head.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    head.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    // Browsers show a PDF with a viewer of their own, which a sandbox keeps out.
+    if kind != "application/pdf" {
+        head.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'; sandbox"));
+    }
+    Ok((head, bytes).into_response())
+}
+
+/// Deletes the files that belong to no booking, whichever way it went.
+pub async fn tidy(app: &App) -> Result {
+    if app.dir.is_none() {
+        return Ok(());
+    }
+    let _files = app.files.lock().await;
+    let used: HashSet<String> = {
+        let db = app.db();
+        let mut read = db.prepare("SELECT receipt FROM booking WHERE receipt IS NOT NULL")?;
+        read.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+    };
+    let mut files = tokio::fs::read_dir(app.folder(FOLDER)?).await?;
+    while let Some(file) = files.next_entry().await? {
+        let unused = file.file_name().to_str().is_some_and(|name| is_name(name) && !used.contains(name));
+        if unused {
+            tokio::fs::remove_file(file.path()).await?;
+        }
+    }
+    Ok(())
+}

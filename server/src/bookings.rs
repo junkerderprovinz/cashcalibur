@@ -121,7 +121,7 @@ pub fn gone_since(db: &Connection, rev: i64) -> Result<Vec<Id>> {
     Ok(list.collect::<rusqlite::Result<_>>()?)
 }
 
-fn must_see(db: &Connection, id: Id) -> Result {
+pub fn must_see(db: &Connection, id: Id) -> Result {
     let seen = db.query_row("SELECT EXISTS (SELECT 1 FROM temp.seen_booking WHERE id = ?)", [id], |r| r.get(0))?;
     if seen { Ok(()) } else { Err(Error::NotFound) }
 }
@@ -265,6 +265,8 @@ pub fn join(db: &Connection, id: Id) -> Result {
     must_see(db, id)?;
     let whole: Id = db.query_row("SELECT split_of FROM booking WHERE id = ? AND split_of IS NOT NULL", [id], |r| r.get(0))?;
     db.execute("UPDATE booking SET refund_of = ?1 WHERE refund_of IN (SELECT id FROM booking WHERE split_of = ?1)", [whole])?;
+    let receipt = "UPDATE booking SET receipt = (SELECT receipt FROM booking WHERE split_of = ?1 AND receipt IS NOT NULL) WHERE id = ?1 AND receipt IS NULL";
+    db.execute(receipt, [whole])?;
     db.execute("DELETE FROM booking WHERE split_of = ?1 AND id <> ?1", [whole])?;
     db.execute("UPDATE booking SET amount = split_sum, split_of = NULL, split_sum = NULL WHERE id = ?", [whole])?;
     Ok(())

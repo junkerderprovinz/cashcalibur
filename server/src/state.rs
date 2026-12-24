@@ -77,7 +77,7 @@ struct Coin {
 #[derive(Deserialize)]
 pub struct Since {
     #[serde(default)]
-    since: i64,
+    pub since: i64,
 }
 
 pub async fn read(Shared(app): Shared<App>, Extension(who): Extension<Who>, Query(known): Query<Since>) -> Result<Json<State>> {
