@@ -10,7 +10,7 @@ use axum::http::{Request, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use cointriumph::app::App;
 use http_body_util::BodyExt;
-use jiff::civil::date;
+use jiff::civil::{Date, date};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -29,7 +29,12 @@ impl Client {
 
     /// A server whose requests to the outside all end up at the fake.
     pub fn with(fake: &Fake) -> Client {
-        let app = App::in_memory(|| date(2026, 12, 22)).unwrap().instead(&fake.url);
+        Client::on(fake, || date(2026, 12, 22))
+    }
+
+    /// The same on a day the test decides.
+    pub fn on(fake: &Fake, today: fn() -> Date) -> Client {
+        let app = App::in_memory(today).unwrap().instead(&fake.url);
         Client { router: app.clone().router(), app, token: String::new() }
     }
 
@@ -134,8 +139,16 @@ pub struct Fake {
 
 #[derive(Default)]
 struct Told {
-    answers: Mutex<HashMap<String, (u16, String)>>,
+    answers: Mutex<HashMap<String, (u16, Vec<u8>)>>,
     asked: Mutex<Vec<Asked>>,
+}
+
+impl Told {
+    fn answer(&self, what: &str) -> Option<(u16, Vec<u8>)> {
+        let answers = self.answers.lock().unwrap();
+        let like = || answers.iter().find(|(told, _)| told.strip_suffix('*').is_some_and(|start| what.starts_with(start)));
+        answers.get(what).or_else(|| like().map(|(_, answer)| answer)).cloned()
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -165,11 +178,16 @@ impl Fake {
     }
 
     pub fn answer_text(&self, what: &str, body: &str) {
+        self.answer_bytes(what, body.as_bytes());
+    }
+
+    /// A path may end in `*` and then answers for all that begin like it.
+    pub fn answer_bytes(&self, what: &str, body: &[u8]) {
         self.told.answers.lock().unwrap().insert(what.to_owned(), (200, body.to_owned()));
     }
 
     pub fn refuse(&self, what: &str, status: u16) {
-        self.told.answers.lock().unwrap().insert(what.to_owned(), (status, String::new()));
+        self.told.answers.lock().unwrap().insert(what.to_owned(), (status, vec![]));
     }
 
     pub fn asked(&self) -> Vec<Asked> {
@@ -188,7 +206,6 @@ async fn play(State(told): State<Arc<Told>>, request: Request<Body>) -> Response
     let authorization = head.headers.get(header::AUTHORIZATION).map(|v| v.to_str().unwrap().to_owned()).unwrap_or_default();
     let query = head.uri.query().unwrap_or_default().to_owned();
     told.asked.lock().unwrap().push(Asked { what: what.clone(), query, authorization, headers: head.headers, body });
-    let answer = told.answers.lock().unwrap().get(&what).cloned();
-    let (status, text) = answer.unwrap_or_else(|| (404, format!("nobody told the fake about {what}")));
-    (StatusCode::from_u16(status).unwrap(), [(header::CONTENT_TYPE, "application/json")], text).into_response()
+    let (status, bytes) = told.answer(&what).unwrap_or_else(|| (404, format!("nobody told the fake about {what}").into_bytes()));
+    (StatusCode::from_u16(status).unwrap(), [(header::CONTENT_TYPE, "application/json")], bytes).into_response()
 }

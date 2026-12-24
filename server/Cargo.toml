@@ -10,23 +10,30 @@ publish = false
 anthropic = { version = "0.4.0", default-features = false, features = ["reqwest", "rustls", "rt-tokio"] }
 anyhow = "1.0.105"
 argon2 = "0.6.0"
+aws-lc-rs = "1.20.0"
 axum = "0.8.9"
 base64 = "0.22.1"
+bech32 = "0.12.0"
+bs58 = "0.5.1"
 chacha20poly1305 = "0.11.0"
 csv = "1.4.0"
 encoding_rs = "0.8.44"
+flate2 = "1.1.11"
 futures-util = "0.3.33"
 getrandom = "0.4.4"
 hex = "0.4.3"
 jiff = { version = "1.1.1", features = ["serde"] }
+k256 = { version = "0.14.0", default-features = false, features = ["arithmetic"] }
 mime_guess = "2.0.5"
 quick-xml = "0.43.0"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "form", "query", "multipart"] }
+ripemd = "0.2.0"
 rusqlite = { version = "0.44.0", features = ["bundled", "functions", "jiff", "serialize"] }
 rust-embed = "8.14.0"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
+sha3 = "0.12.0"
 tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 tower-http = { version = "0.7.1", features = ["compression-full", "trace"] }
 tracing = "0.1.45"

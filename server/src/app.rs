@@ -13,7 +13,7 @@ use crate::auth::{self, Who};
 use crate::error::Result;
 use crate::outside::Outside;
 use crate::secrets::Vault;
-use crate::{commands, db, export, import, state, ways, web};
+use crate::{commands, db, export, import, prices, state, ways, web};
 
 #[derive(Clone)]
 pub struct App(Arc<Inner>);
@@ -109,6 +109,7 @@ impl App {
             .route("/do", post(commands::run))
             .route("/banks", post(ways::connect))
             .route("/banks/{name}/fetch", post(ways::fetch_now))
+            .route("/course/{of}", get(prices::course))
             .route("/import/look", post(import::look).layer(DefaultBodyLimit::max(import::LARGEST)))
             .route("/import", post(import::take).layer(DefaultBodyLimit::max(import::LARGEST)))
             .route("/export.csv", get(export::table))

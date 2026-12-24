@@ -6,16 +6,27 @@ use jiff::{Timestamp, ToSpan};
 
 use crate::app::App;
 use crate::error::Result;
-use crate::ways;
+use crate::{prices, ways};
 
 const LOOK: Duration = Duration::from_secs(10 * 60);
 
 pub async fn run(app: App) {
     loop {
-        if let Err(e) = fetch_banks(&app).await {
-            tracing::warn!("fetch the banks: {}", e.code());
-        }
+        look(&app).await;
         tokio::time::sleep(LOOK).await;
+    }
+}
+
+/// Does what is due.
+pub async fn look(app: &App) {
+    if let Err(e) = fetch_banks(app).await {
+        tracing::warn!("fetch the banks: {}", e.code());
+    }
+    if let Err(e) = prices::refresh_coins(app).await {
+        tracing::warn!("fetch the prices of coins: {}", e.code());
+    }
+    if let Err(e) = prices::refresh_shares(app).await {
+        tracing::warn!("fetch the prices of shares: {}", e.code());
     }
 }
 
