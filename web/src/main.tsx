@@ -12,7 +12,7 @@ import { Bookings } from "./bookings.tsx";
 import { thisMonth } from "./calendar.ts";
 import { Contracts } from "./contracts.tsx";
 import { Analysis, CategoryPage } from "./evaluation.tsx";
-import { Curtain, Invitation, Offline, SignIn } from "./gate.tsx";
+import { Curtain, Invitation, Offline, SignIn, Stranger } from "./gate.tsx";
 import { Glyph } from "./glyph.tsx";
 import { Goals } from "./goals.tsx";
 import { shrink } from "./grow.ts";
@@ -21,6 +21,7 @@ import { Loans } from "./loan-pages.tsx";
 import "./look.ts";
 import { arrive } from "./motion.ts";
 import { ProjectPage, Projects } from "./projects.tsx";
+import { keepHearing } from "./push.ts";
 import { YearReview } from "./review.tsx";
 import { Settings, settingName } from "./settings.tsx";
 import { Sheets } from "./sheets.tsx";
@@ -196,7 +197,7 @@ function Root() {
   void sync();
   const late = setTimeout(() => state.stage === "loading" && set({ stage: "offline" }), 6000);
   onCleanup(() => clearTimeout(late));
-  createEffect(() => { if (state.stage === "ready") onCleanup(listen()); });
+  createEffect(() => { if (state.stage === "ready") { onCleanup(listen()); keepHearing(); } });
   return (
     <div class="bare">
       <Switch>
@@ -204,6 +205,7 @@ function Root() {
         <Match when={state.stage === "ready"}><App width={width()} /><Curtain /></Match>
         <Match when={state.stage === "locked"}><SignIn /></Match>
         <Match when={state.stage === "offline"}><Offline /></Match>
+        <Match when={state.stage === "stranger"}><Stranger /></Match>
       </Switch>
     </div>
   );

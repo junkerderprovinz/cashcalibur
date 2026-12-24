@@ -13,7 +13,7 @@ const WORDS: SignInText = {
   shortHint: "Ab {min} Zeichen ist es sicherer.", resetRejected: "Der Code stimmt nicht.", failed: "Das hat nicht geklappt. Versuch es bitte noch einmal.", show: "Passwort zeigen", hide: "Passwort verbergen",
 };
 /** How the device appears in the list of sign-ins. */
-const device = () => navigator.userAgent.match(/Android|iPhone|iPad|Windows|Macintosh|Linux/)?.[0] ?? "Browser";
+export const device = () => navigator.userAgent.match(/Android|iPhone|iPad|Windows|Macintosh|Linux/)?.[0] ?? "Browser";
 const answer = (run: Promise<unknown>) => run.then(async () => { forget(); await sync(); return { ok: true }; }, (e: Refused) => ({ error: sentence(e.code) }));
 
 const Mark = () => <Glyph name="IconWallet" size={96} />;
@@ -33,6 +33,14 @@ export const Offline = () => (
   </div>
 );
 
+/** Without a password the server only answers under addresses that nobody outside can point at it. */
+export const Stranger = () => (
+  <div class="start glim-hue">
+    <div class="start-body"><span class="mark"><Glyph name="IconTabSecurity" size={36} /></span><h1>Hier fehlt noch ein Passwort.</h1><p class="said">Öffne CoinTriumph einmal über die Adresse in deinem Heimnetz, zum Beispiel über die IP des Servers, und setz unter Einstellungen &gt; Sperre ein Passwort. Danach geht es auch unter {location.hostname}.</p></div>
+    <div class="start-foot"><Action label="Noch einmal versuchen" glyph="IconRefresh" main wide onClick={() => void sync()} /></div>
+  </div>
+);
+
 const AWAY = 60_000;
 /** Lies over the app until the finger or the face was recognised, also after it was away for a while. */
 export function Curtain() {
@@ -45,7 +53,13 @@ export function Curtain() {
   };
   onMount(() => { document.addEventListener("visibilitychange", turned); if (shut()) void lift(); });
   onCleanup(() => document.removeEventListener("visibilitychange", turned));
-  const byPassword = async () => { await ask("DELETE", "session").catch(() => undefined); setOnDevice({ lock: false }); setShut(false); forget(); set({ stage: "loading" }); void sync(); };
+  const byPassword = async () => {
+    // Without the server nobody is signed out, so the lock has to stay.
+    await ask("DELETE", "session").then(() => setOnDevice({ lock: false }), () => undefined);
+    forget();
+    set({ stage: "loading" });
+    void sync();
+  };
   return (
     <Show when={shut() && state.lock}>
       <div class="curtain start glim-hue">

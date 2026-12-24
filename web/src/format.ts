@@ -4,7 +4,7 @@ import { thisMonth } from "./calendar.ts";
 const made = new Map<string, Intl.NumberFormat>();
 function sum(n: number, digits: number) {
   const key = state.currency + digits;
-  if (!made.has(key)) made.set(key, new Intl.NumberFormat("de-DE", { style: "currency", currency: state.currency, maximumFractionDigits: digits, minimumFractionDigits: digits }));
+  if (!made.has(key)) made.set(key, new Intl.NumberFormat("de-DE", { style: "currency", currency: state.currency, maximumFractionDigits: digits, minimumFractionDigits: digits, signDisplay: "negative" }));
   return made.get(key)!.format(n);
 }
 const day = (iso: string) => new Date(`${iso}T12:00:00`);
@@ -30,5 +30,6 @@ export function relativeDay(iso: string, today: string) {
   const d = daysBetween(today, iso);
   return d === 0 ? "Heute" : d === -1 ? "Gestern" : d === 1 ? "Morgen" : longDay(iso);
 }
+export const count = (n: number) => (n === 1 ? "1 Buchung" : `${n} Buchungen`);
 export const toNumber = (s: string) => Number(s.replace(/\./g, "").replace(",", "."));
 export const plainAmount = (n: number) => n.toFixed(2).replace(".", ",");

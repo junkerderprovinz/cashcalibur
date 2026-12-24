@@ -1,5 +1,6 @@
 import { batch, createSignal, type Accessor, type Setter } from "solid-js";
 import type { Booking, Me } from "./data.ts";
+import type { Answer } from "./ki.ts";
 import type { Period, Range } from "./periods.ts";
 import { Refused, ask, readReply, toCents, type Reply } from "./wire.ts";
 
@@ -34,14 +35,14 @@ type Server = Omit<Reply, "full" | "gone" | "prefs" | "ki"> & Prefs & { ki: Ki }
 /** What only this device knows, most of it until the app is closed. */
 export interface View {
   /** Nothing to show yet, the password is missing, or the server cannot be reached. */
-  stage: "loading" | "locked" | "offline" | "ready";
+  stage: "loading" | "locked" | "offline" | "stranger" | "ready";
   sheet: Sheet | null; toast: string | null; picked: string[]; filter: Filter;
   /** What is typed into the search of the bookings. */
   find: string;
   /** Accounts whose bookings are switched off in the list, and whether archived ones can be chosen at all. */
   off: string[]; archive: boolean;
   /** `done` is the booking an answer has entered. */
-  chat: { who: "me" | "ki"; q: string; done?: string }[];
+  chat: { who: "me" | "ki"; q: string; a?: Answer; done?: string }[];
   /** What the evaluation adds up, shared by its views, and the one month in it that was picked on the line. */
   range: Range | null; focus: string | null;
   /** Which of the three heads of the overview is in view. */
@@ -96,12 +97,14 @@ function merged(reply: Reply): Booking[] {
   return [...all.values()].sort((a, b) => b.day.localeCompare(a.day) || Number(b.id) - Number(a.id));
 }
 
+/** Arrangements on their way to the server. They stay on top of what it sends meanwhile, so a quick second click never builds on an older one. */
+const ahead = new Set<Partial<Prefs>>();
 function take(raw: Reply) {
   // An answer that was overtaken by a newer one knows less than the page does.
   if (!raw.full && raw.rev < state.rev) return;
   const reply = readReply(raw);
   const { full: _full, gone: _gone, bookings: _bookings, prefs, ki, ...rest } = reply;
-  const next = { ...rest, ...NO_PREFS, ...(prefs as Partial<Prefs>), ki: { ...NO_KI, ...(ki as Partial<Ki>) } };
+  const next = { ...rest, ...NO_PREFS, ...(prefs as Partial<Prefs>), ...(Object.assign({}, ...ahead) as Partial<Prefs>), ki: { ...NO_KI, ...(ki as Partial<Ki>) } };
   next.cards = [...next.cards.filter((c) => CARDS.includes(c)), ...CARDS.filter((c) => !next.cards.includes(c))];
   const patch = Object.fromEntries(Object.entries(next).map(([k, v]) => [k, keep(state[k as keyof Server], v)]));
   batch(() => { putServer({ ...patch, bookings: merged(reply) }); set({ stage: "ready" }); });
@@ -112,6 +115,7 @@ let asking: Promise<void> | null = null;
 export function sync(): Promise<void> {
   asking ??= ask<Reply>("GET", `state?since=${state.rev}`).then(take, (e: Refused) => {
     if (e.code === "signed_out") set({ stage: "locked" });
+    else if (e.code === "host_unknown") set({ stage: "stranger" });
     else if (state.stage === "loading") set({ stage: "offline" });
   }).finally(() => { asking = null; });
   return asking;
@@ -128,10 +132,11 @@ export function listen() {
 }
 
 /** Sends something that changes data to an endpoint of its own and takes over what comes back. */
-export async function send<T = null>(path: string, body: object | Blob, method: "POST" | "PUT" | "DELETE" = "POST"): Promise<T> {
-  const query = body instanceof Blob ? `${path.includes("?") ? "&" : "?"}since=${state.rev}` : "";
+export async function send<T = null>(path: string, body: object, method: "POST" | "PUT" | "DELETE" = "POST"): Promise<T> {
+  const file = body instanceof Blob || body instanceof FormData;
+  const query = file ? `${path.includes("?") ? "&" : "?"}since=${state.rev}` : "";
   try {
-    const { result, state: reply } = await ask<{ result: T; state: Reply }>(method, path + query, body instanceof Blob ? body : { since: state.rev, ...body });
+    const { result, state: reply } = await ask<{ result: T; state: Reply }>(method, path + query, file ? body : { since: state.rev, ...body });
     take(reply);
     return result;
   } catch (e) {
@@ -143,5 +148,19 @@ const PLAIN = ["prefs", "ki", "backups"];
 /** Runs a command. Sums in it are in euros. */
 export const act = <T = null>(command: { do: string } & Record<string, unknown>): Promise<T> => send("do", { command: PLAIN.includes(command.do) ? command : toCents(command) });
 export const actAll = <T extends unknown[]>(commands: ({ do: string } & Record<string, unknown>)[]): Promise<T> => act({ do: "all", commands });
+/** Shows an arrangement at once and takes it back when the server refuses it. */
+export async function arrange(patch: Partial<Prefs>) {
+  const before = Object.fromEntries(Object.keys(patch).map((key) => [key, state[key as keyof Prefs]]));
+  ahead.add(patch);
+  putServer(patch);
+  try {
+    await act({ do: "prefs", patch });
+  } catch (e) {
+    putServer(before);
+    throw e;
+  } finally {
+    ahead.delete(patch);
+  }
+}
 /** Forgets everything, for a sign-out or before a backup is read. */
 export const forget = () => putServer({ rev: 0, bookings: [] });

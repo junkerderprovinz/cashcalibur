@@ -1,15 +1,17 @@
-import { createMemo, createRoot } from "solid-js";
+import { createEffect, createMemo, createRoot } from "solid-js";
 import { finished, thisMonth, today } from "./calendar.ts";
-import { INCOME, perMonth, total, type Account, type AccountKind, type Booking, type Expected } from "./data.ts";
+import { INCOME, perMonth, total, type Account, type AccountKind, type Booking, type Contract, type Expected } from "./data.ts";
 import { daysBetween, money } from "./format.ts";
 import { dayIn } from "./rhythm.ts";
 import { monthRange, monthsOf, within, type Range } from "./periods.ts";
 import { sentence } from "./refusals.ts";
-import { act, set, state, type Filter, type Ki, type Place, type Prefs, type Sheet } from "./state.ts";
+import { act, arrange, set, state, type Filter, type Ki, type Place, type Prefs, type Sheet } from "./state.ts";
 import type { Refused } from "./wire.ts";
 
 export const open = (sheet: Sheet) => set({ sheet });
 export const close = () => set({ sheet: null });
+/** Shuts a window whose thing another device has deleted. */
+export const closeWithout = (thing: () => unknown) => createEffect(() => { if (!thing()) close(); });
 
 let timer = 0;
 export function say(toast: string) {
@@ -28,7 +30,7 @@ export async function attempt<T>(run: Promise<T>): Promise<T | undefined> {
 /** A command whose refusal is told by itself. Resolves to whether it went through. */
 export const tell = (command: Parameters<typeof act>[0]) => attempt(act(command).then(() => true));
 
-export const prefer = (patch: Partial<Prefs>) => tell({ do: "prefs", patch });
+export const prefer = (patch: Partial<Prefs>) => attempt(arrange(patch).then(() => true));
 export const setKi = (patch: Partial<Ki> & { key?: string }) => tell({ do: "ki", patch });
 
 const index = createRoot(() => {
@@ -52,12 +54,15 @@ const index = createRoot(() => {
 export const bookingOf = (id: string) => index.byId().get(id);
 export const inMonth = (month: string) => index.months().get(month) ?? [];
 export const bookingsIn = (r: Range) => [...index.months()].filter(([m]) => m >= r.from.slice(0, 7) && m <= r.to.slice(0, 7)).flatMap(([, list]) => list).filter((b) => b.day >= r.from && b.day <= r.to);
-export const related = (b: Booking) => state.bookings.filter((x) => x.name === b.name && x.id !== b.id);
+/** Bookings of the same name. Corrections have none, so nothing ties them together. */
+export const related = (b: Booking) => (b.name ? state.bookings.filter((x) => x.name === b.name && x.id !== b.id) : []);
 
 export async function sortBooking(id: string, place: Place, always: boolean) {
   const own = bookingOf(id)!;
   const others = always ? related(own).filter((b) => b.category !== place.category || b.sub !== place.sub).length : 0;
-  if (await tell({ do: "sort", id, place, always })) say(`${own.name} zählt jetzt zu ${place.sub ?? place.category}${others ? ", auch früher" : ""}.`);
+  const done = await tell({ do: "sort", id, place, always });
+  if (done) say(`${nameOfBooking(own)} zählt jetzt zu ${place.sub ?? place.category}${others ? ", auch früher" : ""}.`);
+  return done;
 }
 const holds = (name: string, word: string) => name.toLowerCase().includes(word.toLowerCase());
 export const wordsOf = (r: { name: string; also?: string[] }) => [r.name, ...(r.also ?? [])];
@@ -77,10 +82,24 @@ export const refundsFor = (p: Booking) => state.bookings.filter((b) => canBeRefu
 export const refundIdea = (b: Booking) => (canBeRefund(b) && b.refundOf === undefined ? purchasesFor(b, state.bookings.filter((p) => p.name === b.name && daysBetween(p.day, b.day) <= 60))[0] : undefined);
 export async function linkRefund(id: string, to: string) {
   const [b, p] = [bookingOf(id)!, bookingOf(to)!];
-  if (await tell({ do: "linkRefund", id, to })) say(`${money(b.amount)} von ${p.name} sind verrechnet.`);
+  const done = await tell({ do: "linkRefund", id, to });
+  if (done) say(`${money(b.amount)} von ${p.name} sind verrechnet.`);
+  return done;
 }
 export type BookingPatch = Partial<Pick<Booking, "note" | "aside" | "fix" | "project">> & { art?: string | null };
 export const patchBooking = (id: string, patch: BookingPatch) => tell({ do: "patchBooking", id, ...patch });
+
+let sending: Promise<unknown> = Promise.resolve();
+/** Whatever travels as a whole waits for the change before it and builds on what that brought back, so two quick taps never undo each other. */
+export const inTurn = <T>(run: () => Promise<T>) => {
+  const next = sending.then(run);
+  sending = next.catch(() => undefined);
+  return next;
+};
+export const patchContract = (name: string, patch: (c: Contract) => Partial<Contract>) => inTurn(async () => {
+  const c = state.contracts.find((x) => x.name === name);
+  return c && tell({ do: "putContract", was: name, contract: { ...c, ...patch(c) } });
+});
 
 /** The next salary, or the end of the month while none is known. */
 export function payday(): Expected {
@@ -99,6 +118,8 @@ export function noteOf(b: Booking): { text: string; ki: boolean } {
   if (b.note !== undefined) return { text: b.note, ki: false };
   return state.ki.on && state.ki.notes && b.hint ? { text: b.hint, ki: true } : { text: "", ki: false };
 }
+/** The category the assistant suggests for a booking without one. */
+export const ideaOf = (b: Booking) => (state.ki.on && state.ki.sort && !b.category && !b.fix ? b.idea : undefined);
 /** The way of a transfer, such as "Girokonto > Tagesgeld". */
 export function routeOf(b: Booking) {
   const name = (id: string) => state.accounts.find((a) => a.id === id)?.name ?? "Gelöschtes Konto";
@@ -109,12 +130,13 @@ export function listed(b: Booking) {
   const { filter, find, off, archive, accounts } = state;
   const q = find.trim().toLowerCase();
   return !off.includes(b.account) && (archive || !accounts.find((a) => a.id === b.account)?.archived) &&
-    (!filter.category || (b.fix ? "Korrektur" : (b.category ?? "Ohne Kategorie")) === filter.category) && (!filter.sub || b.sub === filter.sub) && (!filter.month || b.day.startsWith(filter.month)) && (!filter.range || (b.day >= filter.range.from && b.day <= filter.range.to)) &&
+    (!filter.category || (b.fix ? "Korrektur" : (b.category ?? "Ohne Kategorie")) === filter.category) && (!filter.sub || (b.sub ?? "Ohne Unterkategorie") === filter.sub) && (!filter.month || b.day.startsWith(filter.month)) && (!filter.range || (b.day >= filter.range.from && b.day <= filter.range.to)) &&
     (!q || `${nameOfBooking(b)} ${b.category ?? (b.fix ? "" : "ohne kategorie")} ${b.sub ?? ""} ${noteOf(b).text} ${b.purpose ?? ""} ${routeOf(b) ?? ""} ${Math.abs(b.amount).toFixed(2).replace(".", ",")}`.toLowerCase().includes(q));
 }
-/** Opens the list with just these bookings, or with those of one account. */
+/** Opens the list with just these bookings, or with those of one account. Archived accounts count in every sum a filter comes from, so they show as well. */
 export function showBookings(filter: Filter, account?: string) {
-  set({ filter, find: "", off: account ? state.accounts.filter((a) => a.id !== account).map((a) => a.id) : [], archive: !!state.accounts.find((a) => a.id === account)?.archived });
+  const archive = account ? state.accounts.find((a) => a.id === account)?.archived : Object.values(filter).some(Boolean) && state.accounts.some((a) => a.archived);
+  set({ filter, find: "", off: account ? state.accounts.filter((a) => a.id !== account).map((a) => a.id) : [], archive: !!archive });
   location.hash = "/buchungen";
 }
 
@@ -134,6 +156,8 @@ export const spentIn = (category: string | null, r: Range, sub?: string | null) 
   const sum = total(bookingsIn(r).filter((b) => b.category === category && (kind || !b.aside) && (kind !== "move" || b.amount < 0) && (sub === undefined || (b.sub ?? null) === sub)));
   return kind === "in" ? sum : -sum;
 };
+/** What went to each category, the most first. Bookings without one count under null. */
+export const spentParts = (r: Range) => [...state.categories.filter((c) => !c.kind).map((c) => c.name), null].map((name) => ({ name, sum: spentIn(name, r) })).filter((p) => p.sum > 0).sort((a, b) => b.sum - a.sum);
 export const spentOn = (category: string | null, month: string, sub?: string | null) => spentIn(category, monthRange(month), sub);
 
 export const isDepot = (a: Account) => typeOf(a) === "depot";
@@ -160,7 +184,7 @@ export function free() {
   const main = mainAccount();
   const balance = main?.balance ?? 0;
   const owed = -total(due());
-  const aside = state.contracts.filter((c) => c.reserve && (c.every ?? 1) > 1).reduce((s, c) => s + perMonth(c), 0);
+  const aside = state.contracts.filter((c) => c.reserve && (c.every ?? 1) > 1 && !due().some((u) => u.contract === c.name)).reduce((s, c) => s + perMonth(c), 0);
   const left = balance - owed - aside;
   const days = Math.max(1, daysBetween(today(), payday().day));
   const daily = -total(spending(inMonth(thisMonth())).filter((b) => !b.contract)) / Number(today().slice(8));

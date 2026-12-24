@@ -32,7 +32,7 @@ export const EXCHANGES: Exchange[] = [
   { id: "btcde", name: "Bitcoin.de" },
   { id: "bitfinex", name: "Bitfinex" },
   { id: "bitget", name: "Bitget", phrase: true },
-  { id: "bitpanda", name: "Bitpanda", rights: "„Balance“ und „Transaction“", secret: false },
+  { id: "bitpanda", name: "Bitpanda", rights: "„Balance“ und „Trading“", secret: false },
   { id: "bitstamp", name: "Bitstamp" },
   { id: "bitvavo", name: "Bitvavo" },
   { id: "bybit", name: "Bybit" },

@@ -1,3 +1,108 @@
-import type { JSX } from "solid-js";
+import { Show, untrack } from "solid-js";
+import { Select } from "@glimstone/solid/Select";
+import { useAutosave, type Autosave } from "./autosave.ts";
+import { today } from "./calendar.ts";
+import type { Contract, Me, Papers } from "./data.ts";
+import { Field } from "./fields.tsx";
+import { saveFile, toClipboard } from "./files.ts";
+import { daysBetween, farDay, farMonth } from "./format.ts";
+import { Glyph } from "./glyph.tsx";
+import { deadlines, shift, wayOut, type Way } from "./notice.ts";
+import { state } from "./state.ts";
+import { close, closeWithout, open, patchContract, prefer, say } from "./store.ts";
+import { Action, SheetFrame, Switch, useWidth } from "./ui.tsx";
 
-export const CancelWindow = (_props: { id: string }): JSX.Element => null;
+export { deadlines, wayOut, type Way };
+
+const lines = (...parts: (string | undefined)[]) => parts.map((s) => s?.trim()).filter(Boolean).join("\n");
+/** The letter, without the parts nobody filled in. */
+function write(c: Contract, me: Me, customer: string, w: Way) {
+  const p = c.papers ?? {};
+  const numbers = [customer.trim() && `Kundennummer ${customer.trim()}`, p.number?.trim() && `Vertragsnummer ${p.number.trim()}`].filter(Boolean).join(", ");
+  const when = w.end && w.end > today() ? `zum ${farDay(w.end)}, ersatzweise zum nächstmöglichen Zeitpunkt` : "zum nächstmöglichen Zeitpunkt";
+  const name = me.name.trim() || "Dein Name";
+  return [
+    lines(name, me.street, me.town), lines(p.company, p.street, p.town), farDay(today()), lines(`Kündigung ${c.name}`, numbers), "Guten Tag,",
+    `hiermit kündige ich meinen Vertrag ${when}.`, "Bitte bestätigen Sie mir schriftlich, dass die Kündigung angekommen ist und wann der Vertrag endet.", `Mit freundlichen Grüßen\n${name}`,
+  ].filter(Boolean).join("\n\n");
+}
+function SavedField(props: { label: string; hint?: string; field: Autosave }) {
+  return <Field label={props.label} hint={props.hint} value={props.field.text()} onChange={props.field.type} onBlur={props.field.flush} />;
+}
+const paperField = (contract: string, key: keyof Papers) => useAutosave(
+  () => state.contracts.find((c) => c.name === contract)?.papers?.[key] ?? "",
+  (text) => patchContract(contract, (c) => ({ papers: { ...c.papers, [key]: text } })),
+);
+
+/** What the letter to the other side needs, kept with the contract while it is typed. */
+export function PapersFields(props: { id: string; papers?: Papers }) {
+  const field = (label: string, key: keyof Papers) => <SavedField label={label} field={paperField(untrack(() => props.id), key)} />;
+  return (
+    <div class="labelled papers">
+      <h3 class="cap">Vertragsdaten</h3>
+      {field("Kundennummer", "customer")}{field("Vertragsnummer", "number")}{field("Anbieter", "company")}{field("Straße und Nr.", "street")}{field("PLZ und Ort", "town")}
+    </div>
+  );
+}
+
+const AHEAD: [id: string, label: string][] = [["7", "1 Woche vorher"], ["14", "2 Wochen vorher"], ["1m", "1 Monat vorher"], ["2m", "2 Monate vorher"]];
+const LATER: [id: string, label: string][] = [["1m", "In 1 Monat"], ["3m", "In 3 Monaten"], ["6m", "In 6 Monaten"], ["12m", "In 12 Monaten"]];
+/** When the reminder comes. A contract without a deadline has none to count back from, so it counts from the day it was asked for. */
+export function Reminder(props: { c: Contract; onChange: (patch: Partial<Contract>) => void }) {
+  const way = () => wayOut(props.c);
+  const by = () => { const w = way(); return w?.often ? undefined : w?.by; };
+  const list = () => (by() ? AHEAD : LATER);
+  const at = () => list().find(([id]) => id === props.c.remindIn)?.[0] ?? (by() ? "1m" : "3m");
+  const day = () => (by() ? shift(by()!, at(), -1) : shift(props.c.remindFrom ?? today(), at(), 1));
+  const last = () => (by() ? `Kündigen kannst du bis ${farDay(by()!)}.` : way()?.often ? "Kündigen kannst du jederzeit." : "");
+  return (
+    <div class="labelled remind">
+      <Select label="Wann die Erinnerung kommt" hideLabel width="fill" options={list().map(([value, label]) => ({ value, label, glyph: () => <Glyph name="IconNotifications" size={16} /> }))} value={at()} onChange={(remindIn) => props.onChange({ remindIn, remindFrom: today() })} />
+      <p class="from" role="status">{day() <= today() ? "Die Mitteilung kommt gleich aufs Handy." : `Am ${farDay(day())} kommt eine Mitteilung aufs Handy.`} {last()}</p>
+    </div>
+  );
+}
+
+export function CancelWindow(props: { id: string }) {
+  const id = untrack(() => props.id);
+  const contract = () => state.contracts.find((x) => x.name === id);
+  closeWithout(contract);
+  return <Show when={contract()}>{(c) => <Letter c={c()} />}</Show>;
+}
+function Letter(props: { c: Contract }) {
+  const id = untrack(() => props.c.name);
+  const wide = useWidth();
+  const mine = (key: keyof Me) => useAutosave(() => state.me[key], (text) => prefer({ me: { ...state.me, [key]: text } }));
+  const [name, street, town] = [mine("name"), mine("street"), mine("town")];
+  const customer = paperField(id, "customer");
+  const way = () => wayOut(props.c) ?? {};
+  const letter = () => write(props.c, { name: name.text(), street: street.text(), town: town.text() }, customer.text(), way());
+  const ready = () => !!name.text().trim();
+  const said = () => {
+    const { by, end } = way();
+    if (by) return `Bis ${farDay(by)} muss die Kündigung bei ${props.c.name} sein. Dann endet der Vertrag am ${farDay(end!)}.`;
+    if (!end) return "Die Frist steht hier nicht. Schau am besten in den Vertrag.";
+    return end > today() ? `Du kannst jederzeit kündigen. Schickst du es heute ab, endet der Vertrag um den ${farDay(end)}.` : "Du kannst jederzeit kündigen, eine Frist gibt es nicht.";
+  };
+  const send = async (on: boolean) => {
+    const until = on ? (way().end ?? today()).slice(0, 7) : undefined;
+    if (!(await patchContract(id, () => ({ until }))) || !until) return;
+    close();
+    say(`${id} endet im ${farMonth(until)}.`);
+  };
+  return (
+    <SheetFrame
+      steady title="Kündigung vorbereiten" back={wide() === "phone" ? () => open({ kind: "contract", id }) : undefined}
+      foot={<><Action label="Speichern" glyph="IconSave" disabled={!ready()} onClick={() => saveFile(`Kündigung ${id}.txt`, "text/plain", letter())} /><Action label="Kopieren" glyph="IconCopy" main disabled={!ready()} onClick={() => toClipboard(letter(), "Das Schreiben ist kopiert.")} /></>}
+    >
+      <div class="stack">
+        <p class={way().by && daysBetween(today(), way().by!) <= 60 ? "note warn" : "note"}>{said()}</p>
+        <SavedField label="Dein Name" field={name} /><SavedField label="Deine Straße und Nr." field={street} /><SavedField label="Deine PLZ und dein Ort" field={town} />
+        <SavedField label="Kundennummer" hint="Kundennummer, wenn du sie hast" field={customer} />
+        <p class="letter-text" aria-label="Schreiben">{letter()}</p>
+        <p class="from">Abschicken musst du das Schreiben selbst, per Brief, E-Mail oder im Kundenkonto.</p>
+        <div class="rows"><Switch label="Ist abgeschickt" art="o-einschreiben" checked={!!props.c.until} onChange={send} /></div>
+      </div>
+    </SheetFrame>
+  );
+}

@@ -10,7 +10,7 @@ export interface Reply {
 }
 
 /** Sums travel as cents. Prices of shares and coins do not, they have more digits than that. */
-const SUMS = new Set(["amount", "balance", "limit", "target", "saved", "monthly", "sum", "pay", "budget", "value"]);
+const SUMS = new Set(["amount", "balance", "limit", "target", "saved", "monthly", "sum", "pay", "budget", "value", "opening"]);
 const WITH_SUMS = ["bookings", "accounts", "categories", "contracts", "candidates", "goals", "loans", "projects", "upcoming", "worth"] as const;
 
 function sums<T>(value: T, turn: (n: number) => number): T {
@@ -38,9 +38,9 @@ export class Refused extends Error {
   }
 }
 
-/** Talks to the server. `body` goes out as JSON unless it is a file already. */
+/** Talks to the server. `body` goes out as JSON unless it is a file or a form already. */
 export async function ask<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
-  const file = body instanceof Blob;
+  const file = body instanceof Blob || body instanceof FormData;
   const sent = body === undefined ? {} : { body: file ? body : JSON.stringify(body), headers: file ? undefined : { "content-type": "application/json" } };
   const answer = await fetch(`/api/${path}`, { method, ...sent }).catch(() => { throw new Refused("offline"); });
   if (answer.ok) return (answer.headers.get("content-type")?.includes("json") ? answer.json() : answer.text()) as Promise<T>;

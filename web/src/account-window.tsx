@@ -1,4 +1,132 @@
-import type { JSX } from "solid-js";
+import { Show, createMemo, createSignal, onMount, untrack } from "solid-js";
+import { ACCOUNT_PICTURES, AccountTile } from "./bank-tile.tsx";
+import { useBusy } from "./busy.ts";
+import { ArtGrid, count } from "./categories.tsx";
+import { total, type Account, type Art } from "./data.ts";
+import { Field, SymbolButton, euroInput } from "./fields.tsx";
+import { money, plainAmount, toNumber } from "./format.ts";
+import { actAll, set, state } from "./state.ts";
+import { active, attempt, close, say, synced, tell, typeOf, worthOf } from "./store.ts";
+import { Action, Row, SheetFrame, Tile, nav, saveFoot, steps } from "./ui.tsx";
 
-export const AccountWindow = (_props: { id: string }): JSX.Element => null;
-export const BalanceWindow = (_props: { id: string }): JSX.Element => null;
+/** A bank without an account in use has nothing left to fetch, so its connection goes with the last one. */
+const cutBy = (a: Account) => (!a.archived && synced(a) && active().filter((x) => x.bank === a.bank).length === 1 ? a.bank : null);
+/** Takes an account out of use, together with what points at it. Resolves to whether it went through. */
+async function leave(a: Account, command: { do: string } & Record<string, unknown>) {
+  const cut = cutBy(a);
+  const { widget } = state;
+  const done = await attempt(actAll([
+    ...(cut ? [{ do: "dropBank", name: cut }] : []),
+    command,
+    ...(widget.shows === a.id ? [{ do: "prefs", patch: { widget: { ...widget, shows: "free" } } }] : []),
+  ]).then(() => true));
+  if (!done) return false;
+  set({ off: state.off.filter((x) => x !== a.id) });
+  close();
+  if (location.hash === `#/konto/${a.id}`) {
+    nav.replaced = true;
+    location.replace("#/vermoegen");
+  }
+  return true;
+}
+async function archive(a: Account) {
+  const cut = cutBy(a);
+  if (await leave(a, { do: "patchAccount", id: a.id, archived: true })) say(`${a.name} liegt im Archiv${cut ? `, ${cut} ist getrennt` : ""}.`);
+}
+async function drop(a: Account) {
+  const cut = cutBy(a);
+  const gone = state.bookings.filter((b) => b.account === a.id).length;
+  if (await leave(a, { do: "deleteAccount", id: a.id })) say(`${a.name} ist gelöscht${gone ? `, mit ${count(gone)}` : ""}${cut ? `. ${cut} ist getrennt` : ""}.`);
+}
+export async function bringBack(a: Account) {
+  if (await tell({ do: "patchAccount", id: a.id, archived: false })) say(`${a.name} ist wieder da.`);
+}
+
+export function AccountWindow(props: { id: string }) {
+  const account = () => state.accounts.find((a) => a.id === props.id);
+  return <Show when={account()}>{(a) => <AccountForm a={a()} />}</Show>;
+}
+function AccountForm(props: { a: Account }) {
+  const hand = () => props.a.bank === null;
+  const mine = createMemo(() => state.bookings.filter((b) => b.account === props.a.id));
+  /** Only an account that somebody keeps themselves has a balance to begin with. */
+  const begins = () => !synced(props.a) && ["giro", "sparen", "bar"].includes(typeOf(props.a));
+  const first = () => Math.round((props.a.balance - total(mine())) * 100) / 100;
+  const [name, setName] = createSignal(untrack(() => props.a.name));
+  const [art, setArt] = createSignal<Art>(untrack(() => props.a.art) ?? "boerse");
+  const [start, setStart] = createSignal(untrack(() => plainAmount(first())));
+  const [step, setStep] = createSignal<"form" | "art" | "drop">("form");
+  const { busy, run } = useBusy();
+  const cut = () => cutBy(props.a);
+  const amount = () => toNumber(start() || "0");
+  const save = () => run(async () => {
+    const opening = begins() && amount() !== first() ? { opening: amount() } : {};
+    if (!(await tell({ do: "patchAccount", id: props.a.id, name: name().trim(), ...(hand() && { art: art() }), ...opening }))) return;
+    close();
+    say(`${name().trim()} ist gespeichert.`);
+  });
+  const toForm = () => setStep("form");
+  const parts = steps(step, (at) => {
+    if (at === "art") return { title: "Bild wählen", back: toForm, body: <ArtGrid from={ACCOUNT_PICTURES} hint="Zum Beispiel Sparschwein" value={art()} onPick={(x) => { setArt(x); toForm(); }} /> };
+    if (at === "drop")
+      return {
+        title: `${props.a.name} löschen?`, back: toForm,
+        body: (
+          <div class="stack">
+            <p class="said">{mine().length ? `${mine().length === 1 ? "Die Buchung dieses Kontos verschwindet" : `Die ${mine().length} Buchungen dieses Kontos verschwinden`} mit, auch aus der Auswertung.` : "Auf diesem Konto gibt es keine Buchungen."}{cut() && ` Die Verbindung zu ${cut()} wird getrennt.`}</p>
+            <Show when={!props.a.archived && mine().length > 0}><div class="rows"><Row name="Lieber archivieren" sub="Alle Buchungen bleiben erhalten" tile={<Tile art="z-kiste" />} onClick={() => { if (!busy()) void run(() => archive(props.a)); }} /></div></Show>
+          </div>
+        ),
+        foot: <><Action label="Abbrechen" glyph="IconClose" onClick={close} /><Action label="Löschen" ask="Wirklich löschen?" glyph="IconTrash" disabled={busy()} onClick={() => void run(() => drop(props.a))} /></>,
+      };
+    return {
+      title: "Konto bearbeiten",
+      body: (
+        <div class="stack">
+          <Show when={hand()} fallback={<span class="account-label"><AccountTile a={props.a} />{props.a.bank}</span>}><SymbolButton art={art()} onClick={() => setStep("art")} /></Show>
+          <Field label="Name" value={name()} onChange={setName} />
+          <Show when={begins()}><Field label="Anfangsstand" hint="Anfangsstand in €" value={start()} onChange={setStart} clean={euroInput} number /></Show>
+          <div class="pair">
+            <Show when={props.a.archived} fallback={<Action label="Archivieren" glyph="IconArchive" wide disabled={busy()} onClick={() => void run(() => archive(props.a))} />}>
+              <Action label="Zurückholen" glyph="IconRestore" wide disabled={busy()} onClick={() => void run(async () => { await bringBack(props.a); close(); })} />
+            </Show>
+            <Action label="Löschen" glyph="IconTrash" wide onClick={() => setStep("drop")} />
+          </div>
+          <Show when={!props.a.archived}><p class="from">Archivieren blendet das Konto aus{worthOf(props.a) !== 0 && ", es zählt dann nicht mehr zum Vermögen"}. {cut() ? `${cut()} wird dabei getrennt, die` : "Die"} Buchungen bleiben.</p></Show>
+        </div>
+      ),
+      foot: saveFoot("Speichern", () => void save(), () => busy() || !name().trim() || (begins() && Number.isNaN(amount()))),
+    };
+  });
+  return <SheetFrame steady title={parts().title!} back={parts().back} foot={parts().foot}>{parts().body}</SheetFrame>;
+}
+
+/** Sets the balance to what is really there. The difference becomes a booking, so the days before stay right. */
+export function BalanceWindow(props: { id: string }) {
+  let input!: HTMLInputElement;
+  const account = () => state.accounts.find((a) => a.id === props.id);
+  const balance = () => account()?.balance ?? 0;
+  const [value, setValue] = createSignal("");
+  const { busy, run } = useBusy();
+  const now = () => toNumber(value());
+  const more = () => Math.round((now() - balance()) * 100) / 100;
+  const ready = () => !!value() && !Number.isNaN(now()) && more() !== 0;
+  const hint = () => plainAmount(balance());
+  const type = () => { input.value = euroInput(input.value); setValue(input.value); };
+  onMount(() => input.focus({ preventScroll: true }));
+  const save = () => run(async () => {
+    const text = `${account()!.name} steht jetzt bei ${money(now())}.`;
+    if (!(await tell({ do: "balance", account: props.id, balance: now() }))) return;
+    close();
+    say(text);
+  });
+  return (
+    <SheetFrame title="Stand korrigieren" foot={saveFoot("Übernehmen", () => void save(), () => busy() || !account() || !ready(), "IconCheck")}>
+      <div class="stack">
+        <label class="amount"><input ref={input} autocomplete="off" inputMode="decimal" aria-label="Was wirklich drauf ist, in Euro" placeholder={hint()} style={{ width: `${Math.max(hint().length, value().length) + 0.3}ch` }} value={value()} onInput={type} /><span aria-hidden="true">€</span></label>
+        <p class="quiet center">{ready() ? `${money(Math.abs(more()))} ${more() < 0 ? "weniger" : "mehr"} als bisher` : `Bisher ${money(balance())}`}</p>
+        <p class="from">Der Unterschied steht als Korrektur in den Buchungen und zählt nicht als Ausgabe.</p>
+      </div>
+    </SheetFrame>
+  );
+}

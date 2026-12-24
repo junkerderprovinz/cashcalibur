@@ -1,0 +1,135 @@
+import { For, Show, createSignal, type Accessor } from "solid-js";
+import { BANK_LIMITS, fileOnly, findBanks, type Listed } from "./bank-list.ts";
+import { BankTile } from "./bank-tile.tsx";
+import { useBusy } from "./busy.ts";
+import { Field } from "./fields.tsx";
+import { toClipboard } from "./files.ts";
+import { pickFile } from "./pick-file.ts";
+import { sentence } from "./refusals.ts";
+import { attempt } from "./store.ts";
+import { SearchField } from "./tiles.tsx";
+import { Action, Row, Typing, type FrameParts } from "./ui.tsx";
+import { forwardFoot, lookedFor, walk, type Way } from "./way.tsx";
+import { ask, type Refused } from "./wire.ts";
+
+const RETURN = `${location.origin}/api/enable/return`;
+const HOME = new Intl.Locale(navigator.language).region ?? "DE";
+const countries = new Intl.DisplayNames("de", { type: "region" });
+
+/** Hands over to the bank, which sends the browser back once the user has decided. */
+const leaveFor = async (what: { bank: string; country: string; business: boolean } | { renew: string }) => {
+  const way = await attempt(ask<{ url: string }>("POST", "enable/start", { ...what, address: location.origin }));
+  if (way) location.href = way.url;
+  return !!way;
+};
+function toBank(name: string, back: () => void, what: Parameters<typeof leaveFor>[0]): FrameParts {
+  const { busy, run } = useBusy();
+  const [gone, setGone] = createSignal(false);
+  const go = () => run(async () => setGone(await leaveFor(what)));
+  return {
+    title: name, back,
+    body: <div class="stack"><p class="said">Du meldest dich gleich bei deiner Bank an und erlaubst das Lesen. Überweisen kann die App nicht.</p><Show when={BANK_LIMITS[name]?.text}>{(text) => <p class="note">{text()}</p>}</Show></div>,
+    foot: forwardFoot(back, "Zur Bank", "IconExternalLink", () => void go(), () => busy() || gone()),
+  };
+}
+/** Allows the access to a bank again that is here already. */
+export function renewEnable(way: Way, bank: string): Accessor<FrameParts> {
+  const parts = toBank(bank, way.back, { renew: bank });
+  return () => parts;
+}
+
+const ReturnAddress = () => (
+  <>
+    <p class="link">{RETURN}</p>
+    <Action label="Adresse kopieren" glyph="IconCopy" wide onClick={() => void toClipboard(RETURN, "Die Adresse ist kopiert.")} />
+  </>
+);
+
+/** Works for every bank that Enable Banking reaches, once the user has their own access there. */
+export function byEnable(way: Way, byStatement: (bank: string) => void) {
+  const [at, setAt] = createSignal<"wait" | "setup" | "left" | "banks" | Listed>("wait");
+  const [banks, setBanks] = createSignal<Listed[]>();
+  const [trouble, setTrouble] = createSignal<string>();
+  const [missing, setMissing] = createSignal({ address: false, accounts: false });
+  const toBanks = () => setAt("banks");
+  const load = async () => {
+    setTrouble();
+    toBanks();
+    await ask<Listed[]>("GET", "enable/banks").then(setBanks, (e: Refused) => (e.code === "enable_missing" ? setAt("setup") : setTrouble(e.code)));
+  };
+  const arrive = async () => {
+    try {
+      if ((await ask<{ ready: boolean }>("GET", "enable")).ready) await load();
+      else setAt("setup");
+    } catch (e) {
+      setTrouble((e as Refused).code);
+      toBanks();
+    }
+  };
+  void arrive();
+
+  const setUp = (): FrameParts => {
+    const [app, setApp] = createSignal("");
+    const [key, setKey] = createSignal<File>();
+    const { busy, run } = useBusy();
+    const choose = async () => { const file = await pickFile(".pem,.key"); if (file) setKey(file); };
+    const go = () => run(async () => {
+      const done = await attempt(ask<{ active: boolean; allowed: boolean }>("PUT", "enable", { app: app().trim(), key: await key()!.text(), address: location.origin }));
+      if (!done) return;
+      setMissing({ address: !done.allowed, accounts: !done.active });
+      if (done.allowed && done.active) void load();
+      else setAt("left");
+    });
+    return {
+      title: "Enable Banking einrichten", back: way.back,
+      body: (
+        <div class="stack">
+          <p class="said">Das machst du nur einmal, danach reicht es für alle Banken. Beides bekommst du in deinem Konto bei Enable Banking.</p>
+          <Field label="Anwendungs-ID" glyph="IconKey" value={app()} onChange={setApp} />
+          <Action label={key()?.name ?? "Schlüsseldatei wählen"} glyph={key() ? "IconCheck" : "IconUpload"} wide onClick={() => void choose()} />
+          <p class="from">Als Rückadresse trägst du dort ein:</p>
+          <ReturnAddress />
+        </div>
+      ),
+      foot: forwardFoot(way.back, "Weiter", "IconForward", () => void go(), () => busy() || !app().trim() || !key()),
+    };
+  };
+  const whatIsLeft = (): FrameParts => ({
+    title: "Fast fertig", back: () => setAt("setup"),
+    body: (
+      <div class="stack">
+        <Show when={missing().accounts}><p class="note warn">Verknüpf bei Enable Banking noch deine eigenen Konten mit der Anwendung. Vorher gibt es nichts zu lesen.</p></Show>
+        <Show when={missing().address}><p class="note warn">Bei Enable Banking fehlt noch die Rückadresse. Ohne sie findest du von der Bank nicht hierher zurück.</p><ReturnAddress /></Show>
+      </div>
+    ),
+    foot: forwardFoot(() => setAt("setup"), "Weiter", "IconForward", () => void load()),
+  });
+  const list = (): FrameParts => {
+    const [find, setFind] = createSignal(lookedFor(way));
+    const hits = () => findBanks(banks() ?? [], find(), HOME);
+    const nothing = () => !hits().length && !fileOnly(find()).length;
+    const sub = (b: Listed) => (b.connected && b.connected !== way.bank ? "schon verbunden" : (BANK_LIMITS[b.name]?.short ?? (b.country === HOME ? undefined : countries.of(b.country))));
+    return {
+      title: "Welche Bank?", back: way.back,
+      body: (
+        <div class="stack">
+          <SearchField label="Bank suchen" hint="Name deiner Bank" value={find()} onChange={setFind} />
+          <Show when={!trouble()} fallback={<><p class="nothing">{sentence(trouble()!)}</p><Action label="Noch einmal versuchen" glyph="IconRetry" wide onClick={() => void load()} /><Action label="Zugang neu eintragen" glyph="IconKey" wide onClick={() => setAt("setup")} /></>}>
+            <Show when={banks()} fallback={<Typing />}>
+              <div class="rows banklist">
+                <For each={hits()}>{(b) => <Row name={b.name} sub={sub(b)} tile={<BankTile bank={b.name} />} onClick={() => setAt(b)} />}</For>
+                <For each={fileOnly(find())}>{(name) => <Row name={name} sub={BANK_LIMITS[name].short} tile={<BankTile bank={name} />} onClick={() => byStatement(name)} />}</For>
+                <Show when={nothing()}><p class="nothing">Diese Bank ist nicht dabei. Versuch es mit einem Teil des Namens.</p></Show>
+              </div>
+            </Show>
+          </Show>
+        </div>
+      ),
+    };
+  };
+  return walk(at, (now) => {
+    const parts = now === "wait" ? { title: "Enable Banking", back: way.back, body: <Typing /> } : now === "setup" ? setUp() : now === "left" ? whatIsLeft() : now === "banks" ? list()
+      : toBank(now.name, toBanks, { bank: now.name, country: now.country, business: !now.personal });
+    return () => parts;
+  });
+}

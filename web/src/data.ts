@@ -54,8 +54,8 @@ export interface Category { name: string; limit: number | null; art: Art | null;
 export type AccountKind = "giro" | "sparen" | "depot" | "krypto" | "bar";
 /** An account without a bank is kept by hand. */
 export interface Account { id: string; name: string; bank: string | null; balance: number; kind?: AccountKind; coins?: [sign: string, amount: number][]; address?: string; art?: Art; archived?: boolean }
-/** `until` is the day the user has to allow the access again. */
-export interface Bank { name: string; via: BankWay; until: string | null; synced: string | null; trouble: string | null }
+/** `via` is a way or the exchange it comes from, `until` the day the user has to allow the access again. While `loading`, older bookings are still on their way. */
+export interface Bank { name: string; via: string; until: string | null; synced: string | null; trouble: string | null; loading?: boolean }
 /** `api` is a key of an exchange that may only read, `address` a wallet looked up by what is public about it. */
 export type BankWay = "enable" | "fints" | "api" | "address" | "simplefin" | "lunchflow" | "snaptrade" | "akahu" | "pluggy" | "up" | "monobank";
 export interface Coin { name: string; price: number; at: string }

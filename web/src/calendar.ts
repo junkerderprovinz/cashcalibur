@@ -4,7 +4,7 @@ import { state } from "./state.ts";
 export const today = () => state.today;
 export const thisMonth = () => today().slice(0, 7);
 
-const { recorded, complete } = createRoot(() => {
+const { recorded, partial, complete } = createRoot(() => {
   const first = createMemo(() => state.bookings.at(-1)?.day ?? today());
   const recorded = createMemo(() => {
     const list: string[] = [];
@@ -15,10 +15,12 @@ const { recorded, complete } = createRoot(() => {
     }
     return list;
   });
-  // A bank hands out its bookings from some day on, so the first month is often only half there.
-  const complete = createMemo(() => recorded().slice(-6).filter((m, i, list) => m !== thisMonth() && (list.length < recorded().length || i > 0 || Number(first().slice(8)) <= 3)));
-  return { recorded, complete };
+  const partial = (month: string) => month === recorded()[0] && Number(first().slice(8)) > 3;
+  const complete = createMemo(() => recorded().slice(-6).filter((m) => m !== thisMonth() && !partial(m)));
+  return { recorded, partial, complete };
 });
+/** A bank hands out its bookings from some day on, so the first month is often only half there. */
+export const isPartial = partial;
 /** Every month since the first booking, up to the running one. */
 export const history = recorded;
 /** The last six of them. */

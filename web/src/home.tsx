@@ -1,3 +1,157 @@
-import type { JSX } from "solid-js";
+import { For, Show, createMemo } from "solid-js";
+import { Card, EmptyState } from "@glimstone/solid";
+import { finds, headline } from "./ask.tsx";
+import { AccountPocket } from "./accounts.tsx";
+import { isCut } from "./bank-times.ts";
+import { useReorder } from "./cards.tsx";
+import { thisMonth, today } from "./calendar.ts";
+import { toCategory } from "./charts.tsx";
+import type { Bank } from "./data.ts";
+import { drag } from "./drag.ts";
+import { daysBetween, euros, money, monthName, shortDay, signed } from "./format.ts";
+import { Glyph } from "./glyph.tsx";
+import { HEADS } from "./heads.tsx";
+import { MORE, type HomeCard } from "./more-cards.tsx";
+import { monthRange } from "./periods.ts";
+import { sentence } from "./refusals.ts";
+import { setOnDevice, state, type CardId, type HeadId } from "./state.ts";
+import { active, due, ideaOf, linkRefund, open, openComing, payday, placeOf, prefer, refundIdea, showBookings, sortBooking, spentOn, tell, worthOf } from "./store.ts";
+import { Swipes } from "./swipe.tsx";
+import { Action, BookingRow, CategoryTile, Ring, Rolling, Row, Spark, Tile, go, useWidth } from "./ui.tsx";
 
-export const Home = (): JSX.Element => null;
+const PlaceTile = (props: { b: Parameters<typeof placeOf>[0] }) => <CategoryTile name={placeOf(props.b).category} sub={placeOf(props.b).sub} />;
+
+function WorthCard() {
+  let strip!: HTMLDivElement;
+  drag(() => strip, "x");
+  const all = () => active().reduce((s, a) => s + worthOf(a), 0);
+  const last = () => state.worth.at(-1);
+  const compared = () => {
+    const before = last();
+    if (!before) return active().length === 1 ? "auf einem Konto" : `auf ${active().length} Konten`;
+    const more = all() - before.value;
+    return `${euros(Math.abs(more))} ${more < 0 ? "weniger" : "mehr"} als Ende ${monthName(before.month)}`;
+  };
+  return (
+    <Card title="Mein Vermögen" hueIndex={0}>
+      <Show when={active().length} fallback={<EmptyState nested art="empty-connections" title="Noch kein Konto verbunden" action={<Action label="Konto hinzufügen" glyph="IconAdd" onClick={() => open({ kind: "connect" })} />} />}>
+        <button type="button" class="worth" aria-label={`Mein Vermögen, ${money(all())}`} onClick={() => go("vermoegen")}>
+          <span class="worth-head"><b class="glim-num"><Rolling value={all()} format={money} bare /></b><span class="chev" aria-hidden="true"><Glyph name="IconForward" size={14} /></span></span>
+          <span class="sb">{compared()}</span>
+          <Show when={all() > 0 && last()}><Spark values={[...state.worth.map((w) => w.value), all()]} /></Show>
+        </button>
+      </Show>
+      <div ref={strip} class="pocket"><For each={active()}>{(a) => <AccountPocket a={a} />}</For></div>
+    </Card>
+  );
+}
+
+const noticed = () => (state.ki.finds ? finds() : []);
+const KiCard = () => (
+  <Card title="Deine KI" hueIndex={4}>
+    <Show when={state.ki.review}><p class="said">{headline()}</p></Show>
+    <Show when={noticed().length}>
+      <div class="rows finds">
+        <For each={noticed()}>{(x) => <div class="find"><Row name={x.name} sub={x.sub} tile={<Tile art={x.art} />} plain onClick={() => open(x.to)} /><button type="button" class="icon" aria-label={`${x.name}: ausblenden`} title="Ausblenden" onClick={() => prefer({ seen: [...state.seen, x.id] })}><Glyph name="IconClose" size={14} /></button></div>}</For>
+      </div>
+    </Show>
+    <div class="acts">
+      <Show when={state.ki.review}><Action label="Mehr dazu" glyph="IconPie" onClick={() => open({ kind: "ki-month", month: thisMonth() })} /></Show>
+      <Show when={state.ki.ask}><Action label="Etwas fragen" glyph="IconKi" onClick={() => go("fragen")} /></Show>
+    </div>
+  </Card>
+);
+
+function LimitsCard() {
+  const limited = () => state.categories.filter((c) => c.limit);
+  return (
+    <Card title="Ausgabelimits" hueIndex={1}>
+      <Show when={limited().length} fallback={<EmptyState nested art="empty" title="Noch kein Limit gesetzt" action={<Action label="Zur Auswertung" glyph="IconPie" onClick={() => go("auswertung")} />} />}>
+        <div class="rings">
+          <For each={limited()}>
+            {(c) => {
+              const left = () => c.limit! - spentOn(c.name, thisMonth());
+              return (
+                <button type="button" class="ringbox" onClick={() => toCategory(c.name, monthRange(thisMonth()))}>
+                  <Ring share={1 - left() / c.limit!} tint={c.hue} name={c.name} over={left() < 0} />
+                  <span class="nm">{c.name}</span>
+                  <span class={left() < 0 ? "sb over" : "sb"}>{left() < 0 ? `${euros(-left())} darüber` : `noch ${euros(left())}`}</span>
+                </button>
+              );
+            }}
+          </For>
+        </div>
+      </Show>
+    </Card>
+  );
+}
+
+const FEW = 3;
+/** Banks that let nobody in any more, or soon will not. */
+const ending = () => state.banks.filter((b) => isCut(b) || (b.until && daysBetween(today(), b.until) <= 7));
+function ends(b: Bank) {
+  if (isCut(b)) return sentence(b.trouble!);
+  const days = daysBetween(today(), b.until!);
+  return days < 0 ? "Zugriff ist abgelaufen" : `Zugriff läuft ${days === 0 ? "heute" : days === 1 ? "morgen" : `in ${days} Tagen`} ab`;
+}
+const loose = () => state.bookings.filter((b) => !b.category && !b.fix);
+const cameBack = () => state.bookings.filter((b) => b.amount > 0 && daysBetween(b.day, today()) <= 60).flatMap((b) => { const to = refundIdea(b); return to ? [{ b, to }] : []; });
+
+function TodoCard() {
+  const single = createMemo(() => (loose().length > FEW ? [] : loose()));
+  return (
+    <Card title="Wartet auf dich" hueIndex={2}>
+      <div class="rows">
+        <Show when={loose().length > FEW}><Row name={`${loose().length} Buchungen ohne Kategorie`} tile={<CategoryTile name={null} />} onClick={() => showBookings({ category: "Ohne Kategorie" })} /></Show>
+        <For each={single()}>
+          {(b) => (
+            <Show when={ideaOf(b)} fallback={<BookingRow b={b} />}>
+              {(idea) => <Row name={b.name} sub={`Gehört das zu ${idea().sub ?? idea().category}?`} tile={<CategoryTile name={idea().category} sub={idea().sub} />} end={<Action label="Ja" glyph="IconCheck" onClick={() => sortBooking(b.id, idea(), true)} />} />}
+            </Show>
+          )}
+        </For>
+        <For each={cameBack()}>
+          {({ b, to }) => <Row name={b.name} sub={`${money(b.amount)} zurück für den ${shortDay(to.day)}?`} tile={<Tile art="tausch" />} end={<><button type="button" class="icon" aria-label="Nein" title="Nein" onClick={() => tell({ do: "unlinkRefund", id: b.id })}><Glyph name="IconClose" size={14} /></button><Action label="Ja" glyph="IconCheck" onClick={() => linkRefund(b.id, to.id)} /></>} />}
+        </For>
+        <Show when={state.candidates.length <= FEW} fallback={<Row name={`${state.candidates.length} mögliche Verträge`} tile={<Tile art="y-vertrag" />} onClick={() => go("vertraege")} />}>
+          <For each={state.candidates}>{(c) => <Row name={c.name} sub="Ist das ein Vertrag?" tile={<PlaceTile b={c} />} onClick={() => go("vertraege")} />}</For>
+        </Show>
+        <For each={ending()}>{(b) => <Row name={b.name} sub={ends(b)} tile={<Tile art="z-bank" />} end={<Action label="Erneuern" glyph="IconRetry" onClick={() => open({ kind: "connect", way: b.via, bank: b.name })} />} />}</For>
+      </div>
+    </Card>
+  );
+}
+
+const salary = () => (payday().amount > 0 ? [payday()] : []);
+const ComingCard = () => (
+  <Card title={`${salary().length ? "Bis zum Gehalt" : "Bis zum Monatsende"} am ${shortDay(payday().day)}`} hueIndex={3}>
+    <div class="rows">
+      <For each={[...due(), ...salary()]}>{(b) => <Row name={b.name} sub={shortDay(b.day)} tile={<PlaceTile b={b} />} value={signed(b.amount)} onClick={() => openComing(b)} />}</For>
+    </div>
+  </Card>
+);
+
+const PARTS: Record<CardId, HomeCard> = {
+  ...MORE,
+  vermoegen: { body: () => <WorthCard /> },
+  ki: { when: () => state.ki.on && (state.ki.review || noticed().length > 0), body: () => <KiCard /> },
+  grenzen: { body: () => <LimitsCard /> },
+  offen: { when: () => loose().length + ending().length + state.candidates.length > 0 || cameBack().length > 0, body: () => <TodoCard /> },
+  kommt: { when: () => due().length + salary().length > 0, body: () => <ComingCard /> },
+};
+
+export function Home() {
+  let list!: HTMLDivElement;
+  const width = useWidth();
+  const wide = () => width() !== "phone";
+  const shown = createMemo(() => state.cards.filter((c) => !state.hidden.includes(c) && (PARTS[c].when?.() ?? true)));
+  useReorder(() => list, shown, () => !wide());
+  const column = (ids: () => CardId[]) => <For each={ids()}>{(c) => PARTS[c].body()}</For>;
+  return (
+    <div class="grid home">
+      <Swipes class="heads" pages={HEADS} at={state.head} onAt={(id) => setOnDevice({ head: id as HeadId })} />
+      <div ref={list} class="cards"><Show when={wide()} fallback={column(shown)}>{[0, 1].map((side) => <div class="stack">{column(() => shown().filter((_, i) => i % 2 === side))}</div>)}</Show></div>
+      <Action label="Karten anpassen" glyph="IconSliders" wide onClick={() => open({ kind: "cards" })} />
+    </div>
+  );
+}

@@ -1,4 +1,158 @@
-import type { JSX } from "solid-js";
+import { For, Show, createSignal, untrack } from "solid-js";
+import { Card, EmptyState } from "@glimstone/solid";
+import { Select } from "@glimstone/solid/Select";
+import { useBusy } from "./busy.ts";
+import { months, thisMonth, today } from "./calendar.ts";
+import { PapersFields, Reminder, wayOut } from "./cancel.tsx";
+import { perMonth, priceIn, type Contract, type Rhythm } from "./data.ts";
+import { daysBetween, euros, farDay, farMonth, longDay, money, monthName, monthShort, shortDay } from "./format.ts";
+import { Glyph } from "./glyph.tsx";
+import { hearNews } from "./push.ts";
+import { RHYTHMS, foundRhythm, monthAfter, nextDebit, rhythmOf } from "./rhythm.ts";
+import { state } from "./state.ts";
+import { close, closeWithout, open, patchContract, placeOf, say, tell } from "./store.ts";
+import { Action, CategoryTile, Facts, Hero, Row, Switch, Tile, accountName, useWidth } from "./ui.tsx";
 
-export const Contracts = (): JSX.Element => null;
-export const ContractBody = (_props: { name: string }): JSX.Element => null;
+const monthly = (c: Contract) => (c.every ?? 1) === 1;
+const over = (c: Contract) => !!c.until && c.until < thisMonth();
+/** "Alle 2 Monate" as it stands within a sentence. */
+const inside = (rhythm: string) => rhythm[0].toLowerCase() + rhythm.slice(1);
+/** A debit that is more than a year away needs its year. */
+const dayAhead = (day: string) => (daysBetween(today(), day) > 365 ? farDay(day) : shortDay(day));
+/** The month from which the price of today counts. */
+const since = (c: Contract) => monthAfter(c.before!.until, c.every);
+const dearer = (c: Contract) => !!c.before && c.amount > c.before.amount && months().includes(since(c));
+
+function PlaceTile(props: { b: Contract }) {
+  const place = () => placeOf(props.b);
+  return <CategoryTile name={place().category} sub={place().sub} />;
+}
+
+export function Contracts() {
+  const width = useWidth();
+  const wide = () => width() !== "phone";
+  const { busy, run } = useBusy();
+  const [shown, setShown] = createSignal<string | null>(null);
+  const list = () => {
+    const [ahead, done] = [state.contracts.filter(nextDebit), state.contracts.filter((c) => !nextDebit(c))];
+    return [...ahead.sort((a, b) => nextDebit(a)!.localeCompare(nextDebit(b)!)), ...done.sort((a, b) => b.until!.localeCompare(a.until!))];
+  };
+  const current = () => list().find((c) => c.name === shown()) ?? list().at(0);
+  const sum = () => state.contracts.filter((c) => !over(c)).reduce((s, c) => s + perMonth(c), 0);
+  const when = (c: Contract) => {
+    const next = nextDebit(c);
+    if (!next) return `${over(c) ? "beendet" : "endet"} im ${farMonth(c.until!)}`;
+    return monthly(c) ? shortDay(next) : `${dayAhead(next)}, ${inside(rhythmOf(c)[1])}`;
+  };
+  const under = (c: Contract) => (dearer(c) ? "teurer geworden" : monthly(c) ? undefined : `${euros(perMonth(c))} im Monat`);
+  const decide = (name: string, take: boolean) => run(async () => {
+    if (await tell({ do: take ? "takeCandidate" : "declineCandidate", name })) say(take ? `${name} steht jetzt bei deinen Verträgen.` : "Gut, das bleibt eine normale Buchung.");
+  });
+  return (
+    <div class={wide() ? "panes" : undefined}>
+      <div class="stack">
+        <Hero label="Verträge im Monat" value={sum()} format={money}><span class="hero-line">{euros(sum() * 12)} im Jahr</span></Hero>
+        <Show when={state.candidates.at(0)}>
+          {(c) => (
+            <Card title="Neu erkannt" hueIndex={2}>
+              <Row name={c().name} sub={`seit ${monthName(c().from)} ${inside(rhythmOf(c())[1])}`} tile={<PlaceTile b={c()} />} value={money(c().amount)} />
+              <div class="acts">
+                <Action label="Kein Vertrag" glyph="IconClose" disabled={busy()} onClick={() => decide(c().name, false)} />
+                <Action label="Ist ein Vertrag" glyph="IconCheck" main disabled={busy()} onClick={() => decide(c().name, true)} />
+              </div>
+            </Card>
+          )}
+        </Show>
+        <Card title="Als Nächstes" hueIndex={0}>
+          <Show when={list().length} fallback={<EmptyState nested art="empty-protocol" title="Noch kein Vertrag." />}>
+            <div class="rows">
+              <For each={list()}>
+                {(c) => <Row name={c.name} sub={when(c)} tile={<PlaceTile b={c} />} value={money(c.amount)} under={under(c)} picked={wide() ? c.name === current()?.name : undefined} onClick={() => (wide() ? setShown(c.name) : open({ kind: "contract", id: c.name }))} />}
+              </For>
+            </div>
+          </Show>
+        </Card>
+      </div>
+      <Show when={wide() && current()?.name} keyed>{(name) => <aside class="pane glim-hue"><h2>{name}</h2><ContractBody name={name} /></aside>}</Show>
+    </div>
+  );
+}
+
+export function ContractBody(props: { name: string }) {
+  const name = untrack(() => props.name);
+  const contract = () => state.contracts.find((x) => x.name === name);
+  closeWithout(contract);
+  return <Show when={contract()}>{(c) => <Body c={c()} />}</Show>;
+}
+function Body(props: { c: Contract }) {
+  const name = untrack(() => props.c.name);
+  const { busy, run } = useBusy();
+  const loan = () => state.loans.find((l) => l.name === name);
+  const bookings = () => state.bookings.filter((b) => b.contract === name);
+  const found = () => foundRhythm(bookings().map((b) => b.day));
+  const next = () => nextDebit(props.c);
+  const change = (patch: Partial<Contract>) => patchContract(name, () => patch);
+  const head = () => (monthly(props.c) ? `im Monat, ${euros(props.c.amount * 12)} im Jahr` : `${rhythmOf(props.c)[2]}, auf den Monat gerechnet ${money(perMonth(props.c))}`);
+  const facts = () => {
+    const { from, until, notice, account } = props.c;
+    const list: [string, string][] = [];
+    if (next()) list.push(["Nächste Abbuchung", dayAhead(next()!)]);
+    if (account) list.push(["Konto", accountName(account)]);
+    list.push(["Läuft seit", farMonth(from)]);
+    if (until) list.push([over(props.c) ? "Beendet" : "Endet", farMonth(until)]);
+    list.push(["Kündigungsfrist", notice || (loan() ? "endet mit der letzten Rate" : "noch nicht bekannt")]);
+    return list;
+  };
+  const why = () => {
+    const f = found();
+    if (!f) return "Nach der zweiten Abbuchung erkennt die App den Rhythmus von selbst.";
+    return f[0] === (props.c.every ?? 1) ? "An deinen Abbuchungen erkannt. Stimmt es nicht, änderst du es hier." : `Von dir geändert. An den Abbuchungen erkannt: ${inside(f[1])}.`;
+  };
+  const remind = (on: boolean) => {
+    if (on) void hearNews();
+    void change({ remind: on, ...(on && { remindFrom: today() }) });
+  };
+  const drop = () => run(async () => {
+    if (await tell({ do: "deleteContract", name })) { close(); say(`${name} steht nicht mehr bei den Verträgen.`); }
+  });
+  return (
+    <div class="stack">
+      <div class="head"><p class="big glim-num">{money(props.c.amount)}</p><p class="quiet">{head()}</p></div>
+      <Show when={props.c.before}>{(before) => <p class="note">Kostet seit {monthName(since(props.c))} {money(Math.abs(props.c.amount - before().amount))} {props.c.amount > before().amount ? "mehr" : "weniger"}.</p>}</Show>
+      <Show when={monthly(props.c)}><Prices c={props.c} /></Show>
+      <Facts list={facts()} />
+      <Show when={loan()}>{(l) => <div class="rows"><Row name="Zum Kredit" sub="Restschuld, Zinsen und Einmalzahlung" tile={<Tile art={l().art} />} onClick={() => open({ kind: "loan", id: l().id })} /></div>}</Show>
+      <Show when={!loan() && props.c.until}>{(until) => <p class="note ok" role="status">{over(props.c) ? `Gekündigt. Der Vertrag endete im ${farMonth(until())}.` : `Gekündigt. Der Vertrag endet im ${farMonth(until())}.`}</p>}</Show>
+      <Show when={!monthly(props.c) && bookings().length > 0}><h3 class="cap">Bisher abgebucht</h3><Facts list={bookings().slice(0, 4).map((b) => [longDay(b.day).replace(/^\S+ /, ""), money(-b.amount)])} /></Show>
+      <Show when={!loan()}>
+        <div class="labelled rhythm"><span class="cap">Rhythmus</span>
+          <Select label="Rhythmus" hideLabel width="fill" options={RHYTHMS.map(([n, label]) => ({ value: String(n), label, glyph: () => <Glyph name="IconCalendar" size={16} /> }))} value={String(props.c.every ?? 1)} onChange={(v) => change({ every: Number(v) as Rhythm })} />
+          <p class="from">{why()}</p>
+        </div>
+        <div class="rows">
+          <Show when={!monthly(props.c)}>
+            <Switch label={`Jeden Monat ${money(perMonth(props.c))} einplanen`} art="z-sparferkel" checked={!!props.c.reserve} onChange={(reserve) => change({ reserve })} />
+            <p class="from reserve-why">So liegt das Geld bereit, wenn die {money(props.c.amount)} abgebucht werden. Dafür kannst du jeden Monat {money(perMonth(props.c))} weniger ausgeben.</p>
+          </Show>
+          <Switch label="Ans Kündigen erinnern" art="z-glocke" checked={props.c.remind} onChange={remind} />
+        </div>
+        <Show when={props.c.remind && !props.c.until}><Reminder c={props.c} onChange={change} /></Show>
+        <Show when={wayOut(props.c)}>
+          <PapersFields id={name} papers={props.c.papers} />
+          <Action label={props.c.until ? "Kündigung ansehen" : "Kündigung vorbereiten"} glyph="IconMail" wide class="at-cancel" onClick={() => open({ kind: "cancel", id: name })} />
+        </Show>
+      </Show>
+      <Action label="Kein Vertrag" ask="Wirklich entfernen?" glyph="IconTrash" wide disabled={busy()} onClick={drop} />
+    </div>
+  );
+}
+/** What a monthly contract took in the last months. */
+function Prices(props: { c: Contract }) {
+  const paid = (m: string) => (m < props.c.from || (props.c.until && m > props.c.until) ? 0 : priceIn(props.c, m));
+  const top = () => Math.max(...months().map(paid)) || 1;
+  return (
+    <div class="months still low" role="img" aria-label={months().map((m) => `${monthName(m)} ${money(paid(m))}`).join(", ")}>
+      <For each={months()}>{(m) => <span class={m === thisMonth() ? "mon now" : "mon"}><span class="col"><i style={{ height: `${(paid(m) / top()) * 100}%` }} /></span><span>{monthShort(m)}</span></span>}</For>
+    </div>
+  );
+}

@@ -296,7 +296,9 @@ export function Curve(props: { points: Point[]; now?: number; at: number; onPick
   const H = 200;
   const ends = createMemo(() => {
     const values = props.points.map((p) => p.v);
-    return { low: props.step || props.now === 0 ? Math.min(0, ...values) : Math.min(...values) * 0.94, top: Math.max(...values) * 1.04 };
+    const [low, top] = [Math.min(...values), Math.max(...values)];
+    const zero = props.step || props.now === 0;
+    return { low: zero ? Math.min(0, low) : low - Math.abs(low) * 0.06, top: zero ? Math.max(0, top) * 1.04 : top + Math.abs(top) * 0.04 };
   });
   const steps = () => Math.max(1, props.points.length - 1);
   const x = (i: number) => (i / steps()) * W;

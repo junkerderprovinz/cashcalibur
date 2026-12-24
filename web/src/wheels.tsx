@@ -1,0 +1,76 @@
+import { For, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
+import { enableWheelStep } from "@glimstone/core";
+import { history, today } from "./calendar.ts";
+import { drag } from "./drag.ts";
+import { longDay } from "./format.ts";
+import { still } from "./motion.ts";
+import { daysIn, firstDay } from "./periods.ts";
+
+const TALL = 44;
+/** One column that rolls. The entry in the middle is the chosen one. */
+function Wheel(props: { label: string; items: string[]; at: number; onPick: (i: number) => void }) {
+  let box!: HTMLDivElement;
+  let late = 0;
+  let first = true;
+  const [turns, setTurns] = createSignal(0);
+  const pick = (i: number) => {
+    const to = Math.min(props.items.length - 1, Math.max(0, i));
+    if (to !== props.at) props.onPick(to);
+    setTurns((n) => n + 1);
+  };
+  drag(() => box, "y");
+  onMount(() => onCleanup(enableWheelStep(box, (by) => pick(props.at + by))));
+  // Runs after every turn, so a day that cannot be chosen rolls back to the one that counts.
+  createEffect(on([() => props.at, () => props.items.length, turns], ([at]) => {
+    if (Math.abs(box.scrollTop - at * TALL) > 1) box.scrollTo({ top: at * TALL, behavior: first || still() ? "instant" : "smooth" });
+    first = false;
+  }));
+  onCleanup(() => clearTimeout(late));
+  const settle = () => { clearTimeout(late); late = window.setTimeout(() => pick(Math.round(box.scrollTop / TALL)), 130); };
+  const key = (e: KeyboardEvent) => {
+    const by = ({ ArrowUp: -1, ArrowDown: 1, PageUp: -5, PageDown: 5, Home: -99, End: 99 } as Record<string, number>)[e.key];
+    if (by) { e.preventDefault(); pick(props.at + by); }
+  };
+  return (
+    <div ref={box} class="wheel" role="spinbutton" tabIndex={0} aria-label={props.label} aria-valuemin={1} aria-valuemax={props.items.length} aria-valuenow={props.at + 1} aria-valuetext={props.items[props.at]} onScroll={settle} onKeyDown={key}>
+      <For each={props.items}>{(x, i) => <span aria-hidden="true" class={i() === props.at ? "on" : undefined} onClick={() => pick(i())}>{x}</span>}</For>
+    </div>
+  );
+}
+
+const MONTH_NAMES = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** Day, month and year side by side. Days nobody has bookings for yet are out of reach. */
+function DateWheels(props: { name: string; value: string; onPick: (iso: string) => void; last: string }) {
+  const at = () => props.value.split("-");
+  const years = () => {
+    const from = Number(history()[0].slice(0, 4));
+    return Array.from({ length: Number(props.last.slice(0, 4)) - from + 1 }, (_, i) => String(from + i));
+  };
+  const put = (year: string, month: number, day: number) => {
+    const iso = `${year}-${pad(month)}-${pad(Math.min(day, daysIn(`${year}-${pad(month)}`)))}`;
+    props.onPick(iso > props.last ? props.last : iso < firstDay() ? firstDay() : iso);
+  };
+  return (
+    <section class="labelled">
+      <h3 class="cap wheel-cap"><span>{props.name}</span><span role="status">{longDay(props.value)}</span></h3>
+      <div class="wheels">
+        <Wheel label={`${props.name}, Tag`} items={Array.from({ length: daysIn(props.value.slice(0, 7)) }, (_, i) => `${i + 1}.`)} at={Number(at()[2]) - 1} onPick={(i) => put(at()[0], Number(at()[1]), i + 1)} />
+        <Wheel label={`${props.name}, Monat`} items={MONTH_NAMES} at={Number(at()[1]) - 1} onPick={(i) => put(at()[0], i + 1, Number(at()[2]))} />
+        <Wheel label={`${props.name}, Jahr`} items={years()} at={years().indexOf(at()[0])} onPick={(i) => put(years()[i], Number(at()[1]), Number(at()[2]))} />
+      </div>
+    </section>
+  );
+}
+
+/** The end never lies before the beginning: the other one comes along. */
+export function RangeWheels(props: { from: string; to: string; onPick: (from: string, to: string) => void; last?: string }) {
+  const last = () => props.last ?? today();
+  return (
+    <div class="stack rangewheels">
+      <DateWheels name="Beginn" last={last()} value={props.from} onPick={(d) => props.onPick(d, d > props.to ? d : props.to)} />
+      <DateWheels name="Ende" last={last()} value={props.to} onPick={(d) => props.onPick(d < props.from ? d : props.from, d)} />
+    </div>
+  );
+}

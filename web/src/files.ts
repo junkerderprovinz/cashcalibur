@@ -7,10 +7,18 @@ export function saveFile(name: string, type: string, text: string) {
   say(`${name} liegt in deinen Downloads.`);
 }
 export async function toClipboard(text: string, done: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    say(done);
-  } catch {
-    say("Das Kopieren hat nicht geklappt. Markier den Text und kopier ihn von Hand.");
-  }
+  const copied = navigator.clipboard ? await navigator.clipboard.writeText(text).then(() => true, () => false) : byHand(text);
+  say(copied ? done : "Das Kopieren hat nicht geklappt. Markier den Text und kopier ihn von Hand.");
+}
+/** Browsers keep the clipboard away from an address without https, but still copy what is marked. */
+function byHand(text: string) {
+  const before = document.activeElement as HTMLElement | null;
+  const box = Object.assign(document.createElement("textarea"), { value: text, readOnly: true });
+  box.style.cssText = "position:fixed;opacity:0";
+  document.body.append(box);
+  box.select();
+  const copied = document.execCommand("copy");
+  box.remove();
+  before?.focus({ preventScroll: true });
+  return copied;
 }

@@ -2,6 +2,12 @@
 export interface Coin { x: number; y: number; px: number; py: number; r: number; a: number; silver: boolean }
 export interface Jar { left: number; right: number; floor: number; round: number; neck: number; gx: number; gy: number }
 
+const MOST = 80;
+/** What one coin stands for, in round sums, so that the glass never holds more than it can move. */
+export function coinWorth(sum: number) {
+  for (let ten = 1; ; ten *= 10) for (const n of [1, 2, 5]) if (sum / (n * ten) <= MOST) return n * ten;
+}
+
 const REACH = 26;
 /** Moves all coins one step and says how fast the fastest one was. */
 export function stepCoins(coins: Coin[], jar: Jar, finger: { x: number; y: number } | null) {

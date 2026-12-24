@@ -1,3 +1,106 @@
-import type { JSX } from "solid-js";
+import { For, createSignal } from "solid-js";
+import { useBusy } from "./busy.ts";
+import { CategoryPick } from "./categories.tsx";
+import { AMOUNT, CATEGORY, DAY, NAME, askColumns, type Columns, type Table } from "./columns.tsx";
+import { count, farMonth } from "./format.ts";
+import { pickFile } from "./pick-file.ts";
+import { send, state, type Place } from "./state.ts";
+import { attempt, close, say } from "./store.ts";
+import { Tiles } from "./tiles.tsx";
+import { Action, CategoryTile, Facts, Row, SheetFrame, type FrameParts } from "./ui.tsx";
+import { forwardFoot, walk } from "./way.tsx";
+import { ask } from "./wire.ts";
 
-export const MoveInWindow = (): JSX.Element => null;
+const APPS = [["finanzguru", "Finanzguru", "CSV-Datei"], ["wallet", "Wallet", "von BudgetBakers"], ["ynab", "YNAB", "CSV-Datei"], ["moneymoney", "MoneyMoney", "CSV-Datei"], ["outbank", "Outbank", "CSV-Datei"], ["monarch", "Monarch", "CSV-Datei"], ["securo", "Securo", "CSV-Datei"], ["firefly", "Firefly III", "CSV-Datei"]].map(([id, name, sub]) => ({ id, name, sub, group: "Aus einer App", mark: "IconImport" }));
+const FROM = [...APPS, { id: "tabelle", name: "Tabelle", sub: "Excel oder CSV", group: "Aus einer Datei", mark: "IconFileSheet" }];
+
+/** What a file holds and where the server would put it. */
+interface Look { count: number; known: number; from: string; to: string; accounts: { name: string }[]; categories: { group: string; name: string; count: number; place: Place | null }[] }
+
+export function MoveInWindow() {
+  const [from, setFrom] = createSignal<string>();
+  const [step, setStep] = createSignal<"file" | "columns" | "map" | number>("file");
+  const [file, setFile] = createSignal<File>();
+  const [table, setTable] = createSignal<Table>();
+  const [columns, setColumns] = createSignal<Columns>();
+  const [found, setFound] = createSignal<Look>();
+  const { busy, run } = useBusy();
+  const app = () => FROM.find((a) => a.id === from())!;
+  const toTiles = () => { setFrom(); setStep("file"); };
+  const toFile = () => setStep("file");
+
+  /** The server reads a form in order and wants to know the choices before the file. */
+  const form = (choices: object) => {
+    const f = new FormData();
+    f.append("choices", JSON.stringify({ columns: columns(), ...choices }));
+    f.append("file", file()!);
+    return f;
+  };
+  const look = () => run(async () => {
+    const seen = await attempt(ask<Look | { unclear: Table }>("POST", `move-in/look?from=${from()}`, form({})));
+    if (!seen) return;
+    if ("unclear" in seen) {
+      setTable(seen.unclear);
+      setStep("columns");
+    } else {
+      setFound(seen);
+      setStep("map");
+    }
+  });
+  const choose = async () => {
+    const picked = await pickFile(from() === "tabelle" ? ".csv,.txt,.xlsx,.xls,.ods" : ".csv,.txt,.xlsx,.xls");
+    if (!picked) return;
+    setFile(picked);
+    setColumns();
+    await look();
+  };
+  const take = () => run(async () => {
+    const places = found()!.categories.map(({ group, name, place }) => ({ group, name, place }));
+    const done = await attempt(send<{ added: number }>(`move-in?from=${from()}`, form({ places })));
+    if (!done) return;
+    close();
+    say(done.added ? `${count(done.added)} aus ${app().name} ${done.added === 1 ? "ist" : "sind"} jetzt hier.` : "Es war schon alles da.");
+  });
+
+  const chooseFile = (): FrameParts => ({
+    title: app().name, back: toTiles,
+    body: (
+      <div class="stack">
+        <p class="said">{from() === "tabelle" ? "Die Tabelle braucht mindestens Datum, Name und Betrag. Alles andere ist willkommen, aber nicht nötig." : `Speicher deine Buchungen in ${app().name} als CSV-Datei und wähl sie dann hier aus.`}</p>
+        <Action label="Datei wählen" glyph="IconUpload" main wide disabled={busy()} onClick={() => void choose()} />
+        <p class="from">Bevor etwas übernommen wird, siehst du, was wohin kommt. Was schon da ist, kommt nicht doppelt.</p>
+      </div>
+    ),
+    foot: <Action label="Zurück" glyph="IconBack" onClick={toTiles} />,
+  });
+  const map = (): FrameParts => {
+    const { count: all, known, from: first, to, accounts, categories } = found()!;
+    const [begin, end] = [first.slice(0, 7), to.slice(0, 7)];
+    const till = end >= state.today.slice(0, 7) ? "heute" : farMonth(end);
+    return {
+      title: "Passt das so?", back: toFile,
+      body: (
+        <div class="stack">
+          <Facts list={[["Buchungen", `${all.toLocaleString("de-DE")}${known ? `, ${known.toLocaleString("de-DE")} schon da` : ""}`], ["Konten", accounts.length], ["Zeitraum", begin === end ? farMonth(end) : `${farMonth(begin)} bis ${till}`]]} />
+          <p class="from">Links steht der Name aus der Datei. Tipp eine Zeile an, wenn sie woanders hingehört.</p>
+          <div class="rows">
+            <For each={categories}>{({ name, count: n, place }, i) => <Row name={name} sub={place ? `zu ${place.sub ?? place.category}` : "bleibt ohne Kategorie"} ask={!place} tile={<CategoryTile name={place?.category ?? null} sub={place?.sub} />} under={count(n)} onClick={() => setStep(i())} />}</For>
+          </div>
+        </div>
+      ),
+      foot: forwardFoot(toFile, "Übernehmen", "IconImport", () => void take(), busy),
+    };
+  };
+  const place = (at: number): FrameParts => {
+    const { categories } = found()!;
+    const back = () => setStep("map");
+    const put = (p: Place) => { setFound({ ...found()!, categories: categories.with(at, { ...categories[at], place: p }) }); back(); };
+    return { title: `Wohin mit „${categories[at].name}“?`, back, body: <CategoryPick value={categories[at].place} onPick={put} />, foot: <Action label="Zurück" glyph="IconBack" onClick={back} /> };
+  };
+  const parts = walk(() => (from() ? step() : undefined), (now) => {
+    if (now === "columns") return askColumns({ table: table()!, roles: [DAY, NAME, AMOUNT, CATEGORY], busy, back: toFile, done: (picked) => { setColumns(picked); void look(); } });
+    const drawn = now === undefined ? { title: "Woher ziehst du um?", body: <Tiles groups={["Aus einer App", "Aus einer Datei"]} items={FROM} onPick={setFrom} /> } : now === "file" ? chooseFile() : now === "map" ? map() : place(now);
+    return () => drawn;
+  });
+  return <SheetFrame steady title={parts().title!} back={parts().back} foot={parts().foot}>{parts().body}</SheetFrame>;
+}

@@ -1,4 +1,202 @@
-import type { JSX } from "solid-js";
+import { For, Show, createMemo, createSignal, untrack, type Accessor } from "solid-js";
+import { Card } from "@glimstone/solid";
+import { useBusy } from "./busy.ts";
+import { thisMonth, today } from "./calendar.ts";
+import { ArtGrid, guess } from "./categories.tsx";
+import { OPTIONAL } from "./catalog.ts";
+import { fromEntry, type Extra, type Loan } from "./data.ts";
+import { AmountInput, Field, MonthPick, Options, SymbolButton, euroInput, type Option } from "./fields.tsx";
+import { euros, farMonth, money, plainAmount, shortDay, toNumber } from "./format.ts";
+import { covers, loanNow, putLoan, withExtra, type LoanNow } from "./loans.ts";
+import { state } from "./state.ts";
+import { attempt, close, closeWithout, open, say, tell } from "./store.ts";
+import { Portrait, ThingRow } from "./things.tsx";
+import { Action, Bar, Curve, Facts, Hero, Row, SheetFrame, Tile, saveFoot, steps, type FrameParts } from "./ui.tsx";
 
-export const Loans = (): JSX.Element => null;
-export const LoanWindow = (_props: { id?: string }): JSX.Element => null;
+const percent = (n: number) => `${n.toLocaleString("de-DE", { maximumFractionDigits: 2 })} %`;
+export function LoanRow(props: { l: Loan }) {
+  const n = createMemo(() => loanNow(props.l));
+  const owed = () => n().left > 0;
+  return <ThingRow art={props.l.art} name={props.l.name} sub={owed() ? `bis ${farMonth(n().end)}` : "abbezahlt"} value={euros(n().left)} under={owed() ? `${money(n().pay)} im Monat` : undefined} share={n().share} onClick={() => open({ kind: "loan", id: props.l.id })} />;
+}
+/** All loans together: what is left at the end of each month until the last one is paid. */
+export function debts(loans: Loan[]) {
+  const all = loans.map(loanNow).filter((n) => n.left > 0);
+  const months = all.reduce<LoanNow["ahead"]>((m, n) => (n.ahead.length > m.length ? n.ahead : m), []).map((s) => s.month);
+  const leftIn = (n: LoanNow, month: string) => n.ahead.find((x) => x.month === month)?.left ?? (n.end < month ? 0 : n.left);
+  return {
+    left: all.reduce((s, n) => s + n.left, 0), pay: all.reduce((s, n) => s + n.pay, 0), end: months.at(-1) ?? "",
+    ahead: months.map((month) => ({ month, left: all.reduce((s, n) => s + leftIn(n, month), 0) })),
+  };
+}
+
+function Ahead(props: { left: number; ahead: { month: string; left: number }[]; at: number; onPick: (i: number) => void }) {
+  const points = () => [{ v: props.left, label: "heute", say: `Heute, ${euros(props.left)}` }, ...props.ahead.map((s) => ({ v: s.left, label: farMonth(s.month), say: `${farMonth(s.month)}, ${euros(s.left)}` }))];
+  return <Curve now={0} at={props.at} onPick={props.onPick} label="Monat" points={points()} />;
+}
+
+export function Loans() {
+  const d = createMemo(() => debts(state.loans));
+  const [picked, setAt] = createSignal(0);
+  const at = () => Math.min(picked(), d().ahead.length);
+  const here = () => (at() ? d().ahead[at() - 1] : null);
+  return (
+    <Show when={state.loans.length} fallback={<div class="blank glim-hue"><Portrait art="kredit" /><h2>Zahlst du etwas ab?</h2><p class="said">Trag deinen Kredit ein. Dann siehst du, wie viel noch offen ist und wann die letzte Rate kommt.</p><Action label="Kredit eintragen" glyph="IconAdd" main onClick={() => open({ kind: "loan" })} /></div>}>
+      <div class="grid two">
+        <div class="stack">
+          <Hero label={here() ? `Noch offen im ${farMonth(here()!.month)}` : "Noch abzuzahlen"} value={here()?.left ?? d().left} format={money}>
+            <span class="hero-line">{d().left > 0 ? `${money(d().pay)} im Monat, schuldenfrei im ${farMonth(d().end)}` : "Alles ist abbezahlt"}</span>
+          </Hero>
+          <Show when={d().ahead.length}><Ahead left={d().left} ahead={d().ahead} at={at()} onPick={setAt} /></Show>
+        </div>
+        <div class="stack gap">
+          <Card title="Deine Kredite" hint="Zu jedem Kredit kannst du eine Einmalzahlung eintragen. Danach sinkt die Rate oder du bist früher fertig." hueIndex={6}>
+            <div class="rows"><For each={state.loans}>{(l) => <LoanRow l={l} />}</For></div>
+          </Card>
+        </div>
+      </div>
+    </Show>
+  );
+}
+
+export function LoanWindow(props: { id?: string }) {
+  const id = untrack(() => props.id);
+  if (!id) return <LoanSteps />;
+  const loan = () => state.loans.find((l) => l.id === id);
+  closeWithout(loan);
+  return <Show when={loan()}>{(l) => <LoanSteps old={l} />}</Show>;
+}
+/** The rate of a loan counts as spending, so it needs a category that not everybody has. */
+async function withCategory() {
+  const entry = OPTIONAL.find((o) => o.art === "kredit")!;
+  return state.categories.some((c) => c.name === entry.name || c.art === entry.art) || tell({ do: "addCategories", categories: [fromEntry(entry)] });
+}
+
+function LoanSteps(props: { old?: Accessor<Loan> }) {
+  const loan = untrack(() => props.old);
+  const start = untrack(() => loan?.());
+  const { busy, run } = useBusy();
+  const [step, setStep] = createSignal<"view" | "form" | "art" | "month" | "extra">(start ? "view" : "form");
+  const [name, setName] = createSignal(start?.name ?? "");
+  const [art, setArt] = createSignal(start?.art);
+  const [sum, setSum] = createSignal(start ? plainAmount(start.sum) : "");
+  const [rate, setRate] = createSignal(start ? String(start.rate).replace(".", ",") : "");
+  const [pay, setPay] = createSignal(start ? plainAmount(start.pay) : "");
+  const [from, setFrom] = createSignal(start?.from ?? thisMonth());
+  const shown = () => art() ?? guess(name()) ?? "kredit";
+  const view = () => setStep("view");
+  const form = () => setStep("form");
+
+  const typed = createMemo(() => {
+    const num = (text: string) => toNumber(text || "0") || 0;
+    const l = { id: start?.id, name: name().trim(), art: shown(), sum: num(sum()), rate: num(rate()), pay: num(pay()), from: from(), extras: loan?.().extras ?? [] };
+    const filled = l.sum > 0 && l.pay > 0;
+    const endless = filled && !covers(l.sum, l.rate, l.pay);
+    return { l, endless, now: filled && !endless ? loanNow(l as Loan) : null };
+  });
+  const twice = () => !busy() && state.loans.some((x) => x.id !== start?.id && x.name.toLowerCase() === typed().l.name.toLowerCase());
+  const save = () => run(async () => {
+    const { l } = typed();
+    if (!(await withCategory()) || !(await attempt(putLoan(l)))) return;
+    if (start) view(); else close();
+    say(start ? `${l.name} ist gespeichert.` : `${l.name} ist eingetragen, auch bei den Verträgen.`);
+  });
+  const drop = () => run(async () => {
+    const gone = loan!().name;
+    if (await tell({ do: "deleteLoan", id: start!.id })) { close(); say(`${gone} ist gelöscht. Die Buchungen bleiben.`); }
+  });
+  const formBody = () => (
+    <div class="stack">
+      <SymbolButton art={shown()} onClick={() => setStep("art")} />
+      <Field label="Name" hint="Name, etwa Autokredit" value={name()} onChange={setName} />
+      <Show when={twice()}><p class="note warn" role="alert">Den Namen gibt es schon.</p></Show>
+      <Field label="€ geliehen" hint="Geliehener Betrag, in €" value={sum()} onChange={setSum} clean={euroInput} number />
+      <Field label="% Zinsen im Jahr" hint="Zinsen im Jahr, in %" value={rate()} onChange={setRate} clean={euroInput} number />
+      <Field label="€ im Monat" hint="Rate im Monat, in €" value={pay()} onChange={setPay} clean={euroInput} number />
+      <div class="rows"><Row name="Erste Rate" sub={farMonth(from())} tile={<Tile art="z-kalender" />} onClick={() => setStep("month")} /></div>
+      <Show when={typed().endless}><p class="note warn" role="alert">Diese Rate deckt nicht einmal die Zinsen. So wird der Kredit nie abbezahlt.</p></Show>
+      <Show when={typed().now}>{(n) => <p class="note ok" role="status">{n().left > 0 ? `Heute sind noch ${euros(n().left)} offen, die letzte Rate kommt im ${farMonth(n().end)}.` : "Dieser Kredit ist schon abbezahlt."}</p>}</Show>
+      <Show when={start}><Action label="Kredit löschen" ask="Wirklich löschen?" glyph="IconTrash" wide disabled={busy()} onClick={drop} /></Show>
+    </div>
+  );
+  const parts = steps(step, (at): FrameParts => {
+    switch (at) {
+      case "art": return { title: "Bild wählen", back: form, body: <ArtGrid value={shown()} onPick={(a) => { setArt(a); form(); }} hint="Zum Beispiel Auto oder Haus" /> };
+      case "month": return { title: "Wann war die erste Rate?", back: form, foot: <Action label="Zurück" glyph="IconBack" onClick={form} />, body: <MonthPick value={from()} last={`${Number(thisMonth().slice(0, 4)) + 1}-12`} onPick={(m) => { setFrom(m); form(); }} /> };
+      case "form": return { title: start ? "Kredit bearbeiten" : "Kredit eintragen", back: start && view, body: formBody(), foot: saveFoot(start ? "Speichern" : "Eintragen", save, () => !typed().l.name || !typed().now || twice() || busy(), start ? "IconSave" : "IconCheck") };
+      case "extra": return extraStep(loan!, view);
+      case "view": return { get title() { return loan!().name; }, body: <LoanView l={loan!()} onExtra={() => setStep("extra")} />, foot: <><Action label="Schließen" glyph="IconClose" onClick={close} /><Action label="Bearbeiten" glyph="IconPencil" onClick={form} /></> };
+    }
+  });
+  return <SheetFrame steady title={parts().title!} at={step()} back={parts().back} foot={parts().foot}>{parts().body}</SheetFrame>;
+}
+
+function LoanView(props: { l: Loan; onExtra: () => void }) {
+  const { busy, run } = useBusy();
+  const [at, setAt] = createSignal(0);
+  const n = createMemo(() => loanNow(props.l));
+  const here = () => (at() ? n().ahead[Math.min(at(), n().ahead.length) - 1] : undefined);
+  const facts = () => {
+    const { pay, next, end, months, interest } = n();
+    const list: [string, string][] = [["Rate im Monat", money(pay)], ["Nächste Rate", shortDay(`${next}-01`)], ["Abbezahlt", farMonth(end)], ["Noch", months === 1 ? "1 Rate" : `${months} Raten`], ["Zinssatz", props.l.rate ? percent(props.l.rate) : "ohne Zinsen"]];
+    return props.l.rate ? [...list, ["Zinsen bis zum Ende", money(interest)] as [string, string]] : list;
+  };
+  const drop = (e: Extra) => run(async () => {
+    if (await attempt(putLoan({ ...props.l, extras: props.l.extras.filter((x) => x !== e) }))) say("Die Einmalzahlung ist entfernt.");
+  });
+  return (
+    <div class="stack">
+      <div class="head"><p class="big glim-num">{money(here()?.left ?? n().left)}</p><p class="quiet">{here() ? `noch offen im ${farMonth(here()!.month)}` : `noch offen von ${euros(props.l.sum)}`}</p></div>
+      <Bar share={n().share} />
+      <Show when={n().left > 0} fallback={<p class="note ok">Geschafft! Dieser Kredit ist abbezahlt.</p>}>
+        <Ahead left={n().left} ahead={n().ahead} at={at()} onPick={setAt} />
+        <Facts list={facts()} />
+        <Action class="at-extra" label="Einmalzahlung eintragen" glyph="IconCoins" main wide onClick={() => props.onExtra()} />
+      </Show>
+      <Show when={props.l.extras.length}>
+        <div class="rows">
+          <For each={props.l.extras}>{(e) => <Row name={`${money(e.amount)} extra gezahlt`} sub={`${shortDay(e.day)}, ${e.mode === "less" ? "Rate gesenkt" : "früher fertig"}`} tile={<Tile art="z-muenzstapel" />} end={<Action label="Entfernen" ask="Wirklich?" glyph="IconTrash" disabled={busy()} onClick={() => drop(e)} />} />}</For>
+        </div>
+      </Show>
+    </div>
+  );
+}
+
+/** One extra payment and what it changes, either way. */
+function extraStep(loan: Accessor<Loan>, back: () => void): FrameParts {
+  const { busy, run } = useBusy();
+  const [text, setText] = createSignal("");
+  const [mode, setMode] = createSignal<Extra["mode"]>("less");
+  const n = createMemo(() => loanNow(loan()));
+  const amount = () => toNumber(text() || "0") || 0;
+  const all = () => amount() >= n().left;
+  const by = (mode: Extra["mode"]) => createMemo(() => loanNow(withExtra(loan(), { day: today(), amount: amount(), mode })));
+  const [less, sooner] = [by("less"), by("sooner")];
+  const saves = (x: LoanNow) => (amount() > 0 && n().interest - x.interest >= 1 ? <span class="sb">{euros(n().interest - x.interest)} Zinsen gespart</span> : undefined);
+  const ways: Option[] = [
+    { id: "less", name: "Weniger im Monat", get sub() { return amount() > 0 ? `${money(less().pay)} statt ${money(n().pay)}` : `Fertig bleibt ${farMonth(n().end)}`; }, get end() { return saves(less()); } },
+    { id: "sooner", name: "Früher fertig", get sub() { return amount() > 0 ? `${farMonth(sooner().end)} statt ${farMonth(n().end)}` : `Die Rate bleibt ${money(n().pay)}`; }, get end() { return saves(sooner()); } },
+  ];
+  const put = () => run(async () => {
+    const said = all() ? `${loan().name} ist damit abbezahlt.` : mode() === "less" ? `Deine neue Rate ist ${money(less().pay)}.` : `Du bist im ${farMonth(sooner().end)} fertig.`;
+    if (!(await attempt(putLoan(withExtra(loan(), { day: today(), amount: Math.min(amount(), n().left), mode: mode() }))))) return;
+    back();
+    say(said);
+  });
+  return {
+    title: "Einmalzahlung", back,
+    foot: <><Action label="Zurück" glyph="IconBack" onClick={back} /><Action label="Eintragen" glyph="IconCheck" main disabled={!(amount() > 0) || busy()} onClick={put} /></>,
+    body: (
+      <div class="stack">
+        <AmountInput label="Einmalzahlung" focus value={text()} onChange={setText} />
+        <p class="quiet center">Offen sind noch {money(n().left)}</p>
+        <Show when={amount() > 0 && all()} fallback={(
+          <Options label="Was sich dadurch ändert" value={mode()} onChange={(v) => setMode(v as Extra["mode"])} items={ways} />
+        )}>
+          <p class="note ok" role="status">Damit ist der Kredit ganz abbezahlt. Mehr als {money(n().left)} brauchst du nicht.</p>
+        </Show>
+        <p class="from">Überweisen musst du das Geld selbst. Frag vorher deine Bank, ob die Sonderzahlung etwas kostet.</p>
+      </div>
+    ),
+  };
+}
