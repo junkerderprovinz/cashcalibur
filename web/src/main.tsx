@@ -194,6 +194,8 @@ function Root() {
   addEventListener("resize", sized);
   addEventListener("hashchange", invited);
   void sync();
+  const late = setTimeout(() => state.stage === "loading" && set({ stage: "offline" }), 6000);
+  onCleanup(() => clearTimeout(late));
   createEffect(() => { if (state.stage === "ready") onCleanup(listen()); });
   return (
     <div class="bare">

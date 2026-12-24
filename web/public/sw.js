@@ -12,19 +12,25 @@ self.addEventListener("fetch", (event) => {
 });
 
 async function page(request) {
-  const kept = await caches.open(PAGE);
+  const kept = await caches.open(PAGE), before = await kept.match("/");
+  if (!before) return renew(request, kept);
   try {
-    const fresh = await fetch(request);
-    if (fresh.ok) {
-      const [text, before] = [await fresh.clone().text(), await (await kept.match("/"))?.text()];
-      // Another build has other files.
-      if (before && before !== text) await caches.delete(FILES);
-      await kept.put("/", fresh.clone());
-    }
-    return fresh;
+    // A proxy in front of a server that is down keeps one waiting for half a minute.
+    return await renew(new Request(request, { signal: AbortSignal.timeout(4000) }), kept, await before.clone().text());
   } catch {
-    return (await kept.match("/")) ?? Response.error();
+    return before;
   }
+}
+
+async function renew(request, kept, before) {
+  const fresh = await fetch(request);
+  if (before && !fresh.ok) throw fresh;
+  if (fresh.ok) {
+    // Another build has other files.
+    if (before && before !== await fresh.clone().text()) await caches.delete(FILES);
+    await kept.put("/", fresh.clone());
+  }
+  return fresh;
 }
 
 async function file(request) {
