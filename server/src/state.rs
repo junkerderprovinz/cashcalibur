@@ -65,6 +65,8 @@ struct Bank {
     until: Option<String>,
     synced: Option<String>,
     trouble: Option<String>,
+    /// Older bookings are still on their way.
+    loading: bool,
 }
 
 #[derive(Serialize)]
@@ -125,10 +127,11 @@ pub fn collect(app: &App, who: &Who, since: i64) -> Result<State> {
 
 fn banks(db: &Connection) -> Result<Vec<Bank>> {
     let mut read = db.prepare(
-        "SELECT name, way, valid_until, synced_at, trouble FROM bank
+        "SELECT name, way, valid_until, synced_at, trouble, loading FROM bank
          WHERE (SELECT owner FROM temp.me) OR id IN (SELECT bank_id FROM account WHERE id IN temp.visible) ORDER BY id",
     )?;
-    let list = read.query_map([], |r| Ok(Bank { name: r.get(0)?, via: r.get(1)?, until: r.get(2)?, synced: r.get(3)?, trouble: r.get(4)? }))?;
+    let list =
+        read.query_map([], |r| Ok(Bank { name: r.get(0)?, via: r.get(1)?, until: r.get(2)?, synced: r.get(3)?, trouble: r.get(4)?, loading: r.get(5)? }))?;
     Ok(list.collect::<rusqlite::Result<_>>()?)
 }
 

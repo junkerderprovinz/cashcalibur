@@ -250,6 +250,6 @@ fn who(db: &Connection, headers: &HeaderMap) -> Result<Option<Who>> {
     Ok(if password_set(db)? { None } else { Some(Who::owner()) })
 }
 
-fn digest(token: &str) -> Vec<u8> {
+pub fn digest(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }

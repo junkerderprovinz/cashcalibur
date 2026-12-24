@@ -103,7 +103,10 @@ impl App {
     }
 
     pub fn router(self) -> Router {
-        let open = Router::new().route("/session", get(auth::status).post(auth::sign_in).delete(auth::sign_out)).route("/invitation", post(auth::accept));
+        let open = Router::new()
+            .route("/session", get(auth::status).post(auth::sign_in).delete(auth::sign_out))
+            .route("/invitation", post(auth::accept))
+            .route("/enable/return", get(ways::enable::back));
         let closed = Router::new()
             .route("/password", put(auth::change_password))
             .route("/state", get(state::read))
@@ -114,6 +117,9 @@ impl App {
             .route("/fints", get(ways::fints::about).put(ways::fints::product).post(ways::fints::start))
             .route("/fints/{id}", post(ways::fints::answer).delete(ways::fints::stop))
             .route("/course/{of}", get(prices::course))
+            .route("/enable", get(ways::enable::look).put(ways::enable::set_up).delete(ways::enable::forget))
+            .route("/enable/banks", get(ways::enable::banks))
+            .route("/enable/start", post(ways::enable::start))
             .route("/import/look", post(import::look).layer(DefaultBodyLimit::max(import::LARGEST)))
             .route("/import", post(import::take).layer(DefaultBodyLimit::max(import::LARGEST)))
             .route("/export.csv", get(export::table))

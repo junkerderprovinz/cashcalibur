@@ -52,7 +52,20 @@ CREATE TABLE bank (
     access      BLOB,
     valid_until TEXT,
     synced_at   TEXT,
-    trouble     TEXT
+    trouble     TEXT,
+    -- When the app comes back by itself. Null for at once.
+    due_at      TEXT,
+    -- Older bookings are still on their way.
+    loading     INTEGER NOT NULL DEFAULT 0
+) STRICT;
+
+-- Sent to a bank to allow access and not back yet.
+CREATE TABLE consent (
+    state_hash BLOB PRIMARY KEY,
+    person_id  INTEGER NOT NULL REFERENCES person ON DELETE CASCADE,
+    -- The bank whose access is renewed, null for a new one.
+    bank_id    INTEGER REFERENCES bank ON DELETE CASCADE,
+    until      TEXT NOT NULL
 ) STRICT;
 
 -- The balance is always opening plus the sum of the bookings, so every past

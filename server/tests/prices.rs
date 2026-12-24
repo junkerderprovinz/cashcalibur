@@ -74,11 +74,11 @@ async fn the_prices_of_all_coins_come_with_one_request_every_half_hour() {
     connect(&c).await;
     c.app.db().execute("INSERT INTO coin VALUES (1, 'ETH', 2)", []).unwrap();
     fake.answer(COINS, json!([coin("btc", "Bitcoin", 60000.0, Value::Null), coin("eth", "Ethereum", 2000.0, Value::Null)]));
-    clockwork::look(&c.app).await;
+    clockwork::follow_prices(&c.app).await;
     assert_eq!(times(&fake, COINS), 1);
 
     c.app.db().execute("UPDATE coin_price SET at = '2026-01-01T00:00:00Z'", []).unwrap();
-    clockwork::look(&c.app).await;
+    clockwork::follow_prices(&c.app).await;
     assert_eq!(times(&fake, COINS), 2);
     assert!(fake.last(COINS).query.contains("btc%2Ceth"));
     let state = c.state().await;
@@ -93,11 +93,11 @@ async fn shares_follow_the_last_trade() {
     connect(&c).await;
     let lines = "US0000000001,12:01:00.000000,EUR,130.5,10\nUS0000000001,12:14:00.000000,EUR,131.5,3\nUS0000000001,12:03:00.000000,EUR,129,3\nDE0007164600,12:14:30.000000,EUR,99,1\n";
     fake.answer_bytes(TRADES, &trades(lines));
-    clockwork::look(&c.app).await;
+    clockwork::follow_prices(&c.app).await;
     assert_eq!(named(&c.state().await["positions"], "Acme")["price"], 131.5);
     let asked = times(&fake, TRADES);
     assert_eq!(asked, 1, "one file is enough when everything is in it");
-    clockwork::look(&c.app).await;
+    clockwork::follow_prices(&c.app).await;
     assert_eq!(times(&fake, TRADES), asked);
 }
 
@@ -108,7 +108,7 @@ async fn a_price_that_cannot_be_the_same_piece_is_left_out() {
     let c = Client::with(&fake);
     connect(&c).await;
     fake.answer_bytes(TRADES, &trades("US0000000001,12:01:00.000000,EUR,13.05,10\n"));
-    clockwork::look(&c.app).await;
+    clockwork::follow_prices(&c.app).await;
     assert_eq!(named(&c.state().await["positions"], "Acme")["price"], 125.0);
 }
 
@@ -118,7 +118,7 @@ async fn a_seldom_traded_share_is_looked_for_in_older_files_but_not_for_ever() {
     wallet(&fake);
     let c = Client::with(&fake);
     connect(&c).await;
-    clockwork::look(&c.app).await;
+    clockwork::follow_prices(&c.app).await;
     assert_eq!(times(&fake, TRADES), 12);
     assert_eq!(named(&c.state().await["positions"], "Acme")["price"], 125.0);
 }
@@ -137,7 +137,7 @@ async fn a_month_keeps_its_worth_when_prices_move_and_when_all_is_sold() {
     DAYS.store(31, Ordering::Relaxed);
     c.app.db().execute("UPDATE coin_price SET at = '2026-01-01T00:00:00Z'", []).unwrap();
     fake.answer(COINS, json!([coin("btc", "Bitcoin", 70000.0, Value::Null)]));
-    clockwork::look(&c.app).await;
+    clockwork::follow_prices(&c.app).await;
 
     DAYS.store(62, Ordering::Relaxed);
     portfolio(&fake, "0", "0", "0");

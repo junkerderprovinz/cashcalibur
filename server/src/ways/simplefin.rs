@@ -9,7 +9,7 @@ use serde_json::Value;
 use super::{Delivered, Delivery, Fields, typed};
 use crate::calendar::{day_of, start_of};
 use crate::error::{Error, Result};
-use crate::import::cents;
+use crate::import::decimal;
 use crate::intake::{Entry, Statement};
 use crate::outside::{self, Outside};
 
@@ -81,9 +81,9 @@ fn delivered(account: Account, connections: &[Connection]) -> Delivered {
         .transactions
         .into_iter()
         .filter(|t| !t.pending && t.posted > 0)
-        .filter_map(|t| Some(Entry { day: day(t.posted)?, payee: t.description, amount: cents(&t.amount)?, reference: Some(t.id), ..Entry::default() }));
+        .filter_map(|t| Some(Entry { day: day(t.posted)?, payee: t.description, amount: decimal(&t.amount)?, reference: Some(t.id), ..Entry::default() }));
     let entries = entries.collect();
-    let balance = day(account.balance_date).zip(cents(&account.balance));
+    let balance = day(account.balance_date).zip(decimal(&account.balance));
     // Several banks can hang on one token, and all of them have a Checking.
     let bank = connections.iter().find(|c| connections.len() > 1 && Some(&c.conn_id) == account.connection.as_ref());
     Delivered {

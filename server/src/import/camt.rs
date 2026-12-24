@@ -1,32 +1,14 @@
 use quick_xml::Reader;
 use quick_xml::events::Event;
 
-use super::{cents, day};
+use super::node::Node;
+use super::{day, decimal};
 use crate::error::{Error, Result};
 use crate::intake::{Entry, Statement};
 
-#[derive(Default)]
-struct Node {
-    name: String,
-    text: String,
-    children: Vec<Node>,
-}
-
 impl Node {
-    fn all<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Node> {
-        self.children.iter().filter(move |c| c.name == name)
-    }
-
-    fn at(&self, path: &str) -> Option<&Node> {
-        path.split('/').try_fold(self, |node, name| node.children.iter().find(|c| c.name == name))
-    }
-
-    fn text(&self, path: &str) -> Option<&str> {
-        self.at(path).map(|n| n.text.trim()).filter(|t| !t.is_empty())
-    }
-
     fn signed(&self) -> Option<i64> {
-        let amount = cents(self.text("Amt")?)?;
+        let amount = decimal(self.text("Amt")?)?;
         Some(if self.text("CdtDbtInd")? == "DBIT" { -amount } else { amount })
     }
 

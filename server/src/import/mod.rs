@@ -2,6 +2,9 @@
 
 mod camt;
 mod mt940;
+mod node;
+mod ofx;
+mod qif;
 mod table;
 
 use axum::Json;
@@ -29,6 +32,12 @@ enum Read {
 
 fn read(bytes: &[u8], columns: Option<Columns>) -> Result<Read> {
     let text = decode(bytes);
+    if text.contains("<OFX>") || text.contains("<ofx>") {
+        return ofx::read(&text).map(Read::Statements);
+    }
+    if qif::begins(&text) {
+        return qif::read(&text).map(Read::Statements);
+    }
     if text.trim_start().starts_with('<') {
         return camt::read(&text).map(Read::Statements);
     }
@@ -98,11 +107,23 @@ pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, Query(
         let mut done: Option<Done> = None;
         for statement in &statements {
             let known = statement.iban.as_deref().map(|iban| owner(db, iban)).transpose()?.flatten();
-            let account = match known.or(options.account).or(done.as_ref().map(|d| d.account)) {
+            let first = options.account.or(done.as_ref().map(|d| d.account));
+            // A file can hold several accounts, and they must not run together.
+            let another = first.is_some() && statement.iban.is_some() && statement.iban != statements[0].iban;
+            let account = match known.or(first.filter(|_| !another)) {
                 Some(id) => id,
                 None => {
                     who.must_own()?;
-                    accounts::add(db, options.name.as_deref().unwrap_or_default(), statement.iban.as_deref())?
+                    let number = statement.iban.as_deref();
+                    let name = match first {
+                        Some(first) => {
+                            let name: String = db.query_row("SELECT name FROM account WHERE id = ?", [first], |r| r.get(0))?;
+                            let number = number.unwrap_or_default();
+                            format!("{name} {}", number.get(number.len().saturating_sub(4)..).unwrap_or(number))
+                        }
+                        None => options.name.clone().unwrap_or_default(),
+                    };
+                    accounts::add(db, &name, number)?
                 }
             };
             accounts::must_see(db, account)?;
@@ -139,7 +160,22 @@ pub fn cents(text: &str) -> Option<i64> {
     Some(if negative { -value } else { value })
 }
 
-fn day(text: &str) -> Option<Date> {
+/// Reads an amount as services write it, where 1.234 is a little more than one.
+pub fn decimal(text: &str) -> Option<i64> {
+    text.trim().parse().ok().filter(|v: &f64| v.is_finite()).map(in_cents)
+}
+
+pub fn in_cents(value: f64) -> i64 {
+    (value * 100.0).round() as i64
+}
+
+/// Some banks number their bookings anew every day or in every file. With the
+/// day and the amount such a number still finds the same booking again.
+pub fn safe_reference(number: &str, day: Date, amount: i64) -> String {
+    format!("{number} {day} {amount}")
+}
+
+pub fn day(text: &str) -> Option<Date> {
     let text = text.trim();
     let text = text.split([' ', 'T']).next()?;
     ["%Y-%m-%d", "%d.%m.%y", "%d.%m.%Y", "%d/%m/%Y"].iter().find_map(|f| Date::strptime(f, text).ok())
@@ -164,6 +200,14 @@ mod tests {
             assert_eq!(cents(text), Some(expected), "{text}");
         }
         assert_eq!(cents("EUR"), None);
+    }
+
+    #[test]
+    fn amounts_of_services_always_have_a_decimal_point() {
+        for (text, expected) in [("1.234", 123), ("-1234.5", -123450), ("+7", 700), ("0.005", 1)] {
+            assert_eq!(decimal(text), Some(expected), "{text}");
+        }
+        assert_eq!((decimal("1,5"), decimal("inf")), (None, None));
     }
 
     #[test]

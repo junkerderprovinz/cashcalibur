@@ -56,7 +56,7 @@ pub async fn fetch(outside: &Outside, login: &Login) -> Result<Delivery> {
         ..Delivered::default()
     };
     let valid_until = key.pointer("/data/expires_at").and_then(Value::as_str).and_then(|at| at.parse::<Timestamp>().ok()).map(day_of);
-    Ok(Delivery { accounts: vec![login.account(coins), shares], valid_until, access: None })
+    Ok(Delivery { accounts: vec![login.account(coins), shares], valid_until, ..Delivery::default() })
 }
 
 fn rows(mut answer: Value) -> Result<Vec<Value>> {

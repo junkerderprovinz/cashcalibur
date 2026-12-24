@@ -127,6 +127,13 @@ pub fn named(list: &Value, name: &str) -> Value {
     list.as_array().unwrap().iter().find(|x| x["name"] == name).unwrap_or_else(|| panic!("no {name} in {list}")).clone()
 }
 
+/// The signature many services want, in base64.
+pub fn hmac(key: &str, text: &str) -> String {
+    use base64::Engine;
+    let key = aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, key.as_bytes());
+    base64::engine::general_purpose::STANDARD.encode(aws_lc_rs::hmac::sign(&key, text.as_bytes()))
+}
+
 pub fn categories() -> Value {
     json!([
         { "name": "Wohnen", "art": "wohnen", "hue": 6, "subs": [{ "name": "Miete" }, { "name": "Internet" }] },
@@ -139,23 +146,30 @@ pub fn categories() -> Value {
 }
 
 /// Stands in for every service outside. It gives the answers it was told, by
-/// method and path, and remembers what it was asked.
+/// method and path, and remembers what it was asked. A path that ends in `*`
+/// fits everything that begins like it, and `GET /list?page=2` goes before
+/// `GET /list` when the query contains `page=2`.
 pub struct Fake {
     pub url: String,
     told: Arc<Told>,
 }
 
+/// A status and a body.
+type Reply = (u16, Vec<u8>);
+
 #[derive(Default)]
 struct Told {
-    answers: Mutex<HashMap<String, Vec<(u16, Vec<u8>)>>>,
+    answers: Mutex<HashMap<String, Vec<Reply>>>,
     asked: Mutex<Vec<Asked>>,
 }
 
 impl Told {
-    fn answer(&self, what: &str) -> Option<(u16, Vec<u8>)> {
+    fn answer(&self, what: &str, query: &str) -> Option<Reply> {
         let mut answers = self.answers.lock().unwrap();
-        let like = |told: &&String| told.as_str() == what || told.strip_suffix('*').is_some_and(|start| what.starts_with(start));
-        let told = answers.keys().filter(like).min_by_key(|told| told.as_str() != what)?.clone();
+        let by_query = |told: &&String| told.split_once('?').is_some_and(|(path, part)| path == what && query.contains(part));
+        let by_start = |told: &&String| told.strip_suffix('*').is_some_and(|start| what.starts_with(start));
+        let longest = answers.keys().filter(by_query).max_by_key(|told| told.len());
+        let told = longest.or_else(|| answers.keys().find(|told| *told == what)).or_else(|| answers.keys().find(by_start))?.clone();
         let list = answers.get_mut(&told)?;
         Some(if list.len() > 1 { list.remove(0) } else { list[0].clone() })
     }
@@ -197,7 +211,11 @@ impl Fake {
     }
 
     pub fn refuse(&self, what: &str, status: u16) {
-        self.told.answers.lock().unwrap().insert(what.to_owned(), vec![(status, vec![])]);
+        self.refuse_with(what, status, "");
+    }
+
+    pub fn refuse_with(&self, what: &str, status: u16, body: &str) {
+        self.told.answers.lock().unwrap().insert(what.to_owned(), vec![(status, body.as_bytes().to_vec())]);
     }
 
     /// Several answers one after the other, of which the last one stays.
@@ -221,7 +239,8 @@ async fn play(State(told): State<Arc<Told>>, request: Request<Body>) -> Response
     let body = String::from_utf8_lossy(&body.collect().await.unwrap().to_bytes()).into_owned();
     let authorization = head.headers.get(header::AUTHORIZATION).map(|v| v.to_str().unwrap().to_owned()).unwrap_or_default();
     let query = head.uri.query().unwrap_or_default().to_owned();
+    let answer = told.answer(&what, &query);
     told.asked.lock().unwrap().push(Asked { what: what.clone(), query, authorization, headers: head.headers, body });
-    let (status, bytes) = told.answer(&what).unwrap_or_else(|| (404, format!("nobody told the fake about {what}").into_bytes()));
+    let (status, bytes) = answer.unwrap_or_else(|| (404, format!("nobody told the fake about {what}").into_bytes()));
     (StatusCode::from_u16(status).unwrap(), [(header::CONTENT_TYPE, "application/json")], bytes).into_response()
 }

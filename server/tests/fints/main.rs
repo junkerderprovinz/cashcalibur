@@ -83,7 +83,7 @@ async fn trouble(c: &Client) -> Value {
 
 /// Lets the server do what it does by itself, on a day when the bank is due.
 async fn background(c: &Client) {
-    c.app.db().execute("UPDATE bank SET synced_at = '2026-12-10T08:00:00Z'", []).unwrap();
+    c.app.db().execute("UPDATE bank SET due_at = NULL", []).unwrap();
     let work = tokio::spawn(cointriumph::clockwork::run(c.app.clone()));
     tokio::time::sleep(Duration::from_millis(500)).await;
     work.abort();
