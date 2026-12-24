@@ -49,6 +49,11 @@ impl Outside {
         Ok(self.guarded.request(Method::POST, self.place(public(url)?.as_str())))
     }
 
+    /// For an address a browser gave, which is held to the same.
+    pub fn push(&self, url: &str) -> RequestBuilder {
+        self.guarded.post(self.place(url)).timeout(Duration::from_secs(15))
+    }
+
     /// An address that does not parse goes on as it is and fails when sent.
     fn place(&self, url: &str) -> String {
         let (Some(instead), Ok(mut to)) = (&self.instead, Url::parse(url)) else { return url.to_owned() };
@@ -58,6 +63,9 @@ impl Outside {
     }
 }
 
+/// Endings that only mean something in the network around the server.
+const INSIDE: [&str; 6] = [".local", ".localhost", ".internal", ".lan", ".home", ".arpa"];
+
 /// Turns down everything but HTTPS to a host on the internet.
 pub fn public(url: &str) -> Result<Url> {
     let wrong = Error::Invalid("address_wrong");
@@ -65,7 +73,7 @@ pub fn public(url: &str) -> Result<Url> {
     let host = url.host_str().unwrap_or_default();
     let reachable = match host.trim_matches(['[', ']']).parse::<IpAddr>() {
         Ok(ip) => is_public(ip),
-        Err(_) => host.contains('.'),
+        Err(_) => host.contains('.') && !INSIDE.iter().any(|end| host.trim_end_matches('.').ends_with(end)),
     };
     if reachable && url.scheme() == "https" && url.username().is_empty() && url.password().is_none() { Ok(url) } else { Err(wrong) }
 }
@@ -175,6 +183,8 @@ mod tests {
             "https://someone:secret@fints.example.com/",
             "https://localhost/",
             "https://router:8443/",
+            "https://nas.local/",
+            "https://nas.home.arpa./",
             "https://127.0.0.1/",
             "https://2130706433/",
             "https://0x7f.1/",

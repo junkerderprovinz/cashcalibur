@@ -11,3 +11,12 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+# A password takes seconds to stretch without this, in every test that sets one.
+[profile.dev.package.argon2]
+debug = false
+opt-level = 3
+
+[profile.dev.package.blake2]
+debug = false
+opt-level = 3

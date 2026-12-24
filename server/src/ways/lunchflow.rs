@@ -106,7 +106,7 @@ async fn delivered(outside: &Outside, key: &str, account: &Account, since: Optio
         name: titled(&account.institution_name, &account.name, several),
         kind: holdings.as_ref().map(|_| "depot"),
         currency: balance.currency,
-        statement: Statement { iban: None, balance: standing(&entries, in_cents(cash)), entries },
+        statement: Statement { balance: standing(&entries, in_cents(cash)), entries, ..Statement::default() },
         holdings: holdings.as_ref().map(|_| vec![]),
         ..Delivered::default()
     };

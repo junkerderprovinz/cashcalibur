@@ -1,0 +1,95 @@
+{
+  "categories": [
+    {"name": "Wohnen", "art": "wohnen", "hue": 6, "subs": [{"name": "Miete", "art": "schluessel"}, {"name": "Nebenkosten", "art": "l-nebenkosten"}, {"name": "Strom & Heizung", "art": "strom"}, {"name": "Internet", "art": "router"}, {"name": "Möbel & Haushalt", "art": "sofa"}, {"name": "Haushaltsgeräte", "art": "waschmaschine"}, {"name": "Reparaturen", "art": "handwerk"}, {"name": "Baumarkt", "art": "baumarkt"}, {"name": "Garten", "art": "garten"}]},
+    {"name": "Lebensmittel", "art": "lebensmittel", "hue": 3, "limit": 40000, "subs": [{"name": "Supermarkt", "art": "einkaufswagen"}, {"name": "Bäcker", "art": "brot"}, {"name": "Getränke", "art": "getraenke"}, {"name": "Tabak", "art": "z-zigarette"}]},
+    {"name": "Gastronomie", "art": "restaurant", "hue": 1, "subs": [{"name": "Restaurant", "art": "teller"}, {"name": "Café", "art": "cafe"}, {"name": "Lieferdienst", "art": "pizza"}, {"name": "Mittagspause", "art": "brotdose"}, {"name": "Bar & Kneipe", "art": "e-cocktail"}]},
+    {"name": "Mobilität", "art": "unterwegs", "hue": 5, "limit": 15000, "subs": [{"name": "Tankstelle & Ladesäule", "art": "tanken"}, {"name": "Werkstatt & HU", "art": "f-hebebuehne"}, {"name": "Reifen & Ersatzteile", "art": "reifen"}, {"name": "Kfz-Versicherung & Steuer", "art": "dokumente"}, {"name": "Parken & Maut", "art": "parkuhr"}, {"name": "Bus & Bahn", "art": "bahn"}, {"name": "Fahrrad", "art": "fahrrad"}, {"name": "Taxi & Mietwagen", "art": "taxi"}]},
+    {"name": "Telefon & Medien", "art": "medien", "hue": 4, "subs": [{"name": "Handy", "art": "sim"}, {"name": "Streaming", "art": "fernseher"}, {"name": "Musik & Hörbücher", "art": "c-musikabo"}, {"name": "Zeitungen", "art": "b-zeitung"}, {"name": "Apps & Software", "art": "computer"}, {"name": "Rundfunkbeitrag", "art": "radio"}]},
+    {"name": "Freizeit & Reisen", "art": "freizeit", "hue": 2, "limit": 7000, "subs": [{"name": "Hotels & Unterkünfte", "art": "bett"}, {"name": "Anreise", "art": "flugzeug"}, {"name": "Ausflüge", "art": "strand"}, {"name": "Kino", "art": "klappe"}, {"name": "Konzerte", "art": "h-ticket"}, {"name": "Kultur", "art": "h-theatermaske"}, {"name": "Feste & Feiern", "art": "feier"}, {"name": "Sport", "art": "sport"}, {"name": "Spiele", "art": "spiele"}, {"name": "Hobby", "art": "palette"}, {"name": "Vereine & Mitgliedschaften", "art": "s-pokal"}, {"name": "Lotto & Glücksspiel", "art": "z-lotto"}]},
+    {"name": "Einkäufe", "art": "kleidung", "hue": 7, "subs": [{"name": "Kleidung", "art": "jeans"}, {"name": "Schuhe", "art": "schuhe"}, {"name": "Schmuck & Uhren", "art": "schmuck"}, {"name": "Technik", "art": "kopfhoerer"}, {"name": "Bücher", "art": "buch"}, {"name": "Onlineshops", "art": "paket"}, {"name": "Post & Versand", "art": "b-posttasche"}]},
+    {"name": "Gesundheit & Pflege", "art": "gesundheit", "hue": 0, "subs": [{"name": "Arzt", "art": "stethoskop"}, {"name": "Zahnarzt", "art": "zahnarzt"}, {"name": "Apotheke", "art": "medizin"}, {"name": "Brille & Hörgerät", "art": "brille"}, {"name": "Therapie", "art": "m-psyche"}, {"name": "Massage", "art": "massage"}, {"name": "Drogerie", "art": "pflege"}, {"name": "Kosmetik", "art": "kosmetik"}, {"name": "Friseur", "art": "schere"}]},
+    {"name": "Versicherungen", "art": "versicherung", "hue": 5, "subs": [{"name": "Haftpflicht", "art": "schild"}, {"name": "Hausrat & Gebäude", "art": "sessel"}, {"name": "Krankenversicherung", "art": "kassenkarte"}, {"name": "Zahnzusatz", "art": "zahnschutz"}, {"name": "Berufsunfähigkeit", "art": "kruecken"}, {"name": "Unfall", "art": "unfall"}, {"name": "Rechtsschutz", "art": "waage"}, {"name": "Leben", "art": "rettungsring"}, {"name": "Reise", "art": "reiseschutz"}]},
+    {"name": "Geschenke", "art": "geschenke", "hue": 0, "subs": [{"name": "Geschenke", "art": "tuete"}, {"name": "Spenden", "art": "spenden"}]},
+    {"name": "Steuern & Gebühren", "art": "dokumente", "hue": 2, "subs": [{"name": "Steuern", "art": "rechner"}, {"name": "Gebühren", "art": "rathaus"}, {"name": "Strafzettel & Bußgelder", "art": "strafzettel"}, {"name": "Bankgebühren", "art": "z-bank"}, {"name": "Beratung & Recht", "art": "b-paragraf"}]},
+    {"name": "Kredite", "art": "kredit", "hue": 6, "subs": [{"name": "Immobilie", "art": "hauskredit"}, {"name": "Auto & Leasing", "art": "autoschluessel"}, {"name": "Ratenkauf", "art": "ratenkauf"}, {"name": "Privatkredit", "art": "geldsack"}]},
+    {"name": "Sonstiges", "art": "z-regenbogen", "hue": 4, "subs": []},
+    {"name": "Einkommen", "art": "einkommen", "hue": 3, "kind": "in", "subs": [{"name": "Gehalt", "art": "scheine"}, {"name": "Nebenverdienst", "art": "geldbeutel"}, {"name": "Kindergeld", "art": "kinderwagen"}, {"name": "Steuererstattung", "art": "beleg"}, {"name": "Zinsen & Dividenden", "art": "muenzpflanze"}, {"name": "Rente", "art": "a-rente"}, {"name": "Arbeitslosengeld & Elterngeld", "art": "o-arbeitsamt"}, {"name": "Mieteinnahmen", "art": "a-mietshaus"}, {"name": "Unterhalt", "art": "p-unterhalt"}, {"name": "Verkäufe", "art": "n-flohmarkt"}, {"name": "Rückzahlungen", "art": "z-muenzstapel"}]},
+    {"name": "Ersparnisse & Anlagen", "art": "sparen", "hue": 7, "kind": "save", "subs": [{"name": "Rücklagen", "art": "tresor"}, {"name": "ETF-Sparplan", "art": "etf"}, {"name": "Aktien", "art": "depot"}, {"name": "Krypto", "art": "krypto"}, {"name": "Altersvorsorge", "art": "sanduhr"}, {"name": "Bausparen", "art": "a-bausparen"}]},
+    {"name": "Umbuchung", "art": "tausch", "hue": 5, "kind": "move", "subs": [{"name": "Bargeldabhebung", "art": "z-geldautomat"}]}
+  ],
+  "banks": [
+    {"name": "Raiffeisenbank", "way": "enable", "until": "2026-12-27", "synced": "2026-12-22T06:12:00+01:00"},
+    {"name": "comdirect", "way": "enable", "until": "2027-06-16", "synced": "2026-12-22T06:12:00+01:00"},
+    {"name": "Trade Republic", "way": "enable", "until": "2027-04-21", "synced": "2026-12-22T06:13:00+01:00"},
+    {"name": "Kraken", "way": "api", "until": null, "synced": "2026-12-22T14:20:00+01:00"},
+    {"name": "Bitcoin-Adresse", "way": "address", "until": null, "synced": "2026-12-22T14:20:00+01:00"}
+  ],
+  "accounts": [
+    {"id": "giro", "name": "Girokonto", "bank": "Raiffeisenbank", "kind": "giro", "balance": 124587, "art": null, "address": null, "coins": {}},
+    {"id": "tages", "name": "Tagesgeld", "bank": "comdirect", "kind": "sparen", "balance": 845000, "art": null, "address": null, "coins": {}},
+    {"id": "tr", "name": "Depot", "bank": "Trade Republic", "kind": "depot", "balance": 31240, "art": null, "address": null, "coins": {}},
+    {"id": "bar", "name": "Bargeld", "bank": "Von Hand", "kind": "bar", "balance": 8550, "art": "boerse", "address": null, "coins": {}},
+    {"id": "kraken", "name": "Börsenkonto", "bank": "Kraken", "kind": "krypto", "balance": 0, "art": null, "address": null, "coins": {"BTC": 0.0142, "ETH": 0.35}},
+    {"id": "wallet", "name": "Hardware-Wallet", "bank": "Bitcoin-Adresse", "kind": "krypto", "balance": 0, "art": null, "address": "bc1q9x3beispiel7f2k4d", "coins": {"BTC": 0.021}}
+  ],
+  "coins": [
+    {"name": "Bitcoin", "sign": "BTC", "price": 82400},
+    {"name": "Ethereum", "sign": "ETH", "price": 2860},
+    {"name": "Solana", "sign": "SOL", "price": 148},
+    {"name": "Litecoin", "sign": "LTC", "price": 92}
+  ],
+  "positions": [
+    {"account": "tr", "name": "Weltfonds Aktien", "isin": "XX0000000017", "pieces": 84, "price": 118.42, "paid": 97.1},
+    {"account": "tr", "name": "Schwellenländer-Fonds", "isin": "XX0000000025", "pieces": 61, "price": 32.76, "paid": 34.2},
+    {"account": "tr", "name": "Staatsanleihen kurz", "isin": "XX0000000033", "pieces": 40, "price": 51.08, "paid": 50.15}
+  ],
+  "worth": {"2026-01": 1948000, "2026-02": 2024000, "2026-03": 1951000, "2026-04": 2097000, "2026-05": 2176000, "2026-06": 2204000, "2026-07": 2324000, "2026-08": 2278000, "2026-09": 2411000, "2026-10": 2484000, "2026-11": 2667000},
+  "contracts": [
+    {"name": "Hausverwaltung Lindenhof", "day": 1, "category": "Wohnen", "from": "2019-04", "notice": "3 Monate zum Monatsende", "remind": false, "amount": 89000, "sub": "Miete"},
+    {"name": "Stadtwerke", "day": 23, "category": "Wohnen", "from": "2019-04", "notice": "1 Monat zum Jahresende", "remind": false, "amount": 8400, "sub": "Strom & Heizung"},
+    {"name": "Verkehrsbetriebe", "day": 2, "category": "Mobilität", "from": "2025-01", "notice": "bis zum 10. des Vormonats", "remind": false, "amount": 5800, "sub": "Bus & Bahn"},
+    {"name": "Internetanschluss", "day": 15, "category": "Wohnen", "from": "2024-10", "notice": "1 Monat, jederzeit", "remind": true, "papers": {"customer": "4711 0815", "number": "DSL 2024 1088", "company": "Netzwerk Nord GmbH", "street": "Musterweg 12", "town": "12345 Musterstadt"}, "amount": 3995, "sub": "Internet"},
+    {"name": "Handyvertrag", "day": 27, "category": "Telefon & Medien", "from": "2023-05", "notice": "1 Monat, jederzeit", "remind": false, "amount": 1499, "sub": "Handy"},
+    {"name": "Hausratversicherung", "day": 28, "category": "Versicherungen", "from": "2019-05", "notice": "3 Monate zum 31. März", "remind": false, "amount": 1230, "sub": "Hausrat & Gebäude"},
+    {"name": "Musik-Abo", "day": 8, "category": "Telefon & Medien", "from": "2021-06", "notice": "jederzeit", "remind": false, "amount": 1099, "sub": "Musik & Hörbücher"},
+    {"name": "Rundfunkbeitrag", "every": 3, "day": 15, "category": "Telefon & Medien", "from": "2019-05", "notice": "nur bei Abmeldung", "remind": false, "amount": 5508, "sub": "Rundfunkbeitrag"},
+    {"name": "Autoversicherung", "every": 12, "day": 4, "category": "Mobilität", "from": "2019-01", "notice": "1 Monat zum Jahresende", "remind": true, "amount": 41260, "sub": "Kfz-Versicherung & Steuer"},
+    {"name": "Kfz-Steuer", "every": 12, "day": 9, "category": "Mobilität", "from": "2019-03", "notice": "endet mit der Abmeldung", "remind": false, "amount": 11800, "sub": "Kfz-Versicherung & Steuer"},
+    {"name": "Autokredit", "day": 1, "category": "Kredite", "from": "2024-03", "until": "2029-02", "notice": "endet mit der letzten Rate", "remind": false, "amount": 16943, "sub": "Auto & Leasing"},
+    {"name": "Ratenkauf Laptop", "day": 1, "category": "Kredite", "from": "2026-06", "until": "2028-05", "notice": "endet mit der letzten Rate", "remind": false, "amount": 4158, "sub": "Ratenkauf"}
+  ],
+  "loans": [
+    {"loan": {"name": "Autokredit", "art": "autoschluessel", "sum": 900000, "rate": 4.9, "pay": 16943, "from": "2024-03", "extras": []}, "now": {"pay": 16943, "end": "2029-02"}},
+    {"loan": {"name": "Ratenkauf Laptop", "art": "computer", "sum": 99792, "rate": 0, "pay": 4158, "from": "2026-06", "extras": []}, "now": {"pay": 4158, "end": "2028-05"}}
+  ],
+  "goals": [
+    {"saved": 115000, "goal": {"name": "Urlaub am Meer", "art": "strand", "target": 180000, "monthly": 10000, "account": "tages", "feeds": [{"key": "Umbuchung|giro>tages", "amount": 10000}]}},
+    {"saved": 64000, "goal": {"name": "Neues Fahrrad", "art": "fahrrad", "target": 90000, "monthly": 6000, "account": "tages", "feeds": []}},
+    {"saved": 450000, "goal": {"name": "Notgroschen", "art": "tresor", "target": 600000, "monthly": 14000, "account": "tages", "feeds": []}}
+  ],
+  "projects": [
+    {"key": "peru", "project": {"name": "Peru", "art": "i-peru", "from": "2027-05-08", "to": "2027-05-29", "budget": 240000, "words": ["Peru"], "early": true}},
+    {"key": "weihnachten", "project": {"name": "Weihnachten 2026", "art": "geschenke", "from": "2026-12-01", "to": "2026-12-26", "budget": 25000, "words": ["Geschenke", "Weihnachtsmarkt"], "early": false}},
+    {"key": "see", "project": {"name": "Ferien am See", "art": "strand", "from": "2026-08-08", "to": "2026-08-15", "budget": 70000, "words": [], "early": false}}
+  ],
+  "rules": [
+    {"words": ["Bäckerei Korn"], "place": {"category": "Lebensmittel", "sub": "Bäcker"}},
+    {"words": ["Buchladen Eckstein"], "place": {"category": "Geschenke", "sub": "Geschenke"}},
+    {"words": ["Ferienhaus am See"], "place": {"category": "Freizeit & Reisen", "sub": "Hotels & Unterkünfte"}},
+    {"words": ["Fernweh Reisen"], "place": {"category": "Freizeit & Reisen", "sub": "Hotels & Unterkünfte"}},
+    {"words": ["Fitnessclub Nord"], "place": {"category": "Freizeit & Reisen", "sub": "Sport"}},
+    {"words": ["Kino am Ring"], "place": {"category": "Freizeit & Reisen", "sub": "Kino"}},
+    {"words": ["Konzerthaus"], "place": {"category": "Freizeit & Reisen", "sub": "Konzerte"}},
+    {"words": ["Markthalle Süd"], "place": {"category": "Lebensmittel", "sub": "Supermarkt"}},
+    {"words": ["Modehaus Lindner"], "place": {"category": "Einkäufe", "sub": "Kleidung"}},
+    {"words": ["Reifen Krüger"], "place": {"category": "Mobilität", "sub": "Reifen & Ersatzteile"}},
+    {"words": ["Restaurant Olivenhain"], "place": {"category": "Gastronomie", "sub": "Restaurant"}},
+    {"words": ["Rückzahlung von Mara"], "place": {"category": "Einkommen", "sub": "Rückzahlungen"}},
+    {"words": ["Schwimmbad West"], "place": {"category": "Freizeit & Reisen", "sub": "Sport"}},
+    {"words": ["Sparplan Weltfonds"], "place": {"category": "Ersparnisse & Anlagen", "sub": "ETF-Sparplan"}},
+    {"words": ["Spielwaren Brandt"], "place": {"category": "Geschenke", "sub": "Geschenke"}},
+    {"words": ["Stadtapotheke"], "place": {"category": "Gesundheit & Pflege", "sub": "Apotheke"}},
+    {"words": ["Strandbad", "Weihnachtsmarkt"], "place": {"category": "Freizeit & Reisen", "sub": "Ausflüge"}},
+    {"words": ["Tankstelle Nord"], "place": {"category": "Mobilität", "sub": "Tankstelle & Ladesäule"}}
+  ]
+}

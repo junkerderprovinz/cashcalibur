@@ -1,0 +1,273 @@
+mod common;
+
+use aws_lc_rs::aead::{AES_128_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
+use aws_lc_rs::agreement::{ECDH_P256, PrivateKey, UnparsedPublicKey, agree};
+use aws_lc_rs::hkdf::{HKDF_SHA256, KeyType, Prk, Salt};
+use axum::http::StatusCode;
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
+use cointriumph::clockwork;
+use common::{Asked, Client, Fake};
+use jiff::civil::{DateTime, datetime};
+use serde_json::{Value, json};
+
+const NOON: DateTime = datetime(2026, 12, 22, 12, 0, 0, 0);
+const SECRET: [u8; 16] = [7; 16];
+
+/// A browser that subscribed under an address of its own.
+struct Browser {
+    key: PrivateKey,
+    path: String,
+}
+
+struct Length(usize);
+
+impl KeyType for Length {
+    fn len(&self) -> usize {
+        self.0
+    }
+}
+
+fn expand<const N: usize>(from: &Prk, info: &[u8]) -> [u8; N] {
+    let mut out = [0; N];
+    from.expand(&[info], Length(N)).unwrap().fill(&mut out).unwrap();
+    out
+}
+
+impl Browser {
+    async fn on(client: &Client, name: &str) -> Browser {
+        let browser = Browser { key: PrivateKey::generate(&ECDH_P256).unwrap(), path: format!("/send/{name}") };
+        client.ok("PUT", "/push", browser.subscription()).await;
+        browser
+    }
+
+    fn endpoint(&self) -> String {
+        format!("https://push.example.org{}", self.path)
+    }
+
+    fn subscription(&self) -> Value {
+        let public = BASE64.encode(self.key.compute_public_key().unwrap().as_ref());
+        json!({ "endpoint": self.endpoint(), "expirationTime": null, "keys": { "p256dh": public, "auth": BASE64.encode(SECRET) } })
+    }
+
+    fn asked(&self, fake: &Fake) -> Vec<Asked> {
+        fake.asked().into_iter().filter(|a| a.what == format!("POST {}", self.path)).collect()
+    }
+
+    /// The messages that arrived, oldest first.
+    fn got(&self, fake: &Fake) -> Vec<Value> {
+        self.asked(fake).iter().map(|a| self.open(&a.bytes)).collect()
+    }
+
+    fn open(&self, body: &[u8]) -> Value {
+        let (salt, rest) = body.split_at(16);
+        let (server, sealed) = rest[5..].split_at(65);
+        let info = [b"WebPush: info\0", self.key.compute_public_key().unwrap().as_ref(), server].concat();
+        let theirs = UnparsedPublicKey::new(&ECDH_P256, server);
+        let shared: [u8; 32] = agree(&self.key, theirs, (), |s| Ok(expand(&Salt::new(HKDF_SHA256, &SECRET).extract(s), &info))).unwrap();
+        let keys = Salt::new(HKDF_SHA256, salt).extract(&shared);
+        let key: [u8; 16] = expand(&keys, b"Content-Encoding: aes128gcm\0");
+        let nonce: [u8; 12] = expand(&keys, b"Content-Encoding: nonce\0");
+        let mut text = sealed.to_vec();
+        let plain = LessSafeKey::new(UnboundKey::new(&AES_128_GCM, &key).unwrap()).open_in_place(Nonce::from(&nonce), Aad::empty(), &mut text).unwrap();
+        serde_json::from_slice(plain.strip_suffix(&[2]).unwrap()).unwrap()
+    }
+}
+
+async fn tell(client: &Client) {
+    clockwork::tell(&client.app, NOON).await.unwrap();
+}
+
+fn codes(list: &[Value]) -> Vec<&str> {
+    list.iter().map(|m| m["code"].as_str().unwrap()).collect()
+}
+
+/// Switches everything off but one kind of message.
+async fn silence(client: &Client, but: &str) {
+    let mut notify = json!({ "low": false, "limit": false, "price": false, "access": false, "review": false });
+    notify[but] = json!(true);
+    client.act(json!({ "do": "prefs", "patch": { "notify": notify } })).await;
+}
+
+#[tokio::test]
+async fn a_reached_limit_is_told_once() {
+    let fake = Fake::start().await;
+    fake.answer("POST /send/phone", json!({}));
+    let client = Client::with(&fake).begun().await;
+    let phone = Browser::on(&client, "phone").await;
+    silence(&client, "limit").await;
+    client.import("Giro", &["01.12.2026;Bio-Eck Supermarkt;-399,99", "30.11.2026;Bio-Eck Supermarkt;-900,00"]).await;
+    tell(&client).await;
+    assert_eq!(phone.got(&fake), Vec::<Value>::new());
+
+    client.import("Giro", &["02.12.2026;Bio-Eck Supermarkt;-10,00"]).await;
+    clockwork::tell(&client.app, datetime(2026, 12, 22, 3, 0, 0, 0)).await.unwrap();
+    assert!(phone.asked(&fake).is_empty(), "nobody is woken up");
+    tell(&client).await;
+    tell(&client).await;
+    let got = phone.got(&fake);
+    assert_eq!(codes(&got), ["limit"]);
+    assert_eq!(got[0]["values"], json!({ "category": "Lebensmittel", "limit": 40000, "spent": 40999 }));
+
+    let sent = &phone.asked(&fake)[0];
+    assert_eq!([&sent.headers["content-encoding"], &sent.headers["ttl"]], ["aes128gcm", "86400"]);
+    let key = client.ok("GET", "/push", Value::Null).await["key"].as_str().unwrap().to_owned();
+    assert!(sent.authorization.starts_with("vapid t=") && sent.authorization.ends_with(&format!(", k={key}")));
+}
+
+#[tokio::test]
+async fn a_higher_price_and_scarce_money() {
+    let fake = Fake::start().await;
+    fake.answer("POST /send/phone", json!({}));
+    let client = Client::with(&fake).begun().await;
+    let phone = Browser::on(&client, "phone").await;
+    silence(&client, "price").await;
+    client.import("Giro", &["15.10.2026;Netzwerk Nord;-34,95", "15.11.2026;Netzwerk Nord;-34,95", "15.12.2026;Netzwerk Nord;-39,95"]).await;
+    let contract = json!({ "name": "Netzwerk Nord", "amount": 3995, "day": 15, "category": "Wohnen", "from": "2026-10" });
+    client.act(json!({ "do": "putContract", "contract": contract })).await;
+    tell(&client).await;
+    let got = phone.got(&fake);
+    assert_eq!(
+        got.iter().map(|m| (&m["code"], &m["values"])).collect::<Vec<_>>(),
+        [(&json!("price"), &json!({ "contract": "Netzwerk Nord", "amount": 3995, "before": 3495 }))]
+    );
+
+    silence(&client, "low").await;
+    tell(&client).await;
+    assert_eq!(phone.asked(&fake).len(), 1);
+    let rent = json!({ "name": "Miete", "amount": 95000, "day": 28, "category": "Wohnen", "from": "2026-12" });
+    client.act(json!({ "do": "putContract", "contract": rent })).await;
+    tell(&client).await;
+    assert_eq!(phone.got(&fake)[1]["values"], json!({ "left": 100000 - 10985 - 95000, "until": "2027-01-01" }));
+}
+
+#[tokio::test]
+async fn a_yearly_contract_that_is_due_is_not_put_aside_as_well() {
+    let fake = Fake::start().await;
+    fake.answer("POST /send/phone", json!({}));
+    let client = Client::with(&fake).begun().await;
+    let phone = Browser::on(&client, "phone").await;
+    let yearly = json!({ "name": "Versicherung", "amount": 99000, "day": 28, "category": "Wohnen", "from": "2026-12", "every": 12, "reserve": true });
+    client.act(json!({ "do": "putContract", "contract": yearly })).await;
+    tell(&client).await;
+    assert_eq!(phone.got(&fake), Vec::<Value>::new());
+}
+
+#[tokio::test]
+async fn reminders_come_before_the_last_day_to_cancel() {
+    let fake = Fake::start().await;
+    fake.answer("POST /send/phone", json!({}));
+    let client = Client::with(&fake).begun().await;
+    let phone = Browser::on(&client, "phone").await;
+    let contract = |name: &str, more: Value| {
+        let mut c = json!({ "name": name, "amount": 1000, "day": 5, "category": "Wohnen", "from": "2026-01", "remind": true });
+        c.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        json!({ "do": "putContract", "contract": c })
+    };
+    client.act(contract("Heute", json!({ "notice": "Zum Jahresende", "remindIn": "14" }))).await;
+    client.act(contract("Später", json!({ "notice": "3 Monate zum Jahresende", "remindIn": "2m" }))).await;
+    client.act(contract("Jederzeit", json!({ "notice": "jederzeit", "remindIn": "1m", "remindFrom": "2026-11-22" }))).await;
+    client.act(contract("Bald", json!({ "notice": "jederzeit", "remindIn": "1m", "remindFrom": "2026-11-23" }))).await;
+    client.act(contract("Still", json!({ "notice": "Zum Jahresende", "remind": false }))).await;
+    tell(&client).await;
+    let got = phone.got(&fake);
+    let told: Vec<_> = got.iter().filter(|m| m["code"] == "remind").map(|m| &m["values"]).collect();
+    assert_eq!(told, [&json!({ "contract": "Heute", "by": "2026-12-31" }), &json!({ "contract": "Jederzeit", "by": null })]);
+}
+
+#[tokio::test]
+async fn a_bank_that_will_ask_again_soon() {
+    let fake = Fake::start().await;
+    fake.answer("POST /send/phone", json!({}));
+    let client = Client::with(&fake).begun().await;
+    let phone = Browser::on(&client, "phone").await;
+    let add = "INSERT INTO bank (name, way, valid_until) VALUES ('Nordbank', 'enable', '2026-12-29'), ('Hafenbank', 'enable', '2026-12-30')";
+    client.app.db().execute(add, []).unwrap();
+    tell(&client).await;
+    tell(&client).await;
+    let got = phone.got(&fake);
+    assert_eq!(codes(&got), ["access"]);
+    assert_eq!(got[0]["values"], json!({ "bank": "Nordbank", "until": "2026-12-29" }));
+}
+
+#[tokio::test]
+async fn everybody_hears_only_of_what_they_see() {
+    let fake = Fake::start().await;
+    for name in ["mine", "theirs"] {
+        fake.answer(&format!("POST /send/{name}"), json!({}));
+    }
+    let mut client = Client::with(&fake).begun().await;
+    let loose = Browser::on(&client, "loose").await;
+    client.token = client.ok("PUT", "/password", json!({ "next": "ein langes Wort" })).await["token"].as_str().unwrap().to_owned();
+    let code = client.act(json!({ "do": "invite", "name": "Kim", "sees": [] })).await;
+    let token = client.ok("POST", "/invitation", json!({ "code": code, "password": "ein anderes Wort" })).await["token"].clone();
+    let partner = client.device(token.as_str().unwrap());
+    let mine = Browser::on(&client, "mine").await;
+    let theirs = Browser::on(&partner, "theirs").await;
+    client.import("Giro", &["01.12.2026;Bio-Eck Supermarkt;-500,00"]).await;
+    tell(&client).await;
+    assert_eq!((mine.asked(&fake).len(), theirs.asked(&fake).len()), (1, 0));
+    assert!(loose.asked(&fake).is_empty(), "a password shuts out who did not know it");
+
+    let account = client.account("Giro").await["id"].clone();
+    client.act(json!({ "do": "sees", "sees": [account] })).await;
+    tell(&client).await;
+    assert_eq!((mine.asked(&fake).len(), theirs.asked(&fake).len()), (1, 1));
+
+    // Signing out takes the device along.
+    client.act(json!({ "do": "limit", "category": "Freizeit", "limit": 100 })).await;
+    client.import("Giro", &["02.12.2026;Kino;-5,00"]).await;
+    partner.raw("DELETE", "/session", vec![]).await;
+    tell(&client).await;
+    assert_eq!((mine.asked(&fake).len(), theirs.asked(&fake).len()), (2, 1));
+}
+
+#[tokio::test]
+async fn dead_devices_are_forgotten_and_a_failed_message_comes_again() {
+    let fake = Fake::start().await;
+    fake.refuse("POST /send/gone", 410);
+    fake.refuse("POST /send/busy", 503);
+    let client = Client::with(&fake).begun().await;
+    let gone = Browser::on(&client, "gone").await;
+    let busy = Browser::on(&client, "busy").await;
+    client.import("Giro", &["01.12.2026;Bio-Eck Supermarkt;-500,00"]).await;
+    tell(&client).await;
+    fake.answer("POST /send/busy", json!({}));
+    tell(&client).await;
+    tell(&client).await;
+    assert_eq!((gone.asked(&fake).len(), busy.asked(&fake).len()), (1, 2));
+
+    client.ok("DELETE", "/push", json!({ "endpoint": busy.endpoint() })).await;
+    client.act(json!({ "do": "limit", "category": "Freizeit", "limit": 100 })).await;
+    client.import("Giro", &["02.12.2026;Kino;-5,00"]).await;
+    tell(&client).await;
+    assert_eq!(busy.asked(&fake).len(), 2);
+}
+
+#[tokio::test]
+async fn the_look_back_comes_with_the_new_month_for_who_wants_it() {
+    let fake = Fake::start().await;
+    fake.answer("POST /send/phone", json!({}));
+    let client = Client::with(&fake).begun().await;
+    let phone = Browser::on(&client, "phone").await;
+    silence(&client, "review").await;
+    client.import("Giro", &["01.12.2026;Kino;-5,00"]).await;
+    let new_year = datetime(2027, 1, 1, 9, 0, 0, 0);
+    clockwork::tell(&client.app, new_year).await.unwrap();
+    assert!(phone.asked(&fake).is_empty());
+    client.act(json!({ "do": "ki", "patch": { "on": true } })).await;
+    clockwork::tell(&client.app, new_year).await.unwrap();
+    assert_eq!(phone.got(&fake)[0]["values"], json!({ "month": "2026-12" }));
+}
+
+#[tokio::test]
+async fn addresses_inside_the_network_are_turned_down() {
+    let client = Client::new().await;
+    let browser = Browser { key: PrivateKey::generate(&ECDH_P256).unwrap(), path: "/x".into() };
+    for endpoint in ["http://push.example.org/x", "https://192.168.1.1/x", "https://localhost/x", "https://nas.local/x"] {
+        let mut subscription = browser.subscription();
+        subscription["endpoint"] = json!(endpoint);
+        let (status, answer) = client.send("PUT", "/push", subscription).await;
+        assert_eq!((status, &answer["error"]), (StatusCode::UNPROCESSABLE_ENTITY, &json!("subscription_unclear")), "{endpoint}");
+    }
+}

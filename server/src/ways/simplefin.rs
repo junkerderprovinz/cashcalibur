@@ -90,7 +90,7 @@ fn delivered(account: Account, connections: &[Connection]) -> Delivered {
         reference: account.id,
         name: bank.map_or(account.name.clone(), |b| format!("{} {}", b.name, account.name)),
         currency: account.currency,
-        statement: Statement { iban: None, entries, balance },
+        statement: Statement { entries, balance, ..Statement::default() },
         ..Delivered::default()
     }
 }

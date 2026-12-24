@@ -23,7 +23,7 @@ fn statement(node: &Node) -> Statement {
     let mut booked = vec![];
     node.within(&["STMTTRN"], &mut booked);
     let balance = node.at("LEDGERBAL").and_then(|b| Some((day(b.text("DTASOF")?)?, amount(b.text("BALAMT")?)?)));
-    Statement { iban: number.map(account), entries: booked.into_iter().filter_map(entry).collect(), balance }
+    Statement { iban: number.map(account), entries: booked.into_iter().filter_map(entry).collect(), balance, ..Statement::default() }
 }
 
 fn entry(node: &Node) -> Option<Entry> {

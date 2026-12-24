@@ -98,7 +98,7 @@ pub async fn fetch(outside: &Outside, access: &Value, since: Option<Date>) -> Re
             },
             currency: about.balance.currency_code,
             // Held money is off the balance before its booking is final.
-            statement: Statement { iban: None, balance: standing(&entries, about.balance.value_in_base_units - held), entries },
+            statement: Statement { balance: standing(&entries, about.balance.value_in_base_units - held), entries, ..Statement::default() },
             // The bank tells no account numbers, and a transfer names the other account by its id.
             iban: Some(id.clone()),
             reference: id,

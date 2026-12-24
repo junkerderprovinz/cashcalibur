@@ -137,6 +137,19 @@ async fn a_refund_counts_where_the_purchase_did_and_can_be_taken_back() {
 }
 
 #[tokio::test]
+async fn a_division_leaves_enough_for_the_money_that_came_back() {
+    let c = Client::new().await;
+    c.import("Giro", DECEMBER).await;
+    let list = c.bookings().await;
+    let back = list.iter().find(|b| b["amount"] == 2495).unwrap()["id"].clone();
+    let bought = list.iter().find(|b| b["amount"] == -8347).unwrap()["id"].clone();
+    c.act(json!({ "do": "linkRefund", "id": back, "to": bought })).await;
+    let split = |amount: i64| json!({ "do": "split", "id": bought, "parts": [{ "category": "Wohnen", "amount": amount }] });
+    assert_eq!(c.refused(split(8347 - 2494)).await, "split_refunded");
+    c.act(split(8347 - 2495)).await;
+}
+
+#[tokio::test]
 async fn correcting_the_balance_leaves_a_booking_that_is_no_spending() {
     let c = Client::new().await;
     let giro = c.account("Giro").await["id"].clone();

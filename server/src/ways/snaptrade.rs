@@ -176,7 +176,7 @@ async fn plain(service: &Service<'_>, account: Account, name: String, since: Opt
     let entries: Vec<Entry> = service.transactions(&account.id, since).await?.into_iter().filter_map(entry).collect();
     let currency = account.net_value.as_ref().map_or("USD", |n| &n.currency).to_owned();
     let balance = account.net_value.and_then(|n| standing(&entries, in_cents(n.amount)));
-    Ok(Delivered { reference: account.id, name, currency, statement: Statement { iban: None, entries, balance }, ..Delivered::default() })
+    Ok(Delivered { reference: account.id, name, currency, statement: Statement { entries, balance, ..Statement::default() }, ..Delivered::default() })
 }
 
 async fn invested(service: &Service<'_>, account: Account, name: String, since: Option<Date>) -> Result<Delivered> {

@@ -16,7 +16,7 @@ use crate::app::App;
 use crate::auth::{self, Who};
 use crate::error::Result;
 use crate::ids::Id;
-use crate::{accounts, bookings, categories, contracts, goals, loans, people, prices, projects, rates, recurring, rules, settings};
+use crate::{accounts, backups, bookings, categories, contracts, goals, loans, people, prices, projects, rates, recurring, rules};
 
 /// What a client shows. Bookings come as changes since the revision it knows,
 /// the rest is small enough to come whole.
@@ -47,7 +47,7 @@ pub struct State {
     prefs: BTreeMap<String, Value>,
     ki: Map<String, Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    backups: Option<Map<String, Value>>,
+    backups: Option<backups::Settings>,
     /// Whether the app asks for a password.
     locked: bool,
 }
@@ -81,7 +81,7 @@ struct Coin {
 #[derive(Deserialize)]
 pub struct Since {
     #[serde(default)]
-    since: i64,
+    pub since: i64,
 }
 
 pub async fn read(Shared(app): Shared<App>, Extension(who): Extension<Who>, Query(known): Query<Since>) -> Result<Json<State>> {
@@ -120,7 +120,7 @@ pub fn collect(app: &App, who: &Who, since: i64) -> Result<State> {
         partner: people::partner(&db, who)?,
         prefs: people::prefs(&db, who)?,
         ki: people::ki(&db, who)?,
-        backups: if who.owner { Some(settings::read(&db, "backups")?.unwrap_or_default()) } else { None },
+        backups: if who.owner { Some(backups::settings(&db)?) } else { None },
         locked: auth::password_set(&db)?,
     })
 }

@@ -258,7 +258,7 @@ pub async fn refresh(app: &App, name: &str) -> Result {
     let way: String = app.db().query_row("SELECT way FROM bank WHERE name = ?", [name], |r| r.get(0))?;
     // Held until the outcome is written down.
     let _turn = if way == "fints" { Some(app.fints.turn()?) } else { None };
-    let (access, synced, trouble): (Vec<u8>, Option<Timestamp>, Option<String>) = {
+    let (access, synced, trouble): (Option<Vec<u8>>, Option<Timestamp>, Option<String>) = {
         let sql = "SELECT access, synced_at, trouble FROM bank WHERE name = ?";
         app.db().query_row(sql, [name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
     };
@@ -267,7 +267,7 @@ pub async fn refresh(app: &App, name: &str) -> Result {
     {
         return Err(e);
     }
-    let access = if way == "address" { address::known(&app.db(), name)? } else { app.vault.unseal(&access)? };
+    let access = if way == "address" { address::known(&app.db(), name)? } else { app.vault.unseal(&access.ok_or(Error::Upstream("access_missing"))?)? };
     let done = async { arrive(app, name, fetch(app, &way, &access, reach(synced)).await?).await };
     if let Err(e) = done.await {
         app.write(&Who::owner(), |db| {
@@ -396,7 +396,7 @@ fn take(app: &App, db: &Connection, bank: Id, mut new: Delivered) -> Result {
     remember_worth(db, app.today())
 }
 
-fn converted(mut statement: Statement, factor: f64) -> Statement {
+pub fn converted(mut statement: Statement, factor: f64) -> Statement {
     if factor != 1.0 {
         let convert = |cents: i64| (cents as f64 * factor).round() as i64;
         for entry in &mut statement.entries {

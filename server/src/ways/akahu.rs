@@ -111,7 +111,7 @@ pub async fn fetch(outside: &Outside, access: &Value, since: Option<Date>) -> Re
                 _ => None,
             },
             currency: balance.currency,
-            statement: Statement { iban: None, balance: standing(&entries, in_cents(balance.current)), entries },
+            statement: Statement { balance: standing(&entries, in_cents(balance.current)), entries, ..Statement::default() },
             ..Delivered::default()
         });
     }

@@ -6,25 +6,27 @@ use std::sync::{Arc, Mutex};
 use axum::Router;
 use axum::body::Body;
 use axum::extract::State;
-use axum::http::{Request, StatusCode, header};
+use axum::http::{HeaderMap, Request, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use cointriumph::app::App;
 use http_body_util::BodyExt;
 use jiff::civil::{Date, date};
 use serde_json::{Value, json};
+use tempfile::TempDir;
 use tower::ServiceExt;
 
 pub struct Client {
     pub app: App,
     router: Router,
     pub token: String,
+    /// The data folder of a server that has one, deleted with it.
+    pub folder: Option<Arc<TempDir>>,
 }
 
 impl Client {
     /// A server without data on the 22nd of December 2026.
     pub fn stranger() -> Client {
-        let app = App::in_memory(|| date(2026, 12, 22)).unwrap();
-        Client { router: app.clone().router(), app, token: String::new() }
+        Client::of(App::in_memory(|| date(2026, 12, 22)).unwrap(), None)
     }
 
     /// A server whose requests to the outside all end up at the fake.
@@ -42,31 +44,64 @@ impl Client {
     }
 
     fn reaching(url: &str, today: fn() -> Date) -> Client {
-        let app = App::in_memory(today).unwrap().instead(url);
-        Client { router: app.clone().router(), app, token: String::new() }
+        Client::of(App::in_memory(today).unwrap().instead(url), None)
+    }
+
+    /// A server without data that keeps its files in a folder.
+    pub fn on_disk() -> Client {
+        Client::in_folder(Arc::new(TempDir::new().unwrap()))
+    }
+
+    pub fn in_folder(folder: Arc<TempDir>) -> Client {
+        Client::of(App::open(folder.path(), || date(2026, 12, 22)).unwrap(), Some(folder))
+    }
+
+    fn of(app: App, folder: Option<Arc<TempDir>>) -> Client {
+        Client { router: app.clone().router(), app, token: String::new(), folder }
     }
 
     /// A server with a first set of categories and a giro account of 1,000 euros.
     pub async fn new() -> Client {
-        let client = Client::stranger();
-        client.act(json!({ "do": "start", "categories": categories() })).await;
-        client.act(json!({ "do": "addAccount", "name": "Giro", "balance": 100000 })).await;
-        client
+        Client::stranger().begun().await
+    }
+
+    pub async fn begun(self) -> Client {
+        self.act(json!({ "do": "start", "categories": categories() })).await;
+        self.act(json!({ "do": "addAccount", "name": "Giro", "balance": 100000 })).await;
+        self
     }
 
     /// Another device on the same server.
     pub fn device(&self, token: &str) -> Client {
-        Client { app: self.app.clone(), router: self.router.clone(), token: token.to_owned() }
+        Client { app: self.app.clone(), router: self.router.clone(), token: token.to_owned(), folder: self.folder.clone() }
     }
 
     pub async fn raw(&self, method: &str, path: &str, body: Vec<u8>) -> (StatusCode, Vec<u8>) {
-        let mut request = Request::builder().method(method).uri(format!("/api{path}")).header("content-type", "application/json");
+        let (status, _, bytes) = self.full(method, path, "application/json", body).await;
+        (status, bytes)
+    }
+
+    pub async fn full(&self, method: &str, path: &str, kind: &str, body: Vec<u8>) -> (StatusCode, HeaderMap, Vec<u8>) {
+        let mut request = Request::builder().method(method).uri(format!("/api{path}")).header("content-type", kind);
         if !self.token.is_empty() {
             request = request.header("authorization", format!("Bearer {}", self.token));
         }
         let response = self.router.clone().oneshot(request.body(Body::from(body)).unwrap()).await.unwrap();
-        let status = response.status();
-        (status, response.into_body().collect().await.unwrap().to_bytes().to_vec())
+        let (head, body) = response.into_parts();
+        (head.status, head.headers, body.collect().await.unwrap().to_bytes().to_vec())
+    }
+
+    /// Sends text fields and then a file, as a form on a page does.
+    pub async fn upload(&self, path: &str, fields: &[(&str, &str)], file: &[u8]) -> (StatusCode, Value) {
+        let mut body = vec![];
+        for (name, text) in fields {
+            body.extend_from_slice(format!("--cut\r\ncontent-disposition: form-data; name=\"{name}\"\r\n\r\n{text}\r\n").as_bytes());
+        }
+        body.extend_from_slice(b"--cut\r\ncontent-disposition: form-data; name=\"file\"; filename=\"x\"\r\n\r\n");
+        body.extend_from_slice(file);
+        body.extend_from_slice(b"\r\n--cut--\r\n");
+        let (status, _, bytes) = self.full("POST", path, "multipart/form-data; boundary=cut", body).await;
+        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
     }
 
     pub async fn send(&self, method: &str, path: &str, body: Value) -> (StatusCode, Value) {
@@ -181,8 +216,9 @@ pub struct Asked {
     pub what: String,
     pub query: String,
     pub authorization: String,
-    pub headers: axum::http::HeaderMap,
+    pub headers: HeaderMap,
     pub body: String,
+    pub bytes: Vec<u8>,
 }
 
 impl Fake {
@@ -236,11 +272,12 @@ impl Fake {
 async fn play(State(told): State<Arc<Told>>, request: Request<Body>) -> Response {
     let (head, body) = request.into_parts();
     let what = format!("{} {}", head.method, head.uri.path());
-    let body = String::from_utf8_lossy(&body.collect().await.unwrap().to_bytes()).into_owned();
+    let bytes = body.collect().await.unwrap().to_bytes().to_vec();
+    let body = String::from_utf8_lossy(&bytes).into_owned();
     let authorization = head.headers.get(header::AUTHORIZATION).map(|v| v.to_str().unwrap().to_owned()).unwrap_or_default();
     let query = head.uri.query().unwrap_or_default().to_owned();
     let answer = told.answer(&what, &query);
-    told.asked.lock().unwrap().push(Asked { what: what.clone(), query, authorization, headers: head.headers, body });
-    let (status, bytes) = answer.unwrap_or_else(|| (404, format!("nobody told the fake about {what}").into_bytes()));
-    (StatusCode::from_u16(status).unwrap(), [(header::CONTENT_TYPE, "application/json")], bytes).into_response()
+    told.asked.lock().unwrap().push(Asked { what: what.clone(), query, authorization, headers: head.headers, body, bytes });
+    let (status, text) = answer.unwrap_or_else(|| (404, format!("nobody told the fake about {what}").into_bytes()));
+    (StatusCode::from_u16(status).unwrap(), [(header::CONTENT_TYPE, "application/json")], text).into_response()
 }

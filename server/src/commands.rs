@@ -11,7 +11,7 @@ use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::places::Place;
 use crate::state;
-use crate::{accounts, bookings, categories, contracts, goals, loans, people, projects, rules, ways};
+use crate::{accounts, backups, bookings, categories, contracts, goals, loans, people, projects, receipts, rules, ways};
 
 #[derive(Deserialize)]
 pub struct Request {
@@ -176,11 +176,15 @@ enum Command {
 
 pub async fn run(State(app): State<App>, Extension(who): Extension<Who>, request: std::result::Result<Json<Request>, JsonRejection>) -> Result<Json<Answer>> {
     let Json(request) = request.map_err(|_| Error::Invalid("command_unknown"))?;
-    let result = app.write(&who, |db| {
+    let (result, fewer) = app.write(&who, |db| {
         let result = apply(&app, db, &who, request.command)?;
         bookings::follow_purchases(db)?;
-        Ok(result)
+        let fewer = db.query_row("SELECT EXISTS (SELECT 1 FROM gone WHERE rev = (SELECT rev FROM clock))", [], |r| r.get::<_, bool>(0))?;
+        Ok((result, fewer))
     })?;
+    if fewer {
+        receipts::tidy(&app).await?;
+    }
     Answer::new(&app, &who, request.since, result)
 }
 
@@ -229,7 +233,7 @@ fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Valu
 
         Command::Prefs { patch } => nothing(people::prefer(db, who, patch)?),
         Command::Ki { patch } => nothing(people::set_ki(app, db, who, patch)?),
-        Command::Backups { patch } => nothing(people::set_backups(db, who, patch)?),
+        Command::Backups { patch } => nothing(backups::change(app, db, who, patch)?),
         Command::Invite { name, sees } => json!(people::invite(db, who, &name, &sees, today)?),
         Command::InviteAgain => json!(people::invite_again(db, who, today)?),
         Command::Sees { sees } => nothing(people::share(db, who, &sees)?),

@@ -1,0 +1,329 @@
+//! Backups of everything in one file, by hand and by the clock.
+
+mod file;
+mod pack;
+mod restore;
+
+use std::fs::File;
+use std::io::{BufReader, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+
+use axum::Json;
+use axum::body::Body;
+use axum::extract::{Extension, Multipart, Path as Named, State};
+use axum::http::{HeaderMap, header};
+use axum::response::{AppendHeaders, IntoResponse, Response};
+use futures_util::TryStreamExt;
+use jiff::civil::{DateTime, Time};
+use jiff::tz::TimeZone;
+use jiff::{Timestamp, ToSpan, ZonedDateTime};
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use tempfile::{NamedTempFile, TempDir};
+use tokio::io::AsyncWriteExt;
+use tokio_util::io::{ReaderStream, StreamReader};
+
+use crate::app::App;
+use crate::auth::{self, Who};
+use crate::error::{Error, Result};
+use crate::{people, push, secrets, settings as stored};
+pub use file::Key;
+
+/// The secret that seals backups the way the owner's password would.
+pub const KEY: &str = "backup_key";
+/// Secrets that belong to this server and stay out of every backup.
+const OWN: [&str; 2] = [KEY, push::KEY];
+const SETTINGS: &str = "backups";
+const LAST: &str = "backups_last";
+const STAGING: &str = "staging-";
+const NAME: &str = "cointriumph-%Y-%m-%d-%H%M%S.backup";
+
+#[derive(Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Settings {
+    plan: Plan,
+    /// Keys and bank access go along, which takes a password.
+    carry: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct Plan {
+    on: bool,
+    every_days: i32,
+    at: String,
+    keep: usize,
+    /// Empty for the one in the data folder.
+    folder: String,
+}
+
+impl Default for Plan {
+    fn default() -> Plan {
+        Plan { on: true, every_days: 1, at: "03:00".into(), keep: 7, folder: String::new() }
+    }
+}
+
+impl Plan {
+    fn time(&self) -> Result<Time> {
+        Time::strptime("%H:%M", &self.at).map_err(|_| Error::Invalid("backups_plan"))
+    }
+
+    fn folder(&self, app: &App) -> Result<PathBuf> {
+        if self.folder.is_empty() {
+            return app.folder(SETTINGS);
+        }
+        let folder = PathBuf::from(&self.folder);
+        let usable = folder.is_absolute() && std::fs::create_dir_all(&folder).is_ok() && NamedTempFile::new_in(&folder).is_ok();
+        if usable { Ok(folder) } else { Err(Error::Invalid("folder_unusable")) }
+    }
+}
+
+/// How the last automatic backup went.
+#[derive(Serialize, Deserialize)]
+struct Last {
+    at: DateTime,
+    /// False until there was one, `at` is then when the waiting began.
+    made: bool,
+    rev: i64,
+    trouble: Option<String>,
+}
+
+pub fn settings(db: &Connection) -> Result<Settings> {
+    Ok(stored::read(db, SETTINGS)?.unwrap_or_default())
+}
+
+pub fn change(app: &App, db: &Connection, who: &Who, patch: Map<String, Value>) -> Result {
+    who.must_own()?;
+    people::merge(db, SETTINGS, patch)?;
+    let new: Settings = stored::read(db, SETTINGS).map_err(|_| Error::Invalid("backups_plan"))?.unwrap_or_default();
+    new.plan.time()?;
+    if !(1..=365).contains(&new.plan.every_days) || !(1..=1000).contains(&new.plan.keep) {
+        return Err(Error::Invalid("backups_plan"));
+    }
+    if !new.plan.folder.is_empty() {
+        new.plan.folder(app)?;
+    }
+    if new.carry && !auth::password_set(db)? {
+        return Err(Error::Invalid("password_first"));
+    }
+    stored::write(db, SETTINGS, &new)
+}
+
+/// Follows the owner's password, of which only a hash is kept.
+pub fn lock_with(app: &App, db: &Connection, key: Option<&Key>) -> Result {
+    match key {
+        Some(key) => app.vault.write(db, KEY, key),
+        None => {
+            secrets::forget(db, KEY)?;
+            stored::write(db, SETTINGS, &Settings { carry: false, ..settings(db)? })
+        }
+    }
+}
+
+/// Throws away what an interrupted backup or restore has left.
+pub fn sweep(dir: &Path) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_name().to_string_lossy().starts_with(STAGING) {
+            std::fs::remove_dir_all(entry.path())?;
+        }
+    }
+    Ok(())
+}
+
+/// A folder for work in progress, on the same disk as the data.
+fn staging(app: &App) -> Result<TempDir> {
+    let dir = app.dir.as_ref().ok_or(Error::Invalid("no_data_folder"))?;
+    Ok(TempDir::with_prefix_in(STAGING, dir)?)
+}
+
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    tokio::task::spawn_blocking(work).await?
+}
+
+/// Makes a backup and sends it without keeping it.
+pub async fn fresh(State(app): State<App>, Extension(who): Extension<Who>) -> Result<Response> {
+    who.must_own()?;
+    let file = blocking(move || {
+        let made = Timestamp::now();
+        let mut file = tempfile::tempfile_in(app.dir.as_ref().ok_or(Error::Invalid("no_data_folder"))?)?;
+        pack::write(&app, &mut file, made)?;
+        file.seek(SeekFrom::Start(0))?;
+        Ok((name(made.to_zoned_datetime(TimeZone::system()).datetime()), file))
+    });
+    let (name, file) = file.await?;
+    download(&name, file)
+}
+
+fn name(at: DateTime) -> String {
+    at.strftime(NAME).to_string()
+}
+
+fn download(name: &str, file: File) -> Result<Response> {
+    let headers = [
+        (header::CONTENT_TYPE, "application/octet-stream".to_owned()),
+        (header::CONTENT_LENGTH, file.metadata()?.len().to_string()),
+        (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\"")),
+        (header::CACHE_CONTROL, "private, no-store".to_owned()),
+        // Keeps the answer from being compressed a second time.
+        (header::CONTENT_ENCODING, "identity".to_owned()),
+    ];
+    Ok((AppendHeaders(headers), Body::from_stream(ReaderStream::new(tokio::fs::File::from_std(file)))).into_response())
+}
+
+#[derive(Serialize)]
+struct Kept {
+    name: String,
+    at: Timestamp,
+    size: u64,
+    sealed: bool,
+    access: bool,
+}
+
+/// The backups in a folder, newest first. Anything else in it is left alone.
+fn kept(folder: &Path) -> Result<Vec<Kept>> {
+    let mut list = vec![];
+    for entry in std::fs::read_dir(folder)? {
+        let entry = entry?;
+        let Ok(name) = entry.file_name().into_string() else { continue };
+        if DateTime::strptime(NAME, &name).is_err() {
+            continue;
+        }
+        if let Ok((head, _)) = file::head(&mut BufReader::new(File::open(entry.path())?)) {
+            list.push(Kept { name, at: head.made, size: entry.metadata()?.len(), sealed: head.lock.is_some(), access: head.access });
+        }
+    }
+    list.sort_by(|a, b| b.name.cmp(&a.name));
+    Ok(list)
+}
+
+pub async fn list(State(app): State<App>, Extension(who): Extension<Who>) -> Result<Json<Value>> {
+    who.must_own()?;
+    let (settings, last, sealed) = {
+        let db = app.db();
+        (settings(&db)?, stored::read::<Last>(&db, LAST)?, auth::password_set(&db)?)
+    };
+    let folder = settings.plan.folder(&app);
+    let trouble = folder.as_ref().err().map(|e| e.code().to_owned()).or(last.and_then(|l| l.trouble));
+    let list = folder.map_or(Ok(vec![]), |f| kept(&f))?;
+    Ok(Json(json!({ "plan": settings.plan, "carry": settings.carry, "sealed": sealed, "trouble": trouble, "list": list })))
+}
+
+/// Finds a backup by a name from the list, so that no other file can be meant.
+fn find(app: &App, name: &str) -> Result<PathBuf> {
+    let folder = settings(&app.db())?.plan.folder(app)?;
+    let known = kept(&folder)?.into_iter().find(|k| k.name == name).ok_or(Error::NotFound)?;
+    Ok(folder.join(known.name))
+}
+
+pub async fn fetch(State(app): State<App>, Extension(who): Extension<Who>, Named(name): Named<String>) -> Result<Response> {
+    who.must_own()?;
+    download(&name, File::open(find(&app, &name)?)?)
+}
+
+pub async fn remove(State(app): State<App>, Extension(who): Extension<Who>, Named(name): Named<String>) -> Result<Json<Value>> {
+    who.must_own()?;
+    std::fs::remove_file(find(&app, &name)?)?;
+    Ok(Json(json!({})))
+}
+
+pub async fn keep(State(app): State<App>, Extension(who): Extension<Who>) -> Result<Json<Value>> {
+    who.must_own()?;
+    let (name, _) = blocking(move || store(&app, ZonedDateTime::now().datetime())).await?;
+    Ok(Json(json!({ "name": name })))
+}
+
+/// Puts a backup into the folder and lets the oldest go. Returns its name and
+/// the revision it holds.
+fn store(app: &App, now: DateTime) -> Result<(String, i64)> {
+    let plan = settings(&app.db())?.plan;
+    let folder = plan.folder(app)?;
+    let mut file = NamedTempFile::new_in(&folder)?;
+    let rev = pack::write(app, file.as_file_mut(), Timestamp::now())?;
+    let mut at = now;
+    while folder.join(name(at)).exists() {
+        at = at.checked_add(1.second())?;
+    }
+    file.as_file().sync_all()?;
+    file.persist(folder.join(name(at)))?;
+    for old in kept(&folder)?.into_iter().skip(plan.keep) {
+        std::fs::remove_file(folder.join(old.name))?;
+    }
+    Ok((name(at), rev))
+}
+
+/// Makes the backup that is due by the plan, unless nothing has changed.
+pub async fn back_up(app: &App, now: DateTime) -> Result {
+    let app = app.clone();
+    if app.dir.is_none() {
+        return Ok(());
+    }
+    blocking(move || {
+        let (plan, last, rev) = {
+            let db = app.db();
+            (settings(&db)?.plan, stored::read::<Last>(&db, LAST)?, db.query_row("SELECT rev FROM clock", [], |r| r.get::<_, i64>(0))?)
+        };
+        if !plan.on {
+            return Ok(());
+        }
+        let Some(last) = last else { return stored::write(&app.db(), LAST, &Last { at: now, made: false, rev: 0, trouble: None }) };
+        let at = plan.time()?;
+        let due = match last.at.date().to_datetime(at) {
+            _ if last.made => last.at.date().checked_add(plan.every_days.days())?.to_datetime(at),
+            today if today > last.at => today,
+            passed => passed.checked_add(1.day())?,
+        };
+        if now < due {
+            return Ok(());
+        }
+        let fresh = if last.rev == rev && !kept(&plan.folder(&app)?)?.is_empty() { Ok(rev) } else { store(&app, now).map(|(_, rev)| rev) };
+        let next = match &fresh {
+            Ok(rev) => Last { at: now, made: true, rev: *rev, trouble: None },
+            Err(e) => Last { trouble: Some(e.code().to_owned()), ..last },
+        };
+        stored::write(&app.db(), LAST, &next)?;
+        fresh.map(|_| ())
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+pub struct Password {
+    password: Option<String>,
+}
+
+pub async fn restore_kept(
+    State(app): State<App>,
+    Extension(who): Extension<Who>,
+    Named(name): Named<String>,
+    headers: HeaderMap,
+    Json(given): Json<Password>,
+) -> Result<Response> {
+    who.must_own()?;
+    let file = File::open(find(&app, &name)?)?;
+    restore::run(app, file, given.password, &headers).await
+}
+
+/// Takes a form with the password, if there is one, before the file.
+pub async fn restore_upload(State(app): State<App>, Extension(who): Extension<Who>, headers: HeaderMap, mut form: Multipart) -> Result<Response> {
+    who.must_own()?;
+    let mut password = None;
+    let broken = |_| Error::Invalid("form_unclear");
+    while let Some(field) = form.next_field().await.map_err(broken)? {
+        match field.name() {
+            Some("password") => password = Some(field.text().await.map_err(broken)?),
+            Some("file") => {
+                let file = tempfile::tempfile_in(app.dir.as_ref().ok_or(Error::Invalid("no_data_folder"))?)?;
+                let mut out = tokio::fs::File::from_std(file);
+                tokio::io::copy(&mut StreamReader::new(field.map_err(std::io::Error::other)), &mut out).await?;
+                out.flush().await?;
+                let mut file = out.into_std().await;
+                file.seek(SeekFrom::Start(0))?;
+                return restore::run(app, file, password, &headers).await;
+            }
+            _ => {}
+        }
+    }
+    Err(Error::Invalid("form_unclear"))
+}

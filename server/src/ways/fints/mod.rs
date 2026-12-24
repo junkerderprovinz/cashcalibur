@@ -169,9 +169,9 @@ impl Talk<'_> {
             },
             currency: currency.to_owned(),
             statement: Statement {
-                iban: None,
                 entries: entries.into_iter().filter_map(entry).collect(),
                 balance: balance.and_then(|b| Some((b.date.unwrap_or(today), rounded(b.amount)?))),
+                ..Statement::default()
             },
             ..Delivered::default()
         }))

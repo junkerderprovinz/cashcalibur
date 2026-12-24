@@ -10,10 +10,10 @@ use tokio::sync::broadcast;
 use tower_http::compression::CompressionLayer;
 
 use crate::auth::{self, Who};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::outside::Outside;
 use crate::secrets::Vault;
-use crate::{commands, db, export, import, ki, prices, state, ways, web};
+use crate::{backups, commands, db, export, import, ki, move_in, prices, push, receipts, state, ways, web};
 
 #[derive(Clone)]
 pub struct App(Arc<Inner>);
@@ -28,6 +28,8 @@ pub struct Inner {
     /// Password checks run one at a time, so guessing in parallel gains nothing.
     pub sign_in_turn: tokio::sync::Mutex<()>,
     pub fints: ways::fints::Desk,
+    /// Held while files in the data folder are written, copied or cleared away.
+    pub files: tokio::sync::Mutex<()>,
     changed: broadcast::Sender<i64>,
 }
 
@@ -40,6 +42,7 @@ impl std::ops::Deref for App {
 
 impl App {
     pub fn open(dir: &Path, today: fn() -> Date) -> anyhow::Result<App> {
+        backups::sweep(dir)?;
         Ok(App::with(db::open(&dir.join("cointriumph.db"))?, Vault::open(&dir.join("key"))?, Some(dir.to_owned()), today))
     }
 
@@ -56,6 +59,7 @@ impl App {
             outside: Outside::default(),
             sign_in_turn: tokio::sync::Mutex::new(()),
             fints: ways::fints::Desk::default(),
+            files: tokio::sync::Mutex::new(()),
             changed: broadcast::channel(16).0,
         }))
     }
@@ -71,6 +75,13 @@ impl App {
 
     pub fn today(&self) -> Date {
         (self.today)()
+    }
+
+    /// A folder beside the database, made when it is first needed.
+    pub fn folder(&self, name: &str) -> Result<PathBuf> {
+        let folder = self.dir.as_ref().ok_or(Error::Invalid("no_data_folder"))?.join(name);
+        std::fs::create_dir_all(&folder)?;
+        Ok(folder)
     }
 
     /// The database for work that belongs to no person, such as signing in.
@@ -93,9 +104,14 @@ impl App {
         let rev: i64 = tx.query_row("UPDATE clock SET rev = rev + 1 RETURNING rev", [], |r| r.get(0))?;
         let out = change(&tx)?;
         tx.commit()?;
+        self.announce(rev);
+        Ok(out)
+    }
+
+    /// Tells the other devices about a revision that was written past `write`.
+    pub fn announce(&self, rev: i64) {
         // Nobody listening is fine.
         let _ = self.changed.send(rev);
-        Ok(out)
     }
 
     pub fn changes(&self) -> broadcast::Receiver<i64> {
@@ -122,10 +138,19 @@ impl App {
             .route("/enable/start", post(ways::enable::start))
             .route("/import/look", post(import::look).layer(DefaultBodyLimit::max(import::LARGEST)))
             .route("/import", post(import::take).layer(DefaultBodyLimit::max(import::LARGEST)))
+            .route("/bookings/{id}/receipt", put(receipts::put).get(receipts::show).delete(receipts::remove).layer(DefaultBodyLimit::max(receipts::LARGEST)))
+            .route("/push", get(push::key).put(push::subscribe).delete(push::unsubscribe))
+            .route("/move-in/look", post(move_in::look).layer(DefaultBodyLimit::max(move_in::LARGEST)))
+            .route("/move-in", post(move_in::take).layer(DefaultBodyLimit::max(move_in::LARGEST)))
+            .route("/backup", get(backups::fresh))
+            .route("/backups", get(backups::list).post(backups::keep))
+            .route("/backups/restore", post(backups::restore_upload).layer(DefaultBodyLimit::disable()))
+            .route("/backups/{name}", get(backups::fetch).delete(backups::remove))
+            .route("/backups/{name}/restore", post(backups::restore_kept))
             .route("/export.csv", get(export::table))
             .nest("/ki", ki::routes())
             .route_layer(middleware::from_fn_with_state(self.clone(), auth::require));
-        let gone = || async { crate::error::Error::NotFound };
+        let gone = || async { Error::NotFound };
         Router::new()
             .nest("/api", open.merge(closed).fallback(gone))
             .route("/health", get(|| async { "ok" }))

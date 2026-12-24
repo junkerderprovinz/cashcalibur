@@ -121,7 +121,7 @@ pub fn gone_since(db: &Connection, rev: i64) -> Result<Vec<Id>> {
     Ok(list.collect::<rusqlite::Result<_>>()?)
 }
 
-fn must_see(db: &Connection, id: Id) -> Result {
+pub fn must_see(db: &Connection, id: Id) -> Result {
     let seen = db.query_row("SELECT EXISTS (SELECT 1 FROM temp.seen_booking WHERE id = ?)", [id], |r| r.get(0))?;
     if seen { Ok(()) } else { Err(Error::NotFound) }
 }
@@ -247,6 +247,10 @@ pub fn split(db: &Connection, id: Id, parts: &[Part]) -> Result {
     if parts.iter().any(|p| p.amount <= 0) || taken >= amount.abs() {
         return Err(Error::Invalid("split_too_much"));
     }
+    let back: i64 = db.query_row("SELECT coalesce(sum(amount), 0) FROM booking WHERE refund_of = ?", [id], |r| r.get(0))?;
+    if amount.abs() - taken < back {
+        return Err(Error::Invalid("split_refunded"));
+    }
     db.execute(
         "UPDATE booking SET split_of = coalesce(split_of, id), split_sum = coalesce(split_sum, amount), amount = ? WHERE id = ?",
         params![amount - amount.signum() * taken, id],
@@ -265,6 +269,8 @@ pub fn join(db: &Connection, id: Id) -> Result {
     must_see(db, id)?;
     let whole: Id = db.query_row("SELECT split_of FROM booking WHERE id = ? AND split_of IS NOT NULL", [id], |r| r.get(0))?;
     db.execute("UPDATE booking SET refund_of = ?1 WHERE refund_of IN (SELECT id FROM booking WHERE split_of = ?1)", [whole])?;
+    let receipt = "UPDATE booking SET receipt = (SELECT receipt FROM booking WHERE split_of = ?1 AND receipt IS NOT NULL) WHERE id = ?1 AND receipt IS NULL";
+    db.execute(receipt, [whole])?;
     db.execute("DELETE FROM booking WHERE split_of = ?1 AND id <> ?1", [whole])?;
     db.execute("UPDATE booking SET amount = split_sum, split_of = NULL, split_sum = NULL WHERE id = ?", [whole])?;
     Ok(())

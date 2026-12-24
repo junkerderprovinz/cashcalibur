@@ -137,7 +137,7 @@ fn delivered(account: Account, list: Vec<Transaction>, card: bool) -> Delivered 
             _ => None,
         },
         currency: account.currency_code,
-        statement: Statement { iban: None, balance: standing(&entries, balance), entries },
+        statement: Statement { balance: standing(&entries, balance), entries, ..Statement::default() },
         ..Delivered::default()
     }
 }

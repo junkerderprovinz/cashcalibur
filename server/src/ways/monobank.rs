@@ -175,7 +175,7 @@ fn delivered(account: &Known, entries: Vec<Entry>) -> Delivered {
         iban: account.iban.clone(),
         kind: Some(if account.jar { "sparen" } else { "giro" }),
         currency: account.currency.clone(),
-        statement: Statement { iban: None, entries, balance: day(account.at).map(|day| (day, account.balance)) },
+        statement: Statement { entries, balance: day(account.at).map(|day| (day, account.balance)), ..Statement::default() },
         ..Delivered::default()
     }
 }

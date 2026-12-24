@@ -181,7 +181,7 @@ pub fn day(text: &str) -> Option<Date> {
     ["%Y-%m-%d", "%d.%m.%y", "%d.%m.%Y", "%d/%m/%Y"].iter().find_map(|f| Date::strptime(f, text).ok())
 }
 
-fn iban(text: &str) -> Option<String> {
+pub fn iban(text: &str) -> Option<String> {
     let text: String = text.chars().filter(|c| !c.is_whitespace()).collect();
     let country = text.get(..2)?.chars().all(|c| c.is_ascii_uppercase());
     let rest = text.get(2..4)?.chars().all(|c| c.is_ascii_digit()) && text.chars().all(|c| c.is_ascii_alphanumeric());
