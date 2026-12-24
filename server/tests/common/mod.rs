@@ -134,7 +134,7 @@ pub struct Fake {
 
 #[derive(Default)]
 struct Told {
-    answers: Mutex<HashMap<String, (u16, String)>>,
+    answers: Mutex<HashMap<String, Vec<(u16, String)>>>,
     asked: Mutex<Vec<Asked>>,
 }
 
@@ -165,11 +165,17 @@ impl Fake {
     }
 
     pub fn answer_text(&self, what: &str, body: &str) {
-        self.told.answers.lock().unwrap().insert(what.to_owned(), (200, body.to_owned()));
+        self.told.answers.lock().unwrap().insert(what.to_owned(), vec![(200, body.to_owned())]);
     }
 
     pub fn refuse(&self, what: &str, status: u16) {
-        self.told.answers.lock().unwrap().insert(what.to_owned(), (status, String::new()));
+        self.told.answers.lock().unwrap().insert(what.to_owned(), vec![(status, String::new())]);
+    }
+
+    /// Several answers one after the other, of which the last one stays.
+    pub fn answers(&self, what: &str, list: &[(u16, Value)]) {
+        let list = list.iter().map(|(status, body)| (*status, body.to_string())).collect();
+        self.told.answers.lock().unwrap().insert(what.to_owned(), list);
     }
 
     pub fn asked(&self) -> Vec<Asked> {
@@ -188,7 +194,7 @@ async fn play(State(told): State<Arc<Told>>, request: Request<Body>) -> Response
     let authorization = head.headers.get(header::AUTHORIZATION).map(|v| v.to_str().unwrap().to_owned()).unwrap_or_default();
     let query = head.uri.query().unwrap_or_default().to_owned();
     told.asked.lock().unwrap().push(Asked { what: what.clone(), query, authorization, headers: head.headers, body });
-    let answer = told.answers.lock().unwrap().get(&what).cloned();
+    let answer = told.answers.lock().unwrap().get_mut(&what).map(|list| if list.len() > 1 { list.remove(0) } else { list[0].clone() });
     let (status, text) = answer.unwrap_or_else(|| (404, format!("nobody told the fake about {what}")));
     (StatusCode::from_u16(status).unwrap(), [(header::CONTENT_TYPE, "application/json")], text).into_response()
 }

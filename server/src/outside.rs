@@ -48,10 +48,18 @@ impl Outside {
 /// Sends a request and sorts what can go wrong into what the user can do about
 /// it.
 pub async fn send(request: RequestBuilder) -> Result<Response> {
-    let response = request.send().await.map_err(|e| {
+    accept(reach(request).await?)
+}
+
+/// Sends a request to a service whose refusals the caller wants to see.
+pub async fn reach(request: RequestBuilder) -> Result<Response> {
+    request.send().await.map_err(|e| {
         tracing::warn!("{}", e.without_url());
         Error::Upstream("service_down")
-    })?;
+    })
+}
+
+pub fn accept(response: Response) -> Result<Response> {
     match response.status() {
         s if s.is_success() => Ok(response),
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(Error::Upstream("access_refused")),
