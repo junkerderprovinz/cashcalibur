@@ -1,0 +1,209 @@
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
+import { render } from "solid-js/web";
+import "@fontsource-variable/ibm-plex-sans/wght.css";
+import "@glimstone/core/tokens.css";
+import "@fontsource/bree-serif/latin-400.css";
+import "./styles.css";
+import "./motion.css";
+import { hueVars } from "@glimstone/core";
+import { AccountPage, Worth } from "./account-pages.tsx";
+import { Ask } from "./ask.tsx";
+import { Bookings } from "./bookings.tsx";
+import { thisMonth } from "./calendar.ts";
+import { Contracts } from "./contracts.tsx";
+import { Analysis, CategoryPage } from "./evaluation.tsx";
+import { Curtain, Invitation, Offline, SignIn } from "./gate.tsx";
+import { Glyph } from "./glyph.tsx";
+import { Goals } from "./goals.tsx";
+import { shrink } from "./grow.ts";
+import { Home } from "./home.tsx";
+import { Loans } from "./loan-pages.tsx";
+import "./look.ts";
+import { arrive } from "./motion.ts";
+import { ProjectPage, Projects } from "./projects.tsx";
+import { YearReview } from "./review.tsx";
+import { Settings, settingName } from "./settings.tsx";
+import { Sheets } from "./sheets.tsx";
+import { Start } from "./start.tsx";
+import { listen, set, state, sync, type Sheet } from "./state.ts";
+import { listed, open } from "./store.ts";
+import { Action, WidthOf, accountName, go, nav, type Width } from "./ui.tsx";
+import { HomeScreen } from "./widget.tsx";
+
+const NAV = [
+  ["uebersicht", "Übersicht", "IconDashboard"],
+  ["buchungen", "Buchungen", "IconViewList"],
+  ["vermoegen", "Konten", "IconWallet"],
+  ["vertraege", "Verträge", "IconCalendar"],
+  ["auswertung", "Auswertung", "IconPie"],
+] as const;
+const tabAt = (id: string) => NAV.findIndex((n) => n[0] === id);
+const HOME_OF: Record<string, string> = { konto: "vermoegen", ziele: "uebersicht", kredite: "uebersicht", projekte: "auswertung", rueckblick: "auswertung", geldfluss: "auswertung", verlauf: "auswertung", fragen: "uebersicht", einstellungen: "uebersicht" };
+const parse = () => (location.hash.replace(/^#\/?/, "") || "uebersicht").split("/").map(decodeURIComponent);
+/** Pages that lie one step below a tab, with their names. */
+const BELOW: Record<string, () => string> = { ziele: () => "Sparziele", kredite: () => "Kredite", projekte: () => "Sammlungen", rueckblick: () => `Dein Jahr ${thisMonth().slice(0, 4)}`, fragen: () => "Fragen", einstellungen: () => "Einstellungen" };
+const PLUS: Record<string, { label: string; sheet: Sheet }> = {
+  buchungen: { label: "Buchung eintragen", sheet: { kind: "add" } },
+  uebersicht: { label: "Buchung eintragen", sheet: { kind: "add" } },
+  vertraege: { label: "Vertrag eintragen", sheet: { kind: "add", monthly: true } },
+  vermoegen: { label: "Konto hinzufügen", sheet: { kind: "connect" } },
+  ziele: { label: "Sparziel anlegen", sheet: { kind: "goal" } },
+  kredite: { label: "Kredit eintragen", sheet: { kind: "loan" } },
+  projekte: { label: "Sammlung anlegen", sheet: { kind: "project" } },
+};
+if (!location.hash) history.replaceState(null, "", "#/uebersicht");
+
+const VIEWS = ["auswertung", "geldfluss", "verlauf"];
+/** The views of the evaluation share one page, so they share its place too. */
+const pageOf = (key: string) => (VIEWS.includes(key) ? VIEWS[0] : key);
+/** Which side a page comes from: tabs lie side by side, everything below them one step further in. */
+function turn(from: string, to: string, back: boolean) {
+  const [a, b] = [tabAt(from), tabAt(to)];
+  if (a >= 0 && b >= 0) return b > a ? "next" : "prev";
+  return back || b >= 0 ? "out" : "in";
+}
+
+function App(props: { width: Width }) {
+  let view!: HTMLElement;
+  const [path, setPath] = createSignal(parse());
+  const top = () => path()[0];
+  const sub = (): string | undefined => path()[1];
+  const key = createMemo(() => path().join("/"));
+  const place = createMemo(() => pageOf(key()));
+  const wide = () => props.width !== "phone";
+
+  const places = new Map<string, number>();
+  const stack: string[] = [];
+  let last = untrack(key);
+  let way: string | undefined;
+  const moved = () => {
+    const next = parse();
+    const to = next.join("/");
+    const quiet = nav.replaced;
+    nav.replaced = false;
+    if (to === last) return;
+    if (quiet) { last = to; return void setPath(next); }
+    places.set(pageOf(last), view.scrollTop);
+    const back = stack.at(-1) === to;
+    if (back) stack.pop();
+    else { stack.push(last); places.delete(pageOf(to)); }
+    way = turn(last, to, back);
+    last = to;
+    set({ picked: [], sheet: null });
+    setPath(next);
+  };
+  onMount(() => addEventListener("hashchange", moved));
+  onCleanup(() => removeEventListener("hashchange", moved));
+  createEffect(on(place, (at) => { view.scrollTop = places.get(at) ?? 0; }));
+  arrive(() => view, key);
+  createEffect(() => { if (!state.categories.length && top() !== "start") location.replace("#/start"); });
+
+  const tab = () => HOME_OF[top()] ?? top();
+  // How far the light of the bar has to slide, counted from the tab before.
+  const lit = createMemo<{ now: number; from: number }>((was) => { const now = tabAt(tab()); return now === was.now ? was : { now, from: was.now - now }; }, { now: untrack(() => tabAt(tab())), from: 0 });
+  const isHome = () => top() === "startbildschirm";
+  const isStart = () => top() === "start" || isHome();
+  const deep = () => !!sub() && !(wide() && top() === "einstellungen");
+  const nested = () => deep() || top() in BELOW;
+  const full = () => top() === "fragen" || top() === "rueckblick";
+  const title = () => {
+    if (top() === "einstellungen") return (!wide() && settingName(sub())) || "Einstellungen";
+    if (top() === "konto") return accountName(sub()!);
+    if (top() === "projekte" && sub()) return state.projects.find((p) => p.id === sub())?.name ?? "";
+    return sub() ?? BELOW[top()]?.() ?? NAV[tabAt(tab())]?.[1] ?? "";
+  };
+  const up = () => (deep() ? (top() === "konto" ? "vermoegen" : top()) : (HOME_OF[top()] ?? "uebersicht"));
+  const leave = () => (stack.length ? history.back() : go(up()));
+  const back = () => (top() === "konto" ? shrink(leave) : leave());
+  const plus = () => (deep() && top() === "projekte" ? undefined : PLUS[top()]);
+
+  const press = (id: string) => {
+    if (id === "buchungen") set({ find: "", ...(Object.values(state.filter).some(Boolean) && { filter: {} }) });
+    if (key() === id) view.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  const links = () => (
+    <For each={NAV}>
+      {([id, name, glyph], i) => (
+        <a href={`#/${id}`} aria-label={name} title={wide() ? undefined : name} aria-current={tab() === id ? "page" : undefined} class="glim-hue" data-slides={tab() === id && lit().from ? "" : undefined} style={{ ...hueVars(i()), "--from": lit().from, "--row": wide() ? 0 : 1 }} onClick={() => press(id)}>
+          <Glyph name={glyph} size={22} /><span>{name}</span>
+        </a>
+      )}
+    </For>
+  );
+  // Read once for each page, so one that is about to go never sees the address of the next.
+  const page = () => untrack(() => {
+    const id = sub();
+    switch (top()) {
+      case "start": return <Start />;
+      case "startbildschirm": return <HomeScreen />;
+      case "buchungen": return <Bookings />;
+      case "auswertung": return id ? <CategoryPage name={id} /> : <Analysis view={top()} />;
+      case "geldfluss": case "verlauf": return <Analysis view={top()} />;
+      case "vertraege": return <Contracts />;
+      case "vermoegen": return <Worth />;
+      case "konto": return <AccountPage id={id!} />;
+      case "ziele": return <Goals />;
+      case "kredite": return <Loans />;
+      case "projekte": return id ? <ProjectPage id={id} /> : <Projects />;
+      case "rueckblick": return <YearReview />;
+      case "fragen": return <Ask />;
+      case "einstellungen": return <Settings page={wide() ? sub() : id} />;
+      default: return <Home />;
+    }
+  });
+  return (
+    <WidthOf.Provider value={() => props.width}>
+      <div class="app" data-w={props.width} style={hueVars(Math.max(0, tabAt(tab())))}>
+        <Show when={wide() && !isStart()}><nav class="rail" aria-label="Bereiche">{links()}</nav></Show>
+        <div class="body" inert={!!state.sheet}>
+          <Show when={!isStart()}>
+            <header class="top">
+              <Show when={nested()}><button type="button" class="icon" aria-label="Zurück" title="Zurück" onClick={back}><Glyph name="IconBack" size={20} /></button></Show>
+              <h1>{title()}</h1>
+              <Show when={state.ki.on && state.ki.ask && !nested()}><button type="button" class="icon" aria-label="KI fragen" title="KI fragen" onClick={() => go("fragen")}><Glyph name="IconKi" size={22} /></button></Show>
+              <Show when={!nested()}><button type="button" class="icon" aria-label="Einstellungen" title="Einstellungen" onClick={() => go("einstellungen")}><Glyph name="IconGear" size={22} /></button></Show>
+            </header>
+          </Show>
+          <main ref={view} class={isHome() ? "view flush" : full() ? "view fill" : plus() ? "view room" : "view"}>
+            <Show when={wide() && top() === "einstellungen" ? top() : place()} keyed>{(_) => <div class="page" data-way={way}>{page()}</div>}</Show>
+          </main>
+          <Show when={!state.picked.length && plus()}>{(p) => <button type="button" class="fab glim-hue" aria-label={p().label} title={p().label} onClick={() => open(p().sheet)}><Glyph name="IconAdd" size={24} /></button>}</Show>
+          <Show when={state.picked.length > 0} fallback={<Show when={!wide() && !isStart() && !full()}><nav class="bottom" aria-label="Bereiche">{links()}</nav></Show>}>
+            <div class="bottom picking glim-hue">
+              <span class="count">{state.picked.length} markiert</span>
+              <Action label="Alle" glyph="IconSelectAll" onClick={() => set({ picked: state.bookings.filter(listed).map((b) => b.id) })} />
+              <Action label="Zuordnen" glyph="IconPie" main onClick={() => open({ kind: "bulk" })} />
+              <button type="button" class="icon" aria-label="Markierung aufheben" title="Markierung aufheben" onClick={() => set({ picked: [] })}><Glyph name="IconClose" size={18} /></button>
+            </div>
+          </Show>
+        </div>
+        <Sheets />
+        <div class={plus() ? "toast up" : "toast"} role="status"><Show when={state.toast}><span>{state.toast}</span></Show></div>
+      </div>
+    </WidthOf.Provider>
+  );
+}
+
+const widthNow = (): Width => (innerWidth < 700 ? "phone" : innerWidth < 1000 ? "tablet" : "desk");
+function Root() {
+  const [width, setWidth] = createSignal(widthNow());
+  const [code, setCode] = createSignal<string>();
+  const sized = () => setWidth(widthNow());
+  const invited = () => { const [at, given] = parse(); setCode(at === "einladung" ? given : undefined); };
+  invited();
+  addEventListener("resize", sized);
+  addEventListener("hashchange", invited);
+  void sync();
+  createEffect(() => { if (state.stage === "ready") onCleanup(listen()); });
+  return (
+    <div class="bare">
+      <Switch>
+        <Match when={code()}>{(c) => <Invitation code={c()} />}</Match>
+        <Match when={state.stage === "ready"}><App width={width()} /><Curtain /></Match>
+        <Match when={state.stage === "locked"}><SignIn /></Match>
+        <Match when={state.stage === "offline"}><Offline /></Match>
+      </Switch>
+    </div>
+  );
+}
+render(() => <Root />, document.getElementById("root")!);

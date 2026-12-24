@@ -1,0 +1,49 @@
+import type { Account, Bank, Booking, Category, Coin, Contract, Expected, Goal, Loan, Partner, Position, Project, Rule } from "./data.ts";
+
+/** What the server knows. Bookings come as changes, everything else comes whole. */
+export interface Reply {
+  rev: number; full: boolean; today: string; currency: string; person: { name: string; owner: boolean };
+  bookings: Booking[]; gone: string[]; accounts: Account[]; banks: Bank[]; categories: Category[]; contracts: Contract[]; candidates: Contract[];
+  rules: Rule[]; goals: Goal[]; loans: Loan[]; projects: Project[]; positions: Position[]; coins: Record<string, Coin>;
+  upcoming: Expected[]; worth: { month: string; value: number }[]; partner: Partner | null;
+  prefs: Record<string, unknown>; ki: Record<string, unknown>; backups?: Record<string, unknown>; locked: boolean;
+}
+
+/** Sums travel as cents. Prices of shares and coins do not, they have more digits than that. */
+const SUMS = new Set(["amount", "balance", "limit", "target", "saved", "monthly", "sum", "pay", "budget", "value"]);
+const WITH_SUMS = ["bookings", "accounts", "categories", "contracts", "candidates", "goals", "loans", "projects", "upcoming", "worth"] as const;
+
+function sums<T>(value: T, turn: (n: number) => number): T {
+  if (Array.isArray(value)) return value.map((v) => sums(v, turn)) as T;
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, typeof v === "number" ? (SUMS.has(k) ? turn(v) : v) : sums(v, turn)])) as T;
+}
+export const fromCents = <T>(value: T) => sums(value, (n) => n / 100);
+export const toCents = <T>(value: T) => sums(value, (n) => Math.round(n * 100));
+
+export function readReply(raw: Reply): Reply {
+  const reply = { ...raw };
+  for (const key of WITH_SUMS) Object.assign(reply, { [key]: fromCents(raw[key]) });
+  // A pair such as ["BTC", 0.5] is no sum, and neither is what is expected a booking with a number of its own.
+  reply.upcoming = reply.upcoming.map((u) => ({ ...u, id: `${u.day} ${u.name}`, account: u.account ?? "" }));
+  return reply;
+}
+
+/** What the server refused, or `offline` when it was not there at all. */
+export class Refused extends Error {
+  readonly code: string;
+  constructor(code: string) {
+    super(code);
+    this.code = code;
+  }
+}
+
+/** Talks to the server. `body` goes out as JSON unless it is a file already. */
+export async function ask<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
+  const file = body instanceof Blob;
+  const sent = body === undefined ? {} : { body: file ? body : JSON.stringify(body), headers: file ? undefined : { "content-type": "application/json" } };
+  const answer = await fetch(`/api/${path}`, { method, ...sent }).catch(() => { throw new Refused("offline"); });
+  if (answer.ok) return (answer.headers.get("content-type")?.includes("json") ? answer.json() : answer.text()) as Promise<T>;
+  const code = await answer.json().then((e: { error?: string }) => e.error, () => undefined);
+  throw new Refused(code ?? (answer.status >= 502 ? "offline" : "internal"));
+}

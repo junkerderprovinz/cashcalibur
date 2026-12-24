@@ -1,0 +1,63 @@
+import { Show, type Accessor, type JSX } from "solid-js";
+import { AccountWindow, BalanceWindow } from "./account-window.tsx";
+import { PositionSheet } from "./account-pages.tsx";
+import { UnlockWindow } from "./backups.tsx";
+import { AddSheet, BookingBody, BulkSheet, ComingSheet, FilterSheet, FreeSheet } from "./booking-windows.tsx";
+import { CancelWindow } from "./cancel.tsx";
+import { CardsWindow } from "./cards.tsx";
+import { CategoryWindow, LimitSheet, SortInWindow } from "./categories.tsx";
+import { BankSheet, ConnectSteps, connected } from "./connect.tsx";
+import { ContractBody } from "./contracts.tsx";
+import { GoalWindow } from "./goals.tsx";
+import { KiConnect } from "./ki-connect.tsx";
+import { KiMonth } from "./ask.tsx";
+import { LoanWindow } from "./loan-pages.tsx";
+import { RangeWindow } from "./monthline.tsx";
+import { MoveInWindow } from "./move-in.tsx";
+import { CollectWindow, ProjectWindow } from "./projects.tsx";
+import { RuleWindow } from "./rules.tsx";
+import { News } from "./settings.tsx";
+import { state, type Sheet } from "./state.ts";
+import { bookingOf, nameOfBooking } from "./store.ts";
+import { InviteWindow } from "./together.tsx";
+import { SheetFrame, type FrameParts } from "./ui.tsx";
+import { WidgetChoice } from "./widget.tsx";
+
+/** A window that goes through several steps without changing its height. */
+const steady = (name: () => string) => (p: Accessor<FrameParts>) => <SheetFrame steady title={p().title ?? name()} at={p().at ?? p().title ?? ""} back={p().back} foot={p().foot}>{p().body}</SheetFrame>;
+
+function windowOf(sheet: Sheet): JSX.Element {
+  switch (sheet.kind) {
+    case "free": return <FreeSheet />;
+    case "coming": return <ComingSheet id={sheet.id} />;
+    case "add": return <AddSheet monthly={sheet.monthly} account={sheet.account} />;
+    case "connect": return <ConnectSteps first={sheet.way} bank={sheet.bank} done={connected} frame={steady(() => "")} />;
+    case "ki-connect": return <KiConnect edit={sheet.edit} />;
+    case "category": return <CategoryWindow id={sheet.id} assign={sheet.assign} />;
+    case "sort-in": return <SortInWindow id={sheet.id} hits={sheet.hits} />;
+    case "ki-month": return <KiMonth month={sheet.month} />;
+    case "filter": return <FilterSheet />;
+    case "widget": return <SheetFrame title="Widget zeigt"><WidgetChoice /></SheetFrame>;
+    case "range": return <RangeWindow />;
+    case "news": return <News />;
+    case "cards": return <CardsWindow />;
+    case "rule": return <RuleWindow id={sheet.id} />;
+    case "account": return <AccountWindow id={sheet.id} />;
+    case "balance": return <BalanceWindow id={sheet.id} />;
+    case "bulk": return <BulkSheet />;
+    case "booking": return <BookingBody id={sheet.id} frame={steady(() => { const b = bookingOf(sheet.id); return b ? nameOfBooking(b) : ""; })} />;
+    case "contract": return <SheetFrame title={sheet.id}><ContractBody name={sheet.id} /></SheetFrame>;
+    case "limit": return <LimitSheet name={sheet.id} />;
+    case "goal": return <GoalWindow id={sheet.id} feed={sheet.feed} />;
+    case "loan": return <LoanWindow id={sheet.id} />;
+    case "project": return <ProjectWindow id={sheet.id} />;
+    case "import": return <MoveInWindow />;
+    case "unlock": return <UnlockWindow file={sheet.file} />;
+    case "invite": return <InviteWindow />;
+    case "cancel": return <CancelWindow id={sheet.id} />;
+    case "collect": return <CollectWindow id={sheet.id} />;
+    case "position": return <PositionSheet id={sheet.id} />;
+    case "bank": return <BankSheet name={sheet.id} />;
+  }
+}
+export const Sheets = () => <Show when={state.sheet} keyed>{(sheet) => windowOf(sheet)}</Show>;

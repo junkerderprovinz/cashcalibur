@@ -1,0 +1,112 @@
+import { BASE, INCOME, OPTIONAL, TRANSFER, UNSPENT, type Entry, type Kind } from "./catalog.ts";
+
+export { INCOME, TRANSFER };
+
+export interface Booking {
+  id: string;
+  day: string;
+  /** Empty for a correction. */
+  name: string;
+  amount: number;
+  category: string | null;
+  sub?: string;
+  account: string;
+  contract?: string;
+  /** Written by the user. Empty means they removed what the assistant had put there. */
+  note?: string;
+  /** What the bank passes on beside the name. */
+  purpose?: string;
+  /** What the assistant makes of the purpose. */
+  hint?: string;
+  /** Moves and whatever the user does not want to count as spent. */
+  aside?: boolean;
+  /** Entered by the user. */
+  own?: boolean;
+  /** Both accounts of a transfer, from where to where. */
+  route?: [from: string, to: string];
+  /** Brings an account kept by hand back in line with what is really there. */
+  fix?: boolean;
+  /** One of several parts a booking was divided into: the id and the amount of the whole. */
+  split?: { id: string; sum: number };
+  /** The purchase this money comes back for. Empty means the user said there is none. */
+  refundOf?: string;
+  /** The collection it belongs to, beside its category. Empty means the user took it out, so no rule puts it back. */
+  project?: string;
+  /** The picture the user gave it, and the one the assistant found for its hint. */
+  art?: Art;
+  hintArt?: Art;
+  /** Whether the photo of a receipt hangs on it. */
+  receipt?: boolean;
+  /** The category the assistant suggests. */
+  idea?: { category: string; sub?: string };
+  /** The share or fund a payout belongs to. */
+  position?: string;
+}
+/** What is expected within the next weeks. */
+export type Expected = Pick<Booking, "id" | "day" | "name" | "amount" | "category" | "sub" | "contract"> & { account: string };
+export type Art = string;
+export interface Sub { name: string; art: Art | null }
+/** A place in the palette, or a colour of its own as a hex. */
+export type Tint = number | string;
+/** `words` tells the assistant what belongs here. */
+export interface Category { name: string; limit: number | null; art: Art | null; hue: Tint; subs: Sub[]; kind?: Kind; words: string }
+/** What an account is, for the split of the wealth. */
+export type AccountKind = "giro" | "sparen" | "depot" | "krypto" | "bar";
+/** An account without a bank is kept by hand. */
+export interface Account { id: string; name: string; bank: string | null; balance: number; kind?: AccountKind; coins?: [sign: string, amount: number][]; address?: string; art?: Art; archived?: boolean }
+/** `until` is the day the user has to allow the access again. */
+export interface Bank { name: string; via: BankWay; until: string | null; synced: string | null; trouble: string | null }
+/** `api` is a key of an exchange that may only read, `address` a wallet looked up by what is public about it. */
+export type BankWay = "enable" | "fints" | "api" | "address" | "simplefin" | "lunchflow" | "snaptrade" | "akahu" | "pluggy" | "up" | "monobank";
+export interface Coin { name: string; price: number; at: string }
+/** `pays` lists the months of a payout and what one piece brings each time. */
+export interface Position { id: string; account: string; name: string; isin: string; pieces: number; price: number; paid: number | null; pays: { months: number[]; each: number } }
+/** Money put aside for something, as a part of what lies on an account. `feeds` are the recurring bookings that add to it by themselves. */
+export interface Goal { id: string; name: string; art: Art; target: number; saved: number; monthly: number; account: string; feeds?: Feed[] }
+export interface Feed { key: string; amount: number }
+/** What a letter to the other side of a contract needs. */
+export interface Papers { customer?: string; number?: string; company?: string; street?: string; town?: string }
+export interface Me { name: string; street: string; town: string }
+/** `less` keeps the end and lowers the rate, `sooner` keeps the rate and ends earlier. */
+export interface Extra { day: string; amount: number; mode: "less" | "sooner" }
+/** `rate` is the interest of a year in percent, `pay` the first monthly payment, `from` its month. What is left follows from these. */
+export interface Loan { id: string; name: string; art: Art; sum: number; rate: number; pay: number; from: string; extras: Extra[] }
+/** Bookings of any category that belong together, such as those of one holiday. */
+export interface Project { id: string; name: string; art: Art; from: string; to: string; budget: number | null;
+  /** Bookings with one of these words come in by themselves, `early` also those from before its first day. */
+  words?: string[]; early?: boolean }
+export type Rhythm = 1 | 2 | 3 | 6 | 12 | 24;
+/** `remindIn` says how long before the deadline the reminder comes. Without a deadline it counts from the day in `remindFrom`.
+ *  `amount` is what one debit takes, `every` how many months lie between two, `from` the month of the first. `reserve` puts a yearly one aside month by month. */
+export interface Contract { name: string; amount: number; before?: { amount: number; until: string }; day: number; category: string | null; sub?: string; from: string; until?: string; every?: Rhythm; reserve?: boolean; notice: string; remind: boolean; remindIn?: string; remindFrom?: string; papers?: Papers; account?: string }
+/** Who fills in a category by itself: every booking whose name contains `name` or one of the words in `also`. */
+export interface Rule { name: string; also?: string[]; category: string; sub?: string; by: "ki" | "du" }
+export interface Partner { name: string; sees: string[]; joined: boolean }
+
+export const ARTS: [id: Art, name: string, words: string][] = [
+  ["wohnen", "Haus", "haus wohnung wohnen miete heim"], ["lebensmittel", "Einkaufskorb", "lebensmittel einkauf supermarkt nahrung"], ["restaurant", "Burger", "restaurant essen imbiss lieferdienst"], ["cafe", "Kaffee", "café cafe kaffee bäcker frühstück"],
+  ["unterwegs", "Bus", "unterwegs bus verkehr mobil"], ["auto", "Auto", "auto kfz fahrzeug wagen werkstatt"], ["tanken", "Zapfsäule", "tanken benzin sprit"], ["bahn", "Zug", "bahn zug bahnfahrt"], ["fahrrad", "Fahrrad", "fahrrad rad"],
+  ["freizeit", "Popcorn", "freizeit kino kultur hobby ausgehen unterhaltung"], ["sport", "Hantel und Ball", "sport fitness verein training"], ["spiele", "Controller", "spiele spiel gaming"], ["feier", "Torte", "feier geburtstag party fest"],
+  ["medien", "Handy", "telefon handy medien internet streaming"], ["computer", "Laptop", "computer technik elektronik software"], ["strom", "Glühbirne", "strom gas energie heizung nebenkosten"], ["versicherung", "Regenschirm", "versicherung schutz"],
+  ["gesundheit", "Herz", "gesundheit arzt"], ["medizin", "Medizin", "apotheke medizin medikamente"], ["pflege", "Seife und Kamm", "pflege drogerie friseur kosmetik"], ["kleidung", "Kleidung", "kleidung schuhe mode"],
+  ["kinder", "Teddy", "kinder kind kita spielzeug"], ["baby", "Fläschchen", "baby"], ["bildung", "Bücher", "bildung schule studium kurs bücher"], ["haustier", "Napf", "haustier hund katze tier futter"],
+  ["reisen", "Koffer", "reise reisen ausflug hotel"], ["strand", "Sonnenschirm", "urlaub ferien strand meer"], ["garten", "Pflanze", "garten pflanzen balkon blumen"], ["handwerk", "Werkzeugkiste", "handwerk werkzeug baumarkt reparatur"],
+  ["geschenke", "Geschenk", "geschenke geschenk weihnachten"], ["spenden", "Hand mit Herz", "spenden spende hilfe"], ["einkommen", "Geldsack", "einkommen gehalt lohn"], ["sparen", "Sparschwein", "sparen rücklage vorsorge"],
+  ["depot", "Balken mit Münze", "depot aktien fonds anlage"], ["karten", "Bankkarten", "karte karten kreditkarte bank kredit"], ["dokumente", "Urkunde", "steuer steuern gebühren amt vertrag dokumente"],
+];
+
+/** What can be picked: the pictures above and those of the subcategories. */
+export const PICTURES = [...ARTS, ...[["tausch", "Pfeile", "tausch umbuchung"], ["kredit", "Kredit", "kredit kredite raten darlehen"]] as typeof ARTS, ...[...BASE, ...OPTIONAL, ...UNSPENT].flatMap((c) => c.subs.map(([name, art]): (typeof ARTS)[number] => [art, name, name.toLowerCase().split(/[^\p{L}]+/u).join(" ")]))]
+  .filter(([art], i, all) => all.findIndex((p) => p[0] === art) === i);
+
+export const fromEntry = ({ name, art, hue, subs, kind }: Entry): Category => ({ name, art, hue, kind, limit: null, words: "", subs: subs.map(([n, a]) => ({ name: n, art: a })) });
+/** What somebody starts with who picked these on the way in. */
+export const firstWith = (picked: string[]) => [...BASE.slice(0, -1), ...OPTIONAL.filter((o) => picked.includes(o.name)), ...BASE.slice(-1), ...UNSPENT].map(fromEntry);
+
+const between = (a: string, b: string) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7));
+/** Whether a contract takes money in this month. */
+export const isDue = (c: Contract, month: string) => month >= c.from && (!c.until || month <= c.until) && between(c.from, month) % (c.every ?? 1) === 0;
+/** A contract's share of one month, so quarterly and yearly ones add up with the rest. */
+export const perMonth = (c: Contract) => c.amount / (c.every ?? 1);
+export const priceIn = (c: Contract, month: string) => (c.before && month <= c.before.until ? c.before.amount : c.amount);
+export const total = (list: { amount: number }[]) => Math.round(list.reduce((s, b) => s + b.amount, 0) * 100) / 100;

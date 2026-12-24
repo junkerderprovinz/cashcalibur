@@ -1,0 +1,227 @@
+/* The app's own numbers beside GlimStone's. Every level answers all of them, so a level changes how far and how long, never what moves. */
+:root {
+  --ct-page-travel: 10px; --ct-page-dur: 200ms;
+  --ct-arrive-travel: 10px; --ct-arrive-dur: 260ms; --ct-arrive-step: 30ms;
+  --ct-draw-dur: 420ms; --ct-roll-dur: 360ms; --ct-roll-step: 15ms;
+  --ct-pop-dur: 240ms; --ct-pop-step: 50ms; --ct-pop-from: 0.8;
+  --ct-coin-dur: 900ms; --ct-float: 0px; --ct-sway: 0deg; --ct-spark: 0; --ct-bob: 3px;
+}
+:root[data-motion="wild"] {
+  --ct-page-travel: 46px; --ct-page-dur: 460ms;
+  --ct-arrive-travel: 34px; --ct-arrive-dur: 620ms; --ct-arrive-step: 80ms;
+  --ct-draw-dur: 1100ms; --ct-roll-dur: 1000ms; --ct-roll-step: 70ms;
+  --ct-pop-dur: 620ms; --ct-pop-step: 130ms; --ct-pop-from: 0.2;
+  --ct-coin-dur: 1900ms; --ct-float: 6px; --ct-sway: 1.6deg; --ct-spark: 1; --ct-bob: 7px;
+}
+:root[data-motion="off"] {
+  --ct-page-travel: 0px; --ct-page-dur: 0ms;
+  --ct-arrive-travel: 0px; --ct-arrive-dur: 0ms; --ct-arrive-step: 0ms;
+  --ct-draw-dur: 0ms; --ct-roll-dur: 0ms; --ct-roll-step: 0ms;
+  --ct-pop-dur: 0ms; --ct-pop-step: 0ms; --ct-pop-from: 1;
+  --ct-coin-dur: 0ms; --ct-float: 0px; --ct-sway: 0deg; --ct-spark: 0; --ct-bob: 0px;
+}
+:root[data-motion="storm"] {
+  --ct-page-travel: 90px; --ct-page-dur: 620ms;
+  --ct-arrive-travel: 70px; --ct-arrive-dur: 800ms; --ct-arrive-step: 110ms;
+  --ct-draw-dur: 1500ms; --ct-roll-dur: 1400ms; --ct-roll-step: 110ms;
+  --ct-pop-dur: 800ms; --ct-pop-step: 170ms; --ct-pop-from: 0;
+  --ct-coin-dur: 2600ms; --ct-float: 11px; --ct-sway: 4deg; --ct-spark: 1; --ct-bob: 12px;
+}
+
+/* A digit runs through the ones before it. Only the real one is text, the others are drawn. */
+.odo { white-space: nowrap; }
+.odo b { display: inline-block; font: inherit; clip-path: inset(0 -0.06em); }
+.odo b > i { position: relative; display: inline-block; font-style: normal; }
+.odo b > i[data-run]::before { content: attr(data-run); position: absolute; inset-inline: 0; bottom: 100%; white-space: pre; text-align: center; }
+.odo b > i[data-down]::before { bottom: auto; top: 100%; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="off"]) {
+    .page { animation: turn var(--ct-page-dur) var(--motion-spring) backwards, fade 160ms; }
+    .page[data-way="next"], .page[data-way="in"] { --way: 1; }
+    .page[data-way="prev"], .page[data-way="out"] { --way: -1; }
+
+    [data-in="0"] { opacity: 0; }
+    [data-in="0"], [data-in="0"] * { animation-play-state: paused !important; }
+    [data-in="1"] { animation: arrive var(--ct-arrive-dur) var(--motion-spring) calc(var(--n, 0) * var(--ct-arrive-step)) backwards, fade 260ms calc(var(--n, 0) * var(--ct-arrive-step)) backwards; }
+
+    .odo i[data-run] { animation: roll var(--ct-roll-dur) cubic-bezier(0.16, 0.9, 0.24, 1) calc(var(--p) * var(--ct-roll-step)) backwards; }
+    .odo i[data-soft] { animation-duration: calc(var(--ct-roll-dur) * 0.3); animation-delay: 0s; }
+
+    .bar > i { transform-origin: 0 50%; animation: fill var(--ct-draw-dur) cubic-bezier(0.2, 0.8, 0.2, 1) 120ms backwards; }
+    .bar > b { animation: fade 200ms var(--ct-draw-dur) backwards; }
+    .ring .on, .picring .on { animation: ring var(--ct-draw-dur) cubic-bezier(0.2, 0.8, 0.2, 1) 120ms backwards; }
+    :is(.plot, .spark) > svg { animation: draw var(--ct-draw-dur) cubic-bezier(0.4, 0, 0.2, 1) backwards; }
+    :is(.plot > .cursor, .plot > .dot, .spark > i) { animation: fade 220ms calc(var(--ct-draw-dur) * 0.85) backwards; }
+    .donut-ring > svg { animation: sweep var(--ct-draw-dur) cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+    .months .col i { transform-origin: 50% 100%; animation: grow var(--ct-pop-dur) var(--motion-spring) backwards; }
+    .flow > svg { animation: draw var(--ct-draw-dur) cubic-bezier(0.4, 0, 0.2, 1) backwards; }
+    .flow-out > * { animation: fade 260ms calc(var(--ct-draw-dur) * 0.7) backwards; }
+    .portrait img { animation: pop var(--ct-pop-dur) var(--motion-spring) backwards; }
+
+    .scrim { animation: fade var(--motion-modal-dur); }
+    .sheet { animation: rise calc(var(--motion-modal-dur) * 1.8) var(--motion-spring), fade 120ms; }
+    .sheet-body > .stack > * { animation: arrive calc(var(--ct-arrive-dur) * 0.7) var(--motion-spring) backwards, fade 200ms backwards; }
+    .toast > span { animation: toast-in var(--ct-pop-dur) var(--motion-spring); }
+    .fab { animation: pop var(--ct-pop-dur) var(--motion-spring) 160ms backwards; }
+
+    .app :is(.btn, .icon, .chip, .fab, .account, .accountline, .pickaccount, .goaltile, .ringbox, .stop, .spot) { transition: transform var(--motion-control-dur) var(--motion-ease), background-color var(--motion-control-dur), opacity var(--motion-control-dur); }
+    .app :is(.btn, .icon, .chip, .fab, .account, .accountline, .pickaccount, .goaltile, .ringbox):active { transform: scale(calc(var(--motion-press-scale) - 0.02)); }
+
+    /* The lit ground slides over from the tab that had it. The tab itself is lit again as soon as it is there. */
+    :is(.bottom, .rail) a { position: relative; isolation: isolate; }
+    :is(.bottom, .rail) a[aria-current][data-slides] { animation: unlit var(--ct-page-dur) step-end; }
+    :is(.bottom, .rail) a[aria-current][data-slides]::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--accent); animation: slide var(--ct-page-dur) var(--motion-spring); }
+    :is(.bottom, .rail) a[aria-current] > svg { animation: pop var(--ct-pop-dur) var(--motion-spring); }
+
+    .stop > span { animation: pop var(--ct-pop-dur) var(--motion-spring) calc(var(--ct-coin-dur) * 0.45 + var(--i) * var(--ct-pop-step)) backwards; }
+    .stop > :is(b, small) { animation: fade 300ms calc(var(--ct-coin-dur) * 0.55 + var(--i) * var(--ct-pop-step)) backwards; }
+    .stop > span > img { animation: float 3.4s ease-in-out calc(var(--i) * -0.9s) infinite alternate; }
+    .stop[data-passed] > span { animation: hop var(--ct-pop-dur) var(--motion-spring); }
+    .road-end > img { animation: pop var(--ct-pop-dur) var(--motion-spring) calc(var(--ct-coin-dur) * 0.8) backwards; }
+    .road-end > svg { animation: bob 900ms ease-in-out infinite alternate, fade 300ms calc(var(--ct-coin-dur) * 0.9) backwards; }
+    .road-end > :is(b, small) { animation: fade 300ms calc(var(--ct-coin-dur) * 0.9) backwards; }
+    .road-end > i { animation: spark 2.8s ease-in-out calc(var(--ct-coin-dur) + var(--s)) infinite backwards; }
+
+    .arc { animation: arc var(--ct-draw-dur) cubic-bezier(0.2, 0.8, 0.2, 1) calc(var(--i) * var(--ct-pop-step) * 0.6) backwards; }
+    .spot { animation: spot var(--ct-pop-dur) var(--motion-spring) calc(var(--ct-draw-dur) * 0.35 + var(--i) * var(--ct-pop-step) * 0.7) backwards; }
+    .spot > img { animation: float 3.4s ease-in-out calc(var(--i) * -0.7s) infinite alternate; }
+
+    .yearcard-art > i { animation: firework 2.6s ease-out var(--s) infinite backwards; }
+    .yearcard-art > img { animation: float 2.6s ease-in-out infinite alternate; }
+    .waves > i { animation: wave 900ms ease-in-out calc(var(--i) * -170ms) infinite alternate; }
+    .mic-live { animation: hear 1.4s ease-out infinite; }
+  }
+}
+:root[data-motion="off"] .app :is(*, ::before, ::after) { animation: none !important; transition: none !important; }
+
+@keyframes turn { from { transform: translateX(calc(var(--way, 0) * var(--ct-page-travel))) translateY(calc((1 - var(--way, 0) * var(--way, 0)) * 8px)); } to { transform: none; } }
+@keyframes arrive { from { transform: translateY(var(--ct-arrive-travel)) scale(0.985); } to { transform: none; } }
+@keyframes roll { from { transform: translateY(calc(var(--n) * 100%)); } to { transform: none; } }
+@keyframes fill { from { transform: scaleX(0); } to { transform: none; } }
+@keyframes grow { from { transform: scaleY(0); } to { transform: none; } }
+@keyframes ring { from { stroke-dasharray: 0 400; } }
+@keyframes arc { from { stroke-dasharray: 0 var(--round); } }
+@keyframes draw { from { clip-path: inset(-12px 100% -12px -12px); } to { clip-path: inset(-12px); } }
+@keyframes sweep { from { transform: rotate(-250deg) scale(0.7); opacity: 0; } }
+@keyframes pop { from { transform: scale(var(--ct-pop-from)); opacity: 0; } to { transform: none; } }
+@keyframes hop { 40% { transform: translateY(calc(var(--ct-float) * -3)) scale(1.08); } }
+/* The sway keeps the picture off the pixel grid, where a slow straight path moves in visible steps. */
+@keyframes float { from { transform: translateY(calc(var(--ct-float) * 0.5)) rotate(calc(var(--ct-sway) * -1)); } to { transform: translateY(calc(var(--ct-float) * -0.5)) rotate(var(--ct-sway)); } }
+@keyframes bob { from { transform: translateY(calc(var(--ct-bob) * -1)); } to { transform: none; } }
+@keyframes spot { from { transform: translate(-50%, -50%) scale(var(--ct-pop-from)); opacity: 0; } }
+@keyframes spark { 0%, 60%, 100% { transform: scale(0) rotate(0deg); opacity: 0; } 75% { transform: scale(var(--ct-spark)) rotate(60deg); opacity: 1; } }
+@keyframes firework { from { transform: scale(0.1); opacity: 0; } 25% { opacity: var(--ct-spark); } to { transform: scale(1.25); opacity: 0; } }
+@keyframes toast-in { from { transform: translateY(24px) scale(0.9); opacity: 0; } to { transform: none; } }
+@keyframes slide { from { transform: translate(calc(var(--from, 0) * (100% + 2px) * var(--row, 1)), calc(var(--from, 0) * (100% + 4px) * (1 - var(--row, 1)))); } to { transform: none; } }
+@keyframes unlit { from { background-color: transparent; } }
+@keyframes wave { from { transform: scaleY(0.25); } to { transform: scaleY(1); } }
+@keyframes hear { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); } to { box-shadow: 0 0 0 16px transparent; } }
+
+.coin-fly { position: absolute; z-index: 60; width: 22px; height: 22px; border-radius: 50%; pointer-events: none; }
+:is(.coin-fly, .road-coin > i, .key i.gold) { background: radial-gradient(circle at 50% 50%, #f6be3b 0 44%, #c98712 46% 50%, transparent 51%), linear-gradient(135deg, #ffe9a3, #f6be3b 45%, #c98712); }
+
+/* The three heads of the overview */
+:is(.head-road, .head-jar, .head-circle) { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 4px; }
+.app:not([data-w="phone"]) .heads { grid-column: 1 / -1; }
+.road { position: relative; width: calc(100% + 24px); max-width: 820px; margin-inline: -12px; overflow: clip; overflow-clip-margin: 30px; user-select: none; }
+.road > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.road > svg path { fill: none; stroke-width: 30; stroke-linecap: butt; stroke-linejoin: round; }
+.road .road-top { stroke: light-dark(#dedad0, #3b3832); }
+.road .road-edge { stroke: light-dark(#bdb8ab, #211f1b); }
+.road .road-gold { stroke: var(--accent); }
+.road .road-gold-edge { stroke: color-mix(in srgb, var(--accent) 62%, #000); }
+.road .road-line { stroke: light-dark(rgb(255 255 255 / 0.85), rgb(255 255 255 / 0.4)); stroke-width: 2.5; stroke-dasharray: 9 12; }
+.road-coin { position: absolute; z-index: 3; width: 56px; height: 56px; display: grid; place-items: center; margin: -28px 0 0 -28px; border-radius: 50%; cursor: grab; touch-action: none; outline: 0; }
+.road-coin:focus-visible { outline: 2px solid var(--accent-ink); }
+[data-held] .road-coin { cursor: grabbing; }
+.road-coin > i { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; box-shadow: 0 3px 0 #a66a08, 0 6px 14px rgb(0 0 0 / 0.35); transition: scale 160ms; }
+.road-coin > i::before { content: "€"; color: #8a5605; font-size: 1.25rem; line-height: 1; font-weight: 700; font-style: normal; transform: rotate(var(--turn, 0deg)); }
+[data-held] .road-coin > i { scale: 1.18; }
+.app .stop { position: absolute; z-index: 2; display: grid; justify-items: center; width: 64px; margin: 14px 0 0 -32px; text-align: center; }
+.app .stop.up { transform: translateY(-100%); margin-top: -14px; }
+.app .stop.up:active { transform: translateY(-100%) scale(0.95); }
+.stop > span { display: block; width: 50px; height: 50px; }
+.stop img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.stop.up > span { order: 3; }
+.stop > b { font-size: 0.8125rem; line-height: 1rem; font-weight: 600; }
+.stop > small, .road-end > small { color: var(--stone-text-sub); font-size: 0.75rem; line-height: 0.875rem; }
+.stop.up > small { margin-bottom: 2px; }
+.stop[data-passed] > :is(b, small) { opacity: 0.55; }
+.app .road-end { position: absolute; z-index: 1; display: grid; justify-items: center; width: 100px; margin: 37px 0 0 -42px; translate: 0 -100%; }
+.road-end::after { content: ""; position: absolute; z-index: -1; bottom: 6px; left: 16px; width: 58px; height: 14px; border-radius: 50%; background: rgb(0 0 0 / 0.4); filter: blur(4px); rotate: -8deg; }
+.road-end > b { font-size: 0.9375rem; line-height: 1.25rem; font-weight: 600; }
+.road-end > svg { width: 28px; height: 48px; margin: calc(var(--ct-bob) + 4px) 0 0; }
+.road-end path { fill: var(--accent); stroke: var(--accent); stroke-width: 4; stroke-linejoin: round; }
+.road-end > img { width: 88px; height: 88px; margin-top: -4px; object-fit: contain; }
+.road-end > i { position: absolute; width: 18px; height: 18px; background: #fff3c4; clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%); }
+.road-end > i:nth-of-type(1) { --s: 0ms; top: 66px; left: 12px; }
+.road-end > i:nth-of-type(2) { --s: 900ms; top: 90px; right: 2px; }
+.road-end > i:nth-of-type(3) { --s: 1700ms; top: 100px; left: 34px; }
+:root:is([data-motion="off"], [data-motion="subtle"]) .road-end > i { display: none; }
+
+.jar { position: relative; width: 264px; height: 250px; margin-top: 8px; }
+.jar canvas { position: absolute; inset: 0; touch-action: pan-x pan-y; }
+.jar > i { position: absolute; pointer-events: none; }
+.jar-glass { inset: 34px 6px 6px; border-radius: 40px 40px 54px 54px; border: 3px solid light-dark(rgb(90 110 125 / 0.45), rgb(220 235 245 / 0.32)); border-top: 0; background: linear-gradient(100deg, light-dark(rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.1)) 0 7%, transparent 16% 80%, light-dark(rgb(120 140 155 / 0.18), rgb(255 255 255 / 0.07))); box-shadow: inset 0 -10px 22px light-dark(rgb(90 110 125 / 0.2), rgb(255 255 255 / 0.07)), 0 16px 26px -14px rgb(0 0 0 / 0.45); }
+.jar-shine { top: 72px; left: 24px; width: 12px; height: 92px; border-radius: 12px; background: linear-gradient(rgb(255 255 255 / 0.75), rgb(255 255 255 / 0.05)); }
+.jar-rim { top: 12px; left: 36px; right: 36px; height: 24px; border-radius: 12px; border: 3px solid light-dark(rgb(90 110 125 / 0.5), rgb(220 235 245 / 0.4)); background: linear-gradient(light-dark(rgb(255 255 255 / 0.6), rgb(255 255 255 / 0.16)), transparent); }
+.head-jar .key { margin-top: 8px; }
+.key i:is(.gold, .silver) { width: 14px; height: 14px; border-radius: 50%; }
+.key i.silver { background: linear-gradient(135deg, #f3f4f5, #c3c8cd 45%, #8d949b); }
+
+.circle { position: relative; width: 100%; max-width: 440px; aspect-ratio: 380 / 340; }
+.circle > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.arc { fill: none; cursor: pointer; stroke-width: 24; stroke: var(--item-hue); transition: opacity 160ms; }
+.arc.own { stroke: var(--status-ok-solid); stroke-width: 30; }
+.arc.track { cursor: auto; stroke: var(--stone-surface2); animation: none; }
+.arc.grey { stroke: var(--stone-text-muted); }
+.arc.dim { opacity: 0.28; }
+.app .spot { position: absolute; width: min(52px, 14%); aspect-ratio: 1; border-radius: 50%; transform: translate(-50%, -50%); }
+.spot img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.app .spot[aria-pressed="true"] { background: var(--accent); }
+.app .circle-mid { position: absolute; inset-inline-start: 50%; top: 50%; display: grid; place-content: center; justify-items: center; width: 45%; aspect-ratio: 1; border-radius: 50%; transform: translate(-50%, -50%); text-align: center; }
+.circle-mid .hero-figure { font-size: 2.25rem; }
+.circle-mid .hero-label { max-width: 80%; text-wrap: balance; font-size: 0.875rem; line-height: 1.125rem; }
+
+/* The cards below */
+.spark { position: relative; height: 64px; margin: 2px 6px 12px 0; }
+.spark svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.spark path { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.spark .area { fill: var(--accent); stroke: none; opacity: 0.16; }
+.spark > i { position: absolute; width: 12px; height: 12px; margin: -6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--stone-surface); }
+.pocket { display: flex; gap: 10px; margin-inline: -20px; padding: 4px 20px 6px; overflow-x: auto; overscroll-behavior-x: contain; scroll-padding-inline: 20px; scrollbar-width: none; }
+.app .pocket > button { flex: none; display: flex; flex-direction: column; box-sizing: border-box; width: 132px; min-height: 92px; padding: 12px; border-radius: var(--radius-card); font-size: 0.875rem; line-height: 1.125rem; text-align: start; }
+.goaltiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.app .goaltile { display: grid; justify-items: center; align-content: start; gap: 2px; min-width: 0; padding: 6px 2px; border-radius: var(--radius-control); text-align: center; }
+.goaltile .nm { margin-top: 6px; font-size: 0.8125rem; line-height: 1.125rem; }
+.picring { position: relative; display: grid; place-items: center; width: 96px; height: 96px; }
+.picring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.picring circle { fill: none; stroke: var(--stone-surface3); stroke-width: 6; }
+.picring .on { stroke: var(--accent); stroke-linecap: round; }
+.picring img { width: 62px; height: 62px; object-fit: contain; }
+.yearcard-art { position: relative; }
+.yearcard-art > i { position: absolute; width: 34px; height: 34px; opacity: 0; background: radial-gradient(circle, currentColor 2px, transparent 2.5px) 50% 0 / 6px 6px no-repeat, radial-gradient(circle, currentColor 2px, transparent 2.5px) 100% 50% / 6px 6px no-repeat, radial-gradient(circle, currentColor 2px, transparent 2.5px) 50% 100% / 6px 6px no-repeat, radial-gradient(circle, currentColor 2px, transparent 2.5px) 0 50% / 6px 6px no-repeat, radial-gradient(circle, currentColor 2px, transparent 2.5px) 15% 15% / 6px 6px no-repeat, radial-gradient(circle, currentColor 2px, transparent 2.5px) 85% 15% / 6px 6px no-repeat, radial-gradient(circle, currentColor 2px, transparent 2.5px) 85% 85% / 6px 6px no-repeat, radial-gradient(circle, currentColor 2px, transparent 2.5px) 15% 85% / 6px 6px no-repeat; }
+.yearcard-art > i:nth-of-type(1) { --s: 0ms; top: -6px; left: -4px; color: var(--rb-1); }
+.yearcard-art > i:nth-of-type(2) { --s: 800ms; top: 4px; right: -6px; color: var(--rb-3); }
+.yearcard-art > i:nth-of-type(3) { --s: 1500ms; bottom: -4px; left: 20px; color: var(--rb-5); }
+
+/* Speaking instead of typing */
+.hearing { background: var(--stone-surface2); }
+.waves { flex: none; display: flex; align-items: center; gap: 3px; height: 24px; }
+.waves > i { width: 4px; height: 100%; border-radius: 2px; background: var(--accent); }
+.waves > i:nth-child(odd) { height: 62%; }
+.hearing > span:last-of-type { flex: 1; min-width: 0; color: var(--stone-text); font-size: 1rem; line-height: 1.375rem; }
+.field > .icon { width: 44px; height: 44px; margin-inline-end: -10px; }
+.app .icon.mic-live { background: var(--accent); color: var(--accent-contrast); }
+.app:not([data-w="phone"]) .pocket { flex-wrap: wrap; margin-inline: 0; padding-inline: 0; }
+.app:not([data-w="phone"]) .pocket > button { flex: 1 1 132px; }
+.pocket .pickaccount-name { margin-top: 10px; }
+
+@media (min-width: 700px) {
+  .road > svg { mask-image: linear-gradient(90deg, transparent, #000 56px); }
+}
+
+[data-w="phone"] .subfield .field:has(> .sb) { flex-direction: column; align-items: stretch; justify-content: center; gap: 0; min-height: 56px; }
+[data-w="phone"] .subfield .field:has(> .sb) input { flex: none; height: 26px; }
+[data-w="phone"] .subfield .field .sb { margin: 0; }
