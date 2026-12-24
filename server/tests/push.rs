@@ -168,11 +168,20 @@ async fn reminders_come_before_the_last_day_to_cancel() {
     client.act(contract("Später", json!({ "notice": "3 Monate zum Jahresende", "remindIn": "2m" }))).await;
     client.act(contract("Jederzeit", json!({ "notice": "jederzeit", "remindIn": "1m", "remindFrom": "2026-11-22" }))).await;
     client.act(contract("Bald", json!({ "notice": "jederzeit", "remindIn": "1m", "remindFrom": "2026-11-23" }))).await;
+    client.act(contract("Knapp", json!({ "notice": "1 Monat zum 20. Januar", "remindIn": "14" }))).await;
+    client.act(contract("Fester Tag", json!({ "notice": "Zum 5. Januar", "remindIn": "14" }))).await;
     client.act(contract("Still", json!({ "notice": "Zum Jahresende", "remind": false }))).await;
     tell(&client).await;
     let got = phone.got(&fake);
     let told: Vec<_> = got.iter().filter(|m| m["code"] == "remind").map(|m| &m["values"]).collect();
-    assert_eq!(told, [&json!({ "contract": "Heute", "by": "2026-12-31" }), &json!({ "contract": "Jederzeit", "by": null })]);
+    assert_eq!(
+        told,
+        [
+            &json!({ "contract": "Heute", "by": "2026-12-31" }),
+            &json!({ "contract": "Jederzeit", "by": null }),
+            &json!({ "contract": "Fester Tag", "by": "2027-01-05" })
+        ]
+    );
 }
 
 #[tokio::test]

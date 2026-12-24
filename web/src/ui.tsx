@@ -205,8 +205,9 @@ export function Switch(props: { label: string; sub?: string; checked: boolean; o
   );
 }
 
-export function Facts(props: { list: [string, JSX.Element][] }) {
-  return <dl class="facts"><For each={props.list}>{([k, v]) => <div><dt>{k}</dt><dd class="glim-num">{v}</dd></div>}</For></dl>;
+/** A fact with a third entry can be pressed. */
+export function Facts(props: { list: [string, JSX.Element, (() => void)?][] }) {
+  return <dl class="facts"><For each={props.list}>{([k, v, press]) => <div><dt>{k}</dt><dd class="glim-num"><Show when={press} fallback={v}><button type="button" aria-label={`${k} ändern`} onClick={() => press!()}>{v}<Glyph name="IconForward" size={14} /></button></Show></dd></div>}</For></dl>;
 }
 
 export interface FrameParts { title?: string; body: JSX.Element; foot?: JSX.Element; back?: () => void; at?: string }

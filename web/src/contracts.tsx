@@ -95,12 +95,13 @@ function Body(props: { c: Contract }) {
   const head = () => (monthly(props.c) ? `im Monat, ${euros(props.c.amount * 12)} im Jahr` : `${rhythmOf(props.c)[2]}, auf den Monat gerechnet ${money(perMonth(props.c))}`);
   const facts = () => {
     const { from, until, notice, account } = props.c;
-    const list: [string, string][] = [];
+    const list: [string, string, (() => void)?][] = [];
     if (next()) list.push(["Nächste Abbuchung", dayAhead(next()!)]);
     if (account) list.push(["Konto", accountName(account)]);
     list.push(["Läuft seit", farMonth(from)]);
     if (until) list.push([over(props.c) ? "Beendet" : "Endet", farMonth(until)]);
-    list.push(["Kündigungsfrist", notice || (loan() ? "endet mit der letzten Rate" : "noch nicht bekannt")]);
+    if (loan()) list.push(["Kündigungsfrist", notice || "endet mit der letzten Rate"]);
+    else list.push(["Kündigungsfrist", notice || "noch nicht bekannt", () => open({ kind: "notice", id: name })]);
     return list;
   };
   const why = () => {

@@ -42,7 +42,7 @@ const MONTH_NAMES = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /** Day, month and year side by side. Days nobody has bookings for yet are out of reach. */
-function DateWheels(props: { name: string; value: string; onPick: (iso: string) => void; last: string }) {
+export function DateWheels(props: { name: string; value: string; onPick: (iso: string) => void; last: string }) {
   const at = () => props.value.split("-");
   const years = () => {
     const from = Number(history()[0].slice(0, 4));
@@ -61,6 +61,21 @@ function DateWheels(props: { name: string; value: string; onPick: (iso: string) 
         <Wheel label={`${props.name}, Jahr`} items={years()} at={years().indexOf(at()[0])} onPick={(i) => put(years()[i], Number(at()[1]), Number(at()[2]))} />
       </div>
     </section>
+  );
+}
+
+/** A day that comes around every year, as "03-15". */
+export function YearDayWheels(props: { name: string; value: string; onPick: (day: string) => void }) {
+  const month = () => Number(props.value.slice(0, 2));
+  const day = () => Number(props.value.slice(3));
+  // Not every year has a 29th of February.
+  const days = (m: number) => daysIn(`2027-${pad(m)}`);
+  const put = (m: number, d: number) => props.onPick(`${pad(m)}-${pad(Math.min(d, days(m)))}`);
+  return (
+    <div class="wheels yearday">
+      <Wheel label={`${props.name}, Tag`} items={Array.from({ length: days(month()) }, (_, i) => `${i + 1}.`)} at={day() - 1} onPick={(i) => put(month(), i + 1)} />
+      <Wheel label={`${props.name}, Monat`} items={MONTH_NAMES} at={month() - 1} onPick={(i) => put(i + 1, day())} />
+    </div>
   );
 }
 

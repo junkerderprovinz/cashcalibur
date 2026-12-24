@@ -14,7 +14,11 @@ const contract = (more: Partial<Contract>): Contract => ({ name: "Strom", amount
 test.each([
   ["1 Monat zum Jahresende", { by: "2027-11-30", end: "2027-12-31" }],
   ["Zum Jahresende", { by: "2026-12-31", end: "2026-12-31" }],
-  ["1 Monat zum 15. März", { by: "2027-02-28", end: "2027-03-15" }],
+  ["1 Monat zum 15. März", { by: "2027-02-15", end: "2027-03-15" }],
+  ["Zum 15. März", { by: "2027-03-15", end: "2027-03-15" }],
+  ["3 Monate zum 31. Mai", { by: "2027-02-28", end: "2027-05-31" }],
+  ["1 Monat zum 30. Juni", { by: "2027-05-31", end: "2027-06-30" }],
+  ["Jederzeit", { end: "2026-12-22", often: true }],
   ["Zum Monatsende", { by: "2026-12-31", end: "2026-12-31", often: true }],
   ["Bis zum 10. des Vormonats", { by: "2027-01-10", end: "2027-01-31", often: true }],
   ["1 Monat, jederzeit", { end: "2027-01-22", often: true }],
@@ -22,6 +26,19 @@ test.each([
   ["", {}],
 ])("the notice %j leads to its next chance", (text, way) => {
   expect(notice.wayOut({ notice: text })).toEqual(way);
+});
+
+test.each([
+  [0, "any", "Jederzeit"], [2, "any", "2 Monate, jederzeit"], [1, "month", "1 Monat zum Monatsende"], [0, "month", "Zum Monatsende"],
+  [3, "year", "3 Monate zum Jahresende"], [1, "03-15", "1 Monat zum 15. März"], [0, "12-01", "Zum 1. Dezember"],
+])("a period of %i months to %j is written down and read again", (months, end, text) => {
+  expect(notice.spellNotice({ months, end })).toBe(text);
+  expect(notice.readNotice(text)).toEqual({ months, end });
+});
+
+test("a notice of another kind is left to the user", () => {
+  expect(notice.readNotice("Bis zum 10. des Vormonats")).toBeUndefined();
+  expect(notice.readNotice("")).toBeUndefined();
 });
 
 test("a day moved by months stays inside a shorter month", () => {

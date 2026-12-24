@@ -1,16 +1,18 @@
-import { Show, untrack } from "solid-js";
+import { Show, createSignal, untrack } from "solid-js";
 import { Select } from "@glimstone/solid/Select";
 import { useAutosave, type Autosave } from "./autosave.ts";
+import { useBusy } from "./busy.ts";
 import { today } from "./calendar.ts";
 import type { Contract, Me, Papers } from "./data.ts";
 import { Field } from "./fields.tsx";
 import { saveFile, toClipboard } from "./files.ts";
 import { daysBetween, farDay, farMonth } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
-import { deadlines, shift, wayOut, type Way } from "./notice.ts";
+import { deadlines, readNotice, shift, spellNotice, wayOut, type Way } from "./notice.ts";
 import { state } from "./state.ts";
 import { close, closeWithout, open, patchContract, prefer, say } from "./store.ts";
 import { Action, SheetFrame, Switch, useWidth } from "./ui.tsx";
+import { YearDayWheels } from "./wheels.tsx";
 
 export { deadlines, wayOut, type Way };
 
@@ -60,6 +62,48 @@ export function Reminder(props: { c: Contract; onChange: (patch: Partial<Contrac
       <Select label="Wann die Erinnerung kommt" hideLabel width="fill" options={list().map(([value, label]) => ({ value, label, glyph: () => <Glyph name="IconNotifications" size={16} /> }))} value={at()} onChange={(remindIn) => props.onChange({ remindIn, remindFrom: today() })} />
       <p class="from" role="status">{day() <= today() ? "Die Mitteilung kommt gleich aufs Handy." : `Am ${farDay(day())} kommt eine Mitteilung aufs Handy.`} {last()}</p>
     </div>
+  );
+}
+
+const MONTHS_AHEAD: [months: string, label: string][] = [["0", "Keine Frist"], ["1", "1 Monat"], ["2", "2 Monate"], ["3", "3 Monate"], ["6", "6 Monate"], ["12", "12 Monate"]];
+const ENDS: [id: string, label: string][] = [["any", "Jederzeit"], ["month", "Am Monatsende"], ["year", "Am Jahresende"], ["day", "An einem festen Tag"]];
+/** How long before its end a contract has to be cancelled, and when it can end. */
+export function NoticeWindow(props: { id: string }) {
+  const id = untrack(() => props.id);
+  const contract = () => state.contracts.find((x) => x.name === id);
+  closeWithout(contract);
+  const width = useWidth();
+  const { busy, run } = useBusy();
+  const text = untrack(() => contract()?.notice ?? "");
+  const known = readNotice(text);
+  const fixed = known?.end.includes("-") ? known.end : undefined;
+  const [months, setMonths] = createSignal(String(known?.months ?? 1));
+  const [end, setEnd] = createSignal(fixed ? "day" : (known?.end ?? "any"));
+  const [day, setDay] = createSignal(fixed ?? "12-31");
+  const notice = () => spellNotice({ months: Number(months()), end: end() === "day" ? day() : end() });
+  const lengths = () => (MONTHS_AHEAD.some(([n]) => n === months()) ? MONTHS_AHEAD : [...MONTHS_AHEAD, [months(), `${months()} Monate`]]);
+  const leave = () => (width() === "phone" ? open({ kind: "contract", id }) : close());
+  const save = () => run(async () => { if (await patchContract(id, () => ({ notice: notice() }))) leave(); });
+  const said = () => {
+    const way = wayOut({ notice: notice() });
+    if (!way?.end || way.end === today()) return "Du kannst jederzeit kündigen, eine Frist gibt es nicht.";
+    if (way.often) return `Kündigst du heute, endet der Vertrag am ${farDay(way.end)}.`;
+    return `Kündigen kannst du bis ${farDay(way.by!)}, dann endet der Vertrag am ${farDay(way.end)}.`;
+  };
+  return (
+    <SheetFrame title="Kündigungsfrist" back={width() === "phone" ? leave : undefined} foot={<><Action label="Abbrechen" glyph="IconClose" onClick={leave} /><Action label="Speichern" glyph="IconSave" main disabled={busy()} onClick={save} /></>}>
+      <div class="stack">
+        <Show when={text && !known}><p class="from">Bisher steht hier: {text}</p></Show>
+        <div class="labelled"><span class="cap">Frist</span>
+          <Select label="Frist" hideLabel width="fill" options={lengths().map(([value, label]) => ({ value, label, glyph: () => <Glyph name="IconCalendar" size={16} /> }))} value={months()} onChange={setMonths} />
+        </div>
+        <div class="labelled"><span class="cap">Ende der Laufzeit</span>
+          <Select label="Ende der Laufzeit" hideLabel width="fill" options={ENDS.map(([value, label]) => ({ value, label, glyph: () => <Glyph name="IconCalendar" size={16} /> }))} value={end()} onChange={setEnd} />
+          <Show when={end() === "day"}><YearDayWheels name="Ende der Laufzeit" value={day()} onPick={setDay} /></Show>
+        </div>
+        <p class="note" role="status">{said()}</p>
+      </div>
+    </SheetFrame>
   );
 }
 

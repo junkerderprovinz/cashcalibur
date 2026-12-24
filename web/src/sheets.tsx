@@ -3,7 +3,7 @@ import { AccountWindow, BalanceWindow } from "./account-window.tsx";
 import { PositionSheet } from "./account-pages.tsx";
 import { UnlockWindow } from "./backups.tsx";
 import { AddSheet, BookingBody, BulkSheet, ComingSheet, FilterSheet, FreeSheet } from "./booking-windows.tsx";
-import { CancelWindow } from "./cancel.tsx";
+import { CancelWindow, NoticeWindow } from "./cancel.tsx";
 import { CardsWindow } from "./cards.tsx";
 import { CategoryWindow, LimitSheet, SortInWindow } from "./categories.tsx";
 import { BankSheet, ConnectSteps, connected } from "./connect.tsx";
@@ -55,6 +55,7 @@ function windowOf(sheet: Sheet): JSX.Element {
     case "unlock": return <UnlockWindow file={sheet.file} />;
     case "invite": return <InviteWindow />;
     case "cancel": return <CancelWindow id={sheet.id} />;
+    case "notice": return <NoticeWindow id={sheet.id} />;
     case "collect": return <CollectWindow id={sheet.id} />;
     case "position": return <PositionSheet id={sheet.id} />;
     case "bank": return <BankSheet name={sheet.id} />;

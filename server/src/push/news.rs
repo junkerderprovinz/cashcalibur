@@ -151,11 +151,14 @@ fn deadline(notice: &str, today: Date) -> Option<Date> {
     let end = if notice.contains("Jahresende") {
         Date::new(today.year(), 12, 31).ok()?
     } else {
-        let at = words.windows(3).find(|w| w[0] == "zum" && MONTHS.contains(&w[2]))?;
+        let at = words.windows(3).find(|w| w[0].eq_ignore_ascii_case("zum") && MONTHS.contains(&w[2]))?;
         let month = MONTHS.iter().position(|m| *m == at[2])? as i8 + 1;
         Date::new(today.year(), month, 1).ok()?.with().day(at[1].trim_end_matches('.').parse().ok()?).build().ok()?
     };
-    let by = |end: Date| months_later(end.first_of_month(), -ahead).last_of_month();
+    let by = |end: Date| {
+        let day = months_later(end, -ahead);
+        if end == end.last_of_month() { day.last_of_month() } else { day }
+    };
     [end, months_later(end, 12), months_later(end, 24)].into_iter().map(by).find(|by| *by >= today)
 }
 
@@ -180,8 +183,8 @@ mod tests {
         for (notice, by) in [
             ("3 Monate zum Jahresende", Some(date(2027, 9, 30))),
             ("Zum Jahresende", Some(date(2026, 12, 31))),
-            ("1 Monat zum 15. März", Some(date(2027, 2, 28))),
-            ("1 Monat zum 1. Januar", Some(date(2026, 12, 31))),
+            ("1 Monat zum 15. März", Some(date(2027, 2, 15))),
+            ("1 Monat zum 1. Januar", Some(date(2027, 12, 1))),
             ("Zum Monatsende", None),
             ("Jederzeit", None),
             ("", None),
