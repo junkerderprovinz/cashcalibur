@@ -70,7 +70,7 @@ impl Columns {
 }
 
 pub fn read(text: &str, picked: Option<Columns>) -> Result<Read> {
-    let tables = [b';', b',', b'\t'].map(|d| rows(text, d));
+    let tables = b";,\t".map(|d| rows(text, d));
     if picked.is_none() {
         for rows in &tables {
             let header = rows.iter().take(30).enumerate().find_map(|(i, r)| Some((i, Columns::of(r)?)));
@@ -107,10 +107,10 @@ fn statement(above: &[Vec<String>], rows: &[Vec<String>], columns: &Columns) -> 
         if pending || amount == 0 {
             continue;
         }
-        if let Some(this) = cell(columns.currency) {
-            if *currency.get_or_insert(this) != this {
-                return Err(Error::Invalid("currency_mixed"));
-            }
+        if let Some(this) = cell(columns.currency)
+            && *currency.get_or_insert(this) != this
+        {
+            return Err(Error::Invalid("currency_mixed"));
         }
         let other = if amount < 0 { columns.paid_to } else { columns.paid_by };
         let (payee, purpose) = named(cell(other).or(cell(columns.payee)), cell(columns.purpose));

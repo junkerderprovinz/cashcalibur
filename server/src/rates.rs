@@ -40,7 +40,7 @@ pub fn factor(db: &Connection, currency: &str) -> Result<f64> {
     }
     let rates: Option<Rates> = settings::read(db, "rates")?;
     let per_euro = |c: &str| if c == "EUR" { Some(1.0) } else { rates.as_ref()?.per_euro.get(c).copied() };
-    Ok(per_euro(&main).zip(per_euro(currency)).map(|(m, c)| m / c).ok_or(Error::Upstream("currency_unknown"))?)
+    per_euro(&main).zip(per_euro(currency)).map(|(m, c)| m / c).ok_or(Error::Upstream("currency_unknown"))
 }
 
 /// Fetches the rates, at most once a day.

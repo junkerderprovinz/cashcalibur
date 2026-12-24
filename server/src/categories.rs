@@ -207,7 +207,7 @@ pub fn sort_in(db: &Connection, hits: &[Hit]) -> Result {
         let category = hit.place.id(db)?;
         db.execute("UPDATE booking SET category_id = ? WHERE name = ? AND account_id IN temp.visible", params![category, hit.name])?;
         if db.query_row("SELECT EXISTS (SELECT 1 FROM rule_word WHERE key = fold(?))", [&hit.name], |r| r.get(0))? {
-            learn(db, &[hit.name.clone()], category, "du")?;
+            learn(db, std::slice::from_ref(&hit.name), category, "du")?;
         }
     }
     Ok(())
