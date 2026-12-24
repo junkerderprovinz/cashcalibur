@@ -1,0 +1,213 @@
+//! Runs the server with a made-up household on a day that never ends. What the
+//! data folder takes up goes when the server stops.
+
+use std::collections::HashMap;
+
+use anyhow::{Context, ensure};
+use axum::Router;
+use axum::body::Body;
+use axum::http::Request;
+use cointriumph::app::App;
+use http_body_util::BodyExt;
+use jiff::civil::date;
+use rusqlite::{Connection, params};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+const PLANS: &str = include_str!("plans.json");
+const BOOKINGS: &str = include_str!("bookings.csv");
+
+/// Names in the files, and the numbers the database gave them.
+type Ids = HashMap<String, String>;
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let port = std::env::var("PORT").ok().map_or(Ok(4481), |p| p.parse::<u16>()).context("PORT is not a port number")?;
+    let folder = tempfile::tempdir()?;
+    let app = App::open(folder.path(), || date(2026, 12, 22))?;
+    fill(&app).await?;
+    let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
+    println!("The demo runs on http://localhost:{port}");
+    tokio::select! {
+        done = axum::serve(listener, app.router()).into_future() => done?,
+        done = tokio::signal::ctrl_c() => done?,
+    }
+    Ok(())
+}
+
+async fn fill(app: &App) -> anyhow::Result<()> {
+    let plans: Value = serde_json::from_str(PLANS)?;
+    let router = app.clone().router();
+    act(&router, json!({ "do": "start", "categories": plans["categories"] })).await?;
+    let accounts = accounts(&app.db(), &plans)?;
+    for contract in list(&plans["contracts"]) {
+        act(&router, json!({ "do": "putContract", "contract": contract })).await?;
+    }
+    for loan in list(&plans["loans"]) {
+        act(&router, json!({ "do": "putLoan", "loan": loan["loan"], "now": loan["now"] })).await?;
+    }
+    let mut projects = Ids::new();
+    for project in list(&plans["projects"]) {
+        let saved = act(&router, json!({ "do": "putProject", "project": project["project"] })).await?;
+        projects.insert(text(&project["key"]), text(&saved["id"]));
+    }
+    bookings(&app.db(), &accounts, &projects)?;
+    balances(&app.db(), &plans, &accounts)?;
+    for goal in list(&plans["goals"]) {
+        let mut new = goal["goal"].clone();
+        new["account"] = json!(accounts[&text(&new["account"])]);
+        for feed in new["feeds"].as_array_mut().into_iter().flatten() {
+            let key = text(&feed["key"]);
+            let (name, route) = key.split_once('|').context("a feed without a route")?;
+            feed["key"] = json!(format!("{name}|{}", numbered(route, &accounts)));
+        }
+        let id = act(&router, json!({ "do": "putGoal", "goal": new })).await?;
+        act(&router, json!({ "do": "payIn", "id": id, "amount": goal["saved"] })).await?;
+    }
+    for rule in list(&plans["rules"]) {
+        act(&router, json!({ "do": "putRule", "words": rule["words"], "place": rule["place"], "old": false, "was": null })).await?;
+    }
+    app.db().execute("UPDATE rule SET by = 'ki'", [])?;
+    let ki = json!({
+        "on": true, "service": "ollama", "address": "http://ki-server.local:11434", "model": "qwen3:14b", "ask": true, "review": true, "sort": true,
+        "notes": true, "receipts": true, "finds": true, "saving": true, "entry": true,
+    });
+    act(&router, json!({ "do": "ki", "patch": ki })).await?;
+
+    // Only the gym is new enough to be asked about.
+    let state = send(&router, "GET", "/api/state", Value::Null).await?;
+    for candidate in list(&state["candidates"]).iter().filter(|c| c["name"] != "Fitnessclub Nord") {
+        act(&router, json!({ "do": "declineCandidate", "name": candidate["name"] })).await?;
+    }
+    Ok(())
+}
+
+async fn act(router: &Router, command: Value) -> anyhow::Result<Value> {
+    Ok(send(router, "POST", "/api/do", json!({ "since": i64::MAX, "command": command })).await?["result"].take())
+}
+
+async fn send(router: &Router, method: &str, path: &str, body: Value) -> anyhow::Result<Value> {
+    let request = Request::builder().method(method).uri(path).header("content-type", "application/json").body(Body::from(body.to_string()))?;
+    let response = router.clone().oneshot(request).await?;
+    let status = response.status();
+    let answer: Value = serde_json::from_slice(&response.into_body().collect().await?.to_bytes())?;
+    ensure!(status.is_success(), "{body}: {answer}");
+    Ok(answer)
+}
+
+fn list(value: &Value) -> &[Value] {
+    value.as_array().map_or(&[], Vec::as_slice)
+}
+
+fn text(value: &Value) -> String {
+    value.as_str().unwrap_or_default().to_owned()
+}
+
+fn numbered(route: &str, accounts: &Ids) -> String {
+    route.split('>').map(|a| accounts[a].as_str()).collect::<Vec<_>>().join(">")
+}
+
+fn accounts(db: &Connection, plans: &Value) -> anyhow::Result<Ids> {
+    for bank in list(&plans["banks"]) {
+        let sql = "INSERT INTO bank (name, way, valid_until, synced_at) VALUES (?, ?, ?, ?)";
+        db.execute(sql, params![bank["name"].as_str(), bank["way"].as_str(), bank["until"].as_str(), bank["synced"].as_str()])?;
+    }
+    for coin in list(&plans["coins"]) {
+        let sql = "INSERT INTO coin_price (sign, name, price, at) VALUES (?, ?, ?, '2026-12-22T14:20:00+01:00')";
+        db.execute(sql, params![coin["sign"].as_str(), coin["name"].as_str(), coin["price"].as_f64()])?;
+    }
+    let mut ids = Ids::new();
+    for account in list(&plans["accounts"]) {
+        db.execute(
+            "INSERT INTO account (name, bank_name, bank_id, kind, art, address) VALUES (?1, ?2, (SELECT id FROM bank WHERE name = ?2), ?3, ?4, ?5)",
+            params![account["name"].as_str(), account["bank"].as_str(), account["kind"].as_str(), account["art"].as_str(), account["address"].as_str()],
+        )?;
+        let id = db.last_insert_rowid();
+        for (sign, amount) in account["coins"].as_object().into_iter().flatten() {
+            db.execute("INSERT INTO coin (account_id, sign, amount) VALUES (?, ?, ?)", params![id, sign, amount.as_f64()])?;
+        }
+        ids.insert(text(&account["id"]), id.to_string());
+    }
+    for p in list(&plans["positions"]) {
+        db.execute(
+            "INSERT INTO holding (account_id, name, isin, pieces, price, paid) VALUES (?, ?, ?, ?, ?, ?)",
+            params![ids[&text(&p["account"])], p["name"].as_str(), p["isin"].as_str(), p["pieces"].as_f64(), p["price"].as_f64(), p["paid"].as_f64()],
+        )?;
+    }
+    Ok(ids)
+}
+
+#[derive(Deserialize)]
+struct Line {
+    day: String,
+    name: String,
+    cents: i64,
+    category: Option<String>,
+    sub: Option<String>,
+    account: String,
+    contract: Option<String>,
+    project: Option<String>,
+    purpose: String,
+    hint: Option<String>,
+    art: Option<String>,
+    route: Option<String>,
+    position: Option<String>,
+}
+
+fn bookings(db: &Connection, accounts: &Ids, projects: &Ids) -> anyhow::Result<()> {
+    let mut insert = db.prepare(
+        "INSERT INTO booking (day, name, payee_key, amount, category_id, account_id, contract_id, project_id, purpose, hint, hint_art,
+                              route_from, route_to, aside, holding_id, looked)
+         VALUES (?1, ?2, ?3, ?4,
+                 (SELECT c.id FROM category c LEFT JOIN category p ON p.id = c.parent_id WHERE c.name = coalesce(?6, ?5) AND (p.name IS ?5 OR ?6 IS NULL AND p.id IS NULL)),
+                 ?7, (SELECT id FROM contract WHERE name = ?8), ?9, ?10, ?11, ?12, ?13, ?14, ?13 IS NOT NULL, (SELECT id FROM holding WHERE name = ?15), ?5 IS NOT NULL)",
+    )?;
+    for line in csv::ReaderBuilder::new().delimiter(b';').from_reader(BOOKINGS.as_bytes()).deserialize() {
+        let b: Line = line?;
+        let key = b.name.to_lowercase().replace('-', " ");
+        let route = b.route.as_deref().and_then(|r| r.split_once('>')).map(|(from, to)| (&accounts[from], &accounts[to]));
+        let project = b.project.map(|p| &projects[&p]);
+        insert.execute(params![
+            b.day,
+            b.name,
+            key,
+            b.cents,
+            b.category,
+            b.sub,
+            accounts[&b.account],
+            b.contract,
+            project,
+            b.purpose,
+            b.hint,
+            b.art,
+            route.map(|r| r.0),
+            route.map(|r| r.1),
+            b.position
+        ])?;
+    }
+    Ok(())
+}
+
+/// Lets every account end up at its balance, and the depot be worth what is
+/// missing to the wealth of each month.
+fn balances(db: &Connection, plans: &Value, accounts: &Ids) -> anyhow::Result<()> {
+    for account in list(&plans["accounts"]) {
+        let sql = "UPDATE account SET opening = ?1 - coalesce((SELECT sum(amount) FROM booking WHERE account_id = ?2), 0) WHERE id = ?2";
+        db.execute(sql, params![account["balance"].as_i64(), accounts[&text(&account["id"])]])?;
+    }
+    for (month, worth) in plans["worth"].as_object().into_iter().flatten() {
+        db.execute(
+            "INSERT INTO worth (account_id, month, value)
+             SELECT c.account_id, ?1, CAST(round(sum(c.amount * p.price) * 100) AS INTEGER) FROM coin c JOIN coin_price p ON p.sign = c.sign GROUP BY c.account_id",
+            [month],
+        )?;
+        db.execute(
+            "INSERT INTO worth (account_id, month, value)
+             SELECT ?1, ?2, ?3 - (SELECT sum(opening) FROM account) - (SELECT sum(amount) FROM booking WHERE substr(day, 1, 7) <= ?2)
+                    - (SELECT sum(value) FROM worth WHERE month = ?2)",
+            params![accounts["tr"], month, worth.as_i64()],
+        )?;
+    }
+    Ok(())
+}
