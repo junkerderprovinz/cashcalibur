@@ -7,9 +7,10 @@ use jiff::{Timestamp, ZonedDateTime};
 
 use crate::app::App;
 use crate::error::Result;
-use crate::{ki, prices, receipts, ways};
+use crate::{prices, receipts, ways};
 
 pub use crate::backups::back_up;
+pub use crate::ki::look::watch;
 pub use crate::push::tell;
 
 /// Only waited for after a panic, since the assistant watches without end.
@@ -21,7 +22,7 @@ const CHORES: Duration = Duration::from_secs(10 * 60);
 /// Four rounds side by side, so that a slow service only holds up its own.
 pub async fn run(app: App) {
     tokio::join!(
-        round(LOOKS, || ki::look::watch(app.clone())),
+        round(LOOKS, || watch(app.clone())),
         round(BANKS, || fetch_banks(app.clone())),
         round(PRICES, || {
             let app = app.clone();

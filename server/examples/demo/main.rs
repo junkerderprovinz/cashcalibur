@@ -8,6 +8,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::Request;
 use cointriumph::app::App;
+use cointriumph::clockwork;
 use http_body_util::BodyExt;
 use jiff::civil::date;
 use rusqlite::{Connection, params};
@@ -28,6 +29,7 @@ async fn main() -> anyhow::Result<()> {
     let app = App::open(folder.path(), || date(2026, 12, 22))?.answering_to(&std::env::var("ALLOWED_HOSTS").unwrap_or_default());
     fill(&app).await?;
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
+    tokio::spawn(clockwork::watch(app.clone()));
     println!("The demo runs on http://localhost:{port}");
     tokio::select! {
         done = axum::serve(listener, app.router()).into_future() => done?,
@@ -69,6 +71,7 @@ async fn fill(app: &App) -> anyhow::Result<()> {
         act(&router, json!({ "do": "putRule", "words": rule["words"], "place": rule["place"], "old": false, "was": null })).await?;
     }
     app.db().execute("UPDATE rule SET by = 'ki'", [])?;
+    app.db().execute("UPDATE booking SET idea_id = (SELECT id FROM category WHERE name = 'Werkstatt & HU'), looked = 1 WHERE category_id IS NULL AND name = 'Werkstatt Peters'", [])?;
     let address = std::env::var("OLLAMA_URL").unwrap_or_else(|_| "http://ki-server.local:11434".into());
     let ki = json!({
         "on": true, "service": "ollama", "address": address, "model": "qwen3:14b", "ask": true, "review": true, "sort": true,

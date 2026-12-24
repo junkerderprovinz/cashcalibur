@@ -25,6 +25,17 @@ async fn a_removed_subcategory_leaves_its_bookings_with_the_category() {
 }
 
 #[tokio::test]
+async fn an_idea_follows_its_category_to_where_the_bookings_go() {
+    let c = Client::new().await;
+    c.import("Giro", &["01.12.2026;Zirkus Bellini;-30,00"]).await;
+    c.app.db().execute("UPDATE booking SET looked = 1, idea_id = (SELECT id FROM category WHERE name = 'Kino')", []).unwrap();
+    c.act(json!({ "do": "putCategory", "was": "Freizeit", "category": { "name": "Freizeit", "hue": 1, "subs": [] } })).await;
+    assert_eq!(c.booking("Zirkus Bellini").await["idea"], json!({ "category": "Freizeit" }));
+    c.act(json!({ "do": "deleteCategory", "name": "Freizeit", "to": { "category": "Wohnen" } })).await;
+    assert_eq!(c.booking("Zirkus Bellini").await["idea"], json!({ "category": "Wohnen" }));
+}
+
+#[tokio::test]
 async fn a_new_category_says_which_bookings_fit_it() {
     let c = Client::new().await;
     c.import("Giro", &["01.12.2026;Tauchschule Nord;-50,00", "02.12.2026;Tauchschule Nord;-50,00", "03.12.2026;Kiosk;-2,00"]).await;

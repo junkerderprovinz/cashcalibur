@@ -185,6 +185,7 @@ fn move_all(db: &Connection, from: i64, to: Option<i64>) -> Result {
         db.execute(&format!("UPDATE {table} SET category_id = ? WHERE category_id = ?"), params![to, from])?;
     }
     if to.is_some() {
+        db.execute("UPDATE booking SET idea_id = ? WHERE idea_id = ?", params![to, from])?;
         db.execute("UPDATE rule SET category_id = ? WHERE category_id = ?", params![to, from])?;
     }
     Ok(())
@@ -280,6 +281,7 @@ pub fn remove(db: &Connection, name: &str, to: Option<To>) -> Result<Moved> {
         }
         None => moved.open = moved.all,
     }
+    look::open_again(db)?;
     Ok(moved)
 }
 

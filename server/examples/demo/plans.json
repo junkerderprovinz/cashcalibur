@@ -28,7 +28,7 @@
     {"id": "giro", "name": "Girokonto", "bank": "Raiffeisenbank", "kind": "giro", "balance": 124587, "art": null, "address": null, "coins": {}},
     {"id": "tages", "name": "Tagesgeld", "bank": "comdirect", "kind": "sparen", "balance": 845000, "art": null, "address": null, "coins": {}},
     {"id": "tr", "name": "Depot", "bank": "Trade Republic", "kind": "depot", "balance": 31240, "art": null, "address": null, "coins": {}},
-    {"id": "bar", "name": "Bargeld", "bank": "Von Hand", "kind": "bar", "balance": 8550, "art": "boerse", "address": null, "coins": {}},
+    {"id": "bar", "name": "Bargeld", "bank": null, "kind": "bar", "balance": 8550, "art": "boerse", "address": null, "coins": {}},
     {"id": "kraken", "name": "Börsenkonto", "bank": "Kraken", "kind": "krypto", "balance": 0, "art": null, "address": null, "coins": {"BTC": 0.0142, "ETH": 0.35}},
     {"id": "wallet", "name": "Hardware-Wallet", "bank": "Bitcoin-Adresse", "kind": "krypto", "balance": 0, "art": null, "address": "bc1q9x3beispiel7f2k4d", "coins": {"BTC": 0.021}}
   ],
