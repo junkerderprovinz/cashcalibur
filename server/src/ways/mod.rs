@@ -1,12 +1,18 @@
 //! The ways in which accounts come from outside. Every way turns what the user
 //! typed into an access, and an access into a delivery.
 
+mod akahu;
+mod lunchflow;
+mod monobank;
+mod pluggy;
 mod simplefin;
+mod snaptrade;
+mod up;
 
 use axum::Json;
 use axum::extract::{Extension, Path, State};
-use jiff::Timestamp;
 use jiff::civil::Date;
+use jiff::{Timestamp, ToSpan};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -17,7 +23,7 @@ use crate::calendar::{day_of, days_later, month};
 use crate::commands::Answer;
 use crate::error::{Error, Result};
 use crate::ids::Id;
-use crate::intake::{self, Statement};
+use crate::intake::{self, Entry, Statement};
 use crate::outside::Outside;
 use crate::rates;
 
@@ -32,6 +38,11 @@ pub struct Delivery {
     pub valid_until: Option<Date>,
     /// The access to use from now on, for services that hand out a new one.
     pub access: Option<Value>,
+    /// What keeps a part of the accounts away while the others came.
+    pub trouble: Option<&'static str>,
+    /// There is more to fetch, but the service wants to be left alone for a
+    /// minute first.
+    pub more: bool,
 }
 
 #[derive(Default)]
@@ -48,8 +59,36 @@ pub struct Delivered {
     pub address: Option<String>,
     pub statement: Statement,
     pub holdings: Option<Vec<Holding>>,
+    /// What lies in the same account in other currencies.
+    pub foreign: Vec<Foreign>,
     /// Signs and pieces, such as BTC and 0.5.
     pub coins: Option<Vec<(String, f64)>>,
+}
+
+impl Delivered {
+    /// The part of this account that is kept in a currency.
+    fn part(&mut self, currency: &str) -> &mut Statement {
+        if currency == self.currency { &mut self.statement } else { &mut self.abroad(currency).statement }
+    }
+
+    /// Where shares priced in a currency go.
+    fn lay(&mut self, currency: &str) -> &mut Vec<Holding> {
+        if currency == self.currency { self.holdings.get_or_insert_default() } else { &mut self.abroad(currency).holdings }
+    }
+
+    fn abroad(&mut self, currency: &str) -> &mut Foreign {
+        let at = self.foreign.iter().position(|f| f.currency == currency).unwrap_or(self.foreign.len());
+        if at == self.foreign.len() {
+            self.foreign.push(Foreign { currency: currency.to_owned(), statement: Statement::default(), holdings: vec![] });
+        }
+        &mut self.foreign[at]
+    }
+}
+
+pub struct Foreign {
+    pub currency: String,
+    pub statement: Statement,
+    pub holdings: Vec<Holding>,
 }
 
 pub struct Holding {
@@ -67,14 +106,26 @@ type Fields = Map<String, Value>;
 async fn open(outside: &Outside, way: &str, fields: Fields) -> Result<Value> {
     match way {
         "simplefin" => simplefin::open(outside, &fields).await,
+        "lunchflow" => kept(&fields, &["key"]),
+        "snaptrade" => kept(&fields, &["client", "key"]),
+        "akahu" => kept(&fields, &["app", "user"]),
+        "pluggy" => kept(&fields, &["client", "secret", "item"]),
+        "up" | "monobank" => kept(&fields, &["token"]),
         _ => Err(Error::Invalid("way_unknown")),
     }
 }
 
 /// Gets everything since a day, or as much as there is.
-async fn fetch(outside: &Outside, way: &str, access: &Value, since: Option<Date>) -> Result<Delivery> {
+async fn fetch(app: &App, way: &str, access: &Value, since: Option<Date>) -> Result<Delivery> {
+    let outside = &app.outside;
     match way {
         "simplefin" => simplefin::fetch(outside, access, since).await,
+        "lunchflow" => lunchflow::fetch(outside, access, since).await,
+        "snaptrade" => snaptrade::fetch(outside, access, since).await,
+        "akahu" => akahu::fetch(outside, access, since).await,
+        "pluggy" => pluggy::fetch(outside, access, since).await,
+        "up" => up::fetch(outside, access, since).await,
+        "monobank" => monobank::fetch(outside, access, since).await,
         _ => Err(Error::Invalid("way_unknown")),
     }
 }
@@ -82,6 +133,32 @@ async fn fetch(outside: &Outside, way: &str, access: &Value, since: Option<Date>
 /// A field the user has to fill in.
 fn typed<'a>(fields: &'a Fields, name: &str) -> Result<&'a str> {
     fields.get(name).and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty()).ok_or(Error::Invalid("field_missing"))
+}
+
+/// The access of a service that takes the same keys every time.
+fn kept(fields: &Fields, names: &[&str]) -> Result<Value> {
+    names.iter().map(|name| Ok(((*name).to_owned(), json!(typed(fields, name)?)))).collect::<Result<Fields>>().map(Value::Object)
+}
+
+fn secret<'a>(access: &'a Value, name: &str) -> &'a str {
+    access[name].as_str().unwrap_or_default()
+}
+
+/// Dates a balance that is as of this moment. Where the bank is a time zone
+/// ahead, a booking it already contains can be from tomorrow.
+fn standing(entries: &[Entry], cents: i64) -> Option<(Date, i64)> {
+    let today = day_of(Timestamp::now());
+    Some((entries.iter().map(|e| e.day).max().map_or(today, |last| last.max(today)), cents))
+}
+
+/// The day it is over there at that moment.
+fn day_in(zone: &str, at: Timestamp) -> Date {
+    at.in_tz(zone).map_or_else(|_| day_of(at), |there| there.date())
+}
+
+/// Many banks can hang on one key, and all of them have a Checking.
+fn titled(bank: &str, account: &str, several: bool) -> String {
+    if several && !account.starts_with(bank) { format!("{bank} {account}") } else { account.to_owned() }
 }
 
 #[derive(Deserialize)]
@@ -97,7 +174,7 @@ pub struct Connect {
 pub async fn connect(State(app): State<App>, Extension(who): Extension<Who>, Json(new): Json<Connect>) -> Result<Json<Answer>> {
     who.must_own()?;
     let access = open(&app.outside, &new.way, new.fields).await?;
-    let delivery = fetch(&app.outside, &new.way, &access, None).await?;
+    let delivery = fetch(&app, &new.way, &access, None).await?;
     let name = keep(&app, &who, &new.way, &new.name, access, delivery).await?;
     Answer::new(&app, &who, new.since, json!(name))
 }
@@ -167,7 +244,7 @@ pub async fn refresh(app: &App, name: &str) -> Result {
     let since = synced.map(|at| days_later(day_of(at), -OVERLAP));
     let access = app.vault.unseal(&access)?;
     let done = async {
-        let delivery = fetch(&app.outside, &way, &access, since).await?;
+        let delivery = fetch(app, &way, &access, since).await?;
         ready(app, &delivery).await?;
         Ok(delivery)
     };
@@ -178,7 +255,10 @@ pub async fn refresh(app: &App, name: &str) -> Result {
         }),
         Err(e) => {
             app.write(&Who::owner(), |db| {
-                db.execute("UPDATE bank SET trouble = ? WHERE name = ?", params![Error::code(&e), name])?;
+                // A bank that has had enough counts its fetches by the day.
+                let code = Error::code(&e);
+                let wait = if code == "service_busy" { 6.hours() } else { 1.hour() };
+                db.execute("UPDATE bank SET trouble = ?, due_at = ?, loading = 0 WHERE name = ?", params![code, Timestamp::now() + wait, name])?;
                 Ok(())
             })?;
             Err(e)
@@ -189,31 +269,66 @@ pub async fn refresh(app: &App, name: &str) -> Result {
 /// Has the rates at hand before foreign money is written down.
 async fn ready(app: &App, delivery: &Delivery) -> Result {
     let main = rates::main(&app.db())?;
-    if delivery.accounts.iter().any(|a| a.currency != main) { rates::refresh(app).await } else { Ok(()) }
+    let mut used = vec![main.as_str()];
+    used.extend(delivery.accounts.iter().flat_map(|a| a.foreign.iter().map(|f| f.currency.as_str()).chain([a.currency.as_str()])));
+    if used.iter().any(|c| *c != main) {
+        rates::refresh(app).await?;
+        if used.contains(&"UAH") {
+            rates::hryvnia(app).await?;
+        }
+    }
+    Ok(())
 }
 
 fn deliver(app: &App, db: &Connection, bank: Id, delivery: Delivery) -> Result {
+    let mut trouble = delivery.trouble;
     for account in delivery.accounts {
         let skip = "SELECT EXISTS (SELECT 1 FROM no_account WHERE bank_id = ? AND bank_ref = ?)";
         if !db.query_row(skip, params![bank, account.reference], |r| r.get(0))? {
-            take(app, db, bank, account)?;
+            match take(app, db, bank, account) {
+                // Without a rate for its currency only this account stays away.
+                Err(Error::Upstream(code)) => trouble = Some(code),
+                other => other?,
+            }
         }
     }
     if let Some(access) = delivery.access {
         db.execute("UPDATE bank SET access = ? WHERE id = ?", params![app.vault.seal(&access)?, bank])?;
     }
+    // An account that stayed away needs everything since the last time all came.
+    let whole = !delivery.more && trouble.is_none_or(|t| t == "currency_unknown");
+    // Most banks allow four fetches a day without the user.
+    let wait = if delivery.more { 61.seconds() } else { 6.hours() };
+    let now = Timestamp::now();
     db.execute(
-        "UPDATE bank SET synced_at = ?, trouble = NULL, valid_until = coalesce(?, valid_until) WHERE id = ?",
-        params![Timestamp::now(), delivery.valid_until, bank],
+        "UPDATE bank SET synced_at = iif(?1, ?2, synced_at), loading = ?3, due_at = ?4, trouble = ?5, valid_until = coalesce(?6, valid_until) WHERE id = ?7",
+        params![whole, now, delivery.more, now + wait, trouble, delivery.valid_until, bank],
     )?;
     Ok(())
 }
 
 fn take(app: &App, db: &Connection, bank: Id, new: Delivered) -> Result {
-    let id = match find(db, bank, &new)? {
+    let known = find(db, bank, &new)?;
+    if known.is_none() {
+        rates::settle(db, &new.currency)?;
+    }
+    let factor = rates::factor(db, &new.currency)?;
+    let mut statement = converted(new.statement, factor);
+    let mut holdings = new.holdings.map(|list| priced(list, factor));
+    for part in new.foreign {
+        let factor = rates::factor(db, &part.currency)?;
+        let other = converted(part.statement, factor);
+        statement.entries.extend(other.entries);
+        if let (Some((day, here)), Some((other, there))) = (&mut statement.balance, other.balance) {
+            (*day, *here) = (other.max(*day), *here + there);
+        }
+        if let Some(list) = &mut holdings {
+            list.extend(priced(part.holdings, factor));
+        }
+    }
+    let id = match known {
         Some(id) => id,
         None => {
-            rates::settle(db, &new.currency)?;
             db.execute("INSERT INTO account (name, kind, currency) VALUES (?, ?, ?)", params![new.name.trim(), new.kind, new.currency])?;
             Id(db.last_insert_rowid())
         }
@@ -223,10 +338,9 @@ fn take(app: &App, db: &Connection, bank: Id, new: Delivered) -> Result {
         params![bank, new.reference, new.iban, new.address, id],
     )?;
     show_accounts(db)?;
-    let factor = rates::factor(db, &new.currency)?;
-    intake::take(db, id, &converted(new.statement, factor))?;
-    if let Some(holdings) = new.holdings {
-        hold(db, id, holdings, factor)?;
+    intake::take(db, id, &statement)?;
+    if let Some(holdings) = holdings {
+        hold(db, id, holdings)?;
     }
     if let Some(coins) = new.coins {
         db.execute("DELETE FROM coin WHERE account_id = ?", [id])?;
@@ -249,14 +363,35 @@ fn converted(mut statement: Statement, factor: f64) -> Statement {
     statement
 }
 
-fn hold(db: &Connection, account: Id, holdings: Vec<Holding>, factor: f64) -> Result {
+fn priced(holdings: Vec<Holding>, factor: f64) -> Vec<Holding> {
+    holdings.into_iter().map(|h| Holding { price: h.price * factor, paid: h.paid.map(|p| p * factor), ..h }).collect()
+}
+
+/// Makes one position out of several lots of the same share.
+fn joined(holdings: Vec<Holding>) -> Vec<Holding> {
+    let mut list: Vec<Holding> = vec![];
+    for new in holdings {
+        let Some(known) = list.iter_mut().find(|h| h.isin == new.isin) else {
+            list.push(new);
+            continue;
+        };
+        let pieces = known.pieces + new.pieces;
+        let mean = |a: f64, b: f64| if pieces == 0.0 { a } else { (a * known.pieces + b * new.pieces) / pieces };
+        let (price, paid) = (mean(known.price, new.price), known.paid.zip(new.paid).map(|(a, b)| mean(a, b)));
+        (known.pieces, known.price, known.paid) = (pieces, price, paid);
+    }
+    list
+}
+
+fn hold(db: &Connection, account: Id, holdings: Vec<Holding>) -> Result {
+    let holdings = joined(holdings);
     let kept: Vec<String> = holdings.iter().map(|h| h.isin.clone()).collect();
     db.execute("DELETE FROM holding WHERE account_id = ? AND isin NOT IN (SELECT value FROM json_each(?))", params![account, serde_json::to_string(&kept)?])?;
     for h in holdings {
         db.execute(
             "INSERT INTO holding (account_id, isin, name, pieces, price, paid) VALUES (?, ?, ?, ?, ?, ?)
              ON CONFLICT (account_id, isin) DO UPDATE SET name = excluded.name, pieces = excluded.pieces, price = excluded.price, paid = coalesce(excluded.paid, paid)",
-            params![account, h.isin, h.name, h.pieces, h.price * factor, h.paid.map(|p| p * factor)],
+            params![account, h.isin, h.name, h.pieces, h.price, h.paid],
         )?;
     }
     Ok(())

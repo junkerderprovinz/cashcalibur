@@ -2,13 +2,13 @@
 
 use std::time::Duration;
 
-use jiff::{Timestamp, ToSpan};
+use jiff::Timestamp;
 
 use crate::app::App;
 use crate::error::Result;
 use crate::ways;
 
-const LOOK: Duration = Duration::from_secs(10 * 60);
+const LOOK: Duration = Duration::from_secs(60);
 
 pub async fn run(app: App) {
     loop {
@@ -19,12 +19,11 @@ pub async fn run(app: App) {
     }
 }
 
-/// Most banks allow four fetches a day without the user.
 async fn fetch_banks(app: &App) -> Result {
     let due: Vec<String> = {
         let db = app.db();
-        let mut read = db.prepare("SELECT name FROM bank WHERE synced_at IS NULL OR julianday(synced_at) < julianday(?)")?;
-        read.query_map([Timestamp::now() - 6.hours()], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+        let mut read = db.prepare("SELECT name FROM bank WHERE due_at IS NULL OR julianday(due_at) <= julianday(?)")?;
+        read.query_map([Timestamp::now()], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
     };
     for bank in due {
         if let Err(e) = ways::refresh(app, &bank).await {

@@ -114,6 +114,13 @@ pub fn named(list: &Value, name: &str) -> Value {
     list.as_array().unwrap().iter().find(|x| x["name"] == name).unwrap_or_else(|| panic!("no {name} in {list}")).clone()
 }
 
+/// The signature many services want, in base64.
+pub fn hmac(key: &str, text: &str) -> String {
+    use base64::Engine;
+    let key = aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, key.as_bytes());
+    base64::engine::general_purpose::STANDARD.encode(aws_lc_rs::hmac::sign(&key, text.as_bytes()))
+}
+
 pub fn categories() -> Value {
     json!([
         { "name": "Wohnen", "art": "wohnen", "hue": 6, "subs": [{ "name": "Miete" }, { "name": "Internet" }] },
@@ -126,7 +133,9 @@ pub fn categories() -> Value {
 }
 
 /// Stands in for every service outside. It gives the answers it was told, by
-/// method and path, and remembers what it was asked.
+/// method and path, and remembers what it was asked. A path that ends in `*`
+/// fits everything that begins like it, and `GET /list?page=2` goes before
+/// `GET /list` when the query contains `page=2`.
 pub struct Fake {
     pub url: String,
     told: Arc<Told>,
@@ -169,7 +178,11 @@ impl Fake {
     }
 
     pub fn refuse(&self, what: &str, status: u16) {
-        self.told.answers.lock().unwrap().insert(what.to_owned(), (status, String::new()));
+        self.refuse_with(what, status, "");
+    }
+
+    pub fn refuse_with(&self, what: &str, status: u16, body: &str) {
+        self.told.answers.lock().unwrap().insert(what.to_owned(), (status, body.to_owned()));
     }
 
     pub fn asked(&self) -> Vec<Asked> {
@@ -187,8 +200,14 @@ async fn play(State(told): State<Arc<Told>>, request: Request<Body>) -> Response
     let body = String::from_utf8_lossy(&body.collect().await.unwrap().to_bytes()).into_owned();
     let authorization = head.headers.get(header::AUTHORIZATION).map(|v| v.to_str().unwrap().to_owned()).unwrap_or_default();
     let query = head.uri.query().unwrap_or_default().to_owned();
+    let answer = {
+        let answers = told.answers.lock().unwrap();
+        let by_query = answers.iter().filter(|(k, _)| k.split_once('?').is_some_and(|(path, part)| path == what && query.contains(part)));
+        let by_query = by_query.max_by_key(|(k, _)| k.len());
+        let by_start = || answers.iter().find(|(k, _)| k.strip_suffix('*').is_some_and(|start| what.starts_with(start)));
+        by_query.or_else(|| answers.get_key_value(&what)).or_else(by_start).map(|(_, answer)| answer.clone())
+    };
     told.asked.lock().unwrap().push(Asked { what: what.clone(), query, authorization, headers: head.headers, body });
-    let answer = told.answers.lock().unwrap().get(&what).cloned();
     let (status, text) = answer.unwrap_or_else(|| (404, format!("nobody told the fake about {what}")));
     (StatusCode::from_u16(status).unwrap(), [(header::CONTENT_TYPE, "application/json")], text).into_response()
 }

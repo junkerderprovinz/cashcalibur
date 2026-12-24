@@ -52,7 +52,11 @@ CREATE TABLE bank (
     access      BLOB,
     valid_until TEXT,
     synced_at   TEXT,
-    trouble     TEXT
+    trouble     TEXT,
+    -- When the app comes back by itself. Null for at once.
+    due_at      TEXT,
+    -- Older bookings are still on their way.
+    loading     INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 
 -- The balance is always opening plus the sum of the bookings, so every past

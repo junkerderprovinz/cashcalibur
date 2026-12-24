@@ -1,5 +1,5 @@
 //! Turns foreign amounts into the main currency with the daily rates of the
-//! European Central Bank.
+//! European Central Bank, and of the National Bank of Ukraine for the hryvnia.
 
 use std::collections::HashMap;
 
@@ -13,6 +13,7 @@ use crate::error::{Error, Result};
 use crate::{outside, settings};
 
 const DAILY: &str = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml";
+const HRYVNIA: &str = "https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?valcode=EUR&json";
 
 #[derive(Serialize, Deserialize)]
 struct Rates {
@@ -51,6 +52,18 @@ pub async fn refresh(app: &App) -> Result {
     }
     let per_euro = read(&outside::text(app.outside.get(DAILY)).await?).ok_or(Error::Upstream("service_unclear"))?;
     settings::write(&app.db(), "rates", &Rates { asked: today, per_euro })
+}
+
+/// Adds the hryvnia, which the European Central Bank leaves out.
+pub async fn hryvnia(app: &App) -> Result {
+    #[derive(Deserialize)]
+    struct Rate {
+        rate: f64,
+    }
+    let Some(mut rates) = settings::read::<Rates>(&app.db(), "rates")?.filter(|r| !r.per_euro.contains_key("UAH")) else { return Ok(()) };
+    let euro: Vec<Rate> = outside::json(app.outside.get(HRYVNIA)).await?;
+    rates.per_euro.insert("UAH".into(), euro.first().ok_or(Error::Upstream("service_unclear"))?.rate);
+    settings::write(&app.db(), "rates", &rates)
 }
 
 /// Reads the `Cube` elements that carry a currency and its rate.

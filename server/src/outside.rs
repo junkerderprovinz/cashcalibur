@@ -45,26 +45,43 @@ impl Outside {
     }
 }
 
-/// Sends a request and sorts what can go wrong into what the user can do about
-/// it.
 pub async fn send(request: RequestBuilder) -> Result<Response> {
-    let response = request.send().await.map_err(|e| {
+    sort(reach(request).await?)
+}
+
+/// Sends a request and returns whatever comes back, for services whose refusals
+/// need a closer look.
+pub async fn reach(request: RequestBuilder) -> Result<Response> {
+    request.send().await.map_err(|e| {
         tracing::warn!("{}", e.without_url());
         Error::Upstream("service_down")
-    })?;
-    match response.status() {
-        s if s.is_success() => Ok(response),
-        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(Error::Upstream("access_refused")),
-        StatusCode::TOO_MANY_REQUESTS => Err(Error::Upstream("service_busy")),
-        s => {
-            tracing::warn!("{} answered {s}", response.url().host_str().unwrap_or_default());
-            Err(Error::Upstream("service_down"))
-        }
+    })
+}
+
+pub fn sort(response: Response) -> Result<Response> {
+    let status = response.status();
+    if status.is_success() {
+        return Ok(response);
     }
+    tracing::warn!("{} answered {status}", response.url().host_str().unwrap_or_default());
+    Err(refusal(status))
+}
+
+/// Sorts what can go wrong into what the user can do about it.
+pub fn refusal(status: StatusCode) -> Error {
+    Error::Upstream(match status {
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => "access_refused",
+        StatusCode::TOO_MANY_REQUESTS => "service_busy",
+        _ => "service_down",
+    })
 }
 
 pub async fn json<T: DeserializeOwned>(request: RequestBuilder) -> Result<T> {
-    send(request).await?.json().await.map_err(|e| {
+    read(send(request).await?).await
+}
+
+pub async fn read<T: DeserializeOwned>(response: Response) -> Result<T> {
+    response.json().await.map_err(|e| {
         tracing::warn!("{}", e.without_url());
         Error::Upstream("service_unclear")
     })
