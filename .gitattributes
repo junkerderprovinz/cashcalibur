@@ -1,0 +1,9 @@
+* text=auto eol=lf
+
+*.png binary
+*.webp binary
+*.ico binary
+*.woff2 binary
+
+Cargo.lock linguist-generated=true -diff
+web/package-lock.json linguist-generated=true -diff

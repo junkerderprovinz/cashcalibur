@@ -1,0 +1,194 @@
+#![allow(dead_code)]
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::State;
+use axum::http::{Request, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use cointriumph::app::App;
+use http_body_util::BodyExt;
+use jiff::civil::date;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+pub struct Client {
+    pub app: App,
+    router: Router,
+    pub token: String,
+}
+
+impl Client {
+    /// A server without data on the 22nd of December 2026.
+    pub fn stranger() -> Client {
+        let app = App::in_memory(|| date(2026, 12, 22)).unwrap();
+        Client { router: app.clone().router(), app, token: String::new() }
+    }
+
+    /// A server whose requests to the outside all end up at the fake.
+    pub fn with(fake: &Fake) -> Client {
+        let app = App::in_memory(|| date(2026, 12, 22)).unwrap().instead(&fake.url);
+        Client { router: app.clone().router(), app, token: String::new() }
+    }
+
+    /// A server with a first set of categories and a giro account of 1,000 euros.
+    pub async fn new() -> Client {
+        let client = Client::stranger();
+        client.act(json!({ "do": "start", "categories": categories() })).await;
+        client.act(json!({ "do": "addAccount", "name": "Giro", "balance": 100000 })).await;
+        client
+    }
+
+    /// Another device on the same server.
+    pub fn device(&self, token: &str) -> Client {
+        Client { app: self.app.clone(), router: self.router.clone(), token: token.to_owned() }
+    }
+
+    pub async fn raw(&self, method: &str, path: &str, body: Vec<u8>) -> (StatusCode, Vec<u8>) {
+        let mut request = Request::builder().method(method).uri(format!("/api{path}")).header("content-type", "application/json");
+        if !self.token.is_empty() {
+            request = request.header("authorization", format!("Bearer {}", self.token));
+        }
+        let response = self.router.clone().oneshot(request.body(Body::from(body)).unwrap()).await.unwrap();
+        let status = response.status();
+        (status, response.into_body().collect().await.unwrap().to_bytes().to_vec())
+    }
+
+    pub async fn send(&self, method: &str, path: &str, body: Value) -> (StatusCode, Value) {
+        let (status, bytes) = self.raw(method, path, body.to_string().into_bytes()).await;
+        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    pub async fn ok(&self, method: &str, path: &str, body: Value) -> Value {
+        let (status, answer) = self.send(method, path, body).await;
+        assert!(status.is_success(), "{method} {path}: {status} {answer}");
+        answer
+    }
+
+    /// Runs a command and returns its result.
+    pub async fn act(&self, command: Value) -> Value {
+        self.ok("POST", "/do", json!({ "since": 0, "command": command })).await["result"].clone()
+    }
+
+    /// The code a command is turned down with.
+    pub async fn refused(&self, command: Value) -> String {
+        let (status, answer) = self.send("POST", "/do", json!({ "since": 0, "command": command })).await;
+        assert!(status.is_client_error(), "{status} {answer}");
+        answer["error"].as_str().unwrap().to_owned()
+    }
+
+    pub async fn state(&self) -> Value {
+        self.ok("GET", "/state", Value::Null).await
+    }
+
+    /// Reads lines of `day;name;amount` into the account of that name.
+    pub async fn import(&self, account: &str, lines: &[&str]) -> Value {
+        let id = self.account(account).await["id"].as_str().unwrap().to_owned();
+        let text = format!("Datum;Name;Betrag\n{}\n", lines.join("\n"));
+        self.file(&format!("account={id}"), text.as_bytes()).await
+    }
+
+    pub async fn file(&self, query: &str, bytes: &[u8]) -> Value {
+        let (status, answer) = self.raw("POST", &format!("/import?{query}"), bytes.to_vec()).await;
+        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&answer));
+        serde_json::from_slice(&answer).unwrap()
+    }
+
+    pub async fn account(&self, name: &str) -> Value {
+        named(&self.state().await["accounts"], name)
+    }
+
+    /// The newest booking of this name.
+    pub async fn booking(&self, name: &str) -> Value {
+        named(&self.state().await["bookings"], name)
+    }
+
+    pub async fn bookings(&self) -> Vec<Value> {
+        self.state().await["bookings"].as_array().unwrap().clone()
+    }
+}
+
+pub fn named(list: &Value, name: &str) -> Value {
+    list.as_array().unwrap().iter().find(|x| x["name"] == name).unwrap_or_else(|| panic!("no {name} in {list}")).clone()
+}
+
+pub fn categories() -> Value {
+    json!([
+        { "name": "Wohnen", "art": "wohnen", "hue": 6, "subs": [{ "name": "Miete" }, { "name": "Internet" }] },
+        { "name": "Lebensmittel", "art": "lebensmittel", "hue": 3, "limit": 40000, "subs": [{ "name": "Supermarkt" }, { "name": "Bäcker" }] },
+        { "name": "Freizeit", "art": "freizeit", "hue": 2, "subs": [{ "name": "Kino" }] },
+        { "name": "Einkommen", "art": "einkommen", "hue": 3, "kind": "in", "subs": [{ "name": "Gehalt" }] },
+        { "name": "Ersparnisse", "art": "sparen", "hue": 7, "kind": "save", "subs": [] },
+        { "name": "Umbuchung", "art": "tausch", "hue": 5, "kind": "move", "subs": [] },
+    ])
+}
+
+/// Stands in for every service outside. It gives the answers it was told, by
+/// method and path, and remembers what it was asked.
+pub struct Fake {
+    pub url: String,
+    told: Arc<Told>,
+}
+
+#[derive(Default)]
+struct Told {
+    answers: Mutex<HashMap<String, (u16, String)>>,
+    asked: Mutex<Vec<Asked>>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Asked {
+    /// Such as `GET /accounts`.
+    pub what: String,
+    pub query: String,
+    pub authorization: String,
+    pub headers: axum::http::HeaderMap,
+    pub body: String,
+}
+
+impl Fake {
+    pub async fn start() -> Fake {
+        let told = Arc::new(Told::default());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let router = Router::new().fallback(play).with_state(told.clone());
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        Fake { url, told }
+    }
+
+    /// A JSON answer. A plain string goes out as text.
+    pub fn answer(&self, what: &str, body: Value) {
+        let text = body.as_str().map_or_else(|| body.to_string(), str::to_owned);
+        self.answer_text(what, &text);
+    }
+
+    pub fn answer_text(&self, what: &str, body: &str) {
+        self.told.answers.lock().unwrap().insert(what.to_owned(), (200, body.to_owned()));
+    }
+
+    pub fn refuse(&self, what: &str, status: u16) {
+        self.told.answers.lock().unwrap().insert(what.to_owned(), (status, String::new()));
+    }
+
+    pub fn asked(&self) -> Vec<Asked> {
+        self.told.asked.lock().unwrap().clone()
+    }
+
+    pub fn last(&self, what: &str) -> Asked {
+        self.asked().into_iter().rfind(|a| a.what == what).unwrap_or_else(|| panic!("nobody asked for {what}"))
+    }
+}
+
+async fn play(State(told): State<Arc<Told>>, request: Request<Body>) -> Response {
+    let (head, body) = request.into_parts();
+    let what = format!("{} {}", head.method, head.uri.path());
+    let body = String::from_utf8_lossy(&body.collect().await.unwrap().to_bytes()).into_owned();
+    let authorization = head.headers.get(header::AUTHORIZATION).map(|v| v.to_str().unwrap().to_owned()).unwrap_or_default();
+    let query = head.uri.query().unwrap_or_default().to_owned();
+    told.asked.lock().unwrap().push(Asked { what: what.clone(), query, authorization, headers: head.headers, body });
+    let answer = told.answers.lock().unwrap().get(&what).cloned();
+    let (status, text) = answer.unwrap_or_else(|| (404, format!("nobody told the fake about {what}")));
+    (StatusCode::from_u16(status).unwrap(), [(header::CONTENT_TYPE, "application/json")], text).into_response()
+}

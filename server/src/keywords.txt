@@ -1,0 +1,51 @@
+# pictures of the category, best fit first | picture of the subcategory | what it may be called | words in the name of a shop
+lebensmittel | einkaufswagen | supermarkt supermarket groceries | rewe edeka lidl aldi netto penny kaufland norma tegut globus spar billa hofer migros coop supermarkt markthalle denns alnatura
+lebensmittel | brot | bäcker bakery | bäckerei baecker bäcker backstube konditorei
+lebensmittel | getraenke | getränke drinks | getränkemarkt fristo
+restaurant | cafe | café cafe coffee | café cafe starbucks kaffeehaus eiscafé
+restaurant | pizza | lieferdienst delivery | lieferando wolt uber_eats
+restaurant | teller | restaurant | restaurant pizzeria gasthaus gasthof bistro mcdonald mcdonalds burger imbiss osteria trattoria sushi
+pflege gesundheit medizin | pflege | drogerie drugstore | dm rossmann müller drogerie budni bipa
+pflege gesundheit medizin | friseur | friseur hairdresser | friseur friseursalon barbershop kosmetikstudio nagelstudio
+gesundheit medizin | medizin | apotheke pharmacy | apotheke stadtapotheke pharmacy docmorris
+gesundheit medizin | arzt | arzt doctor | praxis zahnarzt arzt klinik krankenhaus optiker fielmann apollo
+wohnen | schluessel | miete rent | hausverwaltung wohnungsbau immobilien vermietung
+wohnen strom | strom | strom gas energie power energy heizung | stadtwerke energie strom eon vattenfall enbw rheinenergie lichtblick
+wohnen | router | internet | internetanschluss glasfaser unitymedia
+wohnen handwerk | baumarkt | baumarkt | obi bauhaus hornbach toom hagebau baumarkt
+wohnen handwerk | sofa | möbel furniture | ikea möbel poco xxxlutz höffner
+wohnen garten | garten | garten garden | gärtnerei gartencenter dehner pflanzen
+unterwegs auto | tanken | tanken fuel tankstelle | tankstelle aral shell esso jet omv avia totalenergies hem
+unterwegs auto | f-hebebuehne | werkstatt garage | werkstatt autohaus kfz atu
+unterwegs auto | reifen | reifen tyres | reifen reifendienst
+unterwegs auto | parkuhr | parken parking maut | parkhaus parken easypark paybyphone asfinag
+unterwegs bahn | bahn | bahn bus nahverkehr train transit | bahn db flixbus verkehrsbetriebe nahverkehr verkehrsverbund bvg mvg hvv rmv vrr öbb sbb
+unterwegs fahrrad | fahrrad | fahrrad bicycle | fahrrad fahrräder radsport swapfiets nextbike
+unterwegs | taxi | taxi mietwagen | taxi uber bolt sixt europcar hertz
+medien | sim | handy telefon mobile phone | telekom vodafone o2 telefonica congstar handyvertrag mobilfunk freenet winsim
+medien | fernseher | streaming | netflix disney dazn wow joyn magenta_tv
+medien | c-musikabo | musik music hörbücher | spotify audible deezer tidal
+medien | radio | rundfunkbeitrag | rundfunk ard_zdf_dradio beitragsservice
+medien computer | computer | software apps | steam apple.com microsoft adobe google
+freizeit | klappe | kino cinema | kino cinemaxx cineplex uci
+freizeit | h-ticket | konzerte concerts | konzerthaus eventim ticketmaster
+freizeit | h-theatermaske | kultur culture | theater museum oper
+freizeit sport | sport | sport | fitness fitnessclub schwimmbad mcfit clever_fit
+freizeit spiele | spiele | spiele games | nintendo playstation gamestop
+freizeit reisen | bett | hotels unterkünfte | hotel airbnb booking hostel ferienhaus ferienwohnung
+freizeit reisen | flugzeug | anreise flights | lufthansa ryanair eurowings easyjet
+kinder | baukloetze | betreuung kita childcare | kita kindergarten kindertagesstätte
+kinder | baby | windeln baby | babymarkt babyone
+bildung kinder | tafel | kurse courses | volkshochschule sprachschule udemy
+bildung | diplom | studium | universität hochschule studentenwerk
+geschenke | blumen | blumen flowers | blumen fleurop
+spenden geschenke | spenden | spenden donations | spende unicef caritas greenpeace wwf
+kleidung tasche | kleidung | kleidung clothes | zalando primark zara textil peek_cloppenburg takko kik
+kleidung tasche | schuhe | schuhe shoes | deichmann schuhhaus
+haustier | tierarzt | tierarzt vet | tierarzt tierklinik
+haustier | futter | futter food | fressnapf zooplus futterhaus
+versicherung | v-haus | hausrat gebäude | hausrat hausratversicherung wohngebäudeversicherung
+versicherung | | haftpflicht vorsorge | haftpflicht allianz ergo axa huk lebensversicherung rentenversicherung versicherung
+sparen depot | etf | etf sparplan | sparplan wertpapier wertpapiere
+sparen | a-bausparen | bausparen | bausparkasse schwäbisch_hall wüstenrot
+dokumente | | steuern gebühren tax | finanzamt bundeskasse stadtkasse landeskasse notar

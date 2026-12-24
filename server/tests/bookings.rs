@@ -1,0 +1,177 @@
+mod common;
+
+use common::{Client, named};
+use serde_json::{Value, json};
+
+const DECEMBER: &[&str] = &[
+    "05.12.2026;Supermarkt Süd;-71,35",
+    "18.12.2026;Supermarkt Süd;-83,47",
+    "19.12.2026;Filmpalast;-20,00",
+    "20.12.2026;Peters;-46,00",
+    "21.12.2026;Supermarkt Süd;24,95",
+];
+
+fn place(b: &Value) -> (Option<&str>, Option<&str>) {
+    (b["category"].as_str(), b["sub"].as_str())
+}
+
+#[tokio::test]
+async fn an_overlapping_statement_adds_only_what_is_new() {
+    let c = Client::new().await;
+    let first = c.import("Giro", &["01.12.2026;Kiosk;-2,00", "01.12.2026;Kiosk;-2,00", "02.12.2026;Kiosk;-2,00"]).await;
+    assert_eq!((first["added"].as_i64(), first["known"].as_i64()), (Some(3), Some(0)));
+    let second = c.import("Giro", &["01.12.2026;Kiosk;-2,00", "01.12.2026;Kiosk;-2,00", "03.12.2026;Kiosk;-2,00"]).await;
+    assert_eq!((second["added"].as_i64(), second["known"].as_i64()), (Some(1), Some(2)));
+}
+
+#[tokio::test]
+async fn a_divided_booking_is_still_known_when_its_statement_comes_again() {
+    let c = Client::new().await;
+    c.import("Giro", DECEMBER).await;
+    let id = c.booking("Filmpalast").await["id"].clone();
+    c.act(json!({ "do": "split", "id": id, "parts": [{ "category": "Lebensmittel", "amount": 500 }] })).await;
+    let again = c.import("Giro", DECEMBER).await;
+    assert_eq!((again["added"].as_i64(), again["known"].as_i64()), (Some(0), Some(5)));
+}
+
+#[tokio::test]
+async fn a_booking_entered_by_hand_is_not_counted_twice() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    c.act(json!({ "do": "addBooking", "account": giro, "name": "Kino", "amount": -2300, "category": "Freizeit" })).await;
+    assert_eq!(c.account("Giro").await["balance"], 97700);
+    let id = c.booking("Kino").await["id"].clone();
+    c.act(json!({ "do": "patchBooking", "id": id, "note": "mit Mara" })).await;
+    c.import("Giro", &["21.12.2026;Kino am Ring;-23,00"]).await;
+    let all = c.bookings().await;
+    assert_eq!(all.len(), 1);
+    assert_eq!((&all[0]["name"], &all[0]["note"], &all[0]["category"]), (&json!("Kino am Ring"), &json!("mit Mara"), &json!("Freizeit")));
+    assert_eq!(c.account("Giro").await["balance"], 97700);
+}
+
+#[tokio::test]
+async fn a_booking_from_the_bank_cannot_be_removed_but_an_own_one_can() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    c.import("Giro", &["20.12.2026;Peters;-46,00"]).await;
+    assert_eq!(c.refused(json!({ "do": "deleteBooking", "id": c.booking("Peters").await["id"] })).await, "booking_from_bank");
+    let id = c.act(json!({ "do": "addBooking", "account": giro, "name": "Eis", "amount": -300, "category": "Freizeit" })).await;
+    c.act(json!({ "do": "deleteBooking", "id": id })).await;
+    assert_eq!(c.bookings().await.len(), 1);
+}
+
+#[tokio::test]
+async fn sorting_all_of_a_name_leaves_a_rule_behind() {
+    let c = Client::new().await;
+    c.import("Giro", &["20.11.2026;Peters;-12,00", "20.12.2026;Peters;-46,00"]).await;
+    let id = c.booking("Peters").await["id"].clone();
+    c.act(json!({ "do": "sort", "id": id, "place": { "category": "Freizeit", "sub": "Kino" }, "always": true })).await;
+    c.import("Giro", &["22.12.2026;Peters;-5,00"]).await;
+    let all = c.bookings().await;
+    assert_eq!(all.iter().map(place).collect::<Vec<_>>(), vec![(Some("Freizeit"), Some("Kino")); 3]);
+    let rules = c.state().await["rules"].clone();
+    assert_eq!(rules, json!([{ "name": "Peters", "category": "Freizeit", "sub": "Kino", "by": "du" }]));
+}
+
+#[tokio::test]
+async fn the_longest_word_of_the_rules_wins_and_a_word_has_one_place() {
+    let c = Client::new().await;
+    c.act(json!({ "do": "putRule", "words": ["Peters"], "place": { "category": "Freizeit" }, "old": false })).await;
+    c.act(json!({ "do": "putRule", "words": ["Werkstatt Peters", "Garage"], "place": { "category": "Wohnen" }, "old": false })).await;
+    c.import("Giro", &["20.12.2026;Peters;-46,00", "21.12.2026;Werkstatt Peters;-46,00"]).await;
+    assert_eq!(c.booking("Peters").await["category"], "Freizeit");
+    assert_eq!(c.booking("Werkstatt Peters").await["category"], "Wohnen");
+
+    let changed = c.act(json!({ "do": "putRule", "words": ["Peters", "Garage"], "place": { "category": "Lebensmittel" }, "old": true })).await;
+    assert_eq!(changed, 2);
+    let rules = c.state().await["rules"].clone();
+    assert_eq!(rules.as_array().unwrap().len(), 2);
+    assert_eq!(named(&rules, "Werkstatt Peters")["also"], Value::Null);
+    c.act(json!({ "do": "deleteRule", "name": "Peters" })).await;
+    assert_eq!(c.state().await["rules"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn well_known_words_find_a_category_without_a_rule() {
+    let c = Client::new().await;
+    c.import(
+        "Giro",
+        &["01.12.2026;REWE Markt;-20,00", "02.12.2026;Hausverwaltung Lindenhof;-890,00", "03.12.2026;Peters;-1,00", "04.12.2026;Muster GmbH;10,00"],
+    )
+    .await;
+    assert_eq!(place(&c.booking("REWE Markt").await), (Some("Lebensmittel"), Some("Supermarkt")));
+    assert_eq!(place(&c.booking("Hausverwaltung Lindenhof").await), (Some("Wohnen"), Some("Miete")));
+    assert_eq!(place(&c.booking("Peters").await), (None, None));
+    assert_eq!(place(&c.booking("Muster GmbH").await), (Some("Einkommen"), None));
+}
+
+#[tokio::test]
+async fn dividing_and_joining_keeps_the_sum() {
+    let c = Client::new().await;
+    c.import("Giro", DECEMBER).await;
+    let id = c.booking("Filmpalast").await["id"].clone();
+    c.act(json!({ "do": "split", "id": id, "parts": [{ "category": "Lebensmittel", "sub": "Bäcker", "amount": 550 }] })).await;
+    let parts: Vec<Value> = c.bookings().await.into_iter().filter(|b| b["name"] == "Filmpalast").collect();
+    assert_eq!(parts.iter().map(|p| p["amount"].as_i64().unwrap()).sum::<i64>(), -2000);
+    assert!(parts.iter().all(|p| p["split"] == json!({ "id": id, "sum": -2000 })));
+    assert_eq!(c.refused(json!({ "do": "split", "id": id, "parts": [{ "category": "Wohnen", "amount": 9900 }] })).await, "split_too_much");
+    c.act(json!({ "do": "join", "id": id })).await;
+    let whole = c.booking("Filmpalast").await;
+    assert_eq!((&whole["amount"], &whole["split"]), (&json!(-2000), &Value::Null));
+    assert_eq!(c.bookings().await.len(), 5);
+}
+
+#[tokio::test]
+async fn a_refund_counts_where_the_purchase_did_and_can_be_taken_back() {
+    let c = Client::new().await;
+    c.import("Giro", DECEMBER).await;
+    let list = c.bookings().await;
+    let back = list.iter().find(|b| b["amount"] == 2495).unwrap()["id"].clone();
+    let bought = list.iter().find(|b| b["amount"] == -8347).unwrap()["id"].clone();
+    c.act(json!({ "do": "linkRefund", "id": back, "to": bought })).await;
+    let linked = c.bookings().await.into_iter().find(|b| b["id"] == back).unwrap();
+    assert_eq!((&linked["refundOf"], &linked["category"]), (&bought, &json!("Lebensmittel")));
+    c.act(json!({ "do": "unlinkRefund", "id": back })).await;
+    let free = c.bookings().await.into_iter().find(|b| b["id"] == back).unwrap();
+    assert_eq!((&free["refundOf"], &free["category"]), (&json!(""), &json!("Einkommen")));
+}
+
+#[tokio::test]
+async fn correcting_the_balance_leaves_a_booking_that_is_no_spending() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    c.act(json!({ "do": "balance", "account": giro, "balance": 95050 })).await;
+    assert_eq!(c.account("Giro").await["balance"], 95050);
+    let all = c.bookings().await;
+    assert_eq!((&all[0]["amount"], &all[0]["fix"], &all[0]["aside"]), (&json!(-4950), &json!(true), &json!(true)));
+}
+
+#[tokio::test]
+async fn transfers_between_own_accounts_know_their_way() {
+    let c = Client::new().await;
+    let camt = |iban: &str, other: &str, side: &str, party: &str| {
+        format!(
+            "<Document><BkToCstmrStmt><Stmt><Acct><Id><IBAN>{iban}</IBAN></Id></Acct><Ntry><Amt Ccy=\"EUR\">300.00</Amt><CdtDbtInd>{side}</CdtDbtInd>\
+             <Sts>BOOK</Sts><BookgDt><Dt>2026-12-03</Dt></BookgDt><NtryDtls><TxDtls><RltdPties><{party}><Nm>Alex</Nm></{party}>\
+             <{party}Acct><Id><IBAN>{other}</IBAN></Id></{party}Acct></RltdPties></TxDtls></NtryDtls></Ntry></Stmt></BkToCstmrStmt></Document>"
+        )
+    };
+    let (giro, savings) = ("DE02120300000000202051", "DE89370400440532013000");
+    c.file("name=Sparbuch", camt(savings, giro, "CRDT", "Dbtr").as_bytes()).await;
+    c.file("name=Konto", camt(giro, savings, "DBIT", "Cdtr").as_bytes()).await;
+    let (from, to) = (c.account("Konto").await["id"].clone(), c.account("Sparbuch").await["id"].clone());
+    let all = c.bookings().await;
+    assert_eq!(all.len(), 2);
+    for b in all {
+        assert_eq!((&b["route"], &b["category"], &b["aside"]), (&json!([from, to]), &json!("Umbuchung"), &json!(true)));
+    }
+}
+
+#[tokio::test]
+async fn the_export_disarms_formulas() {
+    let c = Client::new().await;
+    c.import("Giro", &["03.12.2026;=HYPERLINK(1);-7,40"]).await;
+    let (_, table) = c.raw("GET", "/export.csv", vec![]).await;
+    let table = String::from_utf8(table).unwrap();
+    assert!(table.starts_with('\u{feff}') && table.contains(";'=hyperlink(1);-7,40;"), "{table}");
+}

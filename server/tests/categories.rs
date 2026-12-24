@@ -1,0 +1,66 @@
+mod common;
+
+use common::{Client, named};
+use serde_json::{Value, json};
+
+#[tokio::test]
+async fn names_are_unique_whatever_their_case() {
+    let c = Client::new().await;
+    assert_eq!(c.refused(json!({ "do": "putCategory", "category": { "name": "wohnen", "hue": 1, "subs": [] } })).await, "name_taken");
+    assert_eq!(
+        c.refused(json!({ "do": "putCategory", "category": { "name": "Neu", "hue": 1, "subs": [{ "name": "A" }, { "name": "a" }] } })).await,
+        "subcategory_twice"
+    );
+    assert_eq!(c.refused(json!({ "do": "putCategory", "category": { "name": " ", "hue": 1, "subs": [] } })).await, "name_missing");
+}
+
+#[tokio::test]
+async fn a_removed_subcategory_leaves_its_bookings_with_the_category() {
+    let c = Client::new().await;
+    c.import("Giro", &["01.12.2026;Hausverwaltung Lindenhof;-890,00"]).await;
+    c.act(json!({ "do": "putCategory", "was": "Wohnen", "category": { "name": "Wohnen", "hue": "#336699", "subs": [{ "name": "Internet", "was": "Internet" }] } })).await;
+    let b = c.booking("Hausverwaltung Lindenhof").await;
+    assert_eq!((&b["category"], &b["sub"]), (&json!("Wohnen"), &Value::Null));
+    assert_eq!(named(&c.state().await["categories"], "Wohnen")["hue"], "#336699");
+}
+
+#[tokio::test]
+async fn a_new_category_says_which_bookings_fit_it() {
+    let c = Client::new().await;
+    c.import("Giro", &["01.12.2026;Tauchschule Nord;-50,00", "02.12.2026;Tauchschule Nord;-50,00", "03.12.2026;Kiosk;-2,00"]).await;
+    let hits = c.act(json!({ "do": "putCategory", "category": { "name": "Hobby", "hue": 1, "words": "Tauchschule, Angeln", "subs": [] } })).await;
+    assert_eq!(hits, json!([{ "name": "Tauchschule Nord", "category": "Hobby", "count": 2 }]));
+    assert_eq!(c.booking("Tauchschule Nord").await["category"], Value::Null, "the user decides first");
+    c.act(json!({ "do": "sortIn", "hits": hits })).await;
+    assert_eq!(c.booking("Tauchschule Nord").await["category"], "Hobby");
+}
+
+#[tokio::test]
+async fn bookings_of_a_deleted_category_go_where_the_user_says() {
+    let c = Client::new().await;
+    c.import("Giro", &["01.12.2026;Hausverwaltung Lindenhof;-890,00", "02.12.2026;REWE;-20,00"]).await;
+    let to = json!({ "category": "Freizeit", "sub": "Kino" });
+    assert_eq!(c.act(json!({ "do": "deleteCategory", "name": "Wohnen", "to": to })).await, json!({ "all": 1, "open": 0 }));
+    assert_eq!(c.booking("Hausverwaltung Lindenhof").await["sub"], "Kino");
+    assert_eq!(c.act(json!({ "do": "deleteCategory", "name": "Lebensmittel", "to": null })).await, json!({ "all": 1, "open": 1 }));
+    assert_eq!(c.act(json!({ "do": "deleteCategory", "name": "Freizeit", "to": "auto" })).await, json!({ "all": 1, "open": 1 }));
+    assert_eq!(c.refused(json!({ "do": "deleteCategory", "name": "Einkommen", "to": null })).await, "category_fixed");
+}
+
+#[tokio::test]
+async fn a_limit_is_set_and_lifted() {
+    let c = Client::new().await;
+    c.act(json!({ "do": "limit", "category": "Freizeit", "limit": 7000 })).await;
+    assert_eq!(named(&c.state().await["categories"], "Freizeit")["limit"], 7000);
+    c.act(json!({ "do": "limit", "category": "Freizeit", "limit": null })).await;
+    assert_eq!(named(&c.state().await["categories"], "Freizeit")["limit"], Value::Null);
+}
+
+#[tokio::test]
+async fn categories_taken_along_later_stand_before_the_fixed_ones() {
+    let c = Client::new().await;
+    c.act(json!({ "do": "addCategories", "categories": [{ "name": "Haustier", "hue": 3, "subs": [{ "name": "Futter" }] }, { "name": "Wohnen", "hue": 1, "subs": [] }] })).await;
+    let state = c.state().await;
+    let names: Vec<&str> = state["categories"].as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Wohnen", "Lebensmittel", "Freizeit", "Haustier", "Einkommen", "Ersparnisse", "Umbuchung"]);
+}

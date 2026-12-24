@@ -1,0 +1,151 @@
+use std::collections::BTreeMap;
+use std::convert::Infallible;
+
+use axum::Json;
+use axum::extract::{Extension, Query, State as Shared};
+use axum::response::Sse;
+use axum::response::sse::{Event, KeepAlive};
+use futures_util::{Stream, stream};
+use jiff::civil::Date;
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use tokio::sync::broadcast::error::RecvError;
+
+use crate::app::App;
+use crate::auth::{self, Who};
+use crate::error::Result;
+use crate::ids::Id;
+use crate::{accounts, bookings, categories, contracts, goals, loans, people, projects, rates, recurring, rules, settings};
+
+/// What a client shows. Bookings come as changes since the revision it knows,
+/// the rest is small enough to come whole.
+#[derive(Serialize)]
+pub struct State {
+    rev: i64,
+    /// The bookings are all there are, not only the changed ones.
+    full: bool,
+    today: Date,
+    currency: String,
+    person: Person,
+    bookings: Vec<bookings::Booking>,
+    gone: Vec<Id>,
+    accounts: Vec<accounts::Account>,
+    banks: Vec<Bank>,
+    categories: Vec<categories::Category>,
+    contracts: Vec<contracts::Contract>,
+    candidates: Vec<contracts::Contract>,
+    rules: Vec<rules::Rule>,
+    goals: Vec<goals::Goal>,
+    loans: Vec<loans::Loan>,
+    projects: Vec<projects::Project>,
+    positions: Vec<accounts::Position>,
+    coins: BTreeMap<String, Coin>,
+    upcoming: Vec<recurring::Expected>,
+    worth: Vec<accounts::Worth>,
+    partner: Option<people::Partner>,
+    prefs: BTreeMap<String, Value>,
+    ki: Map<String, Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    backups: Option<Map<String, Value>>,
+    /// Whether the app asks for a password.
+    locked: bool,
+}
+
+#[derive(Serialize)]
+struct Person {
+    name: String,
+    owner: bool,
+}
+
+#[derive(Serialize)]
+struct Bank {
+    name: String,
+    via: String,
+    until: Option<String>,
+    synced: Option<String>,
+    trouble: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Coin {
+    name: String,
+    price: f64,
+    at: String,
+}
+
+#[derive(Deserialize)]
+pub struct Since {
+    #[serde(default)]
+    since: i64,
+}
+
+pub async fn read(Shared(app): Shared<App>, Extension(who): Extension<Who>, Query(known): Query<Since>) -> Result<Json<State>> {
+    collect(&app, &who, known.since).map(Json)
+}
+
+pub fn collect(app: &App, who: &Who, since: i64) -> Result<State> {
+    let today = app.today();
+    let db = app.read(who)?;
+    let rev = db.query_row("SELECT rev FROM clock", [], |r| r.get(0))?;
+    let fresh_from: i64 = db.query_row("SELECT fresh_from FROM person WHERE id = ?", [who.person], |r| r.get(0))?;
+    // A restored backup can be behind what a client knows.
+    let full = since <= 0 || since < fresh_from || since > rev;
+    let since = if full { -1 } else { since };
+    Ok(State {
+        rev,
+        full,
+        today,
+        currency: rates::main(&db)?,
+        person: Person { name: who.name.clone(), owner: who.owner },
+        bookings: bookings::since(&db, since)?,
+        gone: if full { vec![] } else { bookings::gone_since(&db, since)? },
+        accounts: accounts::list(&db)?,
+        banks: banks(&db)?,
+        categories: categories::list(&db)?,
+        contracts: contracts::list(&db)?,
+        candidates: recurring::candidates(&db, today)?.into_iter().map(|c| c.into_contract(&db)).collect::<Result<_>>()?,
+        rules: rules::list(&db)?,
+        goals: goals::list(&db)?,
+        loans: loans::list(&db)?,
+        projects: projects::list(&db)?,
+        positions: accounts::positions(&db, today)?,
+        coins: coins(&db)?,
+        upcoming: recurring::upcoming(&db, today)?,
+        worth: accounts::worth(&db, today)?,
+        partner: people::partner(&db, who)?,
+        prefs: people::prefs(&db, who)?,
+        ki: people::ki(&db, who)?,
+        backups: if who.owner { Some(settings::read(&db, "backups")?.unwrap_or_default()) } else { None },
+        locked: auth::password_set(&db)?,
+    })
+}
+
+fn banks(db: &Connection) -> Result<Vec<Bank>> {
+    let mut read = db.prepare(
+        "SELECT name, way, valid_until, synced_at, trouble FROM bank
+         WHERE (SELECT owner FROM temp.me) OR id IN (SELECT bank_id FROM account WHERE id IN temp.visible) ORDER BY id",
+    )?;
+    let list = read.query_map([], |r| Ok(Bank { name: r.get(0)?, via: r.get(1)?, until: r.get(2)?, synced: r.get(3)?, trouble: r.get(4)? }))?;
+    Ok(list.collect::<rusqlite::Result<_>>()?)
+}
+
+fn coins(db: &Connection) -> Result<BTreeMap<String, Coin>> {
+    let mut read = db.prepare("SELECT sign, name, price, at FROM coin_price WHERE sign IN (SELECT sign FROM coin WHERE account_id IN temp.visible)")?;
+    let list = read.query_map([], |r| Ok((r.get(0)?, Coin { name: r.get(1)?, price: r.get(2)?, at: r.get(3)? })))?;
+    Ok(list.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Sends the new revision after every change, so that other devices fetch it.
+pub async fn events(Shared(app): Shared<App>) -> Sse<impl Stream<Item = std::result::Result<Event, Infallible>>> {
+    let news = stream::unfold(app.changes(), |mut changes| async {
+        let event = match changes.recv().await {
+            Ok(rev) => Event::default().data(rev.to_string()),
+            // Whoever fell behind asks for everything since its own revision anyway.
+            Err(RecvError::Lagged(_)) => Event::default().data("0"),
+            Err(RecvError::Closed) => return None,
+        };
+        Some((Ok(event), changes))
+    });
+    Sse::new(news).keep_alive(KeepAlive::default())
+}

@@ -1,0 +1,240 @@
+use axum::Json;
+use axum::extract::rejection::JsonRejection;
+use axum::extract::{Extension, State};
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+use crate::app::App;
+use crate::auth::Who;
+use crate::error::{Error, Result};
+use crate::ids::Id;
+use crate::places::Place;
+use crate::state;
+use crate::{accounts, bookings, categories, contracts, goals, loans, people, projects, rules, ways};
+
+#[derive(Deserialize)]
+pub struct Request {
+    #[serde(default)]
+    since: i64,
+    command: Command,
+}
+
+/// What came of a change, together with everything else that is new.
+#[derive(Serialize)]
+pub struct Answer {
+    result: Value,
+    state: state::State,
+}
+
+impl Answer {
+    pub fn new(app: &App, who: &Who, since: i64, result: Value) -> Result<Json<Answer>> {
+        Ok(Json(Answer { result, state: state::collect(app, who, since)? }))
+    }
+}
+
+/// Everything a client can change.
+#[derive(Deserialize)]
+#[serde(tag = "do", rename_all = "camelCase")]
+enum Command {
+    Start {
+        categories: Vec<categories::Category>,
+    },
+    AddCategories {
+        categories: Vec<categories::Category>,
+    },
+    PutCategory {
+        was: Option<String>,
+        category: categories::Category,
+    },
+    DeleteCategory {
+        name: String,
+        to: Option<categories::To>,
+    },
+    Limit {
+        category: String,
+        limit: Option<i64>,
+    },
+
+    AddAccount(accounts::New),
+    PatchAccount(accounts::Change),
+    DeleteAccount {
+        id: Id,
+    },
+    Balance {
+        account: Id,
+        balance: i64,
+    },
+    DropBank {
+        name: String,
+    },
+
+    AddBooking(bookings::New),
+    PatchBooking(bookings::Change),
+    DeleteBooking {
+        id: Id,
+    },
+    Sort {
+        id: Id,
+        place: Place,
+        always: bool,
+    },
+    SortMany {
+        ids: Vec<Id>,
+        place: Place,
+    },
+    SortIn {
+        hits: Vec<categories::Hit>,
+    },
+    Split {
+        id: Id,
+        parts: Vec<bookings::Part>,
+    },
+    Join {
+        id: Id,
+    },
+    LinkRefund {
+        id: Id,
+        to: Id,
+    },
+    UnlinkRefund {
+        id: Id,
+    },
+
+    PutRule {
+        words: Vec<String>,
+        place: Place,
+        old: bool,
+        was: Option<String>,
+    },
+    DeleteRule {
+        name: String,
+    },
+
+    PutContract {
+        was: Option<String>,
+        contract: contracts::Contract,
+    },
+    DeleteContract {
+        name: String,
+    },
+    TakeCandidate {
+        name: String,
+    },
+    DeclineCandidate {
+        name: String,
+    },
+
+    PutLoan {
+        loan: loans::Loan,
+        now: Option<loans::Now>,
+    },
+    DeleteLoan {
+        id: Id,
+    },
+    PutGoal {
+        goal: goals::Goal,
+    },
+    PayIn {
+        id: Id,
+        amount: i64,
+    },
+    DeleteGoal {
+        id: Id,
+    },
+    PutProject {
+        project: projects::Project,
+    },
+    DeleteProject {
+        id: Id,
+    },
+
+    Prefs {
+        patch: Map<String, Value>,
+    },
+    Ki {
+        patch: Map<String, Value>,
+    },
+    Backups {
+        patch: Map<String, Value>,
+    },
+    Invite {
+        name: String,
+        sees: Vec<Id>,
+    },
+    InviteAgain,
+    Sees {
+        sees: Vec<Id>,
+    },
+    DropPartner,
+
+    /// Several at once, of which all happen or none.
+    All {
+        commands: Vec<Command>,
+    },
+}
+
+pub async fn run(State(app): State<App>, Extension(who): Extension<Who>, request: std::result::Result<Json<Request>, JsonRejection>) -> Result<Json<Answer>> {
+    let Json(request) = request.map_err(|_| Error::Invalid("command_unknown"))?;
+    let result = app.write(&who, |db| {
+        let result = apply(&app, db, &who, request.command)?;
+        bookings::follow_purchases(db)?;
+        Ok(result)
+    })?;
+    Answer::new(&app, &who, request.since, result)
+}
+
+fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Value> {
+    let today = app.today();
+    let nothing = |()| Value::Null;
+    Ok(match command {
+        Command::Start { categories } => nothing(categories::start(db, categories)?),
+        Command::AddCategories { categories } => nothing(categories::add(db, categories)?),
+        Command::PutCategory { was, category } => json!(categories::put(db, was.as_deref(), category)?),
+        Command::DeleteCategory { name, to } => json!(categories::remove(db, &name, to)?),
+        Command::Limit { category, limit } => nothing(categories::limit(db, &category, limit)?),
+
+        Command::AddAccount(new) => json!(accounts::create(db, who, new)?),
+        Command::PatchAccount(change) => nothing(accounts::change(db, who, change)?),
+        Command::DeleteAccount { id } => nothing(accounts::remove(db, who, id)?),
+        Command::Balance { account, balance } => nothing(accounts::correct(db, account, balance, today)?),
+        Command::DropBank { name } => nothing(ways::drop_bank(db, who, &name)?),
+
+        Command::AddBooking(new) => json!(bookings::add(db, new, today)?),
+        Command::PatchBooking(change) => nothing(bookings::change(db, change)?),
+        Command::DeleteBooking { id } => nothing(bookings::remove(db, id)?),
+        Command::Sort { id, place, always } => nothing(bookings::sort(db, id, &place, always)?),
+        Command::SortMany { ids, place } => nothing(bookings::sort_many(db, &ids, &place)?),
+        Command::SortIn { hits } => nothing(categories::sort_in(db, &hits)?),
+        Command::Split { id, parts } => nothing(bookings::split(db, id, &parts)?),
+        Command::Join { id } => nothing(bookings::join(db, id)?),
+        Command::LinkRefund { id, to } => nothing(bookings::link_refund(db, id, to)?),
+        Command::UnlinkRefund { id } => nothing(bookings::unlink_refund(db, id)?),
+
+        Command::PutRule { words, place, old, was } => json!(rules::put(db, &words, &place, old, was.as_deref())?),
+        Command::DeleteRule { name } => nothing(rules::remove(db, &name)?),
+
+        Command::PutContract { was, contract } => nothing(contracts::put(db, was.as_deref(), contract)?),
+        Command::DeleteContract { name } => nothing(contracts::remove(db, &name)?),
+        Command::TakeCandidate { name } => nothing(contracts::take(db, &name, today)?),
+        Command::DeclineCandidate { name } => nothing(contracts::decline(db, &name, today)?),
+
+        Command::PutLoan { loan, now } => json!(loans::put(db, loan, now)?),
+        Command::DeleteLoan { id } => nothing(loans::remove(db, id)?),
+        Command::PutGoal { goal } => json!(goals::put(db, goal)?),
+        Command::PayIn { id, amount } => nothing(goals::pay_in(db, id, amount)?),
+        Command::DeleteGoal { id } => nothing(goals::remove(db, id)?),
+        Command::PutProject { project } => json!(projects::put(db, project)?),
+        Command::DeleteProject { id } => nothing(projects::remove(db, id)?),
+
+        Command::Prefs { patch } => nothing(people::prefer(db, who, patch)?),
+        Command::Ki { patch } => nothing(people::set_ki(app, db, who, patch)?),
+        Command::Backups { patch } => nothing(people::set_backups(db, who, patch)?),
+        Command::Invite { name, sees } => json!(people::invite(db, who, &name, &sees, today)?),
+        Command::InviteAgain => json!(people::invite_again(db, who, today)?),
+        Command::Sees { sees } => nothing(people::share(db, who, &sees)?),
+        Command::DropPartner => nothing(people::drop_partner(db, who)?),
+
+        Command::All { commands } => commands.into_iter().map(|c| apply(app, db, who, c)).collect::<Result<Value>>()?,
+    })
+}

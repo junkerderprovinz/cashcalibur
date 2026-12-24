@@ -1,0 +1,142 @@
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use axum::extract::DefaultBodyLimit;
+use axum::routing::{get, post, put};
+use axum::{Router, middleware};
+use jiff::civil::Date;
+use rusqlite::{Connection, params};
+use tokio::sync::broadcast;
+use tower_http::compression::CompressionLayer;
+
+use crate::auth::{self, Who};
+use crate::error::Result;
+use crate::outside::Outside;
+use crate::secrets::Vault;
+use crate::{commands, db, export, import, state, ways, web};
+
+#[derive(Clone)]
+pub struct App(Arc<Inner>);
+
+pub struct Inner {
+    db: Mutex<Connection>,
+    today: fn() -> Date,
+    pub vault: Vault,
+    /// Where receipts and backups lie. None keeps everything in memory.
+    pub dir: Option<PathBuf>,
+    pub outside: Outside,
+    /// Password checks run one at a time, so guessing in parallel gains nothing.
+    pub sign_in_turn: tokio::sync::Mutex<()>,
+    changed: broadcast::Sender<i64>,
+}
+
+impl std::ops::Deref for App {
+    type Target = Inner;
+    fn deref(&self) -> &Inner {
+        &self.0
+    }
+}
+
+impl App {
+    pub fn open(dir: &Path, today: fn() -> Date) -> anyhow::Result<App> {
+        Ok(App::with(db::open(&dir.join("cointriumph.db"))?, Vault::open(&dir.join("key"))?, Some(dir.to_owned()), today))
+    }
+
+    pub fn in_memory(today: fn() -> Date) -> anyhow::Result<App> {
+        Ok(App::with(db::in_memory()?, Vault::with([0; 32]), None, today))
+    }
+
+    fn with(db: Connection, vault: Vault, dir: Option<PathBuf>, today: fn() -> Date) -> App {
+        App(Arc::new(Inner {
+            db: Mutex::new(db),
+            today,
+            vault,
+            dir,
+            outside: Outside::default(),
+            sign_in_turn: tokio::sync::Mutex::new(()),
+            changed: broadcast::channel(16).0,
+        }))
+    }
+
+    /// Sends every request that would go to an outside service to `url`, for
+    /// tests and demos.
+    pub fn instead(mut self, url: &str) -> App {
+        if let Some(inner) = Arc::get_mut(&mut self.0) {
+            inner.outside = Outside::instead(url);
+        }
+        self
+    }
+
+    pub fn today(&self) -> Date {
+        (self.today)()
+    }
+
+    /// The database for work that belongs to no person, such as signing in.
+    pub fn db(&self) -> MutexGuard<'_, Connection> {
+        self.db.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The database with `visible` holding just the accounts this person sees.
+    pub fn read(&self, who: &Who) -> Result<MutexGuard<'_, Connection>> {
+        let db = self.db();
+        scope(&db, who)?;
+        Ok(db)
+    }
+
+    /// Runs a change completely or not at all and tells the other devices.
+    pub fn write<T>(&self, who: &Who, change: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        let mut db = self.db();
+        scope(&db, who)?;
+        let tx = db.transaction()?;
+        let rev: i64 = tx.query_row("UPDATE clock SET rev = rev + 1 RETURNING rev", [], |r| r.get(0))?;
+        let out = change(&tx)?;
+        tx.commit()?;
+        // Nobody listening is fine.
+        let _ = self.changed.send(rev);
+        Ok(out)
+    }
+
+    pub fn changes(&self) -> broadcast::Receiver<i64> {
+        self.changed.subscribe()
+    }
+
+    pub fn router(self) -> Router {
+        let open = Router::new().route("/session", get(auth::status).post(auth::sign_in).delete(auth::sign_out)).route("/invitation", post(auth::accept));
+        let closed = Router::new()
+            .route("/password", put(auth::change_password))
+            .route("/state", get(state::read))
+            .route("/events", get(state::events))
+            .route("/do", post(commands::run))
+            .route("/banks", post(ways::connect))
+            .route("/banks/{name}/fetch", post(ways::fetch_now))
+            .route("/import/look", post(import::look).layer(DefaultBodyLimit::max(import::LARGEST)))
+            .route("/import", post(import::take).layer(DefaultBodyLimit::max(import::LARGEST)))
+            .route("/export.csv", get(export::table))
+            .route_layer(middleware::from_fn_with_state(self.clone(), auth::require));
+        let gone = || async { crate::error::Error::NotFound };
+        Router::new()
+            .nest("/api", open.merge(closed).fallback(gone))
+            .route("/health", get(|| async { "ok" }))
+            .fallback(web::serve)
+            .layer(middleware::from_fn(auth::same_site))
+            .layer(CompressionLayer::new())
+            .with_state(self)
+    }
+}
+
+fn scope(db: &Connection, who: &Who) -> Result {
+    db.execute("DELETE FROM temp.me", [])?;
+    db.execute("INSERT INTO temp.me VALUES (?, ?)", params![who.person, who.owner])?;
+    show_accounts(db)
+}
+
+/// Fills `visible` again, for a change that adds an account or shares one.
+pub fn show_accounts(db: &Connection) -> Result {
+    db.execute("DELETE FROM temp.visible", [])?;
+    db.execute(
+        "INSERT INTO temp.visible SELECT id FROM account
+         WHERE (SELECT owner FROM temp.me) OR id IN (SELECT account_id FROM sees WHERE person_id = (SELECT person_id FROM temp.me))",
+        [],
+    )?;
+    Ok(())
+}

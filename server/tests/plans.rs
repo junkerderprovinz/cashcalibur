@@ -1,0 +1,129 @@
+mod common;
+
+use common::{Client, named};
+use serde_json::{Value, json};
+
+const HALF_A_YEAR: &[&str] = &[
+    "30.09.2026;Muster GmbH;2.940,00",
+    "30.10.2026;Muster GmbH;2.940,00",
+    "30.11.2026;Muster GmbH;2.940,00",
+    "01.10.2026;Hausverwaltung Lindenhof;-890,00",
+    "02.11.2026;Hausverwaltung Lindenhof;-890,00",
+    "01.12.2026;Hausverwaltung Lindenhof;-890,00",
+    "28.09.2026;Internet Nord;-34,95",
+    "28.10.2026;Internet Nord;-39,95",
+    "28.11.2026;Internet Nord;-39,95",
+];
+
+#[tokio::test]
+async fn regular_payments_are_offered_as_contracts() {
+    let c = Client::new().await;
+    c.import("Giro", HALF_A_YEAR).await;
+    let found = c.state().await["candidates"].clone();
+    let internet = named(&found, "Internet Nord");
+    assert_eq!((&internet["amount"], &internet["day"], &internet["every"], &internet["from"]), (&json!(3995), &json!(28), &json!(1), &json!("2026-09")));
+
+    c.act(json!({ "do": "takeCandidate", "name": "Internet Nord" })).await;
+    c.act(json!({ "do": "declineCandidate", "name": "Hausverwaltung Lindenhof" })).await;
+    let state = c.state().await;
+    assert_eq!(state["candidates"], json!([]));
+    let contract = named(&state["contracts"], "Internet Nord");
+    assert_eq!(contract["before"], json!({ "amount": 3495, "until": "2026-09" }));
+    assert_eq!(c.booking("Internet Nord").await["contract"], "Internet Nord");
+
+    c.act(json!({ "do": "deleteContract", "name": "Internet Nord" })).await;
+    let state = c.state().await;
+    assert_eq!((&state["contracts"], &state["candidates"]), (&json!([]), &json!([])));
+}
+
+#[tokio::test]
+async fn what_is_still_to_come_reaches_to_the_salary() {
+    let c = Client::new().await;
+    c.import("Giro", HALF_A_YEAR).await;
+    c.act(json!({ "do": "takeCandidate", "name": "Internet Nord" })).await;
+    let upcoming = c.state().await["upcoming"].clone();
+    let days: Vec<(&str, i64)> = upcoming.as_array().unwrap().iter().map(|u| (u["day"].as_str().unwrap(), u["amount"].as_i64().unwrap())).collect();
+    assert_eq!(days, [("2026-12-28", -3995), ("2026-12-30", 294000)]);
+    assert_eq!((&upcoming[0]["contract"], &upcoming[1]["category"]), (&json!("Internet Nord"), &json!("Einkommen")));
+}
+
+#[tokio::test]
+async fn a_contract_entered_by_hand_can_be_changed_and_ended() {
+    let c = Client::new().await;
+    let new = json!({ "name": "Verein", "amount": 1500, "day": 4, "from": "2026-12", "every": 3, "category": "Freizeit" });
+    c.act(json!({ "do": "putContract", "contract": new })).await;
+    let mut contract = named(&c.state().await["contracts"], "Verein");
+    contract["until"] = json!("2027-03");
+    contract["papers"] = json!({ "customer": "4711" });
+    contract["reserve"] = json!(true);
+    c.act(json!({ "do": "putContract", "was": "Verein", "contract": contract })).await;
+    let after = named(&c.state().await["contracts"], "Verein");
+    assert_eq!(
+        (&after["until"], &after["papers"]["customer"], &after["reserve"], &after["every"]),
+        (&json!("2027-03"), &json!("4711"), &json!(true), &json!(3))
+    );
+    assert_eq!(c.refused(json!({ "do": "putContract", "contract": { "name": "verein", "amount": 1, "day": 1, "from": "2026-12" } })).await, "name_taken");
+}
+
+#[tokio::test]
+async fn a_loan_brings_its_contract_along() {
+    let c = Client::new().await;
+    let loan = json!({ "name": "Autokredit", "art": "auto", "sum": 900000, "rate": 4.9, "pay": 16943, "from": "2024-03", "extras": [] });
+    let id = c.act(json!({ "do": "putLoan", "loan": loan, "now": { "pay": 16943, "end": "2029-02" } })).await;
+    assert_eq!(named(&c.state().await["contracts"], "Autokredit")["until"], "2029-02");
+
+    let paid = json!({ "id": id, "name": "Auto", "art": "auto", "sum": 900000, "rate": 4.9, "pay": 16943, "from": "2024-03", "extras": [{ "day": "2026-12-22", "amount": 100000, "mode": "less" }] });
+    c.act(json!({ "do": "putLoan", "loan": paid, "now": { "pay": 12000, "end": "2029-02" } })).await;
+    let state = c.state().await;
+    assert_eq!((&named(&state["contracts"], "Auto")["amount"], &state["loans"][0]["extras"][0]["amount"]), (&json!(12000), &json!(100000)));
+    assert_eq!(state["contracts"].as_array().unwrap().len(), 1);
+
+    c.act(json!({ "do": "deleteLoan", "id": id })).await;
+    let state = c.state().await;
+    assert_eq!((&state["loans"], &state["contracts"]), (&json!([]), &json!([])));
+}
+
+#[tokio::test]
+async fn a_goal_grows_with_the_recurring_booking_that_feeds_it() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].as_str().unwrap().to_owned();
+    c.import("Giro", &["03.11.2026;Sparplan;-100,00"]).await;
+    let goal = json!({ "name": "Rad", "art": "fahrrad", "target": 90000, "monthly": 8000, "account": giro, "feeds": [{ "key": format!("Sparplan|{giro}"), "amount": 8000 }] });
+    let id = c.act(json!({ "do": "putGoal", "goal": goal })).await;
+    c.act(json!({ "do": "payIn", "id": id, "amount": 5000 })).await;
+    c.import("Giro", &["03.12.2026;Sparplan;-100,00"]).await;
+    assert_eq!(c.state().await["goals"][0]["saved"], 13000);
+    c.act(json!({ "do": "deleteGoal", "id": id })).await;
+    assert_eq!(c.state().await["goals"], json!([]));
+}
+
+#[tokio::test]
+async fn a_collection_gathers_what_its_words_fit() {
+    let c = Client::new().await;
+    c.import("Giro", &["02.11.2026;Reisebüro Peru;-120,00", "10.12.2026;Hotel Lima;-80,00", "11.12.2026;Kiosk;-3,00"]).await;
+    let project = json!({ "name": "Peru", "art": "i-peru", "from": "2026-12-01", "to": "2026-12-31", "budget": 100000, "words": ["peru", "lima"] });
+    assert_eq!(c.act(json!({ "do": "putProject", "project": project })).await["added"], 1);
+    let mut kept = c.state().await["projects"][0].clone();
+    let id = kept["id"].clone();
+    kept["early"] = json!(true);
+    assert_eq!(c.act(json!({ "do": "putProject", "project": kept })).await["added"], 1);
+
+    let hotel = c.booking("Hotel Lima").await["id"].clone();
+    c.act(json!({ "do": "patchBooking", "id": hotel, "project": "" })).await;
+    c.import("Giro", &["12.12.2026;Museum Lima;-9,00"]).await;
+    assert_eq!(c.booking("Museum Lima").await["project"], id);
+    let mut kept = c.state().await["projects"][0].clone();
+    kept["name"] = json!("Peru 2026");
+    assert_eq!(c.act(json!({ "do": "putProject", "project": kept })).await["added"], 0, "what was taken out stays out");
+
+    c.act(json!({ "do": "deleteProject", "id": id })).await;
+    assert_eq!(c.booking("Museum Lima").await["project"], Value::Null);
+}
+
+#[tokio::test]
+async fn wealth_is_known_for_the_months_before() {
+    let c = Client::new().await;
+    c.import("Giro", &["15.10.2026;Kiosk;-100,00", "15.11.2026;Kiosk;-50,00"]).await;
+    let worth = c.state().await["worth"].clone();
+    assert_eq!(worth, json!([{ "month": "2026-10", "value": 90000 }, { "month": "2026-11", "value": 85000 }]));
+}
