@@ -71,6 +71,7 @@ enum Command {
 
     AddBooking(bookings::New),
     PatchBooking(bookings::Change),
+    EditBooking(bookings::Edit),
     DeleteBooking {
         id: Id,
     },
@@ -206,6 +207,7 @@ fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Valu
 
         Command::AddBooking(new) => json!(bookings::add(db, new, today)?),
         Command::PatchBooking(change) => nothing(bookings::change(db, change)?),
+        Command::EditBooking(edit) => nothing(bookings::edit(db, edit)?),
         Command::DeleteBooking { id } => nothing(bookings::remove(db, id)?),
         Command::Sort { id, place, always } => nothing(bookings::sort(db, id, &place, always)?),
         Command::SortMany { ids, place } => nothing(bookings::sort_many(db, &ids, &place)?),

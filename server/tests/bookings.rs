@@ -61,6 +61,81 @@ async fn a_booking_from_the_bank_cannot_be_removed_but_an_own_one_can() {
 }
 
 #[tokio::test]
+async fn an_own_booking_takes_another_amount_name_day_and_account() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    c.act(json!({ "do": "addAccount", "name": "Bargeld", "balance": 5000 })).await;
+    let cash = c.account("Bargeld").await["id"].clone();
+    let id = c.act(json!({ "do": "addBooking", "account": giro, "name": "Eis", "amount": -300, "category": "Freizeit" })).await;
+    c.act(json!({ "do": "patchBooking", "id": id, "note": "am See" })).await;
+    c.act(json!({ "do": "editBooking", "id": id, "account": cash, "name": " Eisdiele ", "amount": 450, "day": "2026-12-20" })).await;
+    let b = c.booking("Eisdiele").await;
+    assert_eq!((&b["id"], &b["amount"], &b["day"], &b["account"]), (&id, &json!(-450), &json!("2026-12-20"), &cash));
+    assert_eq!((&b["category"], &b["note"]), (&json!("Freizeit"), &json!("am See")));
+    assert_eq!((&c.account("Giro").await["balance"], &c.account("Bargeld").await["balance"]), (&json!(100000), &json!(4550)));
+
+    let edit = |more: Value| {
+        let mut e = json!({ "do": "editBooking", "id": id, "account": cash, "name": "Eisdiele", "amount": 450, "day": "2026-12-20" });
+        e.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        e
+    };
+    assert_eq!(c.refused(edit(json!({ "name": " " }))).await, "name_missing");
+    assert_eq!(c.refused(edit(json!({ "amount": 0 }))).await, "amount_missing");
+    c.import("Giro", &["20.12.2026;Peters;-46,00"]).await;
+    let bank = c.booking("Peters").await["id"].clone();
+    assert_eq!(c.refused(edit(json!({ "id": bank }))).await, "booking_from_bank");
+}
+
+#[tokio::test]
+async fn a_changed_booking_is_found_by_its_statement_and_its_contract() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    let add = |name: &str| json!({ "do": "addBooking", "account": giro, "name": name, "amount": -2300, "category": "Freizeit" });
+    let edit = |id: Value, name: &str| json!({ "do": "editBooking", "id": id, "account": giro, "name": name, "amount": 2400, "day": "2026-12-10" });
+    let cinema = c.act(add("Kino")).await;
+    c.act(edit(cinema, "Film")).await;
+    c.act(json!({ "do": "putContract", "contract": { "name": "Turnverein", "amount": 2400, "day": 10, "category": "Freizeit", "from": "2026-12" } })).await;
+    c.import("Giro", &["11.12.2026;Kino am Ring;-24,00"]).await;
+    assert_eq!(c.bookings().await.len(), 1);
+
+    let club = c.act(add("Verein")).await;
+    c.act(edit(club, "Turnverein")).await;
+    c.import("Giro", &["01.12.2026;Kiosk;-1,00"]).await;
+    assert_eq!(c.booking("Turnverein").await["contract"], "Turnverein");
+}
+
+#[tokio::test]
+async fn a_divided_own_booking_moves_as_a_whole_and_keeps_its_amount() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    let id = c.act(json!({ "do": "addBooking", "account": giro, "name": "Markt", "amount": -2000, "category": "Lebensmittel" })).await;
+    c.act(json!({ "do": "split", "id": id, "parts": [{ "category": "Freizeit", "amount": 500 }] })).await;
+    let edit = |amount: i64| json!({ "do": "editBooking", "id": id, "account": giro, "name": "Wochenmarkt", "amount": amount, "day": "2026-12-19" });
+    assert_eq!(c.refused(edit(1000)).await, "booking_divided");
+    c.act(edit(1500)).await;
+    let all = c.bookings().await;
+    assert!(all.iter().all(|b| b["name"] == "Wochenmarkt" && b["day"] == "2026-12-19"));
+    assert_eq!(all.iter().map(|b| b["amount"].as_i64().unwrap()).sum::<i64>(), -2000);
+}
+
+#[tokio::test]
+async fn a_changed_amount_still_fits_the_money_that_came_back() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    let add = |name: &str, amount: i64| json!({ "do": "addBooking", "account": giro, "name": name, "amount": amount, "category": "Freizeit" });
+    let paid = c.act(add("Schuhe", -8000)).await;
+    let back = c.act(add("Rückgabe", 3000)).await;
+    c.act(json!({ "do": "linkRefund", "id": back, "to": paid })).await;
+    let edit =
+        |id: &Value, name: &str, amount: i64| json!({ "do": "editBooking", "id": id, "account": giro, "name": name, "amount": amount, "day": "2026-12-20" });
+    assert_eq!(c.refused(edit(&paid, "Schuhe", 2900)).await, "split_refunded");
+    assert_eq!(c.refused(edit(&back, "Rückgabe", 8100)).await, "refund_too_much");
+    c.act(edit(&back, "Rückgabe", 8000)).await;
+    c.act(edit(&paid, "Schuhe", 9000)).await;
+    assert_eq!((&c.booking("Schuhe").await["amount"], &c.booking("Rückgabe").await["amount"]), (&json!(-9000), &json!(8000)));
+}
+
+#[tokio::test]
 async fn sorting_all_of_a_name_leaves_a_rule_behind() {
     let c = Client::new().await;
     c.import("Giro", &["20.11.2026;Peters;-12,00", "20.12.2026;Peters;-46,00"]).await;

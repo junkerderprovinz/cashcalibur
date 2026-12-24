@@ -192,11 +192,60 @@ pub fn change(db: &Connection, new: Change) -> Result {
     Ok(())
 }
 
-pub fn remove(db: &Connection, id: Id) -> Result {
-    must_see(db, id)?;
-    if !db.query_row("SELECT own FROM booking WHERE id = ?", [id], |r| r.get(0))? {
-        return Err(Error::Invalid("booking_from_bank"));
+#[derive(Deserialize)]
+pub struct Edit {
+    id: Id,
+    account: Id,
+    name: String,
+    /// Without a sign: money spent stays money spent.
+    amount: i64,
+    day: Date,
+}
+
+/// Changes what the user entered by hand. The parts of a divided booking move
+/// together and keep their amounts.
+pub fn edit(db: &Connection, new: Edit) -> Result {
+    let id = new.id;
+    must_be_own(db, id)?;
+    accounts::must_see(db, new.account)?;
+    let name = new.name.trim();
+    if name.is_empty() {
+        return Err(Error::Invalid("name_missing"));
     }
+    if new.amount <= 0 {
+        return Err(Error::Invalid("amount_missing"));
+    }
+    let sql = "SELECT amount, split_of, refund_of, (SELECT coalesce(sum(amount), 0) FROM booking WHERE refund_of = ?1) FROM booking WHERE id = ?1";
+    let (was, whole, purchase, back): (i64, Option<Id>, Option<Id>, i64) = db.query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+    if new.amount != was.abs() {
+        if whole.is_some() {
+            return Err(Error::Invalid("booking_divided"));
+        }
+        if new.amount < back {
+            return Err(Error::Invalid("split_refunded"));
+        }
+        if let Some(purchase) = purchase
+            && new.amount > left_to_refund(db, purchase, id)?
+        {
+            return Err(Error::Invalid("refund_too_much"));
+        }
+        db.execute("UPDATE booking SET amount = ? WHERE id = ?", params![was.signum() * new.amount, id])?;
+    }
+    db.execute(
+        "UPDATE booking SET account_id = ?, day = ?, name = ?, payee_key = ? WHERE id = ?5 OR split_of = ?6",
+        params![new.account, new.day, name, Payee::of(name, "").key, id, whole],
+    )?;
+    Ok(())
+}
+
+fn must_be_own(db: &Connection, id: Id) -> Result {
+    must_see(db, id)?;
+    let own = db.query_row("SELECT own FROM booking WHERE id = ?", [id], |r| r.get(0))?;
+    if own { Ok(()) } else { Err(Error::Invalid("booking_from_bank")) }
+}
+
+pub fn remove(db: &Connection, id: Id) -> Result {
+    must_be_own(db, id)?;
     db.execute("DELETE FROM booking WHERE id = ?1 OR split_of = (SELECT split_of FROM booking WHERE id = ?1)", [id])?;
     Ok(())
 }
@@ -276,14 +325,18 @@ pub fn join(db: &Connection, id: Id) -> Result {
     Ok(())
 }
 
+/// What was paid for a purchase and has not come back with any other booking.
+fn left_to_refund(db: &Connection, purchase: Id, but: Id) -> Result<i64> {
+    let sql = "SELECT -amount - coalesce((SELECT sum(amount) FROM booking WHERE refund_of = ?1 AND id <> ?2), 0) FROM booking WHERE id = ?1";
+    Ok(db.query_row(sql, [purchase, but], |r| r.get(0))?)
+}
+
 /// Ties money that came back to its purchase, up to what was paid for it.
 pub fn link_refund(db: &Connection, id: Id, to: Id) -> Result {
     must_see(db, id)?;
     must_see(db, to)?;
-    let left = "SELECT -amount - coalesce((SELECT sum(amount) FROM booking WHERE refund_of = ?1 AND id <> ?2), 0) FROM booking WHERE id = ?1";
-    let left: i64 = db.query_row(left, [to, id], |r| r.get(0))?;
     let back: i64 = db.query_row("SELECT amount FROM booking WHERE id = ?", [id], |r| r.get(0))?;
-    if back <= 0 || back > left {
+    if back <= 0 || back > left_to_refund(db, to, id)? {
         return Err(Error::Invalid("refund_too_much"));
     }
     db.execute("UPDATE booking SET was_category_id = category_id WHERE id = ? AND refund_of IS NULL", [id])?;

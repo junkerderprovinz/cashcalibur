@@ -14,6 +14,8 @@ const SENTENCES: Record<string, string> = {
   category_unknown: "Diese Kategorie gibt es nicht mehr.",
   category_fixed: "Diese Kategorie gehört fest dazu.",
   booking_from_bank: "Diese Buchung kommt von der Bank und bleibt deshalb stehen.",
+  booking_divided: "Diese Buchung ist aufgeteilt. Führ sie erst wieder zusammen, dann kannst du den Betrag ändern.",
+  amount_missing: "Es fehlt noch ein Betrag.",
   amount_too_large: "So große Beträge kann ich nicht speichern.",
   split_too_much: "Die Teile ergeben zusammen mehr als die Buchung.",
   subscription_unclear: "Dieser Browser nimmt gerade keine Mitteilungen an. Versuch es später noch einmal.",

@@ -4,7 +4,7 @@ import { useBusy } from "./busy.ts";
 import { history, thisMonth, today } from "./calendar.ts";
 import { ArtGrid, CategoryPick, count } from "./categories.tsx";
 import { INCOME, perMonth, type Art, type Booking, type Rhythm } from "./data.ts";
-import { AmountInput, SymbolButton } from "./fields.tsx";
+import { AmountInput, Field, SymbolButton } from "./fields.tsx";
 import { daysBetween, euros, longDay, money, monthName, monthShort, plainAmount, shortDay, signed, toNumber } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { goalStep } from "./goals.tsx";
@@ -16,9 +16,10 @@ import { attachReceipt, pickReceipt, readReceipt, smaller, useReceipt } from "./
 import { RHYTHMS } from "./rhythm.ts";
 import { fedBy, standingOf } from "./standing.ts";
 import { act, actAll, set, state, type Filter, type Place } from "./state.ts";
-import { active, attempt, bookingOf, close, closeWithout, due, free, ideaOf, kindOf, noteOf, open, patchBooking, payday, related, routeOf, ruleFor, say, sortBooking, synced, tell } from "./store.ts";
+import { active, attempt, bookingOf, close, closeWithout, due, free, ideaOf, kindOf, nameOfBooking, noteOf, open, patchBooking, payday, related, routeOf, ruleFor, say, sortBooking, synced, tell } from "./store.ts";
 import { Action, CategoryTile, Facts, Row, Seg, SheetFrame, Switch, Tile, Typing, accountName, go, steps, type FrameParts } from "./ui.tsx";
 import { Hearing, hears, useVoice } from "./voice.tsx";
+import { DateWheels } from "./wheels.tsx";
 import { ask, fromCents } from "./wire.ts";
 
 /** A day without its weekday. */
@@ -29,7 +30,7 @@ export function BookingBody(props: { id: string; frame: Frame }) {
   closeWithout(() => state.sheet?.kind !== "booking" || bookingOf(props.id));
   return <Show when={bookingOf(props.id)}>{(b) => <BookingSteps b={b} frame={props.frame} />}</Show>;
 }
-type Step = "choose" | "picked" | "art" | "project" | "receipt" | "goal" | "split" | "link";
+type Step = "choose" | "picked" | "art" | "project" | "receipt" | "goal" | "split" | "link" | "edit";
 function BookingSteps(props: { b: Accessor<Booking>; frame: Frame }) {
   const b = () => props.b();
   const [step, setStep] = createSignal<Step | null>(null);
@@ -39,6 +40,7 @@ function BookingSteps(props: { b: Accessor<Booking>; frame: Frame }) {
   const split = useSplit(b, home);
   const link = useLink(b, home);
   const receipt = useReceipt(b, home);
+  const edit = useEdit(b, home);
   const steady = createMemo(() => standingOf(b()));
   const at = createMemo(() => {
     const now = step();
@@ -64,6 +66,18 @@ function BookingSteps(props: { b: Accessor<Booking>; frame: Frame }) {
   };
   const paint = async (picture: Art | null) => { if (await patchBooking(b().id, { art: picture })) home(); };
   const ties = () => <Ties b={b()} onSplit={() => setStep("split")} onLink={() => setStep("link")} />;
+  const byHand = () => (
+    <Show when={b().own}>
+      <div class="acts at-own">
+        <Action label="Löschen" ask="Wirklich löschen?" glyph="IconTrash" disabled={busy()} onClick={drop} />
+        <Action label="Bearbeiten" glyph="IconPencil" onClick={() => { edit.fill(); setStep("edit"); }} />
+      </div>
+    </Show>
+  );
+  const drop = () => run(async () => {
+    const name = nameOfBooking(b());
+    if (await tell({ do: "deleteBooking", id: b().id })) say(`${name} ist gelöscht.`);
+  });
   const back = () => <Action label="Zurück" glyph="IconBack" onClick={home} />;
 
   const choosing = (loose: boolean): FrameParts => ({ at: "choose", back: loose ? undefined : home, foot: loose ? undefined : back(), body: (
@@ -71,7 +85,7 @@ function BookingSteps(props: { b: Accessor<Booking>; frame: Frame }) {
       <Show when={loose}><Amount b={b()} /></Show>
       <Show when={ideaOf(b())}>{(idea) => <Row name={`Gehört das zu ${idea().sub ?? idea().category}?`} sub={idea().sub ? `Vorschlag deiner KI, ${idea().category}` : "Vorschlag deiner KI"} tile={<CategoryTile name={idea().category} sub={idea().sub} />} end={<Action label="Ja" glyph="IconCheck" disabled={busy()} onClick={() => put(idea(), true)} />} />}</Show>
       <CategoryPick income value={b().category ? { category: b().category!, sub: b().sub } : null} onNew={() => open({ kind: "category", assign: b().id })} onPick={pick} />
-      <Show when={loose}>{ties()}</Show>
+      <Show when={loose}>{ties()}{byHand()}</Show>
     </div>
   ) });
   const main = (): FrameParts => ({ body: (
@@ -94,6 +108,7 @@ function BookingSteps(props: { b: Accessor<Booking>; frame: Frame }) {
       <Show when={steady()}><div class="rows"><Row class="at-goal" name="Sparziel" sub={fed().length ? `Zählt zu ${fed().join(" und ")}` : "Jeden Monat zu einem Ziel zählen"} tile={<Tile art="z-zielscheibe" />} onClick={() => setStep("goal")} /></div></Show>
       <NoteField b={b()} />
       <Show when={alike().length > 1}><p class="from">{b().route ? `${alike().length} Umbuchungen` : `${alike().length} Buchungen von ${b().name}`} seit {since()}</p></Show>
+      {byHand()}
     </div>
   ) });
   const parts = steps(at, (now): FrameParts => {
@@ -101,6 +116,7 @@ function BookingSteps(props: { b: Accessor<Booking>; frame: Frame }) {
       case "project": return projectStep(b(), home);
       case "goal": return goalStep(steady()!, home);
       case "link": return link();
+      case "edit": return edit.parts();
       case "split": case "split-pick": return split.parts();
       case "receipt": case "receipt-new": return receipt.parts();
       case "art": return { at: "art", back: home, body: <ArtGrid value={art()} onPick={paint} hint="Zum Beispiel Peru oder Kino" />, foot: <>{back()}<Show when={b().art}><Action label="Zurücksetzen" glyph="IconUndo" onClick={() => paint(null)} /></Show></> };
@@ -131,6 +147,35 @@ function BookingSteps(props: { b: Accessor<Booking>; frame: Frame }) {
     }
   });
   return props.frame(parts);
+}
+/** Changes what somebody entered by hand. */
+function useEdit(b: Accessor<Booking>, done: () => void) {
+  const [amount, setAmount] = createSignal("");
+  const [name, setName] = createSignal("");
+  const [day, setDay] = createSignal("");
+  const [account, setAccount] = createSignal("");
+  const { busy, run } = useBusy();
+  const fill = () => { setAmount(plainAmount(Math.abs(b().amount))); setName(b().name); setDay(b().day); setAccount(b().account); };
+  const save = () => run(async () => {
+    if (await tell({ do: "editBooking", id: b().id, name: name(), amount: toNumber(amount()), day: day(), account: account() })) done();
+  });
+  const parts = (): FrameParts => ({ at: "edit", back: done, body: (
+    <div class="stack">
+      <Show when={b().split} fallback={<AmountInput label="Betrag" value={amount()} onChange={setAmount} />}>
+        <Amount b={b()} />
+        <p class="note">Den Betrag kannst du ändern, sobald die Teile wieder zusammengefügt sind.</p>
+      </Show>
+      <Field label={b().amount < 0 ? "Wofür" : "Woher"} value={name()} onChange={setName} />
+      <DateWheels name="Tag" value={day()} last={b().day > today() ? b().day : today()} onPick={setDay} />
+      <AccountPick value={account()} onPick={setAccount} />
+    </div>
+  ), foot: (
+    <>
+      <Action label="Abbrechen" glyph="IconClose" onClick={done} />
+      <Action label="Speichern" glyph="IconSave" main disabled={busy() || !(toNumber(amount()) > 0) || !name().trim()} onClick={save} />
+    </>
+  ) });
+  return { fill, parts };
 }
 const PAUSE = 600;
 /** What the user writes wins over what the assistant took from the bank's text. */
@@ -300,8 +345,8 @@ export function AddSheet(props: { monthly?: boolean; account?: string }) {
     <SheetFrame steady title={props.monthly ? "Vertrag eintragen" : "Buchung eintragen"} at={dictated() ? "told" : "form"} foot={foot()}>
       <div class="stack">
         <Show when={dictated()}><p class="note ok" role="status">Aus deinem Diktat übernommen. Schau kurz drüber, bevor du es einträgst.</p></Show>
-        <Show when={!props.monthly}><Seg label="Art" items={[["out", "Ausgabe"], ["in", "Einnahme"]]} value={kind()} onChange={(k) => { setKind(k); setPlace(null); }} /></Show>
         <AmountInput label="Betrag" value={amount()} onChange={setAmount} />
+        <Show when={!props.monthly}><Seg label="Art" items={[["out", "Ausgabe"], ["in", "Einnahme"]]} value={kind()} onChange={(k) => { setKind(k); setPlace(null); }} /></Show>
         <label class="field"><input aria-label="Name" autocomplete="off" placeholder={out() ? "Wofür" : "Woher"} value={name()} onInput={(e) => rename(e.currentTarget.value)} /></label>
         <Show when={!props.monthly && out() && state.ki.on && state.ki.receipts}>
           <Show when={!reading.busy()} fallback={<Typing />}>
