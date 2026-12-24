@@ -160,12 +160,12 @@ pub async fn fetch_now(State(app): State<App>, Extension(who): Extension<Who>, P
 /// Fetches what is new at a bank. What goes wrong is also kept with the bank,
 /// for whoever opens the app later.
 pub async fn refresh(app: &App, name: &str) -> Result {
-    let (way, access, synced): (String, Vec<u8>, Option<Timestamp>) = {
+    let (way, access, synced): (String, Option<Vec<u8>>, Option<Timestamp>) = {
         let sql = "SELECT way, access, synced_at FROM bank WHERE name = ?";
         app.db().query_row(sql, [name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
     };
     let since = synced.map(|at| days_later(day_of(at), -OVERLAP));
-    let access = app.vault.unseal(&access)?;
+    let access = app.vault.unseal(&access.ok_or(Error::Upstream("access_missing"))?)?;
     let done = async {
         let delivery = fetch(&app.outside, &way, &access, since).await?;
         ready(app, &delivery).await?;

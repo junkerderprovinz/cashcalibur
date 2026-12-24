@@ -27,6 +27,19 @@ pub fn open(path: &Path) -> anyhow::Result<Connection> {
     prepare(db)
 }
 
+/// How far the schema of this version goes.
+pub fn newest() -> i64 {
+    MIGRATIONS.len() as i64
+}
+
+/// A database that came out of a backup, brought up to this version. Its file
+/// is about to be read once and thrown away.
+pub fn unpacked(path: &Path) -> anyhow::Result<Connection> {
+    let db = Connection::open(path)?;
+    db.pragma_update(None, "trusted_schema", false)?;
+    prepare(db)
+}
+
 pub fn in_memory() -> anyhow::Result<Connection> {
     prepare(Connection::open_in_memory()?)
 }
@@ -37,7 +50,7 @@ fn prepare(mut db: Connection) -> anyhow::Result<Connection> {
     let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
     db.create_scalar_function("fold", 1, flags, |c| Ok(c.get::<Option<String>>(0)?.map(|t| t.to_lowercase())))?;
     let done: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    if done > MIGRATIONS.len() as i64 {
+    if done > newest() {
         bail!("the database was written by a newer version of CoinTriumph");
     }
     for (version, sql) in (1i64..).zip(MIGRATIONS).skip(done as usize) {

@@ -58,12 +58,7 @@ pub fn set_ki(app: &App, db: &Connection, who: &Who, mut patch: Map<String, Valu
     merge(db, "ki", patch)
 }
 
-pub fn set_backups(db: &Connection, who: &Who, patch: Map<String, Value>) -> Result {
-    who.must_own()?;
-    merge(db, "backups", patch)
-}
-
-fn merge(db: &Connection, key: &str, patch: Map<String, Value>) -> Result {
+pub fn merge(db: &Connection, key: &str, patch: Map<String, Value>) -> Result {
     let mut all: Map<String, Value> = settings::read(db, key)?.unwrap_or_default();
     all.extend(patch);
     settings::write(db, key, &all)

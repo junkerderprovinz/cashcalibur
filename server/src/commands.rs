@@ -11,7 +11,7 @@ use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::places::Place;
 use crate::state;
-use crate::{accounts, bookings, categories, contracts, goals, loans, people, projects, receipts, rules, ways};
+use crate::{accounts, backups, bookings, categories, contracts, goals, loans, people, projects, receipts, rules, ways};
 
 #[derive(Deserialize)]
 pub struct Request {
@@ -233,7 +233,7 @@ fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Valu
 
         Command::Prefs { patch } => nothing(people::prefer(db, who, patch)?),
         Command::Ki { patch } => nothing(people::set_ki(app, db, who, patch)?),
-        Command::Backups { patch } => nothing(people::set_backups(db, who, patch)?),
+        Command::Backups { patch } => nothing(backups::change(app, db, who, patch)?),
         Command::Invite { name, sees } => json!(people::invite(db, who, &name, &sees, today)?),
         Command::InviteAgain => json!(people::invite_again(db, who, today)?),
         Command::Sees { sees } => nothing(people::share(db, who, &sees)?),

@@ -69,6 +69,11 @@ pub fn random<const N: usize>() -> anyhow::Result<[u8; N]> {
     Ok(raw)
 }
 
+/// Opens what another server has sealed and seals it for this one.
+pub fn reseal(from: &Vault, to: &Vault, sealed: &[u8]) -> anyhow::Result<Vec<u8>> {
+    to.seal(&from.unseal::<serde_json::Value>(sealed)?)
+}
+
 fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let mut options = std::fs::OpenOptions::new();

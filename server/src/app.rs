@@ -13,7 +13,7 @@ use crate::auth::{self, Who};
 use crate::error::{Error, Result};
 use crate::outside::Outside;
 use crate::secrets::Vault;
-use crate::{commands, db, export, import, receipts, state, ways, web};
+use crate::{backups, commands, db, export, import, receipts, state, ways, web};
 
 #[derive(Clone)]
 pub struct App(Arc<Inner>);
@@ -41,6 +41,7 @@ impl std::ops::Deref for App {
 
 impl App {
     pub fn open(dir: &Path, today: fn() -> Date) -> anyhow::Result<App> {
+        backups::sweep(dir)?;
         Ok(App::with(db::open(&dir.join("cointriumph.db"))?, Vault::open(&dir.join("key"))?, Some(dir.to_owned()), today))
     }
 
@@ -101,9 +102,14 @@ impl App {
         let rev: i64 = tx.query_row("UPDATE clock SET rev = rev + 1 RETURNING rev", [], |r| r.get(0))?;
         let out = change(&tx)?;
         tx.commit()?;
+        self.announce(rev);
+        Ok(out)
+    }
+
+    /// Tells the other devices about a revision that was written past `write`.
+    pub fn announce(&self, rev: i64) {
         // Nobody listening is fine.
         let _ = self.changed.send(rev);
-        Ok(out)
     }
 
     pub fn changes(&self) -> broadcast::Receiver<i64> {
@@ -122,6 +128,11 @@ impl App {
             .route("/import/look", post(import::look).layer(DefaultBodyLimit::max(import::LARGEST)))
             .route("/import", post(import::take).layer(DefaultBodyLimit::max(import::LARGEST)))
             .route("/bookings/{id}/receipt", put(receipts::put).get(receipts::show).delete(receipts::remove).layer(DefaultBodyLimit::max(receipts::LARGEST)))
+            .route("/backup", get(backups::fresh))
+            .route("/backups", get(backups::list).post(backups::keep))
+            .route("/backups/restore", post(backups::restore_upload).layer(DefaultBodyLimit::disable()))
+            .route("/backups/{name}", get(backups::fetch).delete(backups::remove))
+            .route("/backups/{name}/restore", post(backups::restore_kept))
             .route("/export.csv", get(export::table))
             .route_layer(middleware::from_fn_with_state(self.clone(), auth::require));
         let gone = || async { Error::NotFound };

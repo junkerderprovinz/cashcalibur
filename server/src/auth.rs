@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::app::App;
+use crate::backups;
 use crate::calendar::days_later;
 use crate::error::{Error, Result};
 use crate::secrets::random;
@@ -76,7 +77,7 @@ pub async fn sign_in(State(app): State<App>, Json(try_): Json<SignIn>) -> Result
     };
     for (person, hash) in people {
         if matches(&try_.password, hash).await? {
-            return Ok(signed_in(start_session(&app.db(), person, &try_.device)?));
+            return enter(&app.db(), person, &try_.device);
         }
     }
     tokio::time::sleep(Duration::from_millis(700)).await;
@@ -114,18 +115,27 @@ pub async fn change_password(State(app): State<App>, Extension(who): Extension<W
     if hash.is_some() && taken(&app, who.person, &change.next).await? {
         return Err(Error::Invalid("password_taken"));
     }
+    let key = match &hash {
+        Some(_) if who.owner => Some(tokio::task::spawn_blocking(move || backups::Key::new(&change.next)).await??),
+        _ => None,
+    };
     let db = app.db();
     if hash.is_none() && db.query_row("SELECT NOT ?1 OR EXISTS (SELECT 1 FROM person WHERE NOT owner)", [who.owner], |r| r.get(0))? {
         // Without a password the owner's view would be open to the other person.
         return Err(Error::Invalid("password_needed"));
     }
     let locks = hash.is_some();
-    db.execute("UPDATE person SET password = ? WHERE id = ?", params![hash, who.person])?;
-    let kept = token(&headers).map(digest);
+    let tx = db.unchecked_transaction()?;
+    tx.execute("UPDATE person SET password = ? WHERE id = ?", params![hash, who.person])?;
+    if who.owner {
+        backups::lock_with(&app, &tx, key.as_ref())?;
+    }
+    tx.commit()?;
+    let kept = session(&headers);
     let known = kept.is_some() && db.execute("UPDATE session SET device = device WHERE token_hash = ?", [&kept])? > 0;
     db.execute("DELETE FROM session WHERE person_id = ? AND token_hash IS NOT ?", params![who.person, kept])?;
     if locks && !known {
-        return Ok(signed_in(start_session(&db, who.person, &change.device)?));
+        return enter(&db, who.person, &change.device);
     }
     Ok(Json(serde_json::json!({})).into_response())
 }
@@ -169,7 +179,7 @@ pub async fn accept(State(app): State<App>, Json(new): Json<Accept>) -> Result<R
     let db = app.db();
     db.execute("DELETE FROM invitation WHERE person_id = ?", [person])?;
     db.execute("UPDATE person SET password = ? WHERE id = ?", params![hash, person])?;
-    Ok(signed_in(start_session(&db, person, &new.device)?))
+    enter(&db, person, &new.device)
 }
 
 /// Writes down an invitation and returns the code for its link.
@@ -224,9 +234,10 @@ fn start_session(db: &Connection, person: i64, device: &str) -> Result<String> {
     Ok(token)
 }
 
-fn signed_in(token: String) -> Response {
+pub fn enter(db: &Connection, person: i64, device: &str) -> Result<Response> {
+    let token = start_session(db, person, device)?;
     let cookie = format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000");
-    (AppendHeaders([(header::SET_COOKIE, cookie)]), Json(serde_json::json!({ "token": token }))).into_response()
+    Ok((AppendHeaders([(header::SET_COOKIE, cookie)]), Json(serde_json::json!({ "token": token }))).into_response())
 }
 
 /// Browsers send the cookie, the phone app a bearer token.
@@ -238,7 +249,7 @@ fn token(headers: &HeaderMap) -> Option<&str> {
     })
 }
 
-fn who(db: &Connection, headers: &HeaderMap) -> Result<Option<Who>> {
+pub fn who(db: &Connection, headers: &HeaderMap) -> Result<Option<Who>> {
     if let Some(token) = token(headers) {
         let sql = "UPDATE session SET seen = date('now') WHERE token_hash = ? RETURNING person_id";
         let person: Option<i64> = db.query_row(sql, [digest(token)], |r| r.get(0)).optional()?;
@@ -248,6 +259,11 @@ fn who(db: &Connection, headers: &HeaderMap) -> Result<Option<Who>> {
         }
     }
     Ok(if password_set(db)? { None } else { Some(Who::owner()) })
+}
+
+/// How the session of a request is written down.
+pub fn session(headers: &HeaderMap) -> Option<Vec<u8>> {
+    token(headers).map(digest)
 }
 
 fn digest(token: &str) -> Vec<u8> {

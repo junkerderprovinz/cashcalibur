@@ -1,6 +1,7 @@
 mod accounts;
 pub mod app;
 mod auth;
+mod backups;
 mod bookings;
 mod calendar;
 mod categories;
