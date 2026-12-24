@@ -22,6 +22,7 @@ mod payee;
 mod people;
 mod places;
 mod projects;
+mod push;
 mod rates;
 mod receipts;
 mod recurring;

@@ -13,7 +13,7 @@ use crate::auth::{self, Who};
 use crate::error::{Error, Result};
 use crate::outside::Outside;
 use crate::secrets::Vault;
-use crate::{backups, commands, db, export, import, move_in, receipts, state, ways, web};
+use crate::{backups, commands, db, export, import, move_in, push, receipts, state, ways, web};
 
 #[derive(Clone)]
 pub struct App(Arc<Inner>);
@@ -128,6 +128,7 @@ impl App {
             .route("/import/look", post(import::look).layer(DefaultBodyLimit::max(import::LARGEST)))
             .route("/import", post(import::take).layer(DefaultBodyLimit::max(import::LARGEST)))
             .route("/bookings/{id}/receipt", put(receipts::put).get(receipts::show).delete(receipts::remove).layer(DefaultBodyLimit::max(receipts::LARGEST)))
+            .route("/push", get(push::key).put(push::subscribe).delete(push::unsubscribe))
             .route("/move-in/look", post(move_in::look).layer(DefaultBodyLimit::max(move_in::LARGEST)))
             .route("/move-in", post(move_in::take).layer(DefaultBodyLimit::max(move_in::LARGEST)))
             .route("/backup", get(backups::fresh))

@@ -45,6 +45,24 @@ CREATE TABLE invitation (
     until     TEXT NOT NULL
 ) STRICT;
 
+-- Devices that get messages. The browser's public key and its secret encrypt
+-- what is sent there, and a session takes its device with it.
+CREATE TABLE push (
+    endpoint  TEXT PRIMARY KEY,
+    person_id INTEGER NOT NULL REFERENCES person ON DELETE CASCADE,
+    session   BLOB REFERENCES session ON DELETE CASCADE,
+    browser   BLOB NOT NULL,
+    secret    BLOB NOT NULL
+) STRICT;
+
+-- Every event is told once.
+CREATE TABLE told (
+    person_id INTEGER NOT NULL REFERENCES person ON DELETE CASCADE,
+    event     TEXT NOT NULL,
+    day       TEXT NOT NULL,
+    PRIMARY KEY (person_id, event)
+) STRICT;
+
 CREATE TABLE bank (
     id          INTEGER PRIMARY KEY,
     name        TEXT NOT NULL UNIQUE,

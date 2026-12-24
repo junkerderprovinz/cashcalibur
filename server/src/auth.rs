@@ -130,6 +130,8 @@ pub async fn change_password(State(app): State<App>, Extension(who): Extension<W
     if who.owner {
         backups::lock_with(&app, &tx, key.as_ref())?;
     }
+    // A device from the time without a password has to sign in like the rest.
+    tx.execute("DELETE FROM push WHERE person_id = ? AND session IS NULL", [who.person])?;
     tx.commit()?;
     let kept = session(&headers);
     let known = kept.is_some() && db.execute("UPDATE session SET device = device WHERE token_hash = ?", [&kept])? > 0;

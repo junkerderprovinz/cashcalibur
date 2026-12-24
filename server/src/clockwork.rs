@@ -9,6 +9,7 @@ use crate::error::Result;
 use crate::{receipts, ways};
 
 pub use crate::backups::back_up;
+pub use crate::push::tell;
 
 const LOOK: Duration = Duration::from_secs(10 * 60);
 
@@ -19,6 +20,9 @@ pub async fn run(app: App) {
         }
         if let Err(e) = back_up(&app, ZonedDateTime::now().datetime()).await {
             tracing::warn!("back up: {}", e.code());
+        }
+        if let Err(e) = tell(&app, ZonedDateTime::now().datetime()).await {
+            tracing::warn!("tell the news: {}", e.code());
         }
         if let Err(e) = receipts::tidy(&app).await {
             tracing::warn!("clear old receipts: {}", e.code());

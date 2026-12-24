@@ -181,6 +181,7 @@ pub struct Asked {
     pub authorization: String,
     pub headers: HeaderMap,
     pub body: String,
+    pub bytes: Vec<u8>,
 }
 
 impl Fake {
@@ -219,10 +220,11 @@ impl Fake {
 async fn play(State(told): State<Arc<Told>>, request: Request<Body>) -> Response {
     let (head, body) = request.into_parts();
     let what = format!("{} {}", head.method, head.uri.path());
-    let body = String::from_utf8_lossy(&body.collect().await.unwrap().to_bytes()).into_owned();
+    let bytes = body.collect().await.unwrap().to_bytes().to_vec();
+    let body = String::from_utf8_lossy(&bytes).into_owned();
     let authorization = head.headers.get(header::AUTHORIZATION).map(|v| v.to_str().unwrap().to_owned()).unwrap_or_default();
     let query = head.uri.query().unwrap_or_default().to_owned();
-    told.asked.lock().unwrap().push(Asked { what: what.clone(), query, authorization, headers: head.headers, body });
+    told.asked.lock().unwrap().push(Asked { what: what.clone(), query, authorization, headers: head.headers, body, bytes });
     let answer = told.answers.lock().unwrap().get(&what).cloned();
     let (status, text) = answer.unwrap_or_else(|| (404, format!("nobody told the fake about {what}")));
     (StatusCode::from_u16(status).unwrap(), [(header::CONTENT_TYPE, "application/json")], text).into_response()

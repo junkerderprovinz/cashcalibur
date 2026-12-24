@@ -27,13 +27,13 @@ use tokio_util::io::{ReaderStream, StreamReader};
 use crate::app::App;
 use crate::auth::{self, Who};
 use crate::error::{Error, Result};
-use crate::{people, secrets, settings as stored};
+use crate::{people, push, secrets, settings as stored};
 pub use file::Key;
 
 /// The secret that seals backups the way the owner's password would.
 pub const KEY: &str = "backup_key";
 /// Secrets that belong to this server and stay out of every backup.
-const OWN: [&str; 1] = [KEY];
+const OWN: [&str; 2] = [KEY, push::KEY];
 const SETTINGS: &str = "backups";
 const LAST: &str = "backups_last";
 const STAGING: &str = "staging-";

@@ -115,7 +115,7 @@ fn put_in_place(app: &App, unpacked: Unpacked, session: Option<Vec<u8>>) -> Resu
     let tx = new.transaction()?;
     take_access(app, &live, &tx, vault.as_ref())?;
     keep_own(app, &live, &tx, key.as_ref())?;
-    tx.execute_batch("DELETE FROM session; DELETE FROM invitation;")?;
+    tx.execute_batch("DELETE FROM session; DELETE FROM invitation; DELETE FROM push;")?;
     if let Some(session) = session {
         let row = "SELECT token_hash, person_id, device, seen FROM session WHERE token_hash = ? AND person_id = 1";
         if let Some(row) = live.query_row(row, [session], |r| cells(r, 4)).optional()? {

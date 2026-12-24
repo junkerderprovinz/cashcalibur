@@ -48,7 +48,7 @@ pub fn write(app: &App, out: impl Write, made: Timestamp) -> Result<i64> {
 /// access to other services unless it is to go along. Returns the names of the
 /// receipts.
 fn thin_out(copy: &Connection, access: bool, there: impl Fn(&str) -> bool) -> Result<Vec<String>> {
-    copy.execute_batch("PRAGMA foreign_keys = 1; DELETE FROM session; DELETE FROM invitation;")?;
+    copy.execute_batch("PRAGMA foreign_keys = 1; DELETE FROM session; DELETE FROM invitation; DELETE FROM push;")?;
     for key in OWN {
         copy.execute("DELETE FROM secret WHERE key = ?", [key])?;
     }
