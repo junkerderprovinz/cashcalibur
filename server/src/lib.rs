@@ -16,6 +16,7 @@ mod ids;
 mod import;
 mod intake;
 mod loans;
+mod move_in;
 mod outside;
 mod payee;
 mod people;

@@ -50,6 +50,7 @@ fn statement(node: &Node) -> Statement {
         iban: node.text("Acct/Id/IBAN").map(str::to_owned),
         entries: node.all("Ntry").filter_map(entry).collect(),
         balance: balances.max_by_key(|b| b.0),
+        ..Statement::default()
     }
 }
 

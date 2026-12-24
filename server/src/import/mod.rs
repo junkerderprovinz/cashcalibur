@@ -38,7 +38,7 @@ fn read(bytes: &[u8], columns: Option<Columns>) -> Result<Read> {
     table::read(&text, columns)
 }
 
-fn decode(bytes: &[u8]) -> String {
+pub fn decode(bytes: &[u8]) -> String {
     match encoding_rs::Encoding::for_bom(bytes) {
         Some((encoding, _)) => encoding.decode(bytes).0.into_owned(),
         None => match std::str::from_utf8(bytes) {
@@ -144,7 +144,7 @@ fn day(text: &str) -> Option<Date> {
     ["%Y-%m-%d", "%d.%m.%y", "%d.%m.%Y", "%d/%m/%Y"].iter().find_map(|f| Date::strptime(f, text).ok())
 }
 
-fn iban(text: &str) -> Option<String> {
+pub fn iban(text: &str) -> Option<String> {
     let text: String = text.chars().filter(|c| !c.is_whitespace()).collect();
     let country = text.get(..2)?.chars().all(|c| c.is_ascii_uppercase());
     let rest = text.get(2..4)?.chars().all(|c| c.is_ascii_digit()) && text.chars().all(|c| c.is_ascii_alphanumeric());

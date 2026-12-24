@@ -439,6 +439,7 @@ dependencies = [
  "reqwest",
  "rusqlite",
  "rust-embed",
+ "rust_xlsxwriter",
  "serde",
  "serde_json",
  "sha2",
@@ -1665,6 +1666,15 @@ checksum = "915e33dccbe7deb2b8a342dc4c517503fe85e0230ddbae40a4fb0220493dad9b"
 dependencies = [
  "sha2",
  "walkdir",
+]
+
+[[package]]
+name = "rust_xlsxwriter"
+version = "0.107.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aa9eb129d2e27b0ae98885cabe9e6389acfd98c31181294552828b0c6907a248"
+dependencies = [
+ "zip",
 ]
 
 [[package]]

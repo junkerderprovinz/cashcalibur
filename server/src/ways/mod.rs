@@ -237,7 +237,7 @@ fn take(app: &App, db: &Connection, bank: Id, new: Delivered) -> Result {
     remember_worth(db, app.today())
 }
 
-fn converted(mut statement: Statement, factor: f64) -> Statement {
+pub fn converted(mut statement: Statement, factor: f64) -> Statement {
     if factor != 1.0 {
         let convert = |cents: i64| (cents as f64 * factor).round() as i64;
         for entry in &mut statement.entries {

@@ -73,6 +73,14 @@ CREATE TABLE account (
     archived  INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 
+-- Where the accounts of another app went, so that a second file finds them.
+CREATE TABLE moved_in (
+    source     TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    account_id INTEGER NOT NULL REFERENCES account ON DELETE CASCADE,
+    PRIMARY KEY (source, name)
+) STRICT;
+
 -- Accounts of a bank the user has deleted, which the next fetch leaves out.
 CREATE TABLE no_account (
     bank_id  INTEGER NOT NULL REFERENCES bank ON DELETE CASCADE,
