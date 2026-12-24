@@ -13,7 +13,7 @@ use crate::auth::{self, Who};
 use crate::error::Result;
 use crate::outside::Outside;
 use crate::secrets::Vault;
-use crate::{commands, db, export, import, state, ways, web};
+use crate::{commands, db, export, import, ki, state, ways, web};
 
 #[derive(Clone)]
 pub struct App(Arc<Inner>);
@@ -112,6 +112,7 @@ impl App {
             .route("/import/look", post(import::look).layer(DefaultBodyLimit::max(import::LARGEST)))
             .route("/import", post(import::take).layer(DefaultBodyLimit::max(import::LARGEST)))
             .route("/export.csv", get(export::table))
+            .nest("/ki", ki::routes())
             .route_layer(middleware::from_fn_with_state(self.clone(), auth::require));
         let gone = || async { crate::error::Error::NotFound };
         Router::new()

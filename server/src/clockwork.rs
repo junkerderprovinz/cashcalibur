@@ -6,11 +6,13 @@ use jiff::{Timestamp, ToSpan};
 
 use crate::app::App;
 use crate::error::Result;
+use crate::ki::look;
 use crate::ways;
 
 const LOOK: Duration = Duration::from_secs(10 * 60);
 
 pub async fn run(app: App) {
+    tokio::spawn(look::watch(app.clone()));
     loop {
         if let Err(e) = fetch_banks(&app).await {
             tracing::warn!("fetch the banks: {}", e.code());

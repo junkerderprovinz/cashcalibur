@@ -7,7 +7,6 @@ description = "A calm, self-hosted finance tracker"
 publish = false
 
 [dependencies]
-anthropic = { version = "0.4.0", default-features = false, features = ["reqwest", "rustls", "rt-tokio"] }
 anyhow = "1.0.105"
 argon2 = "0.6.0"
 axum = "0.8.9"

@@ -9,6 +9,7 @@ use crate::app::App;
 use crate::auth::{self, Who};
 use crate::error::{Error, Result};
 use crate::ids::Id;
+use crate::ki::look;
 use crate::{secrets, settings};
 
 /// The secret that holds the key of the assistant's service.
@@ -50,11 +51,16 @@ pub fn ki(db: &Connection, who: &Who) -> Result<Map<String, Value>> {
 
 pub fn set_ki(app: &App, db: &Connection, who: &Who, mut patch: Map<String, Value>) -> Result {
     who.must_own()?;
+    let before = ki(db, who)?;
+    let moved = ["service", "address"].iter().any(|k| patch.get(*k).is_some_and(|new| Some(new) != before.get(*k)));
     match patch.remove("key") {
         Some(Value::String(key)) if !key.is_empty() => app.vault.write(db, KI_KEY, &key)?,
         Some(_) => secrets::forget(db, KI_KEY)?,
+        // The key of one service is nothing for another.
+        None if moved => secrets::forget(db, KI_KEY)?,
         None => {}
     }
+    look::again(db, &before, &patch)?;
     merge(db, "ki", patch)
 }
 

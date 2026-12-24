@@ -51,8 +51,8 @@ fn monthly() -> i32 {
 
 #[derive(Serialize)]
 pub struct Before {
-    amount: i64,
-    until: String,
+    pub amount: i64,
+    pub until: String,
 }
 
 pub fn list(db: &Connection) -> Result<Vec<Contract>> {

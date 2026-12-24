@@ -1,0 +1,594 @@
+# picture | its name | what else it stands for
+h-gitarre | Gitarre | musik, instrument
+h-klavier | Klavier | musik, instrument, piano
+h-geige | Geige | musik, instrument, violine
+h-trommel | Schlagzeug | musik, instrument, drums
+h-trompete | Trompete | musik, instrument, blasmusik
+h-noten | Musikschule | noten, musik, chor
+h-platte | Schallplatten | musik, vinyl, plattenspieler
+h-staffelei | Malen | kunst, zeichnen, bild
+h-toepfern | Töpfern | keramik, ton, basteln
+h-wolle | Stricken | häkeln, handarbeit, wolle
+h-nadel | Nähen | handarbeit, garn, stoff
+h-bastel | Basteln | papier, schere, kleber
+h-puzzle | Puzzle | spielen, rätsel
+h-schach | Schach | brettspiel, spielen
+h-wuerfel | Brettspiele | würfel, spieleabend
+h-spielkarten | Kartenspiele | karten, poker, skat
+h-steine | Klemmbausteine | bausteine, bauen
+h-modellbahn | Modellbau | eisenbahn, basteln
+h-drohne | Drohne | fliegen, technik
+h-teleskop | Sterne | astronomie, weltall
+h-muenzalbum | Sammeln | briefmarken, münzen, sammlung
+h-angel | Angeln | fischen, see
+h-jagd | Jagd | jäger, wald, hochsitz
+h-pilze | Pilze sammeln | wald, natur
+h-camping | Camping | zelt, zelten, outdoor
+h-grill | Grillen | bbq, sommer
+h-wandern | Wandern | berge, natur, bergsteigen
+h-klettern | Klettern | bouldern, berge, seil
+h-karaoke | Karaoke | singen, party
+h-tanzen | Tanzen | tanzkurs, ballett
+h-theatermaske | Theater | bühne, kultur, oper
+h-museum | Museum | ausstellung, kunst, kultur
+h-ticket | Konzert | eintritt, veranstaltung, karten
+h-achterbahn | Freizeitpark | jahrmarkt, kirmes, ausflug
+h-lesen | Lesen | roman, buch, bücherei
+h-comic | Comics | manga, hefte
+s-fussball | Fußball | sport, verein, tor
+s-basketball | Basketball | sport, korb
+s-volleyball | Volleyball | sport, beach
+s-handball | Handball | sport, verein
+s-football | American Football | sport
+s-tennis | Tennis | sport, schläger
+s-tischtennis | Tischtennis | sport, pingpong
+s-badminton | Badminton | sport, federball
+s-golf | Golf | sport, golfplatz
+s-hockey | Eishockey | sport, eis
+s-baseball | Baseball | sport, schläger
+s-hantel | Fitnessstudio | sport, kraft, gym, training
+s-kettlebell | Krafttraining | sport, fitness, gym
+s-yoga | Yoga | sport, matte, entspannung
+s-laufen | Laufen | joggen, marathon, sport
+s-rennrad | Radsport | fahrrad, rennrad, tour
+s-bikehelm | Mountainbike | fahrrad, helm
+s-schwimmen | Schwimmen | hallenbad, freibad, sport
+s-schwimmring | Freibad | baden, schwimmbad, pool
+s-tauchen | Tauchen | schnorcheln, meer
+s-surfen | Surfen | wellen, meer, brett
+s-segeln | Segeln | boot, wasser, see
+s-kanu | Paddeln | kanu, kajak, wasser
+s-ski | Skifahren | winter, schnee, berge
+s-snowboard | Snowboard | winter, schnee
+s-schlitten | Rodeln | schlitten, winter, schnee
+s-schlittschuh | Eislaufen | schlittschuhe, winter
+s-boxen | Boxen | kampfsport, training
+s-kampfsport | Kampfsport | judo, karate, verein
+s-bogen | Bogenschießen | pfeil, ziel, sport
+s-reiten | Reiten | pferd, reitstunde, stall
+s-skateboard | Skaten | skateboard, inliner
+s-inliner | Inliner | rollschuhe, skaten
+s-bowling | Bowling | kegeln, kugel
+s-dart | Darts | pfeile, kneipe
+s-pokal | Verein | wettkampf, mitgliedsbeitrag, pokal
+t-hund | Hund | haustier, welpe
+t-katze | Katze | haustier, kater
+t-kaetzchen | Kätzchen | katze, haustier
+t-hase | Kaninchen | hase, haustier
+t-hamster | Hamster | haustier, nager
+t-meerschwein | Meerschweinchen | haustier, nager
+t-vogel | Wellensittich | vogel, papagei, haustier
+t-papagei | Papagei | vogel, haustier
+t-fisch | Aquarium | fische, haustier
+t-schildkroete | Schildkröte | terrarium, haustier
+t-echse | Reptilien | echse, terrarium, gecko
+t-schlange | Schlange | terrarium, reptil
+t-pferd | Pferd | reiten, stall, pony
+t-pony | Pony | pferd, reiten
+t-esel | Esel | hof, tier
+t-kuh | Kuh | hof, rind, landwirt
+t-schwein | Schwein | hof, landwirt
+t-schaf | Schaf | hof, wolle
+t-ziege | Ziege | hof, tier
+t-huhn | Hühner | henne, eier, hof
+t-ente | Ente | teich, geflügel
+t-biene | Bienen | imker, honig
+t-schmetterling | Schmetterling | natur, insekt
+t-marienkaefer | Marienkäfer | natur, glück, insekt
+t-fuchs | Fuchs | wald, tier
+t-eule | Eule | wald, vogel
+t-igel | Igel | wald, garten
+t-reh | Reh | wald, wild
+t-baer | Bär | wald, tier
+t-elefant | Elefant | zoo, tier
+t-loewe | Löwe | zoo, tier
+t-affe | Affe | zoo, tier
+t-pinguin | Pinguin | zoo, tier
+t-delfin | Delfin | meer, tier
+t-wal | Wal | meer, tier
+t-drache | Drache | fantasie, sage
+e-apfel | Obst | apfel, birne, früchte
+e-banane | Bananen | obst, früchte
+e-trauben | Trauben | obst, früchte
+e-erdbeere | Beeren | erdbeeren, obst
+e-orange | Zitrusfrüchte | orange, zitrone, obst
+e-melone | Melone | obst, sommer
+e-ananas | Ananas | obst, tropisch
+e-karotte | Gemüse | karotte, möhre, markt
+e-tomate | Tomaten | gemüse, salat
+e-salat | Salat | vegetarisch, gesund
+e-avocado | Vegan | avocado, vegetarisch, pflanzlich
+e-kartoffel | Kartoffeln | gemüse, markt
+e-mais | Mais | gemüse
+e-kaese | Käse | theke, milch
+e-milch | Milchprodukte | milch, joghurt, butter
+e-eier | Eier | frühstück, hof
+e-fleisch | Fleisch | metzger, steak
+e-wurst | Wurst | metzger, theke, wurst
+e-fisch | Fisch | theke, meer
+e-garnele | Meeresfrüchte | garnele, fisch
+e-croissant | Frühstück | croissant, brunch
+e-broetchen | Brötchen | semmel, bäcker
+e-sandwich | Sandwich | imbiss, pause
+e-burger | Burger | fastfood, imbiss
+e-pommes | Pommes | fastfood, imbiss
+e-hotdog | Imbiss | hotdog, bratwurst
+e-doener | Döner | imbiss, kebab
+e-taco | Mexikanisch | taco, restaurant
+e-sushi | Sushi | japanisch, restaurant
+e-nudelbox | Asiatisch | nudeln, imbiss, china
+e-spaghetti | Italienisch | nudeln, pasta, restaurant
+e-suppe | Suppe | eintopf, mittag
+e-mueslischale | Müsli | frühstück, haferflocken
+e-kuchen | Kuchen | torte, café
+e-geburtstagstorte | Torte | geburtstag, feier
+e-donut | Süßes | donut, naschen
+e-schokolade | Schokolade | süßigkeiten, naschen
+e-bonbon | Süßigkeiten | bonbons, naschen, kiosk
+e-keks | Kekse | gebäck, naschen
+e-eis | Eis | eisdiele, sommer
+e-popcorn | Popcorn | kino, snacks
+e-chips | Snacks | chips, knabbern
+e-tee | Tee | heißgetränk
+e-saft | Saft | getränk, smoothie
+e-limo | Limonade | softdrink, getränk, dose
+e-bier | Bier | kneipe, biergarten
+e-wein | Wein | weinhandel, restaurant
+e-cocktail | Cocktail | bar, feiern
+f-kleinwagen | Zweitwagen | auto, kleinwagen
+f-suv | Familienauto | auto, suv
+f-cabrio | Cabrio | auto, sportwagen
+f-oldtimer | Oldtimer | auto, klassiker
+f-elektroauto | Elektroauto | auto, laden
+f-ladesaeule | Ladestrom | strom, elektroauto, wallbox
+f-pickup | Pick-up | auto, transporter
+f-lieferwagen | Transporter | lieferwagen, umzug
+f-wohnmobil | Wohnmobil | camper, reisen
+f-wohnwagen | Wohnwagen | camping, anhänger
+f-anhaenger | Anhänger | auto, transport
+f-motorrad | Motorrad | bike, maschine
+f-roller | Roller | motorroller, moped
+f-escooter | E-Scooter | tretroller, leihen
+f-ebike | E-Bike | fahrrad, pedelec
+f-lastenrad | Lastenrad | fahrrad, kinder
+f-fahrradschloss | Fahrradzubehör | schloss, licht, fahrrad
+f-autowaesche | Autowäsche | waschanlage, pflege
+f-motoroel | Ersatzteile | öl, teile, wartung
+f-batterie | Autobatterie | werkstatt, teile
+f-warndreieck | Pannenhilfe | automobilclub, abschleppen
+f-abschleppwagen | Abschleppdienst | panne, werkstatt
+f-hebebuehne | Inspektion | tüv, hauptuntersuchung, werkstatt
+f-kindersitz | Kindersitz | auto, kinder
+f-fahrschule | Fahrschule | führerschein, prüfung
+f-ampel | Verkehr | ampel, straße
+f-maut | Maut | vignette, autobahn, brücke
+f-garage | Garage | stellplatz, parken
+f-bus | Reisebus | bus, fahrt
+f-tram | Straßenbahn | tram, nahverkehr
+f-ubahn | U-Bahn | nahverkehr, metro
+f-schnellzug | Fernzug | bahn, ice, reise
+f-hubschrauber | Hubschrauber | fliegen, rundflug
+f-heissluftballon | Ballonfahrt | erlebnis, fliegen
+f-motorboot | Motorboot | boot, wasser
+f-faehre | Fähre | schiff, kreuzfahrt
+g-hochhaus | Wohnung | miete, mietshaus
+g-reihenhaus | Eigenheim | haus, familie
+g-huette | Ferienhaus | hütte, wochenende
+g-rohbau | Hausbau | bauen, neubau, bausparen
+g-umzug | Umzug | kisten, wohnung
+g-tuer | Haustür | eingang, schlüsseldienst
+g-fenster | Fenster | renovieren, haus
+g-heizung | Heizung | gas, wärme
+g-ofen | Kamin | holz, ofen, wärme
+g-gasflamme | Gas | heizen, energie
+g-wasserhahn | Wasser | abwasser, nebenkosten
+g-solar | Solaranlage | photovoltaik, strom
+g-windrad | Ökostrom | windkraft, energie
+g-steckdose | Stromzähler | strom, energie
+g-muelltonne | Müll | abfall, müllabfuhr
+g-recycling | Pfand | flaschen, recycling
+g-dusche | Bad | badezimmer, dusche
+g-toilettenpapier | Haushaltswaren | klopapier, drogerie
+g-spuelmittel | Putzmittel | reinigen, haushalt
+g-staubsauger | Staubsauger | haushalt, putzen
+g-buegeleisen | Wäsche | bügeln, waschen, reinigung
+g-kuehlschrank | Kühlschrank | küche, gerät
+g-herd | Küche | herd, kochen
+g-kochtopf | Geschirr | töpfe, küche
+g-mixer | Küchengeräte | mixer, backen
+g-kaffeemaschine | Kaffeemaschine | kaffee, küche
+g-lampe | Lampen | licht, einrichtung
+g-regal | Regal | möbel, einrichtung
+g-tisch | Esstisch | möbel, einrichtung
+g-schrank | Schrank | möbel, kleiderschrank
+g-teppich | Heimtextilien | teppich, vorhang, einrichtung
+g-kissen | Bettwäsche | decke, schlafen
+g-bild | Deko | einrichtung, bild, kerze
+g-pflanze | Zimmerpflanzen | blumen, grün
+g-blumen | Blumen | strauß, florist
+g-sonnenblume | Balkon | blumen, garten
+g-baum | Bäume | garten, natur
+g-gemuesebeet | Gemüsebeet | garten, anbau
+g-schubkarre | Gartenarbeit | garten, erde
+g-rasenmaeher | Rasenmäher | garten, gras
+g-heckenschere | Gartengeräte | hecke, garten
+g-schlauch | Bewässerung | schlauch, garten
+g-gartenhaus | Schrebergarten | laube, gartenhaus
+g-liegestuhl | Terrasse | garten, sommer
+g-pool | Pool | garten, schwimmen
+g-bohrmaschine | Heimwerken | bohren, werkzeug
+g-leiter | Renovieren | leiter, tapezieren
+g-rauchmelder | Alarmanlage | sicherheit, rauchmelder
+c-smartphone | Smartphone | handy, telefon
+c-tablet | Tablet | gerät, lesen
+c-laptop | Notebook | laptop, computer
+c-monitor | Monitor | bildschirm, computer
+c-tastatur | Computerzubehör | tastatur, maus
+c-drucker | Drucker | tinte, papier
+c-festplatte | Datenspeicher | festplatte, usb, backup
+c-chip | Computerteile | chip, prozessor, hardware
+c-cloud | Cloud | speicher, online, abo
+c-passwort | Passwortmanager | sicherheit, abo
+c-virenschutz | Virenschutz | sicherheit, software
+c-domain | Website | domain, hosting, internet
+c-email | E-Mail | post, nachricht
+c-chat | Messenger | nachricht, chat
+c-videoanruf | Videoanruf | konferenz, kamera
+c-ki | KI-Dienste | assistent, abo, chatbot
+c-smartwatch | Smartwatch | uhr, fitness
+c-ohrstecker | Ohrhörer | kopfhörer, musik
+c-lautsprecher | Lautsprecher | musik, box
+c-stereo | Hi-Fi | musik, anlage
+c-musikabo | Musik-Abo | streaming, musik
+c-hoerbuch | Hörbücher | podcast, abo, hören
+c-ereader | E-Books | lesen, ebook
+c-konsole | Spielkonsole | gaming, zocken
+c-handheld | Mobile Spiele | gaming, handheld
+c-vr | Virtuelle Realität | vr, brille, gaming
+c-arcade | Spielhalle | gaming, automat
+c-beamer | Heimkino | beamer, film
+c-fernbedienung | Pay-TV | fernsehen, abo
+c-satellit | Satellit | empfang, fernsehen
+c-festnetz | Festnetz | telefon, anschluss
+c-powerbank | Akkus | powerbank, laden
+c-gluehlampe | Smart Home | lampe, haus, steuerung
+c-saugroboter | Saugroboter | haushalt, roboter
+c-3ddrucker | 3D-Druck | drucker, basteln
+c-loetkolben | Elektronik | löten, basteln
+p-familie | Familie | haushalt, eltern
+p-hochzeit | Hochzeit | heiraten, ringe
+p-brautstrauss | Brautstrauß | hochzeit, blumen
+p-geburtstag | Geburtstag | feier, party
+p-weihnachtsbaum | Weihnachten | advent, geschenke
+p-stiefel | Nikolaus | advent, süßes
+p-adventskranz | Advent | kerzen, weihnachten
+p-ostern | Ostern | eier, hase
+p-halloween | Halloween | kürbis, kostüm
+p-karneval | Fasching | karneval, kostüm
+p-feuerwerk | Silvester | feuerwerk, neujahr
+p-sekt | Jubiläum | sekt, anstoßen
+p-herz | Partnerschaft | liebe, valentinstag, date
+p-rose | Valentinstag | liebe, rose
+p-laterne | Laternenfest | martin, ramadan, licht
+p-kerze | Gedenken | kerze, trauer
+p-grab | Grabpflege | friedhof, trauer
+p-taufe | Taufe | baby, kirche
+p-kirche | Kirche | kirchensteuer, gemeinde
+p-moschee | Moschee | gemeinde, glaube
+p-synagoge | Synagoge | gemeinde, glaube
+p-tempel | Tempel | glaube, meditation
+p-schnuller | Baby | nachwuchs, geburt
+p-windeln | Windeln | baby, pflege
+p-babybett | Kinderzimmer | baby, bett
+p-schaukel | Spielplatz | kinder, schaukel
+p-schultuete | Einschulung | schule, kinder
+p-schulessen | Schulessen | kantine, mensa
+p-klassenfahrt | Klassenfahrt | schule, ausflug
+p-nachhilfe | Nachhilfe | schule, lernen
+p-puppe | Puppen | spielzeug, kinder
+p-spielzeugauto | Spielzeugautos | kinder, spielen
+p-babysitter | Babysitter | betreuung, kinder
+p-grosseltern | Großeltern | oma, opa, senioren
+p-pflegeheim | Altenpflege | senioren, pflegeheim
+p-unterhalt | Unterhalt | kinder, familie, zahlung
+m-krankenhaus | Krankenhaus | klinik, aufenthalt
+m-herzschlag | Vorsorge | herz, untersuchung
+m-blutdruck | Blutdruck | messen, praxis
+m-thermometer | Erkältung | fieber, krank
+m-rezept | Zuzahlung | rezept, apotheke
+m-vitamine | Vitamine | nahrungsergänzung, kapseln
+m-salbe | Salben | creme, haut
+m-impfung | Impfung | spritze, reise
+m-allergie | Allergie | heuschnupfen, spray
+m-diabetes | Diabetes | blutzucker, messen
+m-hoergeraet | Hörgerät | hören, akustiker
+m-kontaktlinsen | Kontaktlinsen | sehen, optiker
+m-gebiss | Zahnspange | zahn, kieferorthopäde
+m-zahnbuerste | Zahnpflege | zahnbürste, drogerie
+m-physio | Physiotherapie | massage, rücken
+m-psyche | Therapie | psychologie, beratung
+m-rollstuhl | Rollstuhl | hilfsmittel, reha
+m-sauna | Sauna | wellness, entspannung
+m-parfum | Parfüm | duft, drogerie
+m-nagellack | Nagelstudio | maniküre, nägel
+m-rasierer | Rasur | bart, barbier
+m-shampoo | Haarpflege | shampoo, drogerie
+m-sonnencreme | Sonnenschutz | sommer, haut
+m-tattoo | Tattoo | piercing, studio
+r-reisepass | Ausweise | reisepass, visum
+r-landkarte | Rundreise | karte, route
+r-kompass | Abenteuer | kompass, outdoor
+r-hotel | Hotel | übernachtung, unterkunft
+r-zimmerkarte | Pension | zimmer, schlüssel
+r-hostel | Jugendherberge | hostel, übernachtung
+r-strandkorb | Nordsee | strandkorb, küste
+r-leuchtturm | Küste | leuchtturm, meer
+r-insel | Insel | palme, karibik
+r-berge | Berge | alpen, wandern
+r-seilbahn | Skigebiet | seilbahn, winter
+r-see | See | baden, natur
+r-wald | Wald | natur, ausflug
+r-wueste | Wüste | safari, afrika
+r-safari | Safari | afrika, tiere
+r-kreuzfahrt | Kreuzfahrt | schiff, meer
+r-souvenir | Souvenirs | andenken, urlaub
+r-postkarte | Postkarten | gruß, urlaub
+r-fernglas | Sightseeing | besichtigung, tour
+r-stadt | Städtereise | stadt, wochenende
+r-burg | Burg | schloss, ausflug
+r-paris | Frankreich | paris, eiffelturm
+r-london | Großbritannien | london, england
+r-pisa | Italien | pisa, toskana
+r-spanien | Spanien | mallorca, fächer
+r-griechenland | Griechenland | tempel, athen
+r-holland | Niederlande | holland, windmühle
+r-schweiz | Schweiz | alpen, kuhglocke
+r-oesterreich | Österreich | alpen, wien
+r-tuerkei | Türkei | istanbul, tee
+r-aegypten | Ägypten | pyramiden, afrika
+r-usa | USA | amerika, new york
+r-japan | Japan | tokio, asien
+r-indien | Indien | asien, taj mahal
+r-australien | Australien | känguru, sydney
+r-skandinavien | Skandinavien | norwegen, schweden
+l-kaution | Kaution | miete, wohnung, bürgschaft
+l-nebenkosten | Nebenkosten | abrechnung, wasser, heizung
+l-hausmeister | Hausmeister | hausverwaltung, dienst
+l-keller | Keller | abstellraum, lager
+l-aufzug | Aufzug | haus, wartung
+l-wg | WG | mitbewohner, wohngemeinschaft
+l-schluesseldienst | Schlüsseldienst | notdienst, tür
+l-lager | Einlagern | lagerraum, möbel, box
+l-wasserfilter | Trinkwasser | filter, sprudel, wasser
+l-kerze | Kerzen | deko, duft
+l-ventilator | Ventilator | sommer, kühlen
+l-klima | Klimaanlage | kühlen, wärmepumpe
+l-teppich | Teppich | einrichtung, boden
+l-vorhang | Vorhänge | gardinen, fenster
+l-spiegel | Spiegel | bad, einrichtung
+l-wanduhr | Wanduhr | zeit, einrichtung
+l-einkaufsliste | Einkaufsliste | planen, notiz, haushalt
+l-tiefkuehl | Tiefkühlkost | gefroren, eis, vorrat
+l-wochenmarkt | Wochenmarkt | markt, gemüse, regional
+l-aenderung | Änderungsschneiderei | kleidung, nähen
+l-schuhmacher | Schuhmacher | schuhe, reparatur
+l-waschsalon | Waschsalon | wäsche, reinigung
+l-reinigung | Textilreinigung | anzug, bügeln
+l-werkzeugverleih | Werkzeug leihen | leihen, baumarkt
+u-disco | Disco | club, tanzen, party
+u-biergarten | Biergarten | bier, draußen, sommer
+u-weinprobe | Weinprobe | wein, verkostung
+u-kabarett | Kabarett | comedy, bühne, lachen
+u-oper | Oper | klassik, theater
+u-ballett | Ballett | tanz, bühne
+u-musical | Musical | theater, bühne, musik
+u-orchester | Orchester | klassik, konzert
+u-festival | Festival | open air, musik, zelt
+u-riesenrad | Volksfest | kirmes, jahrmarkt, rummel
+u-zirkus | Zirkus | zelt, artisten
+u-zoo | Tierpark | zoo, ausflug
+u-planetarium | Planetarium | weltraum, sterne
+u-escape | Escape Room | rätsel, gruppe
+u-kartbahn | Kartbahn | rennen, fahren
+u-minigolf | Minigolf | spiel, ausflug
+u-trampolin | Trampolinpark | springen, kinder
+u-kletterwald | Kletterwald | seil, abenteuer
+u-rutsche | Erlebnisbad | rutsche, wasserpark
+u-picknick | Picknick | draußen, ausflug
+u-stadion | Stadion | fußball, tickets, fan
+u-fanschal | Fanartikel | verein, trikot, schal
+u-billard | Billard | kneipe, spiel
+u-kicker | Tischkicker | kneipe, spiel
+j-sprache | Sprachkurs | sprache, lernen
+j-kochkurs | Kochkurs | kochen, lernen
+j-ersthilfe | Erste Hilfe | kurs, notfall
+j-schwimmkurs | Schwimmkurs | kinder, schwimmen
+j-malkurs | Malkurs | kunst, malen
+j-fotokurs | Fotokurs | kamera, lernen
+j-zirkel | Mathe | geometrie, schule
+j-hefte | Schulhefte | schule, papier
+j-fueller | Schreibwaren | füller, schule
+j-farbkasten | Farbkasten | malen, schule, kunst
+j-sportbeutel | Schulsport | turnen, schule
+j-semester | Semesterbeitrag | uni, studium
+j-wohnheim | Wohnheim | studium, zimmer
+j-bibliothek | Bibliothek | bücher, ausleihe
+j-arbeit | Abschlussarbeit | druck, bindung, studium
+j-globus | Erdkunde | geografie, schule
+j-mikroskop | Biologie | schule, natur
+j-chemie | Chemie | schule, experiment
+j-vokabeln | Vokabeln | karten, lernen
+j-onlinekurs | Online-Kurs | video, lernen, internet
+j-chor | Chor | singen, musik
+j-pfadfinder | Pfadfinder | jugend, zeltlager
+j-ferienlager | Ferienlager | kinder, zelten
+j-abschluss | Abschlussfeier | abitur, zeugnis
+i-portugal | Portugal | urlaub, lissabon
+i-kroatien | Kroatien | urlaub, adria
+i-polen | Polen | urlaub, reise
+i-tschechien | Tschechien | prag, reise
+i-ungarn | Ungarn | budapest, reise
+i-daenemark | Dänemark | kopenhagen, reise
+i-norwegen | Norwegen | fjord, reise
+i-finnland | Finnland | lappland, reise
+i-island | Island | vulkan, reise
+i-irland | Irland | dublin, reise
+i-schottland | Schottland | highlands, reise
+i-belgien | Belgien | brüssel, reise
+i-china | China | peking, reise
+i-thailand | Thailand | bangkok, reise
+i-vietnam | Vietnam | hanoi, reise
+i-suedkorea | Südkorea | seoul, reise
+i-indonesien | Indonesien | bali, reise
+i-mexiko | Mexiko | urlaub, reise
+i-brasilien | Brasilien | rio, reise
+i-peru | Peru | anden, reise
+i-kanada | Kanada | reise, ahorn
+i-marokko | Marokko | marrakesch, reise
+i-neuseeland | Neuseeland | reise, kiwi
+i-emirate | Emirate | dubai, reise
+wohnen | Haus | haus wohnung wohnen miete heim
+lebensmittel | Einkaufskorb | lebensmittel einkauf supermarkt nahrung
+restaurant | Burger | restaurant essen imbiss lieferdienst
+cafe | Kaffee | café cafe kaffee bäcker frühstück
+unterwegs | Bus | unterwegs bus verkehr mobil
+auto | Auto | auto kfz fahrzeug wagen werkstatt
+tanken | Zapfsäule | tanken benzin sprit
+bahn | Zug | bahn zug bahnfahrt
+fahrrad | Fahrrad | fahrrad rad
+freizeit | Popcorn | freizeit kino kultur hobby ausgehen unterhaltung
+sport | Hantel und Ball | sport fitness verein training
+spiele | Controller | spiele spiel gaming
+feier | Torte | feier geburtstag party fest
+medien | Handy | telefon handy medien internet streaming
+computer | Laptop | computer technik elektronik software
+strom | Glühbirne | strom gas energie heizung nebenkosten
+versicherung | Regenschirm | versicherung schutz
+gesundheit | Herz | gesundheit arzt
+medizin | Medizin | apotheke medizin medikamente
+pflege | Seife und Kamm | pflege drogerie friseur kosmetik
+kleidung | Kleidung | kleidung schuhe mode
+kinder | Teddy | kinder kind kita spielzeug
+baby | Fläschchen | baby
+bildung | Bücher | bildung schule studium kurs bücher
+haustier | Napf | haustier hund katze tier futter
+reisen | Koffer | reise reisen ausflug hotel
+strand | Sonnenschirm | urlaub ferien strand meer
+garten | Pflanze | garten pflanzen balkon blumen
+handwerk | Werkzeugkiste | handwerk werkzeug baumarkt reparatur
+geschenke | Geschenk | geschenke geschenk weihnachten
+spenden | Hand mit Herz | spenden spende hilfe
+einkommen | Geldsack | einkommen gehalt lohn
+sparen | Sparschwein | sparen rücklage vorsorge
+depot | Balken mit Münze | depot aktien fonds anlage
+karten | Bankkarten | karte karten kreditkarte bank kredit
+dokumente | Urkunde | steuer steuern gebühren amt vertrag dokumente
+tausch | Pfeile | tausch umbuchung
+kredit | Kredit | kredit kredite raten darlehen
+schluessel | Miete | miete
+router | Internet | internet
+sofa | Möbel & Haushalt | möbel haushalt
+waschmaschine | Haushaltsgeräte | haushaltsgeräte
+baumarkt | Baumarkt | baumarkt
+einkaufswagen | Supermarkt | supermarkt
+brot | Bäcker | bäcker
+getraenke | Getränke | getränke
+z-zigarette | Tabak | tabak
+teller | Restaurant | restaurant
+pizza | Lieferdienst | lieferdienst
+brotdose | Mittagspause | mittagspause
+reifen | Reifen & Ersatzteile | reifen ersatzteile
+parkuhr | Parken & Maut | parken maut
+taxi | Taxi & Mietwagen | taxi mietwagen
+sim | Handy | handy
+fernseher | Streaming | streaming
+b-zeitung | Zeitungen | zeitungen
+radio | Rundfunkbeitrag | rundfunkbeitrag
+bett | Hotels & Unterkünfte | hotels unterkünfte
+flugzeug | Anreise | anreise
+klappe | Kino | kino
+palette | Hobby | hobby
+z-lotto | Lotto & Glücksspiel | lotto glücksspiel
+jeans | Kleidung | kleidung
+schuhe | Schuhe | schuhe
+schmuck | Schmuck & Uhren | schmuck uhren
+kopfhoerer | Technik | technik
+buch | Bücher | bücher
+paket | Onlineshops | onlineshops
+b-posttasche | Post & Versand | post versand
+stethoskop | Arzt | arzt
+zahnarzt | Zahnarzt | zahnarzt
+brille | Brille & Hörgerät | brille hörgerät
+massage | Massage | massage
+kosmetik | Kosmetik | kosmetik
+schere | Friseur | friseur
+schild | Haftpflicht | haftpflicht
+sessel | Hausrat & Gebäude | hausrat gebäude
+kassenkarte | Krankenversicherung | krankenversicherung
+zahnschutz | Zahnzusatz | zahnzusatz
+kruecken | Berufsunfähigkeit | berufsunfähigkeit
+unfall | Unfall | unfall
+waage | Rechtsschutz | rechtsschutz
+rettungsring | Leben | leben
+reiseschutz | Reise | reise
+tuete | Geschenke | geschenke
+rechner | Steuern | steuern
+rathaus | Gebühren | gebühren
+strafzettel | Strafzettel & Bußgelder | strafzettel bußgelder
+z-bank | Bankgebühren | bankgebühren
+b-paragraf | Beratung & Recht | beratung recht
+hauskredit | Immobilie | immobilie
+autoschluessel | Auto & Leasing | auto leasing
+ratenkauf | Ratenkauf | ratenkauf
+geldsack | Privatkredit | privatkredit
+baukloetze | Betreuung | betreuung
+kinderkleidung | Kinderkleidung | kinderkleidung
+holzzug | Spielzeug | spielzeug
+boerse | Taschengeld | taschengeld
+rucksack | Schule | schule
+diplom | Studium | studium
+tafel | Kurse & Fortbildungen | kurse fortbildungen
+lernmaterial | Lernmaterial | lernmaterial
+futter | Futter | futter
+tierarzt | Tierarzt | tierarzt
+leine | Zubehör | zubehör
+v-hund | Tierversicherung | tierversicherung
+b-schreibtisch | Büro | büro
+n-material | Material | material
+z-megafon | Werbung | werbung
+scheine | Gehalt | gehalt
+geldbeutel | Nebenverdienst | nebenverdienst
+kinderwagen | Kindergeld | kindergeld
+beleg | Steuererstattung | steuererstattung
+muenzpflanze | Zinsen & Dividenden | zinsen dividenden
+a-rente | Rente | rente
+o-arbeitsamt | Arbeitslosengeld & Elterngeld | arbeitslosengeld elterngeld
+a-mietshaus | Mieteinnahmen | mieteinnahmen
+n-flohmarkt | Verkäufe | verkäufe
+z-muenzstapel | Rückzahlungen | rückzahlungen
+tresor | Rücklagen | rücklagen
+etf | ETF-Sparplan | etf sparplan
+krypto | Krypto | krypto
+sanduhr | Altersvorsorge | altersvorsorge
+a-bausparen | Bausparen | bausparen
+z-geldautomat | Bargeldabhebung | bargeldabhebung
