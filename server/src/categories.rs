@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::{Error, Result};
+use crate::ki::look;
 use crate::places::{self, Place};
 use crate::sorting::{Sorter, learn};
 
@@ -138,6 +139,7 @@ pub fn put(db: &Connection, was: Option<&str>, new: Category) -> Result<Vec<Hit>
             insert(db, Category { kind: None, ..new }, position)?
         }
     };
+    look::open_again(db)?;
     fitting(db, id, &before)
 }
 

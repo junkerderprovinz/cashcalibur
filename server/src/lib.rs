@@ -14,6 +14,7 @@ mod goals;
 mod ids;
 mod import;
 mod intake;
+mod ki;
 mod loans;
 mod outside;
 mod payee;

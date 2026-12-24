@@ -251,6 +251,14 @@ CREATE INDEX booking_refund ON booking (refund_of) WHERE refund_of IS NOT NULL;
 CREATE INDEX booking_split ON booking (split_of) WHERE split_of IS NOT NULL;
 CREATE INDEX booking_rev ON booking (rev);
 
+-- What the assistant wrote about facts that are still the same. key is a hash
+-- of everything it was asked with.
+CREATE TABLE said (
+    key    TEXT PRIMARY KEY,
+    day    TEXT NOT NULL,
+    answer TEXT NOT NULL
+) STRICT;
+
 CREATE TABLE gone (
     booking_id INTEGER PRIMARY KEY,
     rev        INTEGER NOT NULL
