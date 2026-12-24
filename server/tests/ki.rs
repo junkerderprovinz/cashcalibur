@@ -397,7 +397,9 @@ async fn a_new_category_learns_what_belongs_to_it() {
     let (fake, c) = assisted().await;
     c.import("Giro Lina", &["20.12.2026;Werkstatt Peters;-80,00", "19.11.2026;Werkstatt Peters;-20,00", "20.12.2026;Rewe;-39,90"]).await;
     // Rewe is in the first place, since it came last.
-    fake.answer(OLLAMA, says(json!({ "words": ["Werkstatt", "Reifen", "Tanken"], "shops": [{ "number": 2, "sub": 1 }, { "number": 9, "sub": null }] })));
+    let shop = |number: usize, fits: &str, sub: Value| json!({ "number": number, "sells": "Dies und das", "fits": fits, "sub": sub });
+    let shops = [shop(1, "partly", json!(1)), shop(2, "yes", json!(1)), shop(9, "yes", Value::Null)];
+    fake.answer(OLLAMA, says(json!({ "words": ["Werkstatt", "Reifen", "Tanken"], "shops": shops })));
     let answer = c.ok("POST", "/ki/fitting", json!({ "name": "Auto", "words": "Tanken", "subs": ["Reparatur"] })).await;
     assert_eq!(answer["words"], json!(["Werkstatt", "Reifen"]));
     assert_eq!(answer["hits"], json!([{ "name": "Werkstatt Peters", "category": "Auto", "sub": "Reparatur", "count": 2 }]));
