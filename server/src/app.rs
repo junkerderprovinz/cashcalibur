@@ -2,18 +2,21 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use axum::extract::DefaultBodyLimit;
+use axum::http::{Extensions, HeaderMap, StatusCode, Version};
 use axum::routing::{get, post, put};
 use axum::{Router, middleware};
 use jiff::civil::Date;
 use rusqlite::{Connection, params};
 use tokio::sync::broadcast;
 use tower_http::compression::CompressionLayer;
+use tower_http::compression::predicate::{DefaultPredicate, Predicate};
 
 use crate::auth::{self, Who};
 use crate::error::{Error, Result};
 use crate::outside::Outside;
+use crate::patience::Late;
 use crate::secrets::Vault;
-use crate::{about, backups, commands, db, export, import, ki, move_in, prices, push, receipts, state, ways, web};
+use crate::{about, backups, commands, db, export, import, ki, move_in, patience, prices, push, receipts, state, ways, web};
 
 #[derive(Clone)]
 pub struct App(Arc<Inner>);
@@ -139,8 +142,8 @@ impl App {
             .route("/state", get(state::read))
             .route("/events", get(state::events))
             .route("/do", post(commands::run))
-            .route("/banks", post(ways::connect))
-            .route("/banks/{name}/fetch", post(ways::fetch_now))
+            .route("/banks", post(ways::connect).layer(middleware::from_fn(patience::keep)))
+            .route("/banks/{name}/fetch", post(ways::fetch_now).layer(middleware::from_fn(patience::keep)))
             .route("/fints", get(ways::fints::about).put(ways::fints::product).post(ways::fints::start))
             .route("/fints/{id}", post(ways::fints::answer).delete(ways::fints::stop))
             .route("/course/{of}", get(prices::course))
@@ -164,12 +167,13 @@ impl App {
             .nest("/ki", ki::routes())
             .route_layer(middleware::from_fn_with_state(self.clone(), auth::require));
         let gone = || async { Error::NotFound };
+        let ready = |_: StatusCode, _: Version, _: &HeaderMap, about: &Extensions| about.get::<Late>().is_none();
         Router::new()
             .nest("/api", open.merge(closed).fallback(gone))
             .route("/health", get(|| async { "ok" }))
             .fallback(web::serve)
             .layer(middleware::from_fn(auth::same_site))
-            .layer(CompressionLayer::new())
+            .layer(CompressionLayer::new().compress_when(DefaultPredicate::new().and(ready)))
             .with_state(self)
     }
 }

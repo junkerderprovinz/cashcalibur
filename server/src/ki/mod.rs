@@ -14,7 +14,7 @@ mod talk;
 
 use axum::extract::{DefaultBodyLimit, Extension, State};
 use axum::routing::post;
-use axum::{Json, Router};
+use axum::{Json, Router, middleware};
 use rusqlite::Connection;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -24,7 +24,7 @@ use crate::app::App;
 use crate::auth::Who;
 use crate::error::{Error, Result};
 use crate::people::KI_KEY;
-use crate::settings;
+use crate::{patience, settings};
 use services::{Line, Listed};
 
 pub fn routes() -> Router<App> {
@@ -36,6 +36,7 @@ pub fn routes() -> Router<App> {
         .route("/review", post(talk::review))
         .route("/fitting", post(fitting::fitting))
         .route("/receipt", post(receipt::read).layer(DefaultBodyLimit::max(receipt::LARGEST)))
+        .layer(middleware::from_fn(patience::keep))
 }
 
 /// How the user has set the assistant up, with a switch for each of its tasks.

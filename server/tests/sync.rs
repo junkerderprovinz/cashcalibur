@@ -1,8 +1,10 @@
 mod common;
 
-use axum::http::StatusCode;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
 use common::Client;
 use serde_json::{Value, json};
+use tower::ServiceExt;
 
 #[tokio::test]
 async fn a_device_only_gets_what_changed_since_it_last_asked() {
@@ -50,4 +52,12 @@ async fn preferences_belong_to_the_person_and_keep_what_was_not_mentioned() {
     c.act(json!({ "do": "prefs", "patch": { "hide": false } })).await;
     let prefs = c.state().await["prefs"].clone();
     assert_eq!((&prefs["hide"], &prefs["cards"]), (&json!(false), &json!(["ziele"])));
+}
+
+#[tokio::test]
+async fn a_proxy_is_told_to_pass_news_on_at_once() {
+    let c = Client::new().await;
+    let asked = Request::get("/api/events").body(Body::empty()).unwrap();
+    let answer = c.app.router().oneshot(asked).await.unwrap();
+    assert_eq!(answer.headers()["x-accel-buffering"], "no");
 }

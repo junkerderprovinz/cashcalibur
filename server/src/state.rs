@@ -3,9 +3,9 @@ use std::convert::Infallible;
 
 use axum::Json;
 use axum::extract::{Extension, Query, State as Shared};
-use axum::response::Sse;
 use axum::response::sse::{Event, KeepAlive};
-use futures_util::{Stream, stream};
+use axum::response::{IntoResponse, Sse};
+use futures_util::stream;
 use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -147,7 +147,7 @@ fn coins(db: &Connection, today: Date) -> Result<BTreeMap<String, Coin>> {
 }
 
 /// Sends the new revision after every change, so that other devices fetch it.
-pub async fn events(Shared(app): Shared<App>) -> Sse<impl Stream<Item = std::result::Result<Event, Infallible>>> {
+pub async fn events(Shared(app): Shared<App>) -> impl IntoResponse {
     let news = stream::unfold(app.changes(), |mut changes| async {
         let event = match changes.recv().await {
             Ok(rev) => Event::default().data(rev.to_string()),
@@ -155,7 +155,8 @@ pub async fn events(Shared(app): Shared<App>) -> Sse<impl Stream<Item = std::res
             Err(RecvError::Lagged(_)) => Event::default().data("0"),
             Err(RecvError::Closed) => return None,
         };
-        Some((Ok(event), changes))
+        Some((Ok::<_, Infallible>(event), changes))
     });
-    Sse::new(news).keep_alive(KeepAlive::default())
+    // nginx collects answers before it passes them on, unless this header asks it not to.
+    ([("x-accel-buffering", "no")], Sse::new(news).keep_alive(KeepAlive::default()))
 }

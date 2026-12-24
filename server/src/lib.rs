@@ -21,6 +21,7 @@ mod loans;
 pub mod log;
 mod move_in;
 mod outside;
+mod patience;
 mod payee;
 mod people;
 mod places;

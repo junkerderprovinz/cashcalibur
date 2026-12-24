@@ -1,5 +1,5 @@
-import { expect, test } from "vitest";
-import { fromCents, readReply, toCents, type Reply } from "./wire.ts";
+import { expect, test, vi } from "vitest";
+import { ask, fromCents, readReply, toCents, type Reply } from "./wire.ts";
 
 test("sums become euros and go back as whole cents", () => {
   const goal = { name: "Rad", target: 120050, feeds: [{ key: "a", amount: 1999 }], account: "3" };
@@ -18,4 +18,10 @@ test("prices of shares and coins stay as they came", () => {
   expect(reply.positions[0].price).toBe(118.42);
   expect(reply.coins.BTC.price).toBe(82400);
   expect(reply.upcoming[0]).toMatchObject({ id: "2026-12-30 Gehalt", amount: 2940, account: "" });
+});
+
+test("a refusal that comes late, after the answer has begun, is still one", async () => {
+  vi.stubGlobal("fetch", async () => new Response('   {"error":"ki_unclear"}', { headers: { "content-type": "application/json" } }));
+  await expect(ask("POST", "ki/receipt")).rejects.toMatchObject({ code: "ki_unclear" });
+  vi.unstubAllGlobals();
 });

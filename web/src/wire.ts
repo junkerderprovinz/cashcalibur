@@ -43,7 +43,13 @@ export async function ask<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: st
   const file = body instanceof Blob || body instanceof FormData;
   const sent = body === undefined ? {} : { body: file ? body : JSON.stringify(body), headers: file ? undefined : { "content-type": "application/json" } };
   const answer = await fetch(`/api/${path}`, { method, ...sent }).catch(() => { throw new Refused("offline"); });
-  if (answer.ok) return (answer.headers.get("content-type")?.includes("json") ? answer.json() : answer.text()) as Promise<T>;
+  if (answer.ok) {
+    if (!answer.headers.get("content-type")?.includes("json")) return answer.text() as Promise<T>;
+    // An answer that took long has begun before the server knew how it would end.
+    const said = await answer.json().catch(() => { throw new Refused("offline"); });
+    if (typeof said?.error === "string") throw new Refused(said.error);
+    return said;
+  }
   const code = await answer.json().then((e: { error?: string }) => e.error, () => undefined);
   throw new Refused(code ?? (answer.status >= 502 ? "offline" : "internal"));
 }
