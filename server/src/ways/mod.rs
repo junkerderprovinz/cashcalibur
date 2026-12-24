@@ -2,6 +2,7 @@
 //! typed into an access, and an access into a delivery.
 
 mod akahu;
+pub mod enable;
 mod lunchflow;
 mod monobank;
 mod pluggy;
@@ -122,6 +123,7 @@ async fn fetch(app: &App, way: &str, access: &Value, since: Option<Date>) -> Res
         "simplefin" => simplefin::fetch(outside, access, since).await,
         "lunchflow" => lunchflow::fetch(outside, access, since).await,
         "snaptrade" => snaptrade::fetch(outside, access, since).await,
+        "enable" => enable::fetch(app, access, since).await,
         "akahu" => akahu::fetch(outside, access, since).await,
         "pluggy" => pluggy::fetch(outside, access, since).await,
         "up" => up::fetch(outside, access, since).await,
