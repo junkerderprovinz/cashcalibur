@@ -21,11 +21,16 @@ pub async fn run(app: App) {
     }
 }
 
-/// Most banks allow four fetches a day without the user.
+/// Most banks allow four fetches a day without the user. After most errors a
+/// FinTS bank waits for the user, because a stored PIN tried over and over
+/// locks the login.
 async fn fetch_banks(app: &App) -> Result {
     let due: Vec<String> = {
         let db = app.db();
-        let mut read = db.prepare("SELECT name FROM bank WHERE synced_at IS NULL OR julianday(synced_at) < julianday(?)")?;
+        let mut read = db.prepare(
+            "SELECT name FROM bank WHERE (synced_at IS NULL OR julianday(synced_at) < julianday(?))
+             AND (way <> 'fints' OR trouble IS NULL OR trouble IN ('service_down', 'product_missing'))",
+        )?;
         read.query_map([Timestamp::now() - 6.hours()], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
     };
     for bank in due {

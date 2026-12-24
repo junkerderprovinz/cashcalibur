@@ -29,7 +29,11 @@ impl Client {
 
     /// A server whose requests to the outside all end up at the fake.
     pub fn with(fake: &Fake) -> Client {
-        let app = App::in_memory(|| date(2026, 12, 22)).unwrap().instead(&fake.url);
+        Client::at(&fake.url)
+    }
+
+    pub fn at(url: &str) -> Client {
+        let app = App::in_memory(|| date(2026, 12, 22)).unwrap().instead(url);
         Client { router: app.clone().router(), app, token: String::new() }
     }
 

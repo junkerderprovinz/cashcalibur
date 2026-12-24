@@ -3,6 +3,9 @@ use std::path::PathBuf;
 use anyhow::Context;
 use cointriumph::app::App;
 use cointriumph::clockwork;
+use tracing_subscriber::filter::{LevelFilter, Targets};
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -11,7 +14,9 @@ async fn main() -> anyhow::Result<()> {
         reqwest::get(format!("http://127.0.0.1:{port}/health")).await?.error_for_status()?;
         return Ok(());
     }
-    tracing_subscriber::fmt().with_target(false).init();
+    // The library for FinTS reports every step of a dialog.
+    let level = Targets::new().with_default(LevelFilter::INFO).with_target("fints_client", LevelFilter::WARN);
+    tracing_subscriber::registry().with(tracing_subscriber::fmt::layer().with_target(false)).with(level).init();
     let dir = PathBuf::from(std::env::var("DATA_DIR").unwrap_or_else(|_| "data".into()));
     std::fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
     let app = App::open(&dir, || jiff::ZonedDateTime::now().date())?;

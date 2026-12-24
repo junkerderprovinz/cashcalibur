@@ -38,7 +38,8 @@ fn read(bytes: &[u8], columns: Option<Columns>) -> Result<Read> {
     table::read(&text, columns)
 }
 
-fn decode(bytes: &[u8]) -> String {
+/// Text in UTF-8 or what German banks used before it.
+pub fn decode(bytes: &[u8]) -> String {
     match encoding_rs::Encoding::for_bom(bytes) {
         Some((encoding, _)) => encoding.decode(bytes).0.into_owned(),
         None => match std::str::from_utf8(bytes) {
