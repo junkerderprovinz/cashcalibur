@@ -37,7 +37,6 @@ export const EXCHANGES: Exchange[] = [
   { id: "bitvavo", name: "Bitvavo" },
   { id: "bybit", name: "Bybit" },
   { id: "coinbase", name: "Coinbase", rights: "„View“" },
-  { id: "coinex", name: "CoinEx" },
   { id: "crypto_com", name: "Crypto.com" },
   { id: "gate", name: "Gate" },
   { id: "gemini", name: "Gemini" },
