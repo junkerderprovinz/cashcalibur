@@ -25,7 +25,7 @@ type Ids = HashMap<String, String>;
 async fn main() -> anyhow::Result<()> {
     let port = std::env::var("PORT").ok().map_or(Ok(4481), |p| p.parse::<u16>()).context("PORT is not a port number")?;
     let folder = tempfile::tempdir()?;
-    let app = App::open(folder.path(), || date(2026, 12, 22))?;
+    let app = App::open(folder.path(), || date(2026, 12, 22))?.answering_to(&std::env::var("ALLOWED_HOSTS").unwrap_or_default());
     fill(&app).await?;
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
     println!("The demo runs on http://localhost:{port}");
@@ -69,8 +69,9 @@ async fn fill(app: &App) -> anyhow::Result<()> {
         act(&router, json!({ "do": "putRule", "words": rule["words"], "place": rule["place"], "old": false, "was": null })).await?;
     }
     app.db().execute("UPDATE rule SET by = 'ki'", [])?;
+    let address = std::env::var("OLLAMA_URL").unwrap_or_else(|_| "http://ki-server.local:11434".into());
     let ki = json!({
-        "on": true, "service": "ollama", "address": "http://ki-server.local:11434", "model": "qwen3:14b", "ask": true, "review": true, "sort": true,
+        "on": true, "service": "ollama", "address": address, "model": "qwen3:14b", "ask": true, "review": true, "sort": true,
         "notes": true, "receipts": true, "finds": true, "saving": true, "entry": true,
     });
     act(&router, json!({ "do": "ki", "patch": ki })).await?;
