@@ -153,8 +153,30 @@ impl Line {
         Ok(listed.collect())
     }
 
+    /// A model picked for talking may not take photos, so another one on the
+    /// same machine reads them. The smallest is the likeliest to fit into its
+    /// memory.
+    async fn seeing(&self, outside: &Outside, model: &str) -> Result<String> {
+        let list = match outside::reach(self.signed(outside.get(&format!("{}/tags", self.base)))).await?.json::<Value>().await {
+            Ok(mut answer) => answer["models"].take(),
+            Err(_) => Value::Null,
+        };
+        let list = list.as_array().map(Vec::as_slice).unwrap_or_default();
+        let sees = |m: &&Value| m["capabilities"].as_array().is_some_and(|c| c.iter().any(|c| c == "vision"));
+        // An older Ollama does not say what its models can do.
+        if list.iter().find(|m| m["name"] == model).is_none_or(|m| m["capabilities"].is_null() || sees(&m)) {
+            return Ok(model.into());
+        }
+        let best = list.iter().filter(sees).min_by_key(|m| m["size"].as_u64());
+        best.and_then(|m| m["name"].as_str()).map(str::to_owned).ok_or(Error::Upstream("model_blind"))
+    }
+
     /// Asks a model and returns what it wrote.
     pub async fn say(&self, outside: &Outside, model: &str, question: &Question) -> Result<String> {
+        let model = match self.service.wire {
+            Wire::Ollama if question.picture.is_some() => &self.seeing(outside, model).await?,
+            _ => model,
+        };
         let refused = |r: &Response| matches!(r.status(), StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY);
         let mut response = key_taken(outside::reach(self.request(outside, model, question, true)).await?).await?;
         if refused(&response) {

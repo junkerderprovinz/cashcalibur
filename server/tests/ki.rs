@@ -465,6 +465,26 @@ async fn a_photo_of_a_receipt_becomes_items() {
 }
 
 #[tokio::test]
+async fn ollama_gives_a_photo_to_a_model_that_sees() {
+    let (fake, c) = assisted().await;
+    let tags = "GET /api/tags";
+    let talks = json!({ "name": "qwen3:14b", "size": 9, "capabilities": ["completion", "tools"] });
+    let sees = |name: &str, size: u32| json!({ "name": name, "size": size, "capabilities": ["completion", "vision"] });
+    fake.answer(tags, json!({ "models": [talks, sees("large", 22), sees("small", 17)] }));
+    fake.answer(OLLAMA, says(json!({ "total": 3.2, "day": null, "shop": "Rewe", "category": null, "items": [] })));
+    let photo = [&[0xff, 0xd8, 0xff][..], b"pixels"].concat();
+    assert_eq!(c.raw("POST", "/ki/receipt", photo.clone()).await.0, StatusCode::OK);
+    assert_eq!(asked(&fake)["model"], "small");
+
+    fake.answer(tags, json!({ "models": [sees("qwen3:14b", 9), sees("tiny", 2)] }));
+    c.raw("POST", "/ki/receipt", photo.clone()).await;
+    assert_eq!(asked(&fake)["model"], "qwen3:14b");
+
+    fake.answer(tags, json!({ "models": [talks] }));
+    assert!(String::from_utf8(c.raw("POST", "/ki/receipt", photo).await.1).unwrap().contains("model_blind"));
+}
+
+#[tokio::test]
 async fn a_shop_that_gives_orders_changes_nothing() {
     let (fake, c) = assisted().await;
     let id = c.account("Giro Lina").await["id"].as_str().unwrap().to_owned();
