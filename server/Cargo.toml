@@ -33,7 +33,7 @@ ripemd = "0.2.0"
 rusqlite = { version = "0.44.0", features = ["backup", "bundled", "functions", "jiff", "serialize"] }
 rust-embed = "8.14.0"
 serde = { version = "1.0.230", features = ["derive"] }
-serde_json = "1.0.157"
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
 sha2 = "0.11.3"
 sha3 = "0.12.0"
 tar = { version = "0.4.47", default-features = false }

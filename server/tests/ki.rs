@@ -238,6 +238,18 @@ async fn new_bookings_get_an_idea_and_a_note_in_the_background() {
 }
 
 #[tokio::test]
+async fn bookings_a_deleted_category_leaves_behind_get_a_new_idea() {
+    let (fake, c) = assisted().await;
+    c.import("Giro Lina", &["20.12.2026;Hausverwaltung Lindenhof;-890,00"]).await;
+    fake.answer(OLLAMA, says(json!({ "bookings": [{ "number": 1, "category": 1, "note": null, "thing": null }] })));
+    c.app.db().execute("UPDATE booking SET looked = 1", []).unwrap();
+    c.act(json!({ "do": "deleteCategory", "name": "Wohnen", "to": null })).await;
+    tokio::spawn(cointriumph::clockwork::watch(c.app.clone()));
+    let state = until(&c, |s| s["bookings"][0]["idea"].is_object()).await;
+    assert_eq!(state["bookings"][0]["category"], Value::Null);
+}
+
+#[tokio::test]
 async fn a_switch_that_is_off_keeps_its_task_from_running() {
     let (fake, c) = assisted().await;
     c.act(json!({ "do": "ki", "patch": { "notes": false } })).await;
@@ -292,6 +304,15 @@ async fn an_answer_with_too_many_rows_keeps_the_first_three() {
 }
 
 #[tokio::test]
+async fn an_answer_that_names_sums_as_its_rows_is_kept_without_them() {
+    let (fake, c) = assisted().await;
+    c.import("Giro Lina", MONTHS).await;
+    fake.answer(OLLAMA, says(json!({ "text": "Das wird knapp.", "rows": [-8265, 1, 113458] })));
+    let answer = c.ok("POST", "/ki/ask", json!({ "question": "Kann ich mir 900 € leisten?" })).await;
+    assert_eq!((&answer["text"], answer["rows"].as_array().unwrap().len()), (&json!("Das wird knapp."), 1));
+}
+
+#[tokio::test]
 async fn the_latest_bookings_answer_what_was_bought_yesterday() {
     let (fake, c) = assisted().await;
     c.import("Giro Lina", &["21.12.2026;Gartenhaus Krause;-33,33"]).await;
@@ -340,6 +361,11 @@ async fn a_month_is_summed_up_with_its_own_figures() {
     assert_eq!(answer["from"]["bookings"], 2);
     assert!(asked(&fake)["messages"][1]["content"].as_str().unwrap().contains("\"still running\":false"));
     assert_eq!(refused(&c, "/ki/review", json!({ "month": "neulich" })).await, "month_unknown");
+
+    fake.answer(OLLAMA, says(json!({ "text": "Der Monat läuft noch.", "rows": [] })));
+    c.ok("POST", "/ki/review", json!({})).await;
+    let running = asked(&fake)["messages"][1]["content"].as_str().unwrap().to_owned();
+    assert!(running.contains("\"still running\":true") && !running.contains("earned"), "{running}");
 }
 
 #[tokio::test]
@@ -402,6 +428,11 @@ async fn a_new_category_learns_what_belongs_to_it() {
     fake.answer(OLLAMA, says(json!({ "words": ["Werkstatt", "Reifen", "Tanken"], "shops": shops })));
     let answer = c.ok("POST", "/ki/fitting", json!({ "name": "Auto", "words": "Tanken", "subs": ["Reparatur"] })).await;
     assert_eq!(answer["words"], json!(["Werkstatt", "Reifen"]));
+    let sent = asked(&fake);
+    let text: Value = serde_json::from_str(sent["messages"][1]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(text["shops"][0], json!({ "number": 1, "shop": "Rewe", "now": "Lebensmittel, Supermarkt" }));
+    let shape = sent["format"]["properties"]["shops"]["items"]["properties"].as_object().unwrap();
+    assert_eq!(shape.keys().collect::<Vec<_>>(), ["number", "sells", "fits", "sub"]);
     assert_eq!(answer["hits"], json!([{ "name": "Werkstatt Peters", "category": "Auto", "sub": "Reparatur", "count": 2 }]));
 
     c.act(json!({ "do": "putCategory", "was": null, "category": { "name": "Auto", "art": null, "hue": 1, "limit": null, "subs": [{ "name": "Reparatur", "art": null, "was": null }] } }))

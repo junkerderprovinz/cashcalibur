@@ -164,7 +164,7 @@ fn letters(text: &str) -> String {
 
 fn question(groups: &[Group], choices: &Choices) -> Question {
     let bookings = (1..).zip(groups).map(|(number, g)| json!({ "number": number, "shop": g.name, "purpose": g.purpose }));
-    let idea = object(json!({ "number": { "type": "integer" }, "category": number_or_null(), "note": text_or_null(), "thing": text_or_null() }));
+    let idea = object(json!({ "number": { "type": "integer" }, "note": text_or_null(), "thing": text_or_null(), "category": number_or_null() }));
     Question {
         task: "You sort the bookings of a bank account. Answer once for every booking, by its number.\n\
                category: the number of the category it belongs to, a subcategory where one fits. Null if you are not sure.\n\

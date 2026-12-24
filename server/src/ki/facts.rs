@@ -174,9 +174,13 @@ impl Facts {
         let (out, income, count) = db.query_row(sql, [&this], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         facts.basis = Basis { bookings: count, ..Basis::default() };
         facts.say("month", this.clone());
-        facts.say("still running", this == month(today));
+        let running = this == month(today);
+        facts.say("still running", running);
         facts.sum("spent", out);
-        facts.sum("earned", income);
+        // The salary often comes on the last days, so until then the sum would sound like bad news.
+        if !running {
+            facts.sum("earned", income);
+        }
         for (name, more) in months.above() {
             facts.row("more than usual", Row { kind: "more", name: name.into(), amount: more, category: Some(name.into()), month: Some(this.clone()) });
         }
@@ -343,9 +347,9 @@ impl Facts {
     }
 
     /// The first three of the rows the model picked, however many it did.
-    pub fn rows(&self, numbers: &[usize]) -> Vec<Row> {
+    pub fn rows(&self, numbers: &[Value]) -> Vec<Row> {
         let mut rows: Vec<Row> = vec![];
-        for told in numbers.iter().filter_map(|n| self.rows.get(n.checked_sub(1)?)) {
+        for told in numbers.iter().filter_map(|n| self.rows.get(usize::try_from(n.as_u64()?).ok()?.checked_sub(1)?)) {
             if rows.len() < 3 && !rows.contains(&told.row) {
                 rows.push(told.row.clone());
             }

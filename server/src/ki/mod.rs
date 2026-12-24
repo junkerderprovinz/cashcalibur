@@ -158,7 +158,8 @@ fn inside<T: DeserializeOwned>(text: &str) -> Option<T> {
 }
 
 /// An object whose fields are all there and no others, which every service
-/// that knows schemas demands.
+/// that knows schemas demands. A model fills them in this order, so what it
+/// judges by has to stand before the verdict.
 fn object(fields: Value) -> Value {
     let names: Vec<&String> = fields.as_object().into_iter().flat_map(|f| f.keys()).collect();
     json!({ "type": "object", "properties": fields, "required": names, "additionalProperties": false })

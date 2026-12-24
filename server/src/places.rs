@@ -25,6 +25,13 @@ impl Place {
         let sql = "SELECT coalesce(p.name, c.name), iif(p.id IS NULL, NULL, c.name) FROM category c LEFT JOIN category p ON p.id = c.parent_id WHERE c.id = ?";
         Ok(db.query_row(sql, [id], |r| Ok(Place { category: r.get(0)?, sub: r.get(1)? }))?)
     }
+
+    pub fn written(&self) -> String {
+        match &self.sub {
+            Some(sub) => format!("{}, {sub}", self.category),
+            None => self.category.clone(),
+        }
+    }
 }
 
 /// The place two optional fields name, as in a new booking.
