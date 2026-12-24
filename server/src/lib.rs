@@ -1,3 +1,4 @@
+mod about;
 mod accounts;
 pub mod app;
 mod auth;
@@ -17,6 +18,7 @@ mod import;
 mod intake;
 mod ki;
 mod loans;
+pub mod log;
 mod move_in;
 mod outside;
 mod payee;

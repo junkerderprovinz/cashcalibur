@@ -7,6 +7,8 @@ mod ofx;
 mod qif;
 mod table;
 
+use std::collections::HashSet;
+
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Extension, Query, State};
@@ -32,19 +34,20 @@ enum Read {
 
 fn read(bytes: &[u8], columns: Option<Columns>) -> Result<Read> {
     let text = decode(bytes);
-    if text.contains("<OFX>") || text.contains("<ofx>") {
-        return ofx::read(&text).map(Read::Statements);
-    }
-    if qif::begins(&text) {
-        return qif::read(&text).map(Read::Statements);
-    }
-    if text.trim_start().starts_with('<') {
-        return camt::read(&text).map(Read::Statements);
-    }
-    if text.contains(":61:") && text.contains(":20:") {
-        return Ok(Read::Statements(mt940::read(&text)));
-    }
-    table::read(&text, columns)
+    let statements = if text.contains("<OFX>") || text.contains("<ofx>") {
+        ofx::read(&text)?
+    } else if qif::begins(&text) {
+        qif::read(&text)?
+    } else if text.trim_start().starts_with('<') {
+        camt::read(&text)?
+    } else if text.contains(":61:") && text.contains(":20:") {
+        mt940::read(&text)
+    } else {
+        return table::read(&text, columns);
+    };
+    // Some banks write a statement for every day.
+    let accounts: HashSet<_> = statements.iter().map(|s| &s.iban).collect();
+    if accounts.len() > accounts::TOO_MANY { Err(Error::Invalid("accounts_too_many")) } else { Ok(Read::Statements(statements)) }
 }
 
 /// Text in UTF-8 or what German banks used before it.
@@ -127,7 +130,8 @@ pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, Query(
                 }
             };
             accounts::must_see(db, account)?;
-            if known.is_none() {
+            // An IBAN also decides which transfers belong to an account.
+            if known.is_none() && who.owner {
                 db.execute("UPDATE account SET iban = coalesce(iban, ?) WHERE id = ?", (&statement.iban, account))?;
             }
             let taken = intake::take(db, account, statement)?;

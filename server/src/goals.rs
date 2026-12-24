@@ -29,14 +29,45 @@ struct Feed {
 }
 
 pub fn list(db: &Connection) -> Result<Vec<Goal>> {
-    let mut feeds = db.prepare("SELECT key, amount FROM feed WHERE goal_id = ?")?;
     let mut read = db.prepare("SELECT id, name, art, target, saved, monthly, account_id FROM goal WHERE account_id IN temp.visible ORDER BY id")?;
-    let list = read.query_map([], |r| {
-        let id: Id = r.get(0)?;
-        let feeds = feeds.query_map([id], |f| Ok(Feed { key: f.get(0)?, amount: f.get(1)? }))?.collect::<rusqlite::Result<_>>()?;
-        Ok(Goal { id: Some(id), name: r.get(1)?, art: r.get(2)?, target: r.get(3)?, saved: r.get(4)?, monthly: r.get(5)?, account: r.get(6)?, feeds })
-    })?;
-    Ok(list.collect::<rusqlite::Result<_>>()?)
+    let mut rows = read.query([])?;
+    let mut list = vec![];
+    while let Some(r) = rows.next()? {
+        let id = r.get(0)?;
+        list.push(Goal {
+            id: Some(id),
+            name: r.get(1)?,
+            art: r.get(2)?,
+            target: r.get(3)?,
+            saved: r.get(4)?,
+            monthly: r.get(5)?,
+            account: r.get(6)?,
+            feeds: feeds(db, id)?,
+        });
+    }
+    Ok(list)
+}
+
+/// What feeds a goal, as far as one sees the accounts it comes from.
+fn feeds(db: &Connection, goal: Id) -> Result<Vec<Feed>> {
+    let mut read = db.prepare("SELECT key, amount FROM feed WHERE goal_id = ?")?;
+    let mut rows = read.query([goal])?;
+    let mut feeds = vec![];
+    while let Some(r) = rows.next()? {
+        let feed = Feed { key: r.get(0)?, amount: r.get(1)? };
+        if feed.is_seen(db)? {
+            feeds.push(feed);
+        }
+    }
+    Ok(feeds)
+}
+
+impl Feed {
+    fn is_seen(&self, db: &Connection) -> Result<bool> {
+        let accounts = self.key.rsplit_once('|').map_or("", |(_, accounts)| accounts);
+        let mut seen = db.prepare("SELECT EXISTS (SELECT 1 FROM temp.visible WHERE account_id = CAST(? AS INTEGER))")?;
+        Ok(accounts.split('>').map(|a| seen.query_row([a], |r| r.get(0))).collect::<rusqlite::Result<Vec<bool>>>()?.into_iter().all(|s| s))
+    }
 }
 
 fn must_see(db: &Connection, id: Id) -> Result {
@@ -62,9 +93,13 @@ pub fn put(db: &Connection, goal: Goal) -> Result<Id> {
         "UPDATE goal SET account_id = ?, name = ?, art = ?, target = ?, monthly = ? WHERE id = ?",
         params![goal.account, goal.name.trim(), goal.art, goal.target, goal.monthly, id],
     )?;
-    db.execute("DELETE FROM feed WHERE goal_id = ?", [id])?;
+    for feed in feeds(db, id)? {
+        db.execute("DELETE FROM feed WHERE goal_id = ? AND key = ?", params![id, feed.key])?;
+    }
     for feed in goal.feeds {
-        db.execute("INSERT INTO feed VALUES (?, ?, ?)", params![id, feed.key, feed.amount])?;
+        if feed.is_seen(db)? {
+            db.execute("INSERT INTO feed VALUES (?, ?, ?)", params![id, feed.key, feed.amount])?;
+        }
     }
     Ok(id)
 }

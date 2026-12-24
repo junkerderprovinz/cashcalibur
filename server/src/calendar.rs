@@ -2,13 +2,17 @@ use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::{Span, Timestamp, ToSpan};
 
+/// Months that reach either end of the calendar from today and still fit into a
+/// span.
+const FAR: i32 = 200_000;
+
 /// The same day some months later, or the last day of a month that is shorter.
 pub fn months_later(day: Date, months: i32) -> Date {
-    day.saturating_add(Span::new().months(months))
+    day.saturating_add(Span::new().months(months.clamp(-FAR, FAR)))
 }
 
 pub fn days_later(day: Date, days: i32) -> Date {
-    day.saturating_add(days.days())
+    day.saturating_add(days.clamp(-30 * FAR, 30 * FAR).days())
 }
 
 pub fn days_between(from: Date, to: Date) -> i32 {
@@ -74,6 +78,11 @@ mod tests {
     fn the_next_date_keeps_its_day() {
         assert_eq!(next_due(Some(date(2026, 11, 2)), 1, 1, date(2026, 11, 20)), date(2026, 12, 1));
         assert_eq!(next_due(Some(date(2026, 11, 30)), 1, 1, date(2026, 12, 5)), date(2027, 1, 1));
+    }
+
+    #[test]
+    fn far_away_is_the_end_of_the_calendar() {
+        assert_eq!((months_later(date(2026, 1, 1), i32::MAX), days_later(date(2026, 1, 1), i32::MIN)), (Date::MAX, Date::MIN));
     }
 
     #[test]

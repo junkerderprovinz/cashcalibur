@@ -325,3 +325,20 @@ async fn somebody_invited_moves_into_what_they_see() {
     take(&partner, "tabelle", json!({ "accounts": [{ "name": "", "to": giro }] }), file.as_bytes()).await;
     assert_eq!(client.booking("Kino").await["account"], giro);
 }
+
+#[tokio::test]
+async fn a_table_of_absurd_size_is_turned_down() {
+    let client = Client::new().await;
+    let mut book = Workbook::new();
+    let sheet = book.add_worksheet();
+    sheet.write(0, 0, "Datum").unwrap();
+    sheet.write(1_048_575, 16_383, "Ende").unwrap();
+    assert_eq!(refused(&client, "tabelle", &book.save_to_buffer().unwrap()).await, "file_too_large");
+}
+
+#[tokio::test]
+async fn hundreds_of_accounts_at_once_are_turned_down() {
+    let (head, _) = WALLET.split_once('\n').unwrap();
+    let rows: String = (0..201).map(|n| format!("Konto {n};Groceries;EUR;1;1;Expense;Cash;;2026-11-03 10:15:00;false;Kiosk;\n")).collect();
+    assert_eq!(refused(&Client::new().await, "wallet", format!("{head}\n{rows}").as_bytes()).await, "accounts_too_many");
+}

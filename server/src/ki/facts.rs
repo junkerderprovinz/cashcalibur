@@ -19,6 +19,8 @@ use crate::{contracts, rates, recurring};
 const PAST: i32 = 5;
 /// What a category has to be above the usual before it is worth a word.
 const MUCH: i64 = 1000;
+/// How many of the latest bookings the model gets to see one by one.
+const LATEST: i64 = 30;
 /// How many digits a number in the name of a shop may have before it could be
 /// one of an account.
 const DIGITS: usize = 5;
@@ -50,6 +52,7 @@ pub struct Facts {
     money: Money,
     /// Single figures by what they are.
     figures: Map<String, Value>,
+    latest: Vec<Value>,
     rows: Vec<Told>,
     /// Every sum an answer may name.
     known: Vec<i64>,
@@ -124,7 +127,7 @@ impl Facts {
         let money = Money { currency: rates::main(db)?, german };
         let sql = "SELECT count(*), min(substr(day, 1, 7)), (SELECT count(*) FROM temp.seen_contract) FROM temp.seen_booking";
         let basis = db.query_row(sql, [], |r| Ok(Basis { bookings: r.get(0)?, since: r.get(1)?, contracts: r.get(2)? }))?;
-        Ok(Facts { money, figures: Map::new(), rows: vec![], known: vec![], basis })
+        Ok(Facts { money, figures: Map::new(), latest: vec![], rows: vec![], known: vec![], basis })
     }
 
     fn sum(&mut self, what: &str, cents: i64) {
@@ -197,6 +200,7 @@ impl Facts {
         facts.contracts(db, &plain)?;
         facts.payees(db, &plain, today, question)?;
         facts.goals(db)?;
+        facts.latest(db, &plain)?;
         Ok(facts)
     }
 
@@ -311,6 +315,17 @@ impl Facts {
         Ok(())
     }
 
+    fn latest(&mut self, db: &Connection, plain: &Plain) -> Result {
+        let mut read = db.prepare("SELECT day, name, amount FROM temp.seen_booking WHERE NOT fix ORDER BY day DESC, id DESC LIMIT ?")?;
+        let mut rows = read.query([LATEST])?;
+        while let Some(r) = rows.next()? {
+            let (day, name, amount): (String, String, i64) = (r.get(0)?, r.get(1)?, r.get(2)?);
+            self.known.push(amount);
+            self.latest.push(json!({ "day": day, "name": plain.text(&name, DIGITS), "amount": self.money.text(amount) }));
+        }
+        Ok(())
+    }
+
     /// The facts as the model gets them. The rows are numbered from one.
     pub fn shown(&self) -> Value {
         let rows = (1..).zip(&self.rows).map(|(number, told)| {
@@ -320,11 +335,22 @@ impl Facts {
             }
             shown
         });
-        json!({ "figures": self.figures, "rows": rows.collect::<Vec<_>>() })
+        let mut shown = json!({ "figures": self.figures, "rows": rows.collect::<Vec<_>>() });
+        if !self.latest.is_empty() {
+            shown["latest bookings"] = self.latest.clone().into();
+        }
+        shown
     }
 
+    /// The first three of the rows the model picked, however many it did.
     pub fn rows(&self, numbers: &[usize]) -> Vec<Row> {
-        numbers.iter().filter_map(|n| self.rows.get(n.checked_sub(1)?)).map(|told| told.row.clone()).collect()
+        let mut rows: Vec<Row> = vec![];
+        for told in numbers.iter().filter_map(|n| self.rows.get(n.checked_sub(1)?)) {
+            if rows.len() < 3 && !rows.contains(&told.row) {
+                rows.push(told.row.clone());
+            }
+        }
+        rows
     }
 
     /// Whether every sum in a text was worked out here.
@@ -347,8 +373,9 @@ fn free(db: &Connection, today: Date) -> Result<Free> {
     let upcoming = recurring::upcoming(db, today)?;
     let payday = upcoming.iter().find(|e| e.amount > 0).map(|e| e.day);
     let until = payday.unwrap_or(today.last_of_month());
-    let due: i64 = upcoming.iter().filter(|e| e.amount < 0 && (e.day < until || payday.is_none())).map(|e| -e.amount).sum();
-    let aside: i64 = db.query_row("SELECT coalesce(sum(amount / every), 0) FROM temp.seen_contract WHERE reserve AND every > 1", [], |r| r.get(0))?;
+    let due: Vec<_> = upcoming.iter().filter(|e| e.amount < 0 && (e.day < until || payday.is_none())).collect();
+    let aside = recurring::put_aside(db, &due)?;
+    let due: i64 = due.iter().map(|e| -e.amount).sum();
     let sql = "SELECT -coalesce(sum(amount), 0) FROM spending WHERE account_id IN temp.visible AND contract_id IS NULL AND day >= ? AND day <= ?";
     let spent: i64 = db.query_row(sql, params![today.first_of_month(), today], |r| r.get(0))?;
     let days = i64::from(days_between(today, until));

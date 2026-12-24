@@ -9,6 +9,9 @@ use crate::error::{Error, Result};
 use crate::ids::{Id, given};
 use crate::prices;
 
+/// More accounts than one file can sensibly hold.
+pub const TOO_MANY: usize = 200;
+
 #[derive(Serialize)]
 pub struct Account {
     id: Id,
@@ -87,6 +90,7 @@ pub struct Change {
     #[serde(default, deserialize_with = "given")]
     art: Option<Option<String>>,
     archived: Option<bool>,
+    opening: Option<i64>,
 }
 
 pub fn change(db: &Connection, who: &Who, new: Change) -> Result {
@@ -103,6 +107,9 @@ pub fn change(db: &Connection, who: &Who, new: Change) -> Result {
     }
     if let Some(archived) = new.archived {
         db.execute("UPDATE account SET archived = ? WHERE id = ?", params![archived, new.id])?;
+    }
+    if let Some(opening) = new.opening {
+        db.execute("UPDATE account SET opening = ? WHERE id = ?", params![opening, new.id])?;
     }
     Ok(())
 }
@@ -151,17 +158,21 @@ pub struct Worth {
     value: i64,
 }
 
-/// Everything together at the end of each of the last eleven months.
+/// Everything together at the end of each of the last eleven months, without
+/// the archived accounts.
 pub fn worth(db: &Connection, today: Date) -> Result<Vec<Worth>> {
-    let first: Option<Date> = db.query_row("SELECT min(day) FROM temp.seen_booking", [], |r| r.get(0))?;
-    let opening: i64 = db.query_row("SELECT coalesce(sum(opening), 0) FROM account WHERE id IN temp.visible", [], |r| r.get(0))?;
+    const USED: &str = "(SELECT id FROM account WHERE id IN temp.visible AND NOT archived)";
+    let first: Option<Date> = db.query_row(&format!("SELECT min(day) FROM temp.seen_booking WHERE account_id IN {USED}"), [], |r| r.get(0))?;
+    let opening: i64 = db.query_row(&format!("SELECT coalesce(sum(opening), 0) FROM account WHERE id IN {USED}"), [], |r| r.get(0))?;
     let mut sum = db.prepare(
         // Before its first known month a depot counts as it was then, so that
         // connecting one does not look like getting rich.
-        "SELECT coalesce((SELECT sum(amount) FROM temp.seen_booking WHERE day <= ?1), 0)
-              + coalesce((SELECT sum(coalesce(
-                    (SELECT value FROM worth WHERE account_id = v.account_id AND month <= ?2 ORDER BY month DESC LIMIT 1),
-                    (SELECT value FROM worth WHERE account_id = v.account_id ORDER BY month LIMIT 1))) FROM temp.visible v), 0)",
+        &format!(
+            "SELECT coalesce((SELECT sum(amount) FROM temp.seen_booking WHERE day <= ?1 AND account_id IN {USED}), 0)
+                  + coalesce((SELECT sum(coalesce(
+                        (SELECT value FROM worth WHERE account_id = v.id AND month <= ?2 ORDER BY month DESC LIMIT 1),
+                        (SELECT value FROM worth WHERE account_id = v.id ORDER BY month LIMIT 1))) FROM {USED} v), 0)"
+        ),
     )?;
     let this = today.first_of_month();
     let mut at = months_later(this, -11).max(first.unwrap_or(this).first_of_month());

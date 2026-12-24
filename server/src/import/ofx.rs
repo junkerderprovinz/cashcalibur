@@ -5,13 +5,13 @@ use std::collections::HashSet;
 
 use jiff::civil::Date;
 
-use super::node::Node;
+use super::node::{DEEPEST, Node};
 use super::{cents, decimal, iban, safe_reference};
 use crate::error::{Error, Result};
 use crate::intake::{Entry, Statement};
 
 pub fn read(text: &str) -> Result<Vec<Statement>> {
-    let root = tree(text);
+    let root = tree(text).ok_or(Error::Invalid("file_unknown"))?;
     let mut found = vec![];
     root.within(&["STMTRS", "CCSTMTRS", "INVSTMTRS"], &mut found);
     let list: Vec<Statement> = found.into_iter().map(statement).filter(|s| !s.entries.is_empty()).collect();
@@ -57,7 +57,7 @@ fn amount(text: &str) -> Option<i64> {
     decimal(&text.replace(',', ".")).or_else(|| cents(text))
 }
 
-fn tree(text: &str) -> Node {
+fn tree(text: &str) -> Option<Node> {
     let closed: HashSet<&str> = text.split("</").skip(1).filter_map(|rest| rest.split_once('>')).map(|(name, _)| name.trim()).collect();
     let mut open = vec![Node::default()];
     for part in text.split('<').skip(1) {
@@ -72,12 +72,15 @@ fn tree(text: &str) -> Node {
         let node = Node { name: name.to_ascii_uppercase(), text: unescaped(value.trim()), children: vec![] };
         if node.text.is_empty() && closed.contains(name) {
             open.push(node);
+            if open.len() > DEEPEST {
+                return None;
+            }
         } else if let Some(parent) = open.last_mut() {
             parent.children.push(node);
         }
     }
     close(&mut open, 1);
-    open.pop().unwrap_or_default()
+    open.pop()
 }
 
 /// Puts the open elements from this depth on into their parents.

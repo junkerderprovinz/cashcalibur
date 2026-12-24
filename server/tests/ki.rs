@@ -280,6 +280,28 @@ async fn an_answer_rests_on_what_the_server_worked_out() {
 }
 
 #[tokio::test]
+async fn an_answer_with_too_many_rows_keeps_the_first_three() {
+    let (fake, c) = assisted().await;
+    c.import("Giro Lina", MONTHS).await;
+    fake.answer(OLLAMA, says(json!({ "text": "Beim Einkaufen.", "rows": [1, 1, 2, 3, 4, 5] })));
+    let answer = c.ok("POST", "/ki/ask", json!({ "question": "Wo kann ich sparen?" })).await;
+    let rows = answer["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_ne!(rows[0], rows[1]);
+    assert_eq!(fake.asked().len(), 1);
+}
+
+#[tokio::test]
+async fn the_latest_bookings_answer_what_was_bought_yesterday() {
+    let (fake, c) = assisted().await;
+    c.import("Giro Lina", &["21.12.2026;Gartenhaus Krause;-33,33"]).await;
+    fake.answer(OLLAMA, says(json!({ "text": "Gestern waren es 33,33 € bei Gartenhaus Krause.", "rows": [] })));
+    c.ok("POST", "/ki/ask", json!({ "question": "Was habe ich gestern gekauft?" })).await;
+    let text: Value = serde_json::from_str(asked(&fake)["messages"][1]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(text["facts"]["latest bookings"], json!([{ "day": "2026-12-21", "name": "Gartenhaus Krause", "amount": "-33,33 €" }]));
+}
+
+#[tokio::test]
 async fn a_wish_is_held_against_the_money_that_is_left() {
     let (fake, c) = assisted().await;
     c.import("Giro Lina", MONTHS).await;

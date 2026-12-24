@@ -282,3 +282,11 @@ async fn only_the_owner_sets_up_and_starts() {
         assert_eq!(mara.send(method, path, body).await, (StatusCode::FORBIDDEN, json!({ "error": "owner_only" })), "{method} {path}");
     }
 }
+
+#[tokio::test]
+async fn a_bank_from_a_backup_without_access_cannot_be_renewed() {
+    let set = Set::connected().await;
+    set.c.app.db().execute("UPDATE bank SET access = NULL", []).unwrap();
+    let (_, answer) = set.c.send("POST", "/enable/start", json!({ "renew": "Sparhafen", "address": HOME })).await;
+    assert_eq!(answer, json!({ "error": "access_missing" }));
+}

@@ -1,3 +1,4 @@
+use std::net::IpAddr;
 use std::time::Duration;
 
 use argon2::Argon2;
@@ -5,6 +6,7 @@ use argon2::password_hash::phc::PasswordHash;
 use argon2::password_hash::{PasswordHasher, PasswordVerifier};
 use axum::Json;
 use axum::extract::{Extension, Request, State};
+use axum::http::uri::Authority;
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{AppendHeaders, IntoResponse, Response};
@@ -17,6 +19,7 @@ use crate::app::App;
 use crate::backups;
 use crate::calendar::days_later;
 use crate::error::{Error, Result};
+use crate::outside::inside;
 use crate::secrets::random;
 
 const COOKIE: &str = "cointriumph";
@@ -56,7 +59,7 @@ pub async fn status(State(app): State<App>, headers: HeaderMap) -> Result<Json<S
     Ok(Json(Status {
         fresh: !db.query_row("SELECT EXISTS (SELECT 1 FROM category)", [], |r| r.get(0))?,
         locked: password_set(&db)?,
-        signed_in: who(&db, &headers)?.is_some(),
+        signed_in: who(&app, &db, &headers)?.is_some(),
     }))
 }
 
@@ -68,7 +71,7 @@ pub struct SignIn {
 }
 
 /// The password alone tells who is signing in.
-pub async fn sign_in(State(app): State<App>, Json(try_): Json<SignIn>) -> Result<Response> {
+pub async fn sign_in(State(app): State<App>, headers: HeaderMap, Json(try_): Json<SignIn>) -> Result<Response> {
     let _turn = app.sign_in_turn.lock().await;
     let people = {
         let db = app.db();
@@ -77,7 +80,7 @@ pub async fn sign_in(State(app): State<App>, Json(try_): Json<SignIn>) -> Result
     };
     for (person, hash) in people {
         if matches(&try_.password, hash).await? {
-            return enter(&app.db(), person, &try_.device);
+            return enter(&app.db(), person, &try_.device, &headers);
         }
     }
     tokio::time::sleep(Duration::from_millis(700)).await;
@@ -137,7 +140,7 @@ pub async fn change_password(State(app): State<App>, Extension(who): Extension<W
     let known = kept.is_some() && db.execute("UPDATE session SET device = device WHERE token_hash = ?", [&kept])? > 0;
     db.execute("DELETE FROM session WHERE person_id = ? AND token_hash IS NOT ?", params![who.person, kept])?;
     if locks && !known {
-        return enter(&db, who.person, &change.device);
+        return enter(&db, who.person, &change.device, &headers);
     }
     Ok(Json(serde_json::json!({})).into_response())
 }
@@ -166,7 +169,7 @@ pub struct Accept {
 }
 
 /// Turns an invitation into access of one's own.
-pub async fn accept(State(app): State<App>, Json(new): Json<Accept>) -> Result<Response> {
+pub async fn accept(State(app): State<App>, headers: HeaderMap, Json(new): Json<Accept>) -> Result<Response> {
     let _turn = app.sign_in_turn.lock().await;
     let sql = "SELECT person_id FROM invitation WHERE code_hash = ? AND until >= ?";
     let person: Option<i64> = app.db().query_row(sql, params![digest(&new.code), app.today()], |r| r.get(0)).optional()?;
@@ -181,7 +184,10 @@ pub async fn accept(State(app): State<App>, Json(new): Json<Accept>) -> Result<R
     let db = app.db();
     db.execute("DELETE FROM invitation WHERE person_id = ?", [person])?;
     db.execute("UPDATE person SET password = ? WHERE id = ?", params![hash, person])?;
-    enter(&db, person, &new.device)
+    // Whoever needs a new way in may have lost a device or a password.
+    db.execute("DELETE FROM push WHERE person_id = ?", [person])?;
+    db.execute("DELETE FROM session WHERE person_id = ?", [person])?;
+    enter(&db, person, &new.device, &headers)
 }
 
 /// Writes down an invitation and returns the code for its link.
@@ -196,7 +202,7 @@ pub fn invite(db: &Connection, person: i64, today: Date) -> Result<String> {
 }
 
 pub async fn require(State(app): State<App>, mut request: Request, next: Next) -> Result<Response> {
-    let who = who(&app.db(), request.headers())?.ok_or(Error::SignedOut)?;
+    let who = who(&app, &app.db(), request.headers())?.ok_or(Error::SignedOut)?;
     request.extensions_mut().insert(who);
     Ok(next.run(request).await)
 }
@@ -204,12 +210,32 @@ pub async fn require(State(app): State<App>, mut request: Request, next: Next) -
 /// Keeps other websites from sending changes along with the visitor's cookie,
 /// or to an app that runs without a password.
 pub async fn same_site(request: Request, next: Next) -> Result<Response> {
-    let from = request.headers().get("sec-fetch-site").and_then(|v| v.to_str().ok());
     let reads = matches!(*request.method(), Method::GET | Method::HEAD);
-    if !reads && from.is_some_and(|f| !matches!(f, "same-origin" | "none")) {
-        return Err(Error::SignedOut);
+    if reads || from_here(request.headers()) { Ok(next.run(request).await) } else { Err(Error::SignedOut) }
+}
+
+/// Browsers say where a request comes from in `Sec-Fetch-Site`, except to a
+/// server without HTTPS, which only gets the `Origin`. Apps send neither.
+fn from_here(headers: &HeaderMap) -> bool {
+    match (text(headers, "sec-fetch-site"), text(headers, "origin")) {
+        (Some(site), _) => matches!(site, "same-origin" | "none"),
+        (None, Some(origin)) => origin.split_once("://").is_some_and(|(_, at)| Some(at) == text(headers, "host")),
+        (None, None) => true,
     }
-    Ok(next.run(request).await)
+}
+
+fn text<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers.get(name)?.to_str().ok()
+}
+
+/// Any website can point its own name at this server and would then count as
+/// the app itself, so an app without a password only answers to names that
+/// nobody outside can own.
+fn at_home(app: &App, headers: &HeaderMap) -> bool {
+    let Some(host) = text(headers, "host") else { return true };
+    let Ok(host) = host.to_lowercase().parse::<Authority>() else { return false };
+    let host = host.host().trim_end_matches('.');
+    host.trim_matches(['[', ']']).parse::<IpAddr>().is_ok() || inside(host) || app.hosts.iter().any(|h| h == host)
 }
 
 pub fn password_set(db: &Connection) -> Result<bool> {
@@ -236,9 +262,10 @@ fn start_session(db: &Connection, person: i64, device: &str) -> Result<String> {
     Ok(token)
 }
 
-pub fn enter(db: &Connection, person: i64, device: &str) -> Result<Response> {
+pub fn enter(db: &Connection, person: i64, device: &str, headers: &HeaderMap) -> Result<Response> {
     let token = start_session(db, person, device)?;
-    let cookie = format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000");
+    let secure = if text(headers, "x-forwarded-proto") == Some("https") { "; Secure" } else { "" };
+    let cookie = format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000{secure}");
     Ok((AppendHeaders([(header::SET_COOKIE, cookie)]), Json(serde_json::json!({ "token": token }))).into_response())
 }
 
@@ -251,7 +278,7 @@ fn token(headers: &HeaderMap) -> Option<&str> {
     })
 }
 
-pub fn who(db: &Connection, headers: &HeaderMap) -> Result<Option<Who>> {
+pub fn who(app: &App, db: &Connection, headers: &HeaderMap) -> Result<Option<Who>> {
     if let Some(token) = token(headers) {
         let sql = "UPDATE session SET seen = date('now') WHERE token_hash = ? RETURNING person_id";
         let person: Option<i64> = db.query_row(sql, [digest(token)], |r| r.get(0)).optional()?;
@@ -260,7 +287,10 @@ pub fn who(db: &Connection, headers: &HeaderMap) -> Result<Option<Who>> {
             return Ok(Some(db.query_row("SELECT name, owner FROM person WHERE id = ?", [person], read)?));
         }
     }
-    Ok(if password_set(db)? { None } else { Some(Who::owner()) })
+    if password_set(db)? {
+        return Ok(None);
+    }
+    if at_home(app, headers) { Ok(Some(Who::owner())) } else { Err(Error::Invalid("host_unknown")) }
 }
 
 /// How the session of a request is written down.

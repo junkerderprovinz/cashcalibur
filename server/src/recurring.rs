@@ -145,6 +145,14 @@ pub fn upcoming(db: &Connection, today: Date) -> Result<Vec<Expected>> {
     Ok(list)
 }
 
+/// What is put aside each month for contracts that come less often. One that is
+/// due anyway is not counted a second time.
+pub fn put_aside(db: &Connection, due: &[&Expected]) -> Result<i64> {
+    let mut read = db.prepare("SELECT name, amount / every FROM temp.seen_contract WHERE reserve AND every > 1")?;
+    let list = read.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(String, i64)>>>()?;
+    Ok(list.iter().filter(|(name, _)| !due.iter().any(|e| e.contract.as_ref() == Some(name))).map(|(_, amount)| amount).sum())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn expected(
     db: &Connection,

@@ -107,7 +107,7 @@ async fn a_reached_limit_is_told_once() {
     tell(&client).await;
     let got = phone.got(&fake);
     assert_eq!(codes(&got), ["limit"]);
-    assert_eq!(got[0]["values"], json!({ "category": "Lebensmittel", "limit": 40000, "spent": 40999 }));
+    assert_eq!(got[0]["values"], json!({ "category": "Lebensmittel", "limit": 40000, "spent": 40999, "currency": "EUR" }));
 
     let sent = &phone.asked(&fake)[0];
     assert_eq!([&sent.headers["content-encoding"], &sent.headers["ttl"]], ["aes128gcm", "86400"]);
@@ -129,7 +129,7 @@ async fn a_higher_price_and_scarce_money() {
     let got = phone.got(&fake);
     assert_eq!(
         got.iter().map(|m| (&m["code"], &m["values"])).collect::<Vec<_>>(),
-        [(&json!("price"), &json!({ "contract": "Netzwerk Nord", "amount": 3995, "before": 3495 }))]
+        [(&json!("price"), &json!({ "contract": "Netzwerk Nord", "amount": 3995, "before": 3495, "currency": "EUR" }))]
     );
 
     silence(&client, "low").await;
@@ -138,7 +138,7 @@ async fn a_higher_price_and_scarce_money() {
     let rent = json!({ "name": "Miete", "amount": 95000, "day": 28, "category": "Wohnen", "from": "2026-12" });
     client.act(json!({ "do": "putContract", "contract": rent })).await;
     tell(&client).await;
-    assert_eq!(phone.got(&fake)[1]["values"], json!({ "left": 100000 - 10985 - 95000, "until": "2027-01-01" }));
+    assert_eq!(phone.got(&fake)[1]["values"], json!({ "left": 100000 - 10985 - 95000, "until": "2027-01-01", "currency": "EUR" }));
 }
 
 #[tokio::test]
@@ -270,4 +270,24 @@ async fn addresses_inside_the_network_are_turned_down() {
         let (status, answer) = client.send("PUT", "/push", subscription).await;
         assert_eq!((status, &answer["error"]), (StatusCode::UNPROCESSABLE_ENTITY, &json!("subscription_unclear")), "{endpoint}");
     }
+}
+
+#[tokio::test]
+async fn a_reminder_in_a_million_years_holds_up_no_other() {
+    let fake = Fake::start().await;
+    fake.answer("POST /send/phone", json!({}));
+    let client = Client::with(&fake).begun().await;
+    let phone = Browser::on(&client, "phone").await;
+    for (name, more) in [
+        ("Verein", json!({ "remindIn": "999999999m" })),
+        ("Strom", json!({ "notice": "2147483647 Monate zum Jahresende" })),
+        ("Gas", json!({ "notice": "-2147483648 Monate zum Jahresende" })),
+    ] {
+        let mut contract = json!({ "name": name, "amount": 1000, "day": 5, "from": "2026-01", "remind": true, "remindFrom": "2026-01-01" });
+        contract.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        client.act(json!({ "do": "putContract", "contract": contract })).await;
+    }
+    tell(&client).await;
+    let got = phone.got(&fake);
+    assert_eq!(got.iter().map(|m| &m["values"]["contract"]).collect::<Vec<_>>(), ["Strom", "Gas"]);
 }

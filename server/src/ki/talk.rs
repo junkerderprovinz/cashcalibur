@@ -163,6 +163,6 @@ async fn say(app: &App, model: &Model, facts: &Facts, language: &str, task: &str
     );
     let shape = object(json!({ "text": { "type": "string" }, "rows": { "type": "array", "items": { "type": "integer" } } }));
     let question = Question { task, text: text.to_string(), picture: None, shape };
-    let fits = |s: &Said| !s.text.trim().is_empty() && s.rows.len() <= 3 && !s.text.contains("://") && facts.cover(&s.text);
+    let fits = |s: &Said| !s.text.trim().is_empty() && !s.text.contains("://") && facts.cover(&s.text);
     ask(app, model, question, fits).await
 }

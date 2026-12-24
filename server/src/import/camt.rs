@@ -1,7 +1,7 @@
 use quick_xml::Reader;
 use quick_xml::events::Event;
 
-use super::node::Node;
+use super::node::{DEEPEST, Node};
 use super::{day, decimal};
 use crate::error::{Error, Result};
 use crate::intake::{Entry, Statement};
@@ -63,7 +63,7 @@ fn entry(node: &Node) -> Option<Entry> {
 fn tree(text: &str) -> Option<Node> {
     let mut reader = Reader::from_str(text);
     let mut open = vec![Node::default()];
-    loop {
+    while open.len() < DEEPEST {
         match reader.read_event().ok()? {
             Event::Start(e) => open.push(Node { name: e.local_name().as_ref().to_owned(), ..Node::default() }),
             Event::Text(t) => open.last_mut()?.text.push_str(&t),
@@ -79,6 +79,7 @@ fn tree(text: &str) -> Option<Node> {
             _ => {}
         }
     }
+    None
 }
 
 #[cfg(test)]

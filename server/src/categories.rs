@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::{Error, Result};
+use crate::intake;
 use crate::ki::look;
 use crate::places::{self, Place};
 use crate::sorting::{Sorter, learn};
@@ -54,7 +55,8 @@ pub fn list(db: &Connection) -> Result<Vec<Category>> {
     Ok(list.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Lays down the first categories, which only works once.
+/// Lays down the first categories, which only works once, and sorts what a
+/// bank has sent before them.
 pub fn start(db: &Connection, list: Vec<Category>) -> Result {
     if db.query_row("SELECT EXISTS (SELECT 1 FROM category)", [], |r| r.get(0))? {
         return Err(Error::Invalid("already_started"));
@@ -63,7 +65,7 @@ pub fn start(db: &Connection, list: Vec<Category>) -> Result {
         let behind = if category.kind.is_some() { BEHIND } else { 0 };
         insert(db, category, behind + i)?;
     }
-    Ok(())
+    intake::sort(db)
 }
 
 /// Takes further ones along and skips those there are.
@@ -154,6 +156,7 @@ fn update(db: &Connection, id: i64, new: &Category) -> Result {
     let of = |sub: &Sub| sub.was.as_ref().and_then(|w| there.iter().find(|t| t.1 == w.to_lowercase())).map(|t| t.0);
     let kept: Vec<i64> = new.subs.iter().filter_map(of).collect();
     for (sub, _) in there.iter().filter(|t| !kept.contains(&t.0)) {
+        must_see_all(db, *sub)?;
         move_all(db, *sub, Some(id))?;
         db.execute("DELETE FROM category WHERE id = ?", [sub])?;
     }
@@ -166,6 +169,14 @@ fn update(db: &Connection, id: i64, new: &Category) -> Result {
         }
     }
     Ok(())
+}
+
+/// Somebody invited cannot move what they do not see.
+fn must_see_all(db: &Connection, category: i64) -> Result {
+    let sql = "WITH family AS (SELECT id FROM category WHERE id = ?1 OR parent_id = ?1)
+               SELECT EXISTS (SELECT 1 FROM booking WHERE category_id IN family AND account_id NOT IN temp.visible)
+                   OR EXISTS (SELECT 1 FROM contract WHERE category_id IN family AND id NOT IN (SELECT id FROM temp.seen_contract))";
+    if db.query_row(sql, [category], |r| r.get(0))? { Err(Error::OwnerOnly) } else { Ok(()) }
 }
 
 /// Moves what counts in one category to another.
@@ -241,6 +252,7 @@ pub fn remove(db: &Connection, name: &str, to: Option<To>) -> Result<Moved> {
     if db.query_row("SELECT kind IS NOT NULL FROM category WHERE id = ?", [id], |r| r.get(0))? {
         return Err(Error::Invalid("category_fixed"));
     }
+    must_see_all(db, id)?;
     let mut read = db.prepare("SELECT id FROM category WHERE id = ?1 OR parent_id = ?1")?;
     let family = read.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?;
     let mut read = db.prepare("SELECT id, name, amount FROM booking WHERE category_id IN (SELECT id FROM category WHERE id = ?1 OR parent_id = ?1)")?;

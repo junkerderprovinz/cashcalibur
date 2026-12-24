@@ -33,7 +33,7 @@ pub async fn run(app: App, file: File, password: Option<String>, headers: &Heade
     .await?;
     receipts::tidy(&app).await?;
     let db = app.db();
-    if auth::who(&db, headers)?.is_some() { Ok(Json(serde_json::json!({})).into_response()) } else { auth::enter(&db, 1, "") }
+    if auth::who(&app, &db, headers)?.is_some() { Ok(Json(serde_json::json!({})).into_response()) } else { auth::enter(&db, 1, "", headers) }
 }
 
 struct Unpacked {
@@ -46,6 +46,8 @@ struct Unpacked {
 }
 
 fn unpack(app: &App, file: File, password: Option<String>) -> Result<Unpacked> {
+    // Far more than what a database of bookings can be pressed together.
+    let largest = (64 << 20) + 50 * file.metadata()?.len();
     let mut file = BufReader::new(file);
     let (head, start) = file::head(&mut file)?;
     let mut own = false;
@@ -61,16 +63,23 @@ fn unpack(app: &App, file: File, password: Option<String>) -> Result<Unpacked> {
     };
     let body = file::body(file, head.lock.as_ref().zip(key.as_ref()), start).map_err(|e| if own { BROKEN } else { e })?;
     let folder = staging(app)?;
-    extract(body, folder.path())?;
+    extract(body, folder.path(), largest)?;
     let vault = if head.access { Some(Vault::open(&folder.path().join(KEY_FILE))?) } else { None };
     let db = checked(folder.path())?;
     Ok(Unpacked { db, vault, key, folder })
 }
 
-/// Writes out the files a backup has and no other.
-fn extract(body: Box<dyn Read>, to: &Path) -> Result {
+/// Writes out the files a backup has and no other, unless they come to more
+/// than `largest` bytes.
+fn extract(body: Box<dyn Read>, to: &Path, largest: u64) -> Result {
+    let mut body = GzDecoder::new(body).take(largest);
+    let done = write_out(&mut body, to);
+    if body.limit() == 0 { Err(Error::Invalid("backup_too_large")) } else { done }
+}
+
+fn write_out(body: &mut impl Read, to: &Path) -> Result {
     std::fs::create_dir(to.join(receipts::FOLDER))?;
-    let mut tar = tar::Archive::new(GzDecoder::new(body));
+    let mut tar = tar::Archive::new(body);
     for entry in tar.entries().map_err(|_| BROKEN)? {
         let mut entry = entry.map_err(|_| BROKEN)?;
         let name = String::from_utf8(entry.path_bytes().into_owned()).map_err(|_| BROKEN)?;
@@ -91,6 +100,11 @@ fn checked(folder: &Path) -> Result<Connection> {
     let sound = |sql: &str| db.query_row(sql, [], |r| r.get::<_, String>(0)).optional().map_err(|_| BROKEN);
     let whole = sound("PRAGMA integrity_check")?.as_deref() == Some("ok") && sound("PRAGMA foreign_key_check")?.is_none();
     if !whole || plan_of(&db)? != plan_of(&db::in_memory()?)? {
+        return Err(BROKEN);
+    }
+    let odd = "SELECT EXISTS (SELECT 1 FROM rule WHERE id NOT IN (SELECT rule_id FROM rule_word))
+                  OR (SELECT group_concat(id) FROM person WHERE owner) IS NOT '1'";
+    if db.query_row(odd, [], |r| r.get(0))? {
         return Err(BROKEN);
     }
     let mut read = db.prepare("SELECT receipt FROM booking WHERE receipt IS NOT NULL")?;
@@ -144,7 +158,8 @@ fn cells(r: &rusqlite::Row, count: usize) -> rusqlite::Result<Vec<rusqlite::type
 }
 
 /// Seals the keys and bank access of the backup for this server. A backup
-/// without them leaves those that are here.
+/// without them leaves those that are here, and the assistant with its key,
+/// which must not go to the address of another.
 fn take_access(app: &App, live: &Connection, new: &Connection, from: Option<&Vault>) -> Result {
     if let Some(from) = from {
         for (read, write) in [
@@ -164,6 +179,9 @@ fn take_access(app: &App, live: &Connection, new: &Connection, from: Option<&Vau
     while let Some(r) = rows.next()? {
         new.execute("INSERT OR REPLACE INTO secret VALUES (?, ?)", rusqlite::params_from_iter(cells(r, 2)?))?;
     }
+    if let Some(ki) = setting(live, "ki")? {
+        new.execute("INSERT OR REPLACE INTO setting VALUES ('ki', ?)", [ki])?;
+    }
     new.execute("UPDATE bank SET access = NULL, trouble = iif(way = 'address', trouble, 'access_missing')", [])?;
     let mut banks = live.prepare("SELECT access, valid_until, trouble, name, way FROM bank")?;
     let mut rows = banks.query([])?;
@@ -173,7 +191,11 @@ fn take_access(app: &App, live: &Connection, new: &Connection, from: Option<&Vau
     Ok(())
 }
 
-/// What belongs to this server and not to the data stays: the password, the
+fn setting(db: &Connection, name: &str) -> Result<Option<String>> {
+    Ok(db.query_row("SELECT value FROM setting WHERE key = ?", [name], |r| r.get(0)).optional()?)
+}
+
+/// What belongs to this server and not to the data stays: the passwords, the
 /// plan for backups and the keys only this server uses.
 fn keep_own(app: &App, live: &Connection, new: &Connection, key: Option<&Key>) -> Result {
     for name in OWN {
@@ -184,9 +206,9 @@ fn keep_own(app: &App, live: &Connection, new: &Connection, key: Option<&Key>) -
         }
     }
     for name in [SETTINGS, LAST] {
-        let here: Option<String> = live.query_row("SELECT value FROM setting WHERE key = ?", [name], |r| r.get(0)).optional()?;
-        if let Some(here) = here {
-            new.execute("INSERT OR REPLACE INTO setting VALUES (?, ?)", params![name, here])?;
+        new.execute("DELETE FROM setting WHERE key = ?", [name])?;
+        if let Some(here) = setting(live, name)? {
+            new.execute("INSERT INTO setting VALUES (?, ?)", params![name, here])?;
         }
     }
     let password: Option<String> = live.query_row("SELECT password FROM person WHERE owner", [], |r| r.get(0))?;
@@ -195,7 +217,34 @@ fn keep_own(app: &App, live: &Connection, new: &Connection, key: Option<&Key>) -
         Some(key) if password.is_none() => app.vault.write(new, KEY, key),
         _ => {
             new.execute("UPDATE person SET password = ? WHERE owner", [password])?;
+            // Whoever has no access here any more gets none back.
+            let guest: Option<String> = live.query_row("SELECT password FROM person WHERE NOT owner", [], |r| r.get(0)).optional()?.flatten();
+            new.execute("UPDATE person SET password = NULL WHERE NOT owner AND password IS NOT ?", [guest])?;
             Ok(())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn holding(sql: &str) -> Result<Connection> {
+        let folder = TempDir::new()?;
+        let db = db::unpacked(&folder.path().join(DATABASE))?;
+        db.pragma_update(None, "ignore_check_constraints", true)?;
+        db.execute_batch(sql)?;
+        drop(db);
+        checked(folder.path())
+    }
+
+    #[test]
+    fn rows_the_app_never_writes_are_not_taken_over() {
+        let contract = |every: i32| format!("INSERT INTO contract (name, payee_key, amount, day, every, since) VALUES ('a', 'a', 1, 1, {every}, '2026-01')");
+        assert!(holding(&contract(1)).is_ok());
+        let nameless = "INSERT INTO category (id, name) VALUES (1, 'a'); INSERT INTO rule (category_id, by) VALUES (1, 'du')";
+        for sql in [&contract(0), nameless, "UPDATE person SET owner = 0"] {
+            assert_eq!(holding(sql).unwrap_err().code(), "backup_broken", "{sql}");
         }
     }
 }

@@ -1,7 +1,7 @@
 mod common;
 
 use axum::http::StatusCode;
-use common::Client;
+use common::{Client, named};
 use serde_json::{Value, json};
 
 #[tokio::test]
@@ -89,4 +89,159 @@ async fn nobody_is_invited_into_an_app_without_a_password() {
     let c = Client::new().await;
     let giro = c.account("Giro").await["id"].clone();
     assert_eq!(c.refused(json!({ "do": "invite", "name": "Mara", "sees": [giro] })).await, "password_first");
+}
+
+#[tokio::test]
+async fn only_the_owner_gets_the_report_with_the_log() {
+    let (owner, mara) = couple().await;
+    assert_eq!(owner.send("GET", "/report", Value::Null).await.0, StatusCode::OK);
+    assert_eq!(mara.send("GET", "/report", Value::Null).await.0, StatusCode::FORBIDDEN);
+}
+
+const FORM: &str = "multipart/form-data; boundary=cut";
+
+#[tokio::test]
+async fn another_website_changes_nothing() {
+    let c = Client::new().await;
+    let ask = async |headers: &[(&str, &str)]| {
+        let all = [&[("content-type", FORM), ("host", "192.168.1.5:4480")], headers].concat();
+        c.asking("POST", "/backups/restore", &all, vec![]).await.0
+    };
+    for headers in [&[("origin", "http://evil.example")], &[("origin", "null")], &[("origin", "http://192.168.1.5:8080")], &[("sec-fetch-site", "same-site")]] {
+        assert_eq!(ask(headers).await, StatusCode::UNAUTHORIZED, "{headers:?}");
+    }
+    // A proxy may pass on another host than the browser knows.
+    for headers in [&[("origin", "http://192.168.1.5:4480")][..], &[("origin", "https://money.example"), ("sec-fetch-site", "same-origin")], &[]] {
+        assert_eq!(ask(headers).await, StatusCode::UNPROCESSABLE_ENTITY, "{headers:?}");
+    }
+}
+
+#[tokio::test]
+async fn without_a_password_the_app_only_answers_to_names_of_the_home_network() {
+    let c = Client::new().await;
+    let ask = async |c: &Client, host: &str| {
+        let (status, _, body) = c.asking("GET", "/state", &[("host", host)], vec![]).await;
+        (status, serde_json::from_slice::<Value>(&body).unwrap()["error"].clone())
+    };
+    for host in ["192.168.1.5:4480", "[fd00::1]:4480", "localhost:4480", "tower:4480", "Tower.local", "nas.fritz.box"] {
+        assert_eq!(ask(&c, host).await.0, StatusCode::OK, "{host}");
+    }
+    let elsewhere = (StatusCode::UNPROCESSABLE_ENTITY, json!("host_unknown"));
+    for host in ["evil.example", "192.168.1.5.evil.example:4480", "local.evil.example"] {
+        assert_eq!(ask(&c, host).await, elsewhere, "{host}");
+    }
+
+    let named = Client::named("money.example, other.example").begun().await;
+    assert_eq!(ask(&named, "Money.example").await.0, StatusCode::OK);
+    assert_eq!(ask(&named, "evil.example").await, elsewhere);
+
+    let token = c.ok("PUT", "/password", json!({ "next": "correct horse" })).await["token"].clone();
+    assert_eq!(ask(&c.device(token.as_str().unwrap()), "money.example").await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn behind_https_the_cookie_stays_there() {
+    let c = Client::new().await;
+    c.ok("PUT", "/password", json!({ "next": "correct horse" })).await;
+    let cookie = async |headers: &[(&str, &str)]| {
+        let headers = [&[("content-type", "application/json")], headers].concat();
+        let (_, answer, _) = c.asking("POST", "/session", &headers, json!({ "password": "correct horse" }).to_string().into_bytes()).await;
+        answer["set-cookie"].to_str().unwrap().to_owned()
+    };
+    assert!(cookie(&[("x-forwarded-proto", "https")]).await.contains("; Secure"));
+    assert!(!cookie(&[]).await.contains("Secure"));
+}
+
+#[tokio::test]
+async fn a_new_invitation_ends_the_old_sign_ins() {
+    let (owner, mara) = couple().await;
+    let code = owner.act(json!({ "do": "inviteAgain" })).await;
+    mara.state().await;
+    let fresh = owner.device("").ok("POST", "/invitation", json!({ "code": code, "password": "mara mag wald" })).await["token"].clone();
+    assert_eq!(mara.send("GET", "/state", Value::Null).await.0, StatusCode::UNAUTHORIZED);
+    owner.device(fresh.as_str().unwrap()).state().await;
+}
+
+#[tokio::test]
+async fn a_hidden_loan_stays_out_of_reach() {
+    let (owner, mara) = couple().await;
+    let loan = json!({ "name": "Kredit", "art": "auto", "sum": 900000, "rate": 4.9, "pay": 16943, "from": "2024-03", "extras": [] });
+    let id = owner.act(json!({ "do": "putLoan", "loan": loan, "now": { "pay": 16943, "end": "2029-02" } })).await;
+    let mut other = loan.clone();
+    other["id"] = id.clone();
+    other["name"] = json!("Meiner");
+    assert_eq!(mara.refused(json!({ "do": "putLoan", "loan": other, "now": null })).await, "not_found");
+    assert_eq!(mara.refused(json!({ "do": "deleteLoan", "id": id })).await, "not_found");
+    assert_eq!(owner.state().await["loans"][0]["name"], "Kredit");
+
+    let own = mara.act(json!({ "do": "putLoan", "loan": { "name": "Rad", "art": "fahrrad", "sum": 90000, "rate": 1.0, "pay": 9000, "from": "2026-12", "extras": [] }, "now": { "pay": 9000, "end": "2027-10" } })).await;
+    mara.act(json!({ "do": "deleteLoan", "id": own })).await;
+}
+
+#[tokio::test]
+async fn a_contract_tells_nothing_about_hidden_bookings() {
+    let (owner, mara) = couple().await;
+    let guess = json!({ "name": "Juwelier Gold", "amount": 29000, "day": 2, "from": "2026-12" });
+    mara.act(json!({ "do": "putContract", "contract": guess })).await;
+    let contract = mara.state().await["contracts"][0].clone();
+    assert_eq!((&contract["amount"], &contract["before"], &contract["account"]), (&json!(29000), &Value::Null, &Value::Null));
+    assert_eq!(owner.booking("Juwelier Gold").await["contract"], Value::Null);
+
+    owner.import("Geheim", &["01.11.2026;Musikschule;-50,00", "01.12.2026;Musikschule;-60,00"]).await;
+    owner.import("Giro", &["03.11.2026;Musikschule;-55,00"]).await;
+    owner.act(json!({ "do": "putContract", "contract": { "name": "Musikschule", "amount": 6000, "day": 1, "from": "2026-11" } })).await;
+    assert_eq!(named(&owner.state().await["contracts"], "Musikschule")["before"]["amount"], 5500);
+    assert_eq!(named(&mara.state().await["contracts"], "Musikschule")["before"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_goal_is_only_fed_by_accounts_one_sees() {
+    let (owner, mara) = couple().await;
+    let (giro, hidden) = (owner.account("Giro").await["id"].clone(), owner.account("Geheim").await["id"].clone());
+    let feed = |name: &str, account: &Value| json!({ "key": format!("{name}|{}", account.as_str().unwrap()), "amount": 1000 });
+    let goal = |feeds: Value| json!({ "name": "Rad", "art": "fahrrad", "target": 90000, "monthly": 0, "account": giro, "feeds": feeds });
+    mara.act(json!({ "do": "putGoal", "goal": goal(json!([feed("Juwelier Gold", &hidden), feed("Kino am Ring", &giro)])) })).await;
+    assert_eq!(mara.state().await["goals"][0]["feeds"], json!([feed("Kino am Ring", &giro)]));
+    owner.import("Geheim", &["20.12.2026;Juwelier Gold;-300,00"]).await;
+    assert_eq!(mara.state().await["goals"][0]["saved"], 0);
+
+    let id = owner.act(json!({ "do": "putGoal", "goal": goal(json!([feed("Fonds", &hidden)])) })).await;
+    let mut seen = mara.state().await["goals"][1].clone();
+    assert_eq!(seen["feeds"], Value::Null);
+    seen["name"] = json!("Fahrrad");
+    mara.act(json!({ "do": "putGoal", "goal": seen })).await;
+    let kept = owner.state().await["goals"][1].clone();
+    assert_eq!((&kept["id"], &kept["name"], &kept["feeds"]), (&id, &json!("Fahrrad"), &json!([feed("Fonds", &hidden)])));
+}
+
+#[tokio::test]
+async fn a_category_with_hidden_bookings_is_the_owners_to_delete() {
+    let (owner, mara) = couple().await;
+    let id = owner.booking("Juwelier Gold").await["id"].clone();
+    owner.act(json!({ "do": "sort", "id": id, "place": { "category": "Freizeit", "sub": "Kino" }, "always": false })).await;
+    assert_eq!(mara.refused(json!({ "do": "deleteCategory", "name": "Freizeit", "to": "auto" })).await, "owner_only");
+    let mut category = named(&mara.state().await["categories"], "Freizeit");
+    category["subs"] = json!([]);
+    assert_eq!(mara.refused(json!({ "do": "putCategory", "was": "Freizeit", "category": category })).await, "owner_only");
+    mara.act(json!({ "do": "deleteCategory", "name": "Wohnen", "to": null })).await;
+    owner.act(json!({ "do": "deleteCategory", "name": "Freizeit", "to": "auto" })).await;
+}
+
+#[tokio::test]
+async fn a_statement_from_somebody_invited_gives_no_account_its_iban() {
+    let (owner, mara) = couple().await;
+    let file = |day: &str| {
+        format!(
+            "<OFX><STMTRS><BANKACCTFROM><ACCTID>DE02120300000000202051</ACCTID></BANKACCTFROM><STMTTRN><DTPOSTED>{day}</DTPOSTED><TRNAMT>-5.00</TRNAMT><NAME>Kiosk</NAME></STMTTRN></STMTRS></OFX>"
+        )
+    };
+    let giro = owner.account("Giro").await["id"].as_str().unwrap().to_owned();
+    let look = async || {
+        let (_, bytes) = owner.raw("POST", "/import/look", file("20261220").into_bytes()).await;
+        serde_json::from_slice::<Value>(&bytes).unwrap()["account"].clone()
+    };
+    mara.file(&format!("account={giro}"), file("20261203").as_bytes()).await;
+    assert_eq!(look().await, Value::Null);
+    owner.file(&format!("account={giro}"), file("20261204").as_bytes()).await;
+    assert_eq!(look().await, json!(giro));
 }

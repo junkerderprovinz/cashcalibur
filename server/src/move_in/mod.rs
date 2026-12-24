@@ -113,6 +113,9 @@ async fn open(app: &App, from: &str, file: Vec<u8>, choices: &Choices) -> Result
     if found.rows.is_empty() {
         return Err(Error::Invalid("file_empty"));
     }
+    if found.rows.iter().map(|r| &r.account).collect::<HashSet<_>>().len() > accounts::TOO_MANY {
+        return Err(Error::Invalid("accounts_too_many"));
+    }
     let foreign = {
         let db = app.db();
         let mut currencies: BTreeSet<String> = found.rows.iter().filter_map(|r| r.currency.clone()).collect();

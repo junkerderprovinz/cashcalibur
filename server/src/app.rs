@@ -13,7 +13,7 @@ use crate::auth::{self, Who};
 use crate::error::{Error, Result};
 use crate::outside::Outside;
 use crate::secrets::Vault;
-use crate::{backups, commands, db, export, import, ki, move_in, prices, push, receipts, state, ways, web};
+use crate::{about, backups, commands, db, export, import, ki, move_in, prices, push, receipts, state, ways, web};
 
 #[derive(Clone)]
 pub struct App(Arc<Inner>);
@@ -25,6 +25,7 @@ pub struct Inner {
     /// Where receipts and backups lie. None keeps everything in memory.
     pub dir: Option<PathBuf>,
     pub outside: Outside,
+    pub hosts: Vec<String>,
     /// Password checks run one at a time, so guessing in parallel gains nothing.
     pub sign_in_turn: tokio::sync::Mutex<()>,
     pub fints: ways::fints::Desk,
@@ -57,6 +58,7 @@ impl App {
             vault,
             dir,
             outside: Outside::default(),
+            hosts: vec![],
             sign_in_turn: tokio::sync::Mutex::new(()),
             fints: ways::fints::Desk::default(),
             files: tokio::sync::Mutex::new(()),
@@ -69,6 +71,15 @@ impl App {
     pub fn instead(mut self, url: &str) -> App {
         if let Some(inner) = Arc::get_mut(&mut self.0) {
             inner.outside = Outside::instead(url);
+        }
+        self
+    }
+
+    /// Names besides those of the home network under which the app is open while
+    /// it has no password, separated by commas.
+    pub fn answering_to(mut self, hosts: &str) -> App {
+        if let Some(inner) = Arc::get_mut(&mut self.0) {
+            inner.hosts = hosts.split(',').map(|h| h.trim().to_lowercase()).filter(|h| !h.is_empty()).collect();
         }
         self
     }
@@ -147,6 +158,8 @@ impl App {
             .route("/backups/restore", post(backups::restore_upload).layer(DefaultBodyLimit::disable()))
             .route("/backups/{name}", get(backups::fetch).delete(backups::remove))
             .route("/backups/{name}/restore", post(backups::restore_kept))
+            .route("/version", get(about::version).post(about::look))
+            .route("/report", get(about::report))
             .route("/export.csv", get(export::table))
             .nest("/ki", ki::routes())
             .route_layer(middleware::from_fn_with_state(self.clone(), auth::require));

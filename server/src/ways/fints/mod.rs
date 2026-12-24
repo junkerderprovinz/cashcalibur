@@ -79,7 +79,7 @@ impl Transport for Line {
     fn send<'a>(&'a self, url: &'a str, message: &'a [u8]) -> BoxFuture<'a, fints_client::Result<Vec<u8>>> {
         Box::pin(async move {
             let io = |e: Error| FinTSError::transport(TransportKind::Io, e.code());
-            let request = self.0.outside.post_typed(url).map_err(io)?.header(CONTENT_TYPE, "text/plain").body(BASE64.encode(message));
+            let request = self.0.outside.typed(reqwest::Method::POST, url).map_err(io)?.header(CONTENT_TYPE, "text/plain").body(BASE64.encode(message));
             let mut text = outside::text(request).await.map_err(io)?;
             text.retain(|c| !c.is_whitespace());
             BASE64.decode(text).map_err(|_| FinTSError::InvalidResponse("not base64".into()))

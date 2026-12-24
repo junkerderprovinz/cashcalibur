@@ -56,6 +56,11 @@ impl Client {
         Client::of(App::open(folder.path(), || date(2026, 12, 22)).unwrap(), Some(folder))
     }
 
+    /// A server that answers to these names without a password.
+    pub fn named(hosts: &str) -> Client {
+        Client::of(App::in_memory(|| date(2026, 12, 22)).unwrap().answering_to(hosts), None)
+    }
+
     fn of(app: App, folder: Option<Arc<TempDir>>) -> Client {
         Client { router: app.clone().router(), app, token: String::new(), folder }
     }
@@ -82,7 +87,15 @@ impl Client {
     }
 
     pub async fn full(&self, method: &str, path: &str, kind: &str, body: Vec<u8>) -> (StatusCode, HeaderMap, Vec<u8>) {
-        let mut request = Request::builder().method(method).uri(format!("/api{path}")).header("content-type", kind);
+        self.asking(method, path, &[("content-type", kind)], body).await
+    }
+
+    /// A request with headers of its own.
+    pub async fn asking(&self, method: &str, path: &str, headers: &[(&str, &str)], body: Vec<u8>) -> (StatusCode, HeaderMap, Vec<u8>) {
+        let mut request = Request::builder().method(method).uri(format!("/api{path}"));
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
         if !self.token.is_empty() {
             request = request.header("authorization", format!("Bearer {}", self.token));
         }

@@ -294,6 +294,8 @@ async fn a_plan_has_to_make_sense() {
     }
     assert_eq!(client.state().await["backups"], json!({ "plan": { "on": true, "everyDays": 1, "at": "03:00", "keep": 7, "folder": "" }, "carry": false }));
     client.act(json!({ "do": "backups", "patch": { "plan": { "folder": elsewhere } } })).await;
+    assert_eq!(client.ok("GET", "/backups", Value::Null).await["list"], json!([]));
+    assert!(!folder(&client).join("else").exists(), "a folder is made for the first backup in it");
     client.ok("POST", "/backups", Value::Null).await;
     assert_eq!(std::fs::read_dir(elsewhere).unwrap().count(), 1);
 }
@@ -322,4 +324,69 @@ async fn an_unlocked_copy_holds_no_secret_in_any_corner() {
     assert!(has(&plain, b"Kamera") && has(&plain, PHOTO));
     assert!(!has(&plain, &sealed));
     assert!(!has(&plain, &std::fs::read(folder(&client).join("key")).unwrap()));
+}
+
+#[tokio::test]
+async fn a_backup_without_keys_leaves_the_assistant_where_it_is() {
+    let client = household().await;
+    client.act(json!({ "do": "ki", "patch": { "on": true, "service": "ollama", "address": "http://192.168.1.9:11434", "model": "far" } })).await;
+    let file = copy(&client).await;
+    client.act(json!({ "do": "ki", "patch": { "service": "openai", "address": "", "key": "sk-1", "model": "here" } })).await;
+    let before = client.state().await["ki"].clone();
+    assert_eq!(restore(&client, "", &file).await.0, StatusCode::OK);
+    assert_eq!(client.state().await["ki"], before);
+
+    let fresh = Client::on_disk();
+    assert_eq!(restore(&fresh, "", &file).await.0, StatusCode::OK);
+    assert_eq!(fresh.state().await["ki"]["model"], "far");
+}
+
+#[tokio::test]
+async fn a_backup_lets_nobody_back_in() {
+    let mut client = household().await;
+    lock(&mut client, "", WORD).await;
+    let code = client.act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await;
+    let guest = client.device("");
+    guest.ok("POST", "/invitation", json!({ "code": code, "password": "mara mag meer" })).await;
+    let file = copy(&client).await;
+    assert_eq!(restore(&client, "", &file).await.0, StatusCode::OK);
+    guest.ok("POST", "/session", json!({ "password": "mara mag meer" })).await;
+
+    client.act(json!({ "do": "dropPartner" })).await;
+    assert_eq!(restore(&client, "", &file).await.0, StatusCode::OK);
+    assert_eq!(guest.send("POST", "/session", json!({ "password": "mara mag meer" })).await.1, json!({ "error": "wrong_password" }));
+    assert_eq!(client.state().await["partner"]["joined"], false);
+
+    let moved = Client::on_disk();
+    assert_eq!(restore(&moved, WORD, &file).await.0, StatusCode::OK);
+    moved.ok("POST", "/session", json!({ "password": "mara mag meer" })).await;
+}
+
+#[tokio::test]
+async fn the_plan_for_backups_is_that_of_the_server() {
+    let client = household().await;
+    client.act(json!({ "do": "backups", "patch": { "plan": { "on": true, "everyDays": 30, "at": "04:00", "keep": 1, "folder": "" } } })).await;
+    let file = copy(&client).await;
+    let other = Client::on_disk();
+    assert_eq!(restore(&other, "", &file).await.0, StatusCode::OK);
+    assert_eq!(other.ok("GET", "/backups", Value::Null).await["plan"]["everyDays"], 1);
+}
+
+#[tokio::test]
+async fn a_backup_that_swells_without_end_is_turned_down() {
+    use std::io::Write;
+    let client = household().await;
+    let file = copy(&client).await;
+    let start = file.windows(2).position(|w| w == [0x1f, 0x8b]).unwrap();
+    let mut packed = flate2::write::GzEncoder::new(file[..start].to_vec(), flate2::Compression::fast());
+    let mut head = tar::Header::new_gnu();
+    head.set_path("cointriumph.db").unwrap();
+    head.set_size(200 << 20);
+    head.set_cksum();
+    packed.write_all(head.as_bytes()).unwrap();
+    let nothing = vec![0; 1 << 20];
+    for _ in 0..200 {
+        packed.write_all(&nothing).unwrap();
+    }
+    assert_eq!(turned_down(&client, "", &packed.finish().unwrap()).await, "backup_too_large");
 }

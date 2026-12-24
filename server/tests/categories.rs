@@ -64,3 +64,19 @@ async fn categories_taken_along_later_stand_before_the_fixed_ones() {
     let names: Vec<&str> = state["categories"].as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["Wohnen", "Lebensmittel", "Freizeit", "Haustier", "Einkommen", "Ersparnisse", "Umbuchung"]);
 }
+
+#[tokio::test]
+async fn bookings_from_before_the_first_categories_are_sorted_into_them() {
+    let c = Client::stranger();
+    c.act(json!({ "do": "addAccount", "name": "Giro" })).await;
+    c.import(
+        "Giro",
+        &["15.10.2026;Nordwerk Lohn;2.000,00", "15.11.2026;Nordwerk Lohn;2.000,00", "15.12.2026;Nordwerk Lohn;2.000,00", "16.12.2026;Rewe;-20,00"],
+    )
+    .await;
+    c.act(json!({ "do": "start", "categories": common::categories() })).await;
+    assert_eq!(c.booking("Nordwerk Lohn").await["category"], "Einkommen");
+    assert_eq!(c.booking("Rewe").await["category"], "Lebensmittel");
+    let state = c.state().await;
+    assert!(state["upcoming"].to_string().contains("Nordwerk Lohn"), "{}", state["upcoming"]);
+}

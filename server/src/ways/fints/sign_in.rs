@@ -287,9 +287,9 @@ impl Plan {
         let fields = &start.fields;
         if let Some(name) = start.again {
             let sql = "SELECT access, trouble, synced_at FROM bank WHERE name = ? AND way = 'fints'";
-            let (sealed, trouble, synced): (Vec<u8>, Option<String>, Option<Timestamp>) =
+            let (sealed, trouble, synced): (Option<Vec<u8>>, Option<String>, Option<Timestamp>) =
                 app.db().query_row(sql, [&name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-            let mut access: Access = app.vault.unseal(&sealed)?;
+            let mut access: Access = app.vault.unseal(&sealed.ok_or(Error::Upstream("access_missing"))?)?;
             match (typed(fields, "pin"), trouble.as_deref()) {
                 (Ok(pin), _) => access.pin = pin.to_owned(),
                 (Err(_), Some("pin_wrong")) => return Err(Error::Upstream("pin_wrong")),

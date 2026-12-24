@@ -2,7 +2,7 @@
 
 use jiff::Timestamp;
 use jiff::civil::Date;
-use reqwest::Url;
+use reqwest::{Method, Url};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -53,8 +53,10 @@ struct Transaction {
 /// A setup token is the address, in base64, that hands out the real access
 /// once.
 pub async fn open(outside: &Outside, fields: &Fields) -> Result<Value> {
-    let claim = decode(typed(fields, "token")?).filter(|url| url.starts_with("https://")).ok_or(Error::Invalid("token_wrong"))?;
-    let access = outside::text(outside.post(&claim).header("content-length", "0")).await?;
+    let wrong = || Error::Invalid("token_wrong");
+    let claim = decode(typed(fields, "token")?).ok_or_else(wrong)?;
+    let claim = outside.typed(Method::POST, &claim).map_err(|_| wrong())?;
+    let access = outside::text(claim.header("content-length", "0")).await?;
     Ok(Value::String(access.trim().to_owned()))
 }
 
@@ -70,8 +72,8 @@ pub async fn fetch(outside: &Outside, access: &Value, since: Option<Date>) -> Re
     let _ = (url.set_username(""), url.set_password(None));
     let since = since.map_or(0, |day| start_of(day).as_second());
     let query = [("version", "2".to_owned()), ("start-date", since.to_string())];
-    let request = outside.get(&format!("{}/accounts", url.as_str().trim_end_matches('/'))).query(&query).basic_auth(user, password);
-    let set: Set = outside::json(request).await?;
+    let request = outside.typed(Method::GET, &format!("{}/accounts", url.as_str().trim_end_matches('/'))).map_err(|_| Error::Upstream("access_refused"))?;
+    let set: Set = outside::json(request.query(&query).basic_auth(user, password)).await?;
     let accounts = set.accounts.into_iter().map(|a| delivered(a, &set.connections)).collect();
     Ok(Delivery { accounts, ..Delivery::default() })
 }

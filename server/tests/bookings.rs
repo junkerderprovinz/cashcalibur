@@ -188,3 +188,25 @@ async fn the_export_disarms_formulas() {
     let table = String::from_utf8(table).unwrap();
     assert!(table.starts_with('\u{feff}') && table.contains(";'=hyperlink(1);-7,40;"), "{table}");
 }
+
+#[tokio::test]
+async fn an_amount_nobody_has_is_turned_down() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    let huge = 10_000_000_000_001_i64;
+    let kept = json!({ "name": "Verein", "amount": huge, "day": 4, "from": "2026-12" });
+    for command in [
+        json!({ "do": "addBooking", "account": giro, "name": "Kiosk", "amount": -huge }),
+        json!({ "do": "balance", "account": giro, "balance": 2 * huge }),
+        json!({ "do": "addAccount", "name": "Neu", "balance": huge }),
+        json!({ "do": "patchAccount", "id": giro, "opening": -huge }),
+        json!({ "do": "putContract", "contract": kept }),
+    ] {
+        assert_eq!(c.refused(command).await, "amount_too_large");
+    }
+    let (_, answer) =
+        c.raw("POST", &format!("/import?account={}", giro.as_str().unwrap()), b"Datum;Name;Betrag\n01.12.2026;Kiosk;-100.000.000.000,01\n".to_vec()).await;
+    assert_eq!(serde_json::from_slice::<Value>(&answer).unwrap(), json!({ "error": "amount_too_large" }));
+    c.act(json!({ "do": "balance", "account": giro, "balance": 9_000_000_000_000_i64 })).await;
+    assert_eq!(c.account("Giro").await["balance"], 9_000_000_000_000_i64);
+}

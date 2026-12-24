@@ -86,6 +86,8 @@ CREATE TABLE consent (
     until      TEXT NOT NULL
 ) STRICT;
 
+-- Amounts end at a hundred billion, so that no sum of them can run over.
+
 -- The balance is always opening plus the sum of the bookings, so every past
 -- balance follows from the same two numbers.
 CREATE TABLE account (
@@ -100,7 +102,7 @@ CREATE TABLE account (
     art       TEXT,
     address   TEXT,
     currency  TEXT NOT NULL DEFAULT 'EUR',
-    opening   INTEGER NOT NULL DEFAULT 0,
+    opening   INTEGER NOT NULL DEFAULT 0 CONSTRAINT amount_too_large CHECK (opening BETWEEN -10000000000000 AND 10000000000000),
     archived  INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 
@@ -191,9 +193,9 @@ CREATE TABLE contract (
     id          INTEGER PRIMARY KEY,
     name        TEXT NOT NULL,
     payee_key   TEXT NOT NULL,
-    amount      INTEGER NOT NULL,
-    day         INTEGER NOT NULL,
-    every       INTEGER NOT NULL DEFAULT 1,
+    amount      INTEGER NOT NULL CONSTRAINT amount_too_large CHECK (amount BETWEEN -10000000000000 AND 10000000000000),
+    day         INTEGER NOT NULL CHECK (day BETWEEN 1 AND 31),
+    every       INTEGER NOT NULL DEFAULT 1 CHECK (every BETWEEN 1 AND 24),
     since       TEXT NOT NULL,
     until       TEXT,
     category_id INTEGER REFERENCES category ON DELETE SET NULL,
@@ -215,9 +217,9 @@ CREATE TABLE loan (
     contract_id INTEGER REFERENCES contract ON DELETE SET NULL,
     name        TEXT NOT NULL,
     art         TEXT NOT NULL,
-    sum         INTEGER NOT NULL,
+    sum         INTEGER NOT NULL CONSTRAINT amount_too_large CHECK (sum BETWEEN -10000000000000 AND 10000000000000),
     rate        REAL NOT NULL,
-    pay         INTEGER NOT NULL,
+    pay         INTEGER NOT NULL CONSTRAINT amount_too_large CHECK (pay BETWEEN -10000000000000 AND 10000000000000),
     since       TEXT NOT NULL,
     extras      TEXT NOT NULL DEFAULT '[]'
 ) STRICT;
@@ -227,16 +229,16 @@ CREATE TABLE goal (
     account_id INTEGER NOT NULL REFERENCES account ON DELETE CASCADE,
     name       TEXT NOT NULL,
     art        TEXT NOT NULL,
-    target     INTEGER NOT NULL,
-    saved      INTEGER NOT NULL DEFAULT 0,
-    monthly    INTEGER NOT NULL DEFAULT 0
+    target     INTEGER NOT NULL CONSTRAINT amount_too_large CHECK (target BETWEEN -10000000000000 AND 10000000000000),
+    saved      INTEGER NOT NULL DEFAULT 0 CONSTRAINT amount_too_large CHECK (saved BETWEEN -10000000000000 AND 10000000000000),
+    monthly    INTEGER NOT NULL DEFAULT 0 CONSTRAINT amount_too_large CHECK (monthly BETWEEN -10000000000000 AND 10000000000000)
 ) STRICT;
 
 -- A recurring booking that adds to a goal by itself.
 CREATE TABLE feed (
     goal_id INTEGER NOT NULL REFERENCES goal ON DELETE CASCADE,
     key     TEXT NOT NULL,
-    amount  INTEGER NOT NULL,
+    amount  INTEGER NOT NULL CONSTRAINT amount_too_large CHECK (amount BETWEEN -10000000000000 AND 10000000000000),
     PRIMARY KEY (goal_id, key)
 ) STRICT;
 
@@ -260,9 +262,9 @@ CREATE TABLE booking (
     payee_key        TEXT NOT NULL,
     purpose          TEXT NOT NULL DEFAULT '',
     iban             TEXT,
-    amount           INTEGER NOT NULL,
+    amount           INTEGER NOT NULL CONSTRAINT amount_too_large CHECK (amount BETWEEN -10000000000000 AND 10000000000000),
     -- In the currency of the account, where that is not the main one.
-    raw              INTEGER,
+    raw              INTEGER CONSTRAINT amount_too_large CHECK (raw BETWEEN -10000000000000 AND 10000000000000),
     category_id      INTEGER REFERENCES category ON DELETE SET NULL,
     contract_id      INTEGER REFERENCES contract ON DELETE SET NULL,
     -- Null until the user writes one, empty when they emptied it.

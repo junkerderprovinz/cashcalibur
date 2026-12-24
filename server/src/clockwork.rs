@@ -1,5 +1,6 @@
 //! What the app does by itself while nobody is looking.
 
+use std::future::Future;
 use std::time::Duration;
 
 use jiff::{Timestamp, ZonedDateTime};
@@ -11,33 +12,39 @@ use crate::{ki, prices, receipts, ways};
 pub use crate::backups::back_up;
 pub use crate::push::tell;
 
+/// Only waited for after a panic, since the assistant watches without end.
+const LOOKS: Duration = Duration::from_secs(60);
 const BANKS: Duration = Duration::from_secs(60);
 const PRICES: Duration = Duration::from_secs(10 * 60);
 const CHORES: Duration = Duration::from_secs(10 * 60);
 
 /// Four rounds side by side, so that a slow service only holds up its own.
 pub async fn run(app: App) {
-    let banks = async {
-        loop {
-            note("fetch the banks", fetch_banks(&app).await);
-            tokio::time::sleep(BANKS).await;
+    tokio::join!(
+        round(LOOKS, || ki::look::watch(app.clone())),
+        round(BANKS, || fetch_banks(app.clone())),
+        round(PRICES, || {
+            let app = app.clone();
+            async move { follow_prices(&app).await }
+        }),
+        round(CHORES, || chores(app.clone())),
+    );
+}
+
+/// Does something over and over. A panic costs one turn and not the rest.
+async fn round<F: Future<Output = ()> + Send + 'static>(pause: Duration, turn: impl Fn() -> F) {
+    loop {
+        if let Err(e) = tokio::spawn(turn()).await {
+            tracing::error!("a turn broke off: {e}");
         }
-    };
-    let prices = async {
-        loop {
-            follow_prices(&app).await;
-            tokio::time::sleep(PRICES).await;
-        }
-    };
-    let chores = async {
-        loop {
-            note("back up", back_up(&app, ZonedDateTime::now().datetime()).await);
-            note("tell the news", tell(&app, ZonedDateTime::now().datetime()).await);
-            note("clear old receipts", receipts::tidy(&app).await);
-            tokio::time::sleep(CHORES).await;
-        }
-    };
-    tokio::join!(ki::look::watch(app.clone()), banks, prices, chores);
+        tokio::time::sleep(pause).await;
+    }
+}
+
+async fn chores(app: App) {
+    note("back up", back_up(&app, ZonedDateTime::now().datetime()).await);
+    note("tell the news", tell(&app, ZonedDateTime::now().datetime()).await);
+    note("clear old receipts", receipts::tidy(&app).await);
 }
 
 fn note(what: &str, done: Result) {
@@ -51,21 +58,45 @@ pub async fn follow_prices(app: &App) {
     note("fetch the prices of shares", prices::refresh_shares(app).await);
 }
 
+async fn fetch_banks(app: App) {
+    match due(&app) {
+        Ok(banks) => {
+            for bank in banks {
+                note("fetch a bank", ways::refresh(&app, &bank).await);
+            }
+        }
+        Err(e) => note("find the banks to fetch", Err(e)),
+    }
+}
+
 /// After most errors a FinTS bank waits for the user, because a stored PIN tried
 /// over and over locks the login. A bank from a backup without its access waits
 /// as well, only addresses need none.
-async fn fetch_banks(app: &App) -> Result {
-    let due: Vec<String> = {
-        let db = app.db();
-        let mut read = db.prepare(
-            "SELECT name FROM bank WHERE (due_at IS NULL OR julianday(due_at) <= julianday(?))
-             AND (access IS NOT NULL OR way = 'address')
-             AND (way <> 'fints' OR trouble IS NULL OR trouble IN ('service_down', 'product_missing'))",
-        )?;
-        read.query_map([Timestamp::now()], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
-    };
-    for bank in due {
-        note(&format!("fetch {bank}"), ways::refresh(app, &bank).await);
+fn due(app: &App) -> Result<Vec<String>> {
+    let db = app.db();
+    let mut read = db.prepare(
+        "SELECT name FROM bank WHERE (due_at IS NULL OR julianday(due_at) <= julianday(?))
+         AND (access IS NOT NULL OR way = 'address')
+         AND (way <> 'fints' OR trouble IS NULL OR trouble IN ('service_down', 'product_missing'))",
+    )?;
+    Ok(read.query_map([Timestamp::now()], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn a_round_goes_on_after_a_panic() {
+        let turns = Arc::new(AtomicUsize::new(0));
+        let turn = || {
+            let turns = turns.clone();
+            async move { assert!(turns.fetch_add(1, Ordering::Relaxed) > 0, "the first one") }
+        };
+        let _ = tokio::time::timeout(Duration::from_millis(500), round(Duration::from_millis(1), turn)).await;
+        assert!(turns.load(Ordering::Relaxed) > 1);
     }
-    Ok(())
 }

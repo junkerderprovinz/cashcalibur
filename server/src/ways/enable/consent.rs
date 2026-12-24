@@ -150,8 +150,8 @@ pub async fn start(State(app): State<App>, Extension(who): Extension<Who>, Json(
         Start::New { bank, country, address, business } => (None, Bank { name: bank, country }, business, address),
         Start::Renew { renew, address } => {
             let sql = "SELECT id, access FROM bank WHERE name = ? AND way = 'enable'";
-            let (id, access): (Id, Vec<u8>) = app.db().query_row(sql, [renew], |r| Ok((r.get(0)?, r.get(1)?)))?;
-            let access: Access = app.vault.unseal(&access)?;
+            let (id, access): (Id, Option<Vec<u8>>) = app.db().query_row(sql, [renew], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            let access: Access = app.vault.unseal(&access.ok_or(Error::Upstream("access_missing"))?)?;
             (Some(id), access.bank, access.business, address)
         }
     };
@@ -246,7 +246,7 @@ async fn arrive(app: &App, back: Back) -> Result<String> {
     let (app, bank) = (app.clone(), name.clone());
     tokio::spawn(async move {
         if let Err(e) = ways::refresh(&app, &bank).await {
-            tracing::warn!("fetch {bank}: {}", e.code());
+            tracing::warn!("fetch a new bank: {}", e.code());
         }
     });
     Ok(name)

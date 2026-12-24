@@ -116,3 +116,19 @@ async fn only_the_owner_connects() {
     assert_eq!(mara.send("POST", "/banks/SimpleFIN/fetch", json!({ "since": 0 })).await.1, json!({ "error": "owner_only" }));
     assert_eq!(mara.state().await["banks"], json!([]));
 }
+
+#[tokio::test]
+async fn a_setup_token_does_not_lead_into_the_home_network() {
+    let fake = Fake::start().await;
+    fake.answer("POST /claim/demo", json!("https://user:pass@router.lan/simplefin"));
+    let c = Client::with(&fake).begun().await;
+    let connect = async |claim: &str| {
+        use base64::Engine;
+        let token = base64::engine::general_purpose::STANDARD.encode(claim);
+        c.send("POST", "/banks", json!({ "since": 0, "way": "simplefin", "name": "SimpleFIN", "fields": { "token": token } })).await.1
+    };
+    assert_eq!(connect("https://192.168.1.1/claim/demo").await, json!({ "error": "token_wrong" }));
+    assert!(fake.asked().is_empty());
+    assert_eq!(connect("https://bridge.test/claim/demo").await, json!({ "error": "access_refused" }));
+    assert_eq!(fake.asked().len(), 1);
+}

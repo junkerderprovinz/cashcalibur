@@ -534,3 +534,11 @@ async fn pin_and_tan_stay_out_of_the_log_and_the_answers() {
         assert!(!access.windows(secret.len()).any(|w| w == secret.as_bytes()), "{secret} in the database");
     }
 }
+
+#[tokio::test]
+async fn a_bank_from_a_backup_without_access_is_connected_anew() {
+    let bank = Bank::start().await;
+    let c = connected(&bank).await;
+    c.app.db().execute("UPDATE bank SET access = NULL", []).unwrap();
+    assert_eq!(failing(&c, json!({ "again": "Hausbank" })).await, "access_missing");
+}

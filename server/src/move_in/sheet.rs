@@ -3,12 +3,15 @@
 use std::collections::HashMap;
 use std::io::Cursor;
 
-use calamine::{Data, Reader, open_workbook_auto_from_rs};
+use calamine::{Data, Reader, Xls, Xlsx, open_workbook_from_rs};
 use jiff::civil::Date;
 use serde::Serialize;
 
 use crate::error::{Error, Result};
 use crate::import::{cents, decode};
+
+/// Decades of bookings with twenty columns each.
+const MOST_CELLS: usize = 2_000_000;
 
 #[derive(Default, Debug)]
 pub struct Sheet {
@@ -129,9 +132,13 @@ fn amount(text: &str) -> Option<i64> {
 
 fn tables(bytes: &[u8]) -> Result<Vec<Vec<Vec<String>>>> {
     // Both kinds of Excel files are containers with a fixed beginning.
-    if bytes.starts_with(b"PK\x03\x04") || bytes.starts_with(&[0xd0, 0xcf, 0x11, 0xe0]) {
-        let mut book = open_workbook_auto_from_rs(Cursor::new(bytes)).map_err(|_| Error::Invalid("file_unknown"))?;
-        let range = book.worksheet_range_at(0).and_then(|r| r.ok()).ok_or(Error::Invalid("file_unknown"))?;
+    if bytes.starts_with(b"PK\x03\x04") {
+        return Ok(vec![first_sheet(bytes)?]);
+    }
+    if bytes.starts_with(&[0xd0, 0xcf, 0x11, 0xe0]) {
+        let unknown = || Error::Invalid("file_unknown");
+        let mut book: Xls<_> = open_workbook_from_rs(Cursor::new(bytes)).map_err(|_| unknown())?;
+        let range = book.worksheet_range_at(0).and_then(|r| r.ok()).ok_or_else(unknown)?;
         return Ok(vec![range.rows().map(|row| row.iter().map(text).collect()).collect()]);
     }
     let text = decode(bytes);
@@ -140,6 +147,33 @@ fn tables(bytes: &[u8]) -> Result<Vec<Vec<Vec<String>>>> {
         reader.into_records().filter_map(|r| r.ok()).map(|r| r.iter().map(|c| c.trim().to_owned()).collect()).collect()
     };
     Ok(b";,\t".map(read).into())
+}
+
+/// Reads cell by cell, since a single one far out would make the table fill all
+/// the memory.
+fn first_sheet(bytes: &[u8]) -> Result<Vec<Vec<String>>> {
+    let unknown = || Error::Invalid("file_unknown");
+    let mut book: Xlsx<_> = open_workbook_from_rs(Cursor::new(bytes)).map_err(|_| unknown())?;
+    let name = book.sheet_names().first().cloned().ok_or_else(unknown)?;
+    let mut cells = book.worksheet_cells_reader(&name).map_err(|_| unknown())?;
+    let mut rows: Vec<Vec<String>> = vec![];
+    let mut width = 0;
+    while let Some(cell) = cells.next_cell().map_err(|_| unknown())? {
+        let (row, column) = cell.get_position();
+        let (row, column) = (row as usize, column as usize);
+        let height = rows.len().max(row + 1);
+        width = width.max(column + 1);
+        if height * width > MOST_CELLS {
+            return Err(Error::Invalid("file_too_large"));
+        }
+        rows.resize(height, vec![]);
+        rows[row].resize(width, String::new());
+        rows[row][column] = text(&cell.get_value().clone().into());
+    }
+    for row in &mut rows {
+        row.resize(width, String::new());
+    }
+    Ok(rows)
 }
 
 fn text(cell: &Data) -> String {

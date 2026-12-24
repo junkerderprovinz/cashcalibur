@@ -45,8 +45,8 @@ impl Outside {
 
     /// For an address the user typed, which must not lead into the network
     /// the server stands in.
-    pub fn post_typed(&self, url: &str) -> Result<RequestBuilder> {
-        Ok(self.guarded.request(Method::POST, self.place(public(url)?.as_str())))
+    pub fn typed(&self, method: Method, url: &str) -> Result<RequestBuilder> {
+        Ok(self.guarded.request(method, self.place(public(url)?.as_str())))
     }
 
     /// For an address a browser gave, which is held to the same.
@@ -64,7 +64,12 @@ impl Outside {
 }
 
 /// Endings that only mean something in the network around the server.
-const INSIDE: [&str; 6] = [".local", ".localhost", ".internal", ".lan", ".home", ".arpa"];
+const INSIDE: [&str; 7] = [".local", ".localhost", ".internal", ".lan", ".home", ".arpa", ".fritz.box"];
+
+/// Whether a name can only belong to something in that network.
+pub fn inside(name: &str) -> bool {
+    !name.contains('.') || INSIDE.iter().any(|end| name.ends_with(end))
+}
 
 /// Turns down everything but HTTPS to a host on the internet.
 pub fn public(url: &str) -> Result<Url> {
@@ -73,7 +78,7 @@ pub fn public(url: &str) -> Result<Url> {
     let host = url.host_str().unwrap_or_default();
     let reachable = match host.trim_matches(['[', ']']).parse::<IpAddr>() {
         Ok(ip) => is_public(ip),
-        Err(_) => host.contains('.') && !INSIDE.iter().any(|end| host.trim_end_matches('.').ends_with(end)),
+        Err(_) => !inside(host.trim_end_matches('.')),
     };
     if reachable && url.scheme() == "https" && url.username().is_empty() && url.password().is_none() { Ok(url) } else { Err(wrong) }
 }

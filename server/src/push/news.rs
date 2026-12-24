@@ -8,7 +8,7 @@ use crate::auth::Who;
 use crate::calendar::{days_later, month, months_later};
 use crate::error::Result;
 use crate::ids::Id;
-use crate::{people, recurring, settings};
+use crate::{people, rates, recurring, settings};
 
 pub struct News {
     /// The same for the same event, which is told only once.
@@ -65,17 +65,13 @@ fn low(db: &Connection, today: Date) -> Result<Option<News>> {
     let coming = recurring::upcoming(db, today)?;
     let payday = coming.iter().find(|e| e.contract.is_none() && e.amount > 0).map_or(days_later(today.last_of_month(), 1), |e| e.day);
     let due: Vec<_> = coming.iter().filter(|e| e.amount < 0 && e.day < payday).collect();
-    let mut read = db.prepare("SELECT name, amount / every FROM temp.seen_contract WHERE reserve AND every > 1")?;
-    let mut aside = 0;
-    for put in read.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))? {
-        let (name, amount) = put?;
-        if !due.iter().any(|e| e.contract.as_ref() == Some(&name)) {
-            aside += amount;
-        }
-    }
+    let aside = recurring::put_aside(db, &due)?;
     let due: i64 = due.iter().map(|e| e.amount).sum();
     let left = balance + due - aside;
-    Ok((left < 0).then(|| News { key: format!("low:{payday}"), code: "low", values: json!({ "left": left, "until": payday }) }))
+    if left >= 0 {
+        return Ok(None);
+    }
+    Ok(Some(News { key: format!("low:{payday}"), code: "low", values: json!({ "left": left, "until": payday, "currency": rates::main(db)? }) }))
 }
 
 fn limits(db: &Connection, today: Date) -> Result<Vec<News>> {
@@ -84,8 +80,9 @@ fn limits(db: &Connection, today: Date) -> Result<Vec<News>> {
          WHERE c.monthly_limit > 0 AND s.account_id IN temp.visible AND substr(s.day, 1, 7) = ?1
          GROUP BY c.id HAVING -sum(s.amount) >= c.monthly_limit ORDER BY c.position",
     )?;
+    let currency = rates::main(db)?;
     let list = read.query_map([month(today)], |r| {
-        let values = json!({ "category": r.get::<_, String>(1)?, "limit": r.get::<_, i64>(2)?, "spent": r.get::<_, i64>(3)? });
+        let values = json!({ "category": r.get::<_, String>(1)?, "limit": r.get::<_, i64>(2)?, "spent": r.get::<_, i64>(3)?, "currency": currency });
         Ok(News { key: format!("limit:{}:{}", r.get::<_, Id>(0)?, month(today)), code: "limit", values })
     })?;
     Ok(list.collect::<rusqlite::Result<_>>()?)
@@ -98,8 +95,9 @@ fn prices(db: &Connection, today: Date) -> Result<Vec<News>> {
              FROM temp.seen_booking b JOIN contract c ON c.id = b.contract_id WINDOW last AS (PARTITION BY c.id ORDER BY b.day DESC, b.id DESC))
          WHERE nth = 1 AND now > before AND day >= ? ORDER BY name",
     )?;
+    let currency = rates::main(db)?;
     let list = read.query_map([days_later(today, -FRESH)], |r| {
-        let values = json!({ "contract": r.get::<_, String>(1)?, "amount": r.get::<_, i64>(2)?, "before": r.get::<_, i64>(3)? });
+        let values = json!({ "contract": r.get::<_, String>(1)?, "amount": r.get::<_, i64>(2)?, "before": r.get::<_, i64>(3)?, "currency": currency });
         Ok(News { key: format!("price:{}", r.get::<_, Id>(0)?), code: "price", values })
     })?;
     Ok(list.collect::<rusqlite::Result<_>>()?)
@@ -149,7 +147,7 @@ const MONTHS: [&str; 12] = ["Januar", "Februar", "März", "April", "Mai", "Juni"
 /// a notice as in `3 Monate zum Jahresende` or `1 Monat zum 15. März`.
 fn deadline(notice: &str, today: Date) -> Option<Date> {
     let words: Vec<&str> = notice.split([' ', ',']).collect();
-    let ahead = words.windows(2).find(|w| w[1].starts_with("Monat")).and_then(|w| w[0].parse().ok()).unwrap_or(0);
+    let ahead = words.windows(2).find(|w| w[1].starts_with("Monat")).and_then(|w| w[0].parse::<u8>().ok()).map_or(0, i32::from);
     let end = if notice.contains("Jahresende") {
         Date::new(today.year(), 12, 31).ok()?
     } else {

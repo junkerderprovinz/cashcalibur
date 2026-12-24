@@ -1,3 +1,7 @@
+/// No statement nests deeper, and dropping the elements takes a step on the
+/// stack for each.
+pub const DEEPEST: usize = 64;
+
 /// An element of a statement in XML or something close to it.
 #[derive(Default)]
 pub struct Node {

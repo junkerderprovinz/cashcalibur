@@ -36,6 +36,8 @@ impl<E: Into<anyhow::Error>> From<E> for Error {
         let e = e.into();
         match e.downcast_ref::<rusqlite::Error>() {
             Some(rusqlite::Error::QueryReturnedNoRows) => Error::NotFound,
+            // The name of a constraint in the schema.
+            Some(rusqlite::Error::SqliteFailure(_, Some(what))) if what.ends_with("amount_too_large") => Error::Invalid("amount_too_large"),
             _ => Error::Internal(e),
         }
     }

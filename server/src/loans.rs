@@ -35,11 +35,10 @@ pub struct Now {
     end: String,
 }
 
+const SEEN: &str = "SELECT * FROM loan WHERE contract_id IN (SELECT id FROM temp.seen_contract) OR (SELECT owner FROM temp.me)";
+
 pub fn list(db: &Connection) -> Result<Vec<Loan>> {
-    let mut read = db.prepare(
-        "SELECT id, name, art, sum, rate, pay, since, extras FROM loan
-         WHERE contract_id IN (SELECT id FROM temp.seen_contract) OR (SELECT owner FROM temp.me) ORDER BY id",
-    )?;
+    let mut read = db.prepare(&format!("SELECT id, name, art, sum, rate, pay, since, extras FROM ({SEEN}) ORDER BY id"))?;
     let mut rows = read.query([])?;
     let mut list = vec![];
     while let Some(r) = rows.next()? {
@@ -58,6 +57,10 @@ pub fn list(db: &Connection) -> Result<Vec<Loan>> {
     Ok(list)
 }
 
+fn must_see(db: &Connection, id: Id) -> Result {
+    if db.query_row(&format!("SELECT ? IN (SELECT id FROM ({SEEN}))"), [id], |r| r.get(0))? { Ok(()) } else { Err(Error::NotFound) }
+}
+
 /// Saves a loan and keeps the contract that pays it in step.
 pub fn put(db: &Connection, loan: Loan, now: Option<Now>) -> Result<Id> {
     let name = loan.name.trim();
@@ -65,7 +68,10 @@ pub fn put(db: &Connection, loan: Loan, now: Option<Now>) -> Result<Id> {
         return Err(Error::Invalid("name_missing"));
     }
     let id = match loan.id {
-        Some(id) => id,
+        Some(id) => {
+            must_see(db, id)?;
+            id
+        }
         None => {
             db.execute("INSERT INTO loan (name, art, sum, rate, pay, since) VALUES ('', '', 0, 0, 0, '')", [])?;
             Id(db.last_insert_rowid())
@@ -111,6 +117,7 @@ fn drop_contract(db: &Connection, contract: Option<i64>) -> Result {
 }
 
 pub fn remove(db: &Connection, id: Id) -> Result {
+    must_see(db, id)?;
     let contract = db.query_row("DELETE FROM loan WHERE id = ? RETURNING contract_id", [id], |r| r.get(0))?;
     drop_contract(db, contract)
 }

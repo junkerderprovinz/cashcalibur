@@ -69,12 +69,14 @@ impl Plan {
         Time::strptime("%H:%M", &self.at).map_err(|_| Error::Invalid("backups_plan"))
     }
 
+    /// The folder for the backups, which may not be there until the first one
+    /// is written.
     fn folder(&self, app: &App) -> Result<PathBuf> {
         if self.folder.is_empty() {
             return app.folder(SETTINGS);
         }
         let folder = PathBuf::from(&self.folder);
-        let usable = folder.is_absolute() && std::fs::create_dir_all(&folder).is_ok() && NamedTempFile::new_in(&folder).is_ok();
+        let usable = folder.is_absolute() && folder.ancestors().find(|f| f.exists()).is_some_and(|f| NamedTempFile::new_in(f).is_ok());
         if usable { Ok(folder) } else { Err(Error::Invalid("folder_unusable")) }
     }
 }
@@ -184,6 +186,9 @@ struct Kept {
 /// The backups in a folder, newest first. Anything else in it is left alone.
 fn kept(folder: &Path) -> Result<Vec<Kept>> {
     let mut list = vec![];
+    if !folder.exists() {
+        return Ok(list);
+    }
     for entry in std::fs::read_dir(folder)? {
         let entry = entry?;
         let Ok(name) = entry.file_name().into_string() else { continue };
@@ -239,6 +244,7 @@ pub async fn keep(State(app): State<App>, Extension(who): Extension<Who>) -> Res
 fn store(app: &App, now: DateTime) -> Result<(String, i64)> {
     let plan = settings(&app.db())?.plan;
     let folder = plan.folder(app)?;
+    std::fs::create_dir_all(&folder).map_err(|_| Error::Invalid("folder_unusable"))?;
     let mut file = NamedTempFile::new_in(&folder)?;
     let rev = pack::write(app, file.as_file_mut(), Timestamp::now())?;
     let mut at = now;

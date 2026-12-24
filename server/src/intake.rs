@@ -112,6 +112,18 @@ pub fn take(db: &Connection, account: Id, statement: &Statement) -> Result<Taken
     Ok(taken)
 }
 
+/// Gives the bookings a category that came before there was one.
+pub fn sort(db: &Connection) -> Result {
+    let sorter = Sorter::new(db)?;
+    let mut read = db.prepare("SELECT id, name, amount FROM booking WHERE category_id IS NULL AND route_from IS NULL AND NOT fix")?;
+    let loose = read.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<(i64, String, i64)>>>()?;
+    for (id, name, amount) in loose {
+        db.execute("UPDATE booking SET category_id = ? WHERE id = ?", params![sorter.place(&name, amount), id])?;
+    }
+    db.execute("UPDATE booking SET category_id = ? WHERE category_id IS NULL AND route_from IS NOT NULL", [places::fixed(db, "move")?])?;
+    Ok(())
+}
+
 type Left = HashMap<(Date, i64, Option<String>), i64>;
 
 /// How many bookings like this one are there that no entry was matched with.

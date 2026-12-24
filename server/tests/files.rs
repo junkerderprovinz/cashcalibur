@@ -57,3 +57,22 @@ async fn a_qif_file_read_twice_counts_once() {
     assert_eq!((&again["added"], &again["known"]), (&json!(0), &json!(2)));
     assert_eq!(balances(&c).await, [("Giro".to_owned(), 9000)]);
 }
+
+#[tokio::test]
+async fn a_file_nested_without_end_is_turned_down() {
+    let c = Client::new().await;
+    let nested = format!("{}{}", "<A>".repeat(200_000), "</A>".repeat(200_000));
+    for deep in [format!("<OFX>{nested}</OFX>"), nested] {
+        let (_, answer) = c.raw("POST", "/import/look", deep.into_bytes()).await;
+        assert_eq!(serde_json::from_slice::<Value>(&answer).unwrap(), json!({ "error": "file_unknown" }));
+    }
+}
+
+#[tokio::test]
+async fn a_file_with_hundreds_of_accounts_is_turned_down() {
+    let c = Client::new().await;
+    let numbers: Vec<String> = (0..201).map(|n| n.to_string()).collect();
+    let file = ofx(&numbers.iter().map(|n| (n.as_str(), KIOSK)).collect::<Vec<_>>());
+    let (_, answer) = c.raw("POST", "/import?name=Neu", file.into_bytes()).await;
+    assert_eq!(serde_json::from_slice::<Value>(&answer).unwrap(), json!({ "error": "accounts_too_many" }));
+}
