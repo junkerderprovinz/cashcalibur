@@ -207,3 +207,4 @@ function Root() {
   );
 }
 render(() => <Root />, document.getElementById("root")!);
+if (import.meta.env.PROD) void navigator.serviceWorker?.register("/sw.js");
