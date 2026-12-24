@@ -1,6 +1,7 @@
 //! The ways in which accounts come from outside. Every way turns what the user
 //! typed into an access, and an access into a delivery.
 
+pub mod fints;
 mod simplefin;
 
 use axum::Json;
@@ -153,37 +154,58 @@ pub struct Since {
 
 pub async fn fetch_now(State(app): State<App>, Extension(who): Extension<Who>, Path(name): Path<String>, Json(known): Json<Since>) -> Result<Json<Answer>> {
     who.must_own()?;
-    refresh(&app, &name).await?;
+    // A client that hangs up must not keep the outcome from being written down,
+    // or the next fetch would send a wrong PIN again.
+    let work = tokio::spawn({
+        let app = app.clone();
+        async move { refresh(&app, &name).await }
+    });
+    work.await??;
     Answer::new(&app, &who, known.since, Value::Null)
 }
 
 /// Fetches what is new at a bank. What goes wrong is also kept with the bank,
 /// for whoever opens the app later.
 pub async fn refresh(app: &App, name: &str) -> Result {
-    let (way, access, synced): (String, Vec<u8>, Option<Timestamp>) = {
-        let sql = "SELECT way, access, synced_at FROM bank WHERE name = ?";
+    let way: String = app.db().query_row("SELECT way FROM bank WHERE name = ?", [name], |r| r.get(0))?;
+    // Held until the outcome is written down.
+    let _turn = if way == "fints" { Some(app.fints.turn()?) } else { None };
+    let (access, synced, trouble): (Vec<u8>, Option<Timestamp>, Option<String>) = {
+        let sql = "SELECT access, synced_at, trouble FROM bank WHERE name = ?";
         app.db().query_row(sql, [name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
     };
-    let since = synced.map(|at| days_later(day_of(at), -OVERLAP));
+    let since = reach(synced);
     let access = app.vault.unseal(&access)?;
-    let done = async {
-        let delivery = fetch(&app.outside, &way, &access, since).await?;
-        ready(app, &delivery).await?;
-        Ok(delivery)
+    let fetched = match way.as_str() {
+        "fints" => match trouble.as_deref().and_then(fints::needs_user) {
+            Some(e) => return Err(e),
+            None => fints::fetch(app, &access, since).await,
+        },
+        way => fetch(&app.outside, way, &access, since).await,
     };
-    match done.await {
-        Ok(delivery) => app.write(&Who::owner(), |db| {
-            let bank = db.query_row("SELECT id FROM bank WHERE name = ?", [name], |r| r.get(0))?;
-            deliver(app, db, bank, delivery)
-        }),
-        Err(e) => {
-            app.write(&Who::owner(), |db| {
-                db.execute("UPDATE bank SET trouble = ? WHERE name = ?", params![Error::code(&e), name])?;
-                Ok(())
-            })?;
-            Err(e)
-        }
+    let done = async { arrive(app, name, fetched?).await };
+    if let Err(e) = done.await {
+        app.write(&Who::owner(), |db| {
+            db.execute("UPDATE bank SET trouble = ? WHERE name = ?", params![Error::code(&e), name])?;
+            Ok(())
+        })?;
+        return Err(e);
     }
+    Ok(())
+}
+
+/// The day to fetch from.
+fn reach(synced: Option<Timestamp>) -> Option<Date> {
+    synced.map(|at| days_later(day_of(at), -OVERLAP))
+}
+
+/// Writes down what a connected bank delivered.
+async fn arrive(app: &App, name: &str, delivery: Delivery) -> Result {
+    ready(app, &delivery).await?;
+    app.write(&Who::owner(), |db| {
+        let bank = db.query_row("SELECT id FROM bank WHERE name = ?", [name], |r| r.get(0))?;
+        deliver(app, db, bank, delivery)
+    })
 }
 
 /// Has the rates at hand before foreign money is written down.

@@ -1,0 +1,320 @@
+//! German banks over FinTS 3.0 with PIN and TAN. Nothing is ever ordered, only
+//! read.
+
+mod banks;
+mod media;
+mod sign_in;
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
+use fints_client::error::{FinTSError, TransportKind};
+use fints_client::jobs::{self, AccountInfo, BankClient, Completed, Credentials, Dialog, Format, JobKind, JobValue, Range, Step};
+use fints_client::return_code::{self, Category, Kind};
+use fints_client::transport::{BoxFuture, Transport};
+use fints_client::types::{AccountClass, Pin, ProductId, SecurityHolding, Transaction, UserId};
+use fints_client::{BankConfig, SessionState};
+use jiff::civil::Date;
+use jiff::{ToSpan, ZonedDateTime};
+use reqwest::header::CONTENT_TYPE;
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::{Delivered, Delivery, Holding};
+use crate::app::App;
+use crate::error::{Error, Result};
+use crate::import::cents;
+use crate::intake::{Entry, Statement};
+use crate::{outside, settings};
+use sign_in::User;
+pub use sign_in::{Desk, about, answer, product, start, stop};
+
+/// The registration number every FinTS client has to name.
+const PRODUCT: &str = "fintsProduct";
+
+/// How far back every bank answers.
+const SHORT: i32 = 89;
+
+/// What is kept to come back with.
+#[derive(Clone, Serialize, Deserialize)]
+struct Access {
+    code: String,
+    name: String,
+    bic: String,
+    address: String,
+    login: String,
+    pin: String,
+    /// What the bank said about itself and the number it knows this server by,
+    /// in the form the library writes.
+    state: Option<String>,
+}
+
+impl Access {
+    fn client(&self, app: &App) -> Result<BankClient> {
+        let product = registration(&app.db())?.ok_or(Error::Invalid("product_missing"))?;
+        let config = BankConfig::new(&self.name, &self.code, &self.bic, &self.address).with_profile(fints_client::banks::profile_by_blz(&self.code));
+        let now = app.today().to_datetime(ZonedDateTime::now().time());
+        Ok(BankClient::new(config, ProductId::new(product)).with_transport(Arc::new(Line(app.clone()))).with_now(now))
+    }
+
+    fn credentials(&self) -> Credentials {
+        Credentials::new(UserId::new(&self.login), Pin::new(&self.pin))
+    }
+}
+
+fn registration(db: &Connection) -> Result<Option<String>> {
+    match std::env::var("FINTS_PRODUCT") {
+        Ok(product) if !product.trim().is_empty() => Ok(Some(product.trim().to_owned())),
+        _ => Ok(settings::read(db, PRODUCT)?.filter(|p: &String| !p.is_empty())),
+    }
+}
+
+/// Carries messages to the bank through the one door outside.
+struct Line(App);
+
+impl Transport for Line {
+    fn send<'a>(&'a self, url: &'a str, message: &'a [u8]) -> BoxFuture<'a, fints_client::Result<Vec<u8>>> {
+        Box::pin(async move {
+            let io = |e: Error| FinTSError::transport(TransportKind::Io, e.code());
+            let request = self.0.outside.post_typed(url).map_err(io)?.header(CONTENT_TYPE, "text/plain").body(BASE64.encode(message));
+            let mut text = outside::text(request).await.map_err(io)?;
+            text.retain(|c| !c.is_whitespace());
+            BASE64.decode(text).map_err(|_| FinTSError::InvalidResponse("not base64".into()))
+        })
+    }
+}
+
+/// Codes after which the stored PIN is not used again until the user has been
+/// here, because a bank locks the login after three wrong tries.
+pub fn needs_user(trouble: &str) -> Option<Error> {
+    ["pin_wrong", "access_locked", "access_refused", "confirm_needed"].into_iter().find(|code| *code == trouble).map(Error::Upstream)
+}
+
+/// Gets what is new without the user. A bank that wants a confirmation has to
+/// wait for them.
+pub async fn fetch(app: &App, access: &Value, since: Option<Date>) -> Result<Delivery> {
+    let access: Access = serde_json::from_value(access.clone())?;
+    let state = access.state.as_deref().and_then(|s| SessionState::from_json(s).ok()).ok_or(Error::Upstream("confirm_needed"))?;
+    read(app, access, &state, since, None).await
+}
+
+async fn read(app: &App, mut access: Access, state: &SessionState, since: Option<Date>, user: Option<&mut User>) -> Result<Delivery> {
+    let client = access.client(app)?;
+    let (dialog, step) = jobs::open(&client, &access.credentials(), state).await.map_err(refused)?;
+    let mut talk = Talk { dialog, user };
+    let accounts = talk.accounts(step, &access.name, since, app.today()).await;
+    let state = talk.dialog.end().await.map_err(refused);
+    let (accounts, state) = (accounts?, state?);
+    // A bank can move its customers to new logins.
+    access.login = state.user_id.to_string();
+    access.state = Some(state.to_json().map_err(refused)?);
+    Ok(Delivery { accounts, access: Some(serde_json::to_value(access)?), ..Delivery::default() })
+}
+
+struct Talk<'a> {
+    dialog: Dialog,
+    /// Whoever can confirm, if somebody is there.
+    user: Option<&'a mut User>,
+}
+
+impl Talk<'_> {
+    async fn accounts(&mut self, step: Step<jobs::Opened>, bank: &str, since: Option<Date>, today: Date) -> Result<Vec<Delivered>> {
+        let opened = self.settled(Ok(step)).await?;
+        let (mut found, mut turned_down) = (vec![], false);
+        for info in opened.value.accounts {
+            let account = if is_depot(&info) { self.depot(&info).await? } else { self.account(&info, since, today).await? };
+            match account {
+                Some(account) => found.push(Delivered { reference: info.key.to_string(), name: name(&info, bank), ..account }),
+                None => turned_down = true,
+            }
+        }
+        if found.is_empty() && turned_down { Err(Error::Upstream("bank_refused")) } else { Ok(found) }
+    }
+
+    /// None if the bank tells nothing about this account.
+    async fn account(&mut self, info: &AccountInfo, since: Option<Date>, today: Date) -> Result<Option<Delivered>> {
+        let account = info.account().map_err(refused)?;
+        let mut balance = None;
+        if info.allows(JobKind::Balance) {
+            let step = jobs::balance(&mut self.dialog, &account).await;
+            balance = self.allowed(step).await?;
+        }
+        let mut bookings = None;
+        if info.allows(JobKind::Transactions) {
+            // The library goes back no further than the bank says it can.
+            let from = since.unwrap_or_else(|| today.saturating_sub(10.years()));
+            let step = jobs::transactions(&mut self.dialog, &account, Range::new(from, today), Format::Auto).await;
+            bookings = self.allowed(step).await?;
+            if bookings.is_none() && since.is_none() {
+                let from = today.saturating_sub(SHORT.days());
+                let step = jobs::transactions(&mut self.dialog, &account, Range::new(from, today), Format::Auto).await;
+                bookings = self.allowed(step).await?;
+            }
+        }
+        if balance.is_none() && bookings.is_none() {
+            return Ok(None);
+        }
+        let balance = balance.and_then(|b| b.value);
+        let currency = balance.as_ref().map(|b| &b.currency).or(info.currency.as_ref()).map_or("EUR", |c| c.as_str());
+        let entries = bookings.map(|b| b.value.booked).unwrap_or_default();
+        Ok(Some(Delivered {
+            iban: info.iban.as_ref().map(|i| i.as_str().to_owned()),
+            kind: match info.class {
+                Some((AccountClass::Checking, _)) => Some("giro"),
+                Some((AccountClass::Savings | AccountClass::FixedDeposit, _)) => Some("sparen"),
+                _ => None,
+            },
+            currency: currency.to_owned(),
+            statement: Statement {
+                iban: None,
+                entries: entries.into_iter().filter_map(entry).collect(),
+                balance: balance.and_then(|b| Some((b.date.unwrap_or(today), rounded(b.amount)?))),
+            },
+            ..Delivered::default()
+        }))
+    }
+
+    /// A depot shares its IBAN with the giro account it belongs to, so it goes
+    /// without.
+    async fn depot(&mut self, info: &AccountInfo) -> Result<Option<Delivered>> {
+        if !info.allows(JobKind::Holdings) {
+            return Ok(None);
+        }
+        let step = jobs::holdings(&mut self.dialog, &info.account().map_err(refused)?, None).await;
+        let Some(Completed { value, notices }) = self.allowed(step).await? else { return Ok(None) };
+        let empty = notices.iter().any(|n| n.kind() == Some(Kind::NotAvailable));
+        let currency = value.iter().find_map(currency_of).unwrap_or("EUR").to_owned();
+        // An answer without a single share that does not say so was not
+        // understood, and must not sell everything.
+        let holdings = (!value.is_empty() || empty).then(|| holdings(&value, &currency));
+        Ok(Some(Delivered { kind: Some("depot"), currency, holdings, ..Delivered::default() }))
+    }
+
+    /// An order the bank does not carry out for one account leaves the others
+    /// alone.
+    async fn allowed<T: JobValue>(&mut self, step: fints_client::Result<Step<T>>) -> Result<Option<Completed<T>>> {
+        match self.settled(step).await {
+            Ok(done) => Ok(Some(done)),
+            Err(Error::Upstream("bank_refused")) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Takes an order through every confirmation the bank asks for.
+    async fn settled<T: JobValue>(&mut self, step: fints_client::Result<Step<T>>) -> Result<Completed<T>> {
+        let mut step = step.map_err(refused)?;
+        loop {
+            let (challenge, resume) = match step {
+                Step::Done(done) => {
+                    if let Some(user) = &mut self.user {
+                        user.busy();
+                    }
+                    return Ok(done);
+                }
+                Step::NeedTan(challenge, resume) => (challenge, resume),
+                _ => return Err(Error::Upstream("service_unclear")),
+            };
+            let user = self.user.as_mut().ok_or(Error::Upstream("confirm_needed"))?;
+            let next = match user.confirm(&challenge).await? {
+                Some(tan) => self.dialog.submit_tan(resume, &tan).await,
+                None => self.dialog.poll(resume).await,
+            };
+            step = next.map_err(refused)?;
+        }
+    }
+}
+
+/// Sorts what a bank turns down into what the user can do about it.
+fn refused(e: FinTSError) -> Error {
+    match e.bank_error() {
+        Some(bank) => tracing::warn!("the bank answered {}", bank.code().code),
+        None => tracing::warn!("FinTS: {:?}", e.kind()),
+    }
+    if e.bank_error().is_some_and(|b| b.codes().iter().any(|c| c.kind() == Kind::ProductNotRegistered)) {
+        return Error::Upstream("product_refused");
+    }
+    Error::Upstream(match e.kind() {
+        Category::Credentials(return_code::Credentials::Locked) => "access_locked",
+        Category::Credentials(_) => "pin_wrong",
+        Category::AuthenticationRefused => "access_refused",
+        Category::ScaRequired | Category::SystemId => "confirm_needed",
+        Category::Tan if e.bank_error().is_some_and(|b| b.code().kind() == Kind::TanInvalid) => "tan_wrong",
+        Category::Tan => "confirm_missed",
+        Category::Temporary => "service_down",
+        Category::Unsupported | Category::NotPermitted | Category::Rejected => "bank_refused",
+        _ => "service_unclear",
+    })
+}
+
+fn is_depot(info: &AccountInfo) -> bool {
+    matches!(info.class, Some((AccountClass::Depot | AccountClass::FundDepot, _)))
+}
+
+fn name(info: &AccountInfo, bank: &str) -> String {
+    let product = info.product_name.as_deref().map(str::trim).filter(|n| !n.is_empty());
+    product.map(str::to_owned).unwrap_or_else(|| {
+        let number = info.number.as_deref().unwrap_or_default();
+        let last = number.char_indices().rev().nth(3).map_or(number, |(i, _)| &number[i..]);
+        format!("{bank} {last}").trim().to_owned()
+    })
+}
+
+fn entry(t: Transaction) -> Option<Entry> {
+    let purpose = t.purpose.unwrap_or_default();
+    let names = [t.applicant_name.unwrap_or_default(), purpose.clone(), t.posting_text.unwrap_or_default()];
+    Some(Entry {
+        day: t.date,
+        payee: names.into_iter().find(|n| !n.trim().is_empty()).unwrap_or_default(),
+        purpose,
+        iban: t.applicant_iban.map(|i| i.as_str().to_owned()),
+        amount: rounded(t.amount)?,
+        reference: t.booking_id,
+        ..Entry::default()
+    })
+}
+
+fn rounded(amount: impl std::fmt::Display) -> Option<i64> {
+    cents(&format!("{amount:.2}"))
+}
+
+fn currency_of(holding: &SecurityHolding) -> Option<&str> {
+    holding.market_value_currency.as_ref().or(holding.price_currency.as_ref()).map(|c| c.as_str())
+}
+
+/// A bank lists a share once for every place it is kept at, so these are added
+/// up.
+fn holdings(list: &[SecurityHolding], currency: &str) -> Vec<Holding> {
+    struct Sum {
+        name: String,
+        pieces: f64,
+        value: f64,
+        cost: Option<f64>,
+    }
+    let mut sums: BTreeMap<String, Sum> = BTreeMap::new();
+    for h in list {
+        if currency_of(h).is_some_and(|c| c != currency) {
+            tracing::warn!("left out a holding in another currency than its depot");
+            continue;
+        }
+        let number = |d: &dyn std::fmt::Display| d.to_string().parse::<f64>().unwrap_or_default();
+        let pieces = number(&h.quantity);
+        if pieces <= 0.0 {
+            continue;
+        }
+        let value = h.market_value.map_or_else(|| h.price.map_or(0.0, |p| number(&p) * pieces), |v| number(&v));
+        // Bonds are counted by face value and give their price in percent.
+        let same_currency = h.acquisition_price_currency.as_ref().is_some_and(|c| c.as_str() == currency);
+        let cost = h.acquisition_price.filter(|_| same_currency && h.raw["quantity_type"] != "FAMT").map(|p| number(&p) * pieces);
+        let name = h.name.trim().to_owned();
+        let key = h.isin.as_ref().map(|i| i.as_str()).or(h.wkn.as_ref().map(|w| w.as_str())).unwrap_or(&name).to_owned();
+        let sum = sums.entry(key).or_insert(Sum { name, pieces: 0.0, value: 0.0, cost: Some(0.0) });
+        sum.pieces += pieces;
+        sum.value += value;
+        sum.cost = sum.cost.zip(cost).map(|(a, b)| a + b);
+    }
+    let holding = |(isin, s): (String, Sum)| Holding { isin, name: s.name, pieces: s.pieces, price: s.value / s.pieces, paid: s.cost.map(|c| c / s.pieces) };
+    sums.into_iter().map(holding).collect()
+}
