@@ -1,6 +1,7 @@
 //! The ways in which accounts come from outside. Every way turns what the user
 //! typed into an access, and an access into a delivery.
 
+mod address;
 mod exchanges;
 mod simplefin;
 
@@ -70,6 +71,7 @@ type Fields = Map<String, Value>;
 /// Turns what the user typed into what is kept to come back with.
 async fn open(outside: &Outside, way: &str, fields: Fields) -> Result<Value> {
     match way {
+        "address" => address::open(&fields),
         "simplefin" => simplefin::open(outside, &fields).await,
         _ => exchanges::open(way, &fields),
     }
@@ -78,6 +80,7 @@ async fn open(outside: &Outside, way: &str, fields: Fields) -> Result<Value> {
 /// Gets everything since a day, or as much as there is.
 async fn fetch(outside: &Outside, way: &str, access: &Value, since: Option<Date>) -> Result<Delivery> {
     match way {
+        "address" => address::fetch(outside, access).await,
         "simplefin" => simplefin::fetch(outside, access, since).await,
         _ => exchanges::fetch(outside, way, access).await,
     }
@@ -120,7 +123,8 @@ async fn keep(app: &App, who: &Who, way: &str, name: &str, access: Value, delive
 }
 
 /// The bank a connection belongs to. One that knows none of its accounts is
-/// another login at the same bank and gets a number.
+/// another login at the same bank and gets a number. Addresses need no login, so
+/// they all lie together.
 fn place(db: &Connection, way: &str, name: &str, delivery: &Delivery) -> Result<(Id, String)> {
     let base = name.trim();
     if base.is_empty() {
@@ -134,7 +138,7 @@ fn place(db: &Connection, way: &str, name: &str, delivery: &Delivery) -> Result<
             return Ok((Id(db.last_insert_rowid()), name));
         };
         for account in &delivery.accounts {
-            if its_way == way && find(db, bank, account)?.is_some() {
+            if its_way == way && (way == "address" || find(db, bank, account)?.is_some()) {
                 return Ok((bank, name));
             }
         }
@@ -169,7 +173,7 @@ pub async fn refresh(app: &App, name: &str) -> Result {
         app.db().query_row(sql, [name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
     };
     let since = synced.map(|at| days_later(day_of(at), -OVERLAP));
-    let access = app.vault.unseal(&access)?;
+    let access = if way == "address" { address::known(&app.db(), name)? } else { app.vault.unseal(&access)? };
     let done = async {
         let delivery = fetch(&app.outside, &way, &access, since).await?;
         ready(app, &delivery).await?;
