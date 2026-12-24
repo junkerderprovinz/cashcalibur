@@ -20,6 +20,7 @@ mod outside;
 mod payee;
 mod people;
 mod places;
+mod prices;
 mod projects;
 mod rates;
 mod recurring;

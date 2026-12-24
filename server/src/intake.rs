@@ -7,7 +7,7 @@ use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
-use crate::accounts::set_balance;
+use crate::accounts::{set_balance, tie_payouts};
 use crate::error::Result;
 use crate::ids::Id;
 use crate::payee::Payee;
@@ -92,6 +92,7 @@ pub fn take(db: &Connection, account: Id, statement: &Statement) -> Result<Taken
     }
     tie_transfers(db)?;
     contracts::link(db)?;
+    tie_payouts(db)?;
     for id in fresh {
         let sql = "UPDATE booking SET category_id = c.category_id FROM contract c
                    WHERE booking.id = ? AND c.id = booking.contract_id AND c.category_id IS NOT NULL";

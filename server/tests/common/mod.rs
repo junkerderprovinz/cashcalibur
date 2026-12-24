@@ -10,7 +10,7 @@ use axum::http::{Request, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use cointriumph::app::App;
 use http_body_util::BodyExt;
-use jiff::civil::date;
+use jiff::civil::{Date, date};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -32,8 +32,17 @@ impl Client {
         Client::at(&fake.url)
     }
 
+    /// The same on a day the test decides.
+    pub fn on(fake: &Fake, today: fn() -> Date) -> Client {
+        Client::reaching(&fake.url, today)
+    }
+
     pub fn at(url: &str) -> Client {
-        let app = App::in_memory(|| date(2026, 12, 22)).unwrap().instead(url);
+        Client::reaching(url, || date(2026, 12, 22))
+    }
+
+    fn reaching(url: &str, today: fn() -> Date) -> Client {
+        let app = App::in_memory(today).unwrap().instead(url);
         Client { router: app.clone().router(), app, token: String::new() }
     }
 
@@ -138,8 +147,18 @@ pub struct Fake {
 
 #[derive(Default)]
 struct Told {
-    answers: Mutex<HashMap<String, Vec<(u16, String)>>>,
+    answers: Mutex<HashMap<String, Vec<(u16, Vec<u8>)>>>,
     asked: Mutex<Vec<Asked>>,
+}
+
+impl Told {
+    fn answer(&self, what: &str) -> Option<(u16, Vec<u8>)> {
+        let mut answers = self.answers.lock().unwrap();
+        let like = |told: &&String| told.as_str() == what || told.strip_suffix('*').is_some_and(|start| what.starts_with(start));
+        let told = answers.keys().filter(like).min_by_key(|told| told.as_str() != what)?.clone();
+        let list = answers.get_mut(&told)?;
+        Some(if list.len() > 1 { list.remove(0) } else { list[0].clone() })
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -169,16 +188,21 @@ impl Fake {
     }
 
     pub fn answer_text(&self, what: &str, body: &str) {
+        self.answer_bytes(what, body.as_bytes());
+    }
+
+    /// A path may end in `*` and then answers for all that begin like it.
+    pub fn answer_bytes(&self, what: &str, body: &[u8]) {
         self.told.answers.lock().unwrap().insert(what.to_owned(), vec![(200, body.to_owned())]);
     }
 
     pub fn refuse(&self, what: &str, status: u16) {
-        self.told.answers.lock().unwrap().insert(what.to_owned(), vec![(status, String::new())]);
+        self.told.answers.lock().unwrap().insert(what.to_owned(), vec![(status, vec![])]);
     }
 
     /// Several answers one after the other, of which the last one stays.
     pub fn answers(&self, what: &str, list: &[(u16, Value)]) {
-        let list = list.iter().map(|(status, body)| (*status, body.to_string())).collect();
+        let list = list.iter().map(|(status, body)| (*status, body.to_string().into_bytes())).collect();
         self.told.answers.lock().unwrap().insert(what.to_owned(), list);
     }
 
@@ -198,7 +222,6 @@ async fn play(State(told): State<Arc<Told>>, request: Request<Body>) -> Response
     let authorization = head.headers.get(header::AUTHORIZATION).map(|v| v.to_str().unwrap().to_owned()).unwrap_or_default();
     let query = head.uri.query().unwrap_or_default().to_owned();
     told.asked.lock().unwrap().push(Asked { what: what.clone(), query, authorization, headers: head.headers, body });
-    let answer = told.answers.lock().unwrap().get_mut(&what).map(|list| if list.len() > 1 { list.remove(0) } else { list[0].clone() });
-    let (status, text) = answer.unwrap_or_else(|| (404, format!("nobody told the fake about {what}")));
-    (StatusCode::from_u16(status).unwrap(), [(header::CONTENT_TYPE, "application/json")], text).into_response()
+    let (status, bytes) = told.answer(&what).unwrap_or_else(|| (404, format!("nobody told the fake about {what}").into_bytes()));
+    (StatusCode::from_u16(status).unwrap(), [(header::CONTENT_TYPE, "application/json")], bytes).into_response()
 }

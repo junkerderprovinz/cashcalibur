@@ -1,6 +1,8 @@
 //! The ways in which accounts come from outside. Every way turns what the user
 //! typed into an access, and an access into a delivery.
 
+mod address;
+mod exchanges;
 pub mod fints;
 mod simplefin;
 
@@ -12,6 +14,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use crate::accounts::tie_payouts;
 use crate::app::{App, show_accounts};
 use crate::auth::Who;
 use crate::calendar::{day_of, days_later, month};
@@ -20,7 +23,7 @@ use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::intake::{self, Statement};
 use crate::outside::Outside;
-use crate::rates;
+use crate::{prices, rates};
 
 /// How far a fetch reaches back behind the last one, for bookings a bank
 /// enters late.
@@ -43,13 +46,15 @@ pub struct Delivered {
     pub iban: Option<String>,
     /// `giro`, `sparen`, `depot` or `krypto`, where the service says so.
     pub kind: Option<&'static str>,
-    /// Three letters. Amounts and prices are in this currency.
+    /// Three letters. Amounts and prices are in this currency. Empty where an
+    /// account holds nothing but coins.
     pub currency: String,
     /// The public address of a wallet.
     pub address: Option<String>,
     pub statement: Statement,
     pub holdings: Option<Vec<Holding>>,
-    /// Signs and pieces, such as BTC and 0.5.
+    /// Signs and pieces, such as BTC and 0.5. Money that lies on an exchange is
+    /// among them as EUR or USD.
     pub coins: Option<Vec<(String, f64)>>,
 }
 
@@ -67,16 +72,18 @@ type Fields = Map<String, Value>;
 /// Turns what the user typed into what is kept to come back with.
 async fn open(outside: &Outside, way: &str, fields: Fields) -> Result<Value> {
     match way {
+        "address" => address::open(&fields),
         "simplefin" => simplefin::open(outside, &fields).await,
-        _ => Err(Error::Invalid("way_unknown")),
+        _ => exchanges::open(way, &fields),
     }
 }
 
 /// Gets everything since a day, or as much as there is.
 async fn fetch(outside: &Outside, way: &str, access: &Value, since: Option<Date>) -> Result<Delivery> {
     match way {
+        "address" => address::fetch(outside, access).await,
         "simplefin" => simplefin::fetch(outside, access, since).await,
-        _ => Err(Error::Invalid("way_unknown")),
+        _ => exchanges::fetch(outside, way, access).await,
     }
 }
 
@@ -117,7 +124,8 @@ async fn keep(app: &App, who: &Who, way: &str, name: &str, access: Value, delive
 }
 
 /// The bank a connection belongs to. One that knows none of its accounts is
-/// another login at the same bank and gets a number.
+/// another login at the same bank and gets a number. Addresses need no login, so
+/// they all lie together.
 fn place(db: &Connection, way: &str, name: &str, delivery: &Delivery) -> Result<(Id, String)> {
     let base = name.trim();
     if base.is_empty() {
@@ -131,7 +139,7 @@ fn place(db: &Connection, way: &str, name: &str, delivery: &Delivery) -> Result<
             return Ok((Id(db.last_insert_rowid()), name));
         };
         for account in &delivery.accounts {
-            if its_way == way && find(db, bank, account)?.is_some() {
+            if its_way == way && (way == "address" || find(db, bank, account)?.is_some()) {
                 return Ok((bank, name));
             }
         }
@@ -175,7 +183,7 @@ pub async fn refresh(app: &App, name: &str) -> Result {
         app.db().query_row(sql, [name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
     };
     let since = reach(synced);
-    let access = app.vault.unseal(&access)?;
+    let access = if way == "address" { address::known(&app.db(), name)? } else { app.vault.unseal(&access)? };
     let fetched = match way.as_str() {
         "fints" => match trouble.as_deref().and_then(fints::needs_user) {
             Some(e) => return Err(e),
@@ -208,10 +216,18 @@ async fn arrive(app: &App, name: &str, delivery: Delivery) -> Result {
     })
 }
 
-/// Has the rates at hand before foreign money is written down.
+/// Has the rates at hand before foreign money is written down, and the prices
+/// of coins that are new here.
 async fn ready(app: &App, delivery: &Delivery) -> Result {
     let main = rates::main(&app.db())?;
-    if delivery.accounts.iter().any(|a| a.currency != main) { rates::refresh(app).await } else { Ok(()) }
+    if delivery.accounts.iter().any(|a| !a.currency.is_empty() && a.currency != main) {
+        rates::refresh(app).await?;
+    }
+    let signs = delivery.accounts.iter().flat_map(|a| a.coins.iter().flatten()).map(|c| c.0.clone()).collect();
+    if let Err(e) = prices::meet(app, signs).await {
+        tracing::warn!("prices of new coins: {}", e.code());
+    }
+    Ok(())
 }
 
 fn deliver(app: &App, db: &Connection, bank: Id, delivery: Delivery) -> Result {
@@ -231,9 +247,14 @@ fn deliver(app: &App, db: &Connection, bank: Id, delivery: Delivery) -> Result {
     Ok(())
 }
 
-fn take(app: &App, db: &Connection, bank: Id, new: Delivered) -> Result {
+fn take(app: &App, db: &Connection, bank: Id, mut new: Delivered) -> Result {
+    if new.currency.is_empty() {
+        new.currency = rates::main(db)?;
+    }
     let id = match find(db, bank, &new)? {
         Some(id) => id,
+        // A depot that never held anything.
+        None if new.holdings.as_ref().is_some_and(Vec::is_empty) && new.statement.balance.is_none() => return Ok(()),
         None => {
             rates::settle(db, &new.currency)?;
             db.execute("INSERT INTO account (name, kind, currency) VALUES (?, ?, ?)", params![new.name.trim(), new.kind, new.currency])?;
@@ -248,13 +269,16 @@ fn take(app: &App, db: &Connection, bank: Id, new: Delivered) -> Result {
     let factor = rates::factor(db, &new.currency)?;
     intake::take(db, id, &converted(new.statement, factor))?;
     if let Some(holdings) = new.holdings {
-        hold(db, id, holdings, factor)?;
+        hold(db, id, holdings, factor, app.today())?;
     }
     if let Some(coins) = new.coins {
         db.execute("DELETE FROM coin WHERE account_id = ?", [id])?;
         for (sign, amount) in coins.into_iter().filter(|c| c.1 > 0.0) {
             db.execute("INSERT INTO coin VALUES (?1, ?2, ?3) ON CONFLICT DO UPDATE SET amount = amount + ?3", params![id, sign, amount])?;
         }
+        // Trading leaves crumbs behind that nobody can sell.
+        let crumbs = "DELETE FROM coin WHERE account_id = ? AND amount * (SELECT price FROM coin_price WHERE sign = coin.sign) < 0.01";
+        db.execute(crumbs, [id])?;
     }
     remember_worth(db, app.today())
 }
@@ -271,27 +295,30 @@ fn converted(mut statement: Statement, factor: f64) -> Statement {
     statement
 }
 
-fn hold(db: &Connection, account: Id, holdings: Vec<Holding>, factor: f64) -> Result {
+fn hold(db: &Connection, account: Id, holdings: Vec<Holding>, factor: f64, today: Date) -> Result {
     let kept: Vec<String> = holdings.iter().map(|h| h.isin.clone()).collect();
     db.execute("DELETE FROM holding WHERE account_id = ? AND isin NOT IN (SELECT value FROM json_each(?))", params![account, serde_json::to_string(&kept)?])?;
     for h in holdings {
+        prices::note(db, &h.isin, today, h.price * factor)?;
         db.execute(
             "INSERT INTO holding (account_id, isin, name, pieces, price, paid) VALUES (?, ?, ?, ?, ?, ?)
              ON CONFLICT (account_id, isin) DO UPDATE SET name = excluded.name, pieces = excluded.pieces, price = excluded.price, paid = coalesce(excluded.paid, paid)",
             params![account, h.isin, h.name, h.pieces, h.price * factor, h.paid.map(|p| p * factor)],
         )?;
     }
-    Ok(())
+    tie_payouts(db)
 }
 
 /// Writes down what coins and shares are worth, so that the past keeps its
 /// value when prices move on.
 pub fn remember_worth(db: &Connection, today: Date) -> Result {
     db.execute(
+        // An account that was sold out is worth nothing from this month on.
         "INSERT OR REPLACE INTO worth
          SELECT account_id, ?, CAST(round(sum(value) * 100) AS INTEGER) FROM (
              SELECT account_id, pieces * price AS value FROM holding
              UNION ALL SELECT c.account_id, c.amount * p.price FROM coin c JOIN coin_price p ON p.sign = c.sign
+             UNION ALL SELECT account_id, 0 FROM worth
          ) GROUP BY account_id",
         [month(today)],
     )?;
