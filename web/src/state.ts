@@ -121,14 +121,22 @@ export function sync(): Promise<void> {
   return asking;
 }
 
+/** How long to wait before a server that was out of reach is asked again. */
+export const AGAIN = 5000;
 /** Hears about changes from other devices and catches up when the app comes back to the front. */
 export function listen() {
-  const news = new EventSource("/api/events");
-  news.onmessage = (e) => { const rev = Number(e.data); if (!rev || rev > state.rev) void sync(); };
-  news.onopen = () => void sync();
+  let news: EventSource, late = 0;
+  const open = () => {
+    news = new EventSource("/api/events");
+    news.onmessage = (e) => { const rev = Number(e.data); if (!rev || rev > state.rev) void sync(); };
+    news.onopen = () => void sync();
+    // Browsers come back after a break by themselves, but not after a proxy has answered for a server that is down.
+    news.onerror = () => { if (news.readyState === EventSource.CLOSED) late = setTimeout(() => { void sync(); open(); }, AGAIN); };
+  };
+  open();
   const seen = () => { if (!document.hidden) void sync(); };
   document.addEventListener("visibilitychange", seen);
-  return () => { news.close(); document.removeEventListener("visibilitychange", seen); };
+  return () => { clearTimeout(late); news.close(); document.removeEventListener("visibilitychange", seen); };
 }
 
 /** Sends something that changes data to an endpoint of its own and takes over what comes back. */

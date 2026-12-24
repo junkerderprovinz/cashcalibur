@@ -3,7 +3,7 @@ import { Show, createSignal, onCleanup, onMount } from "solid-js";
 import { recognise } from "./curtain.ts";
 import { Glyph } from "./glyph.tsx";
 import { sentence } from "./refusals.ts";
-import { forget, set, setOnDevice, state, sync } from "./state.ts";
+import { AGAIN, forget, set, setOnDevice, state, sync } from "./state.ts";
 import { Action, go } from "./ui.tsx";
 import { ask, type Refused } from "./wire.ts";
 
@@ -26,12 +26,16 @@ export const Invitation = (props: { code: string }) => (
   />
 );
 
-export const Offline = () => (
-  <div class="start glim-hue">
-    <div class="start-body"><span class="mark"><Glyph name="IconCloud" size={36} /></span><h1>Der Server antwortet nicht.</h1><p class="said">Läuft er, und bist du in seinem Netz?</p></div>
-    <div class="start-foot"><Action label="Noch einmal versuchen" glyph="IconRefresh" main wide onClick={() => void sync()} /></div>
-  </div>
-);
+export function Offline() {
+  const again = setInterval(() => void sync(), AGAIN);
+  onCleanup(() => clearInterval(again));
+  return (
+    <div class="start glim-hue">
+      <div class="start-body"><span class="mark"><Glyph name="IconCloud" size={36} /></span><h1>Der Server antwortet nicht.</h1><p class="said">Läuft er, und bist du in seinem Netz?</p></div>
+      <div class="start-foot"><Action label="Noch einmal versuchen" glyph="IconRefresh" main wide onClick={() => void sync()} /></div>
+    </div>
+  );
+}
 
 /** Without a password the server only answers under addresses that nobody outside can point at it. */
 export const Stranger = () => (
