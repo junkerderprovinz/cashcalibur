@@ -1,6 +1,7 @@
 //! Finds what comes back regularly: contracts the user has not named yet, and
 //! the salary the free money has to last until.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 use jiff::civil::Date;
@@ -80,24 +81,28 @@ pub fn candidates(db: &Connection, today: Date) -> Result<Vec<Candidate>> {
          ORDER BY day",
         days_later(today, -400),
     )?;
-    let regular = groups.into_iter().filter_map(|(key, seen)| {
-        let every = rhythm(&seen)?;
-        let last = seen.last()?;
-        let enough = if every == 12 { 2 } else { 3 };
-        let steady = seen.iter().all(|s| (s.amount - last.amount).abs() * 4 <= last.amount.abs());
-        let current = days_between(last.day, today) <= every * 31 + 10;
-        (seen.len() >= enough && steady && current).then(|| Candidate {
-            key,
-            name: last.name.clone(),
-            amount: -last.amount,
-            day: usual_day(&seen),
-            every,
-            since: seen[0].day,
-            category: last.category,
-            account: last.account,
+    let mut regular: Vec<_> = groups
+        .into_iter()
+        .filter_map(|(key, seen)| {
+            let every = rhythm(&seen)?;
+            let last = seen.last()?;
+            let enough = if every == 12 { 2 } else { 3 };
+            let steady = seen.iter().all(|s| (s.amount - last.amount).abs() * 4 <= last.amount.abs());
+            let current = days_between(last.day, today) <= every * 31 + 10;
+            (seen.len() >= enough && steady && current).then(|| Candidate {
+                key,
+                name: last.name.clone(),
+                amount: -last.amount,
+                day: usual_day(&seen),
+                every,
+                since: seen[0].day,
+                category: last.category,
+                account: last.account,
+            })
         })
-    });
-    Ok(regular.collect())
+        .collect();
+    regular.sort_by_key(|c: &Candidate| Reverse(c.amount / i64::from(c.every)));
+    Ok(regular)
 }
 
 /// The largest regular income, when it comes next.

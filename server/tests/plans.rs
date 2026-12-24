@@ -37,6 +37,22 @@ async fn regular_payments_are_offered_as_contracts() {
 }
 
 #[tokio::test]
+async fn the_costliest_contract_is_offered_first() {
+    let c = Client::new().await;
+    let rows: Vec<String> = ["10", "11", "12"]
+        .iter()
+        .flat_map(|month| {
+            [("Abo Musik", "-10,99"), ("Hausverwaltung Lindenhof", "-890,00"), ("Internet Nord", "-39,95")]
+                .map(|(name, amount)| format!("01.{month}.2026;{name};{amount}"))
+        })
+        .collect();
+    c.import("Giro", &rows.iter().map(String::as_str).collect::<Vec<_>>()).await;
+    let state = c.state().await;
+    let names: Vec<_> = state["candidates"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Hausverwaltung Lindenhof", "Internet Nord", "Abo Musik"]);
+}
+
+#[tokio::test]
 async fn what_is_still_to_come_reaches_to_the_salary() {
     let c = Client::new().await;
     c.import("Giro", HALF_A_YEAR).await;
