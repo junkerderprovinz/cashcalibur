@@ -110,6 +110,20 @@ async fn what_goes_wrong_has_a_code() {
 }
 
 #[tokio::test]
+async fn a_wrong_key_is_told_from_other_bad_requests() {
+    let fake = Fake::start().await;
+    let c = Client::with(&fake);
+    let grok = json!({ "service": "grok", "key": "xai-old", "model": "grok-5" });
+    let wrong = [(400, json!({ "error": "Incorrect API key provided." }))];
+    fake.answers("GET /v1/models", &wrong);
+    fake.answers("POST /v1/chat/completions", &wrong);
+    assert_eq!(refused(&c, "/ki/models", grok.clone()).await, "access_refused");
+    assert_eq!(refused(&c, "/ki/check", grok.clone()).await, "access_refused");
+    fake.answers("POST /v1/chat/completions", &[(400, json!({ "error": "The question is too long." }))]);
+    assert_eq!(refused(&c, "/ki/check", grok).await, "service_down");
+}
+
+#[tokio::test]
 async fn the_models_of_a_service_are_listed() {
     let (fake, c) = assisted().await;
     fake.answer("GET /api/tags", json!({ "models": [{ "name": "qwen3:14b" }, { "name": "nomic-embed-text" }] }));

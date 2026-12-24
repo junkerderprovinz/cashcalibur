@@ -141,7 +141,8 @@ impl Line {
             "perplexity" => "https://api.perplexity.ai/v1/models".into(),
             _ => format!("{}/models", self.base),
         };
-        let answer: Value = outside::json(self.signed(outside.get(&url))).await?;
+        let response = key_taken(outside::reach(self.signed(outside.get(&url))).await?).await?;
+        let answer: Value = outside::accept(response)?.json().await.map_err(|_| Error::Upstream("service_unclear"))?;
         let list = ["data", "models"].iter().find_map(|k| answer[k].as_array()).or(answer.as_array()).ok_or(Error::Upstream("service_unclear"))?;
         let listed = list.iter().filter_map(|m| {
             let id = m["id"].as_str().or(m["name"].as_str())?;
@@ -155,7 +156,7 @@ impl Line {
     /// Asks a model and returns what it wrote.
     pub async fn say(&self, outside: &Outside, model: &str, question: &Question) -> Result<String> {
         let refused = |r: &Response| matches!(r.status(), StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY);
-        let mut response = outside::reach(self.request(outside, model, question, true)).await?;
+        let mut response = key_taken(outside::reach(self.request(outside, model, question, true)).await?).await?;
         if refused(&response) {
             // Older models and small servers turn down options they do not know.
             response = outside::reach(self.request(outside, model, question, false)).await?;
@@ -204,6 +205,18 @@ impl Line {
             _ => text.and_then(Value::as_str).map(str::to_owned).ok_or(Error::Upstream("ki_unclear")),
         }
     }
+}
+
+/// Grok and Gemini answer a wrong key like any other bad request.
+async fn key_taken(response: Response) -> Result<Response> {
+    if response.status() != StatusCode::BAD_REQUEST {
+        return Ok(response);
+    }
+    let said = response.text().await.unwrap_or_default();
+    if said.to_lowercase().contains("api key") {
+        return Err(Error::Upstream("access_refused"));
+    }
+    Ok(Response::from(axum::http::Response::builder().status(StatusCode::BAD_REQUEST).body(said).unwrap_or_default()))
 }
 
 fn claude(model: &str, question: &Question, full: bool) -> Value {
