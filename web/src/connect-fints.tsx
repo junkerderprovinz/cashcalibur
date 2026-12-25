@@ -11,7 +11,7 @@ import { send, state } from "./state.ts";
 import { attempt, say } from "./store.ts";
 import { SearchField } from "./tiles.tsx";
 import { Action, Row, Tile, Typing, steps, type FrameParts } from "./ui.tsx";
-import { HandHint, forwardFoot, lookedFor, walk, type Way } from "./way.tsx";
+import { HandHint, forwardFoot, lookedFor, ownersPart, walk, type Way } from "./way.tsx";
 import { ask } from "./wire.ts";
 
 interface Found { code: string; name: string; city: string; address: boolean }
@@ -76,7 +76,7 @@ export function byFints(way: Way, byStatement: (bank: string) => void) {
   return walk(at, (now) => {
     if (now === "again") return signIn(again!, way.back, way.done, enrol);
     if (typeof now === "object") return signIn(now.name, () => setAt("banks"), way.done, enrol, now);
-    const parts = now === "setup" ? setUp() : now === "banks" ? list() : { title: "FinTS", back: way.back, body: <Typing /> };
+    const parts = now === "setup" ? (state.person.owner ? setUp() : ownersPart("FinTS", way.back, "Die Registriernummer für FinTS")) : now === "banks" ? list() : { title: "FinTS", back: way.back, body: <Typing /> };
     return () => parts;
   });
 }

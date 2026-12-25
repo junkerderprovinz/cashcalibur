@@ -10,16 +10,17 @@ import { joined, money, plainAmount, toNumber } from "./format.ts";
 import { asOrder, told, type Said } from "./ki.ts";
 import { Amount } from "./parts.tsx";
 import { longAgo } from "./periods.ts";
+import { heldBy } from "./persons.ts";
 import { attachReceipt, pickReceipt, readReceipt, smaller } from "./receipt.tsx";
 import { RHYTHMS } from "./rhythm.ts";
 import { act, actAll, state, type Place } from "./state.ts";
-import { accountsAt, active, attempt, close, ruleFor, say, synced, worthOf } from "./store.ts";
+import { accountsAt, active, attempt, close, isMine, ruleFor, say, synced, worthOf } from "./store.ts";
 import { Action, Row, Seg, SheetFrame, Tile, Typing, accountName, go, steps, type FrameParts } from "./ui.tsx";
 import { Hearing, hears, useVoice } from "./voice.tsx";
 import { DateWheels } from "./wheels.tsx";
 import { ask, fromCents } from "./wire.ts";
 
-const byHand = () => active().filter((a) => !synced(a) && !a.coins);
+const byHand = () => active().filter((a) => !synced(a) && !a.coins).sort((a, b) => Number(isMine(b)) - Number(isMine(a)));
 
 const PickRow = (props: { name: string; glyph: string; value?: string; under?: string; onClick: () => void }) => (
   <Row name={props.name} tile={<Tile glyph={props.glyph} />} value={<Show when={props.value} fallback={<span class="missing">Auswählen</span>}>{props.value}</Show>} under={props.under} onClick={() => props.onClick()} />
@@ -35,7 +36,7 @@ function accountStep(value: string | null, home: () => void, onPick: (id: string
   return { title: "Welches Konto?", back: home, foot: back(home), body: (
     <div class="stack">
       <Show when={byHand().length} fallback={<><p class="said">Von Hand trägst du auf ein eigenes Konto ein, etwa Bargeld. Das legst du bei den Konten an.</p><Action label="Zu den Konten" glyph="IconWallet" wide onClick={() => { close(); go("vermoegen"); }} /></>}>
-        <div class="rows"><For each={byHand()}>{(a) => <Row name={a.name} tile={<AccountTile a={a} />} value={money(worthOf(a))} plain picked={a.id === value} onClick={() => { onPick(a.id); home(); }} />}</For></div>
+        <div class="rows"><For each={byHand()}>{(a) => <Row name={a.name} sub={heldBy(a)} tile={<AccountTile a={a} />} value={money(worthOf(a))} plain picked={a.id === value} onClick={() => { onPick(a.id); home(); }} />}</For></div>
       </Show>
       <Show when={others().length}><p class="from">{joined(others())} {others().length === 1 ? "liefert" : "liefern"} die Buchungen selbst.</p></Show>
     </div>

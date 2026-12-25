@@ -6,10 +6,11 @@ import { Field } from "./fields.tsx";
 import { toClipboard } from "./files.ts";
 import { pickFile } from "./pick-file.ts";
 import { sentence } from "./refusals.ts";
+import { state } from "./state.ts";
 import { attempt } from "./store.ts";
 import { SearchField } from "./tiles.tsx";
 import { Action, Row, Typing, type FrameParts } from "./ui.tsx";
-import { HandHint, forwardFoot, lookedFor, walk, type Way } from "./way.tsx";
+import { HandHint, forwardFoot, lookedFor, ownersPart, walk, type Way } from "./way.tsx";
 import { ask, type Refused } from "./wire.ts";
 
 const RETURN = `${location.origin}/api/enable/return`;
@@ -114,7 +115,7 @@ export function byEnable(way: Way, byStatement: (bank: string) => void) {
       body: (
         <div class="stack">
           <SearchField label="Bank suchen" hint="Name deiner Bank" value={find()} onChange={setFind} />
-          <Show when={!trouble()} fallback={<><p class="nothing">{sentence(trouble()!)}</p><Action label="Noch einmal versuchen" glyph="IconRetry" wide onClick={() => void load()} /><Action label="Zugang neu eintragen" glyph="IconKey" wide onClick={() => setAt("setup")} /></>}>
+          <Show when={!trouble()} fallback={<><p class="nothing">{sentence(trouble()!)}</p><Action label="Noch einmal versuchen" glyph="IconRetry" wide onClick={() => void load()} /><Show when={state.person.owner}><Action label="Zugang neu eintragen" glyph="IconKey" wide onClick={() => setAt("setup")} /></Show></>}>
             <Show when={banks()} fallback={<Typing />}>
               <div class="rows banklist">
                 <For each={hits()}>{(b) => <Row name={b.name} sub={sub(b)} tile={<BankTile bank={b.name} />} onClick={() => setAt(b)} />}</For>
@@ -128,7 +129,7 @@ export function byEnable(way: Way, byStatement: (bank: string) => void) {
     };
   };
   return walk(at, (now) => {
-    const parts = now === "wait" ? { title: "Enable Banking", back: way.back, body: <Typing /> } : now === "setup" ? setUp() : now === "left" ? whatIsLeft() : now === "banks" ? list()
+    const parts = now === "wait" ? { title: "Enable Banking", back: way.back, body: <Typing /> } : now === "setup" ? (state.person.owner ? setUp() : ownersPart("Enable Banking", way.back, "Der Zugang zu Enable Banking")) : now === "left" ? whatIsLeft() : now === "banks" ? list()
       : toBank(now.name, toBanks, { bank: now.name, country: now.country, business: !now.personal });
     return () => parts;
   });

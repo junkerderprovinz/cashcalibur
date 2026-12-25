@@ -32,7 +32,6 @@ const SENTENCES: Record<string, string> = {
   settled_already: "Das ist inzwischen schon beglichen.",
   settle_too_much: "So viel ist zwischen euch gar nicht offen.",
   payment_unfit: "Diese Buchung passt nicht dazu. Nimm eine Einnahme auf deinem eigenen Konto.",
-  rule_taken: "Für eines der Stichwörter gibt es schon eine Regel. Ändern kann sie nur, wer CoinRealm eingerichtet hat.",
   service_down: "Der Dienst ist gerade nicht erreichbar.",
   service_busy: "Der Dienst ist gerade überlastet. Versuch es in ein paar Minuten noch einmal.",
   fetches_used: "Die Bank erlaubt heute keinen weiteren Abruf. Die App holt den Rest später von selbst.",

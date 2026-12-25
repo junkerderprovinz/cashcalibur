@@ -6,6 +6,7 @@ import { useBusy } from "./busy.ts";
 import { CategoryPick } from "./categories.tsx";
 import { AMOUNT, CATEGORY, DAY, NAME, askColumns, type Columns, type Table } from "./columns.tsx";
 import { count, farMonth, money } from "./format.ts";
+import { heldBy } from "./persons.ts";
 import { pickFile } from "./pick-file.ts";
 import { send, state, type Place } from "./state.ts";
 import { attempt, close, say, worthOf } from "./store.ts";
@@ -117,7 +118,7 @@ export function MoveInWindow() {
       body: (
         <div class="rows">
           <Row name={NEW} tile={<Tile glyph="IconAdd" />} plain picked={!now} onClick={() => void put("")} />
-          <For each={takers()}>{(a) => <Row name={a.name} tile={<AccountTile a={a} />} value={money(worthOf(a))} plain picked={a.id === now} onClick={() => void put(a.id)} />}</For>
+          <For each={takers()}>{(a) => <Row name={a.name} sub={heldBy(a)} tile={<AccountTile a={a} />} value={money(worthOf(a))} plain picked={a.id === now} onClick={() => void put(a.id)} />}</For>
         </div>
       ),
       foot: <Action label="Zurück" glyph="IconBack" onClick={back} />,

@@ -37,7 +37,8 @@ pub fn prefer(db: &Connection, who: &Who, patch: Map<String, Value>) -> Result {
 }
 
 /// How the assistant is set up. The key stays here, a client only learns
-/// whether there is one, and only the owner learns where the service is.
+/// whether there is one, and only the owner learns where the service is. For
+/// everybody else it is on once they have switched it on for themselves.
 pub fn ki(db: &Connection, who: &Who) -> Result<Map<String, Value>> {
     let mut ki: Map<String, Value> = settings::read(db, "ki")?.unwrap_or_default();
     if who.owner {
@@ -45,6 +46,10 @@ pub fn ki(db: &Connection, who: &Who) -> Result<Map<String, Value>> {
     } else {
         ki.remove("address");
         ki.remove("model");
+        let offered = ki.get("on") == Some(&Value::Bool(true));
+        let assisted: bool = db.query_row("SELECT assisted FROM person WHERE id = ?", [who.person], |r| r.get(0))?;
+        ki.insert("offered".into(), offered.into());
+        ki.insert("on".into(), (offered && assisted).into());
     }
     Ok(ki)
 }
@@ -113,6 +118,12 @@ fn given(name: &str) -> Result<&str> {
 pub fn call_me(db: &Connection, who: &Who, name: &str) -> Result {
     db.execute("UPDATE person SET name = ? WHERE id = ?", params![given(name)?, who.person])?;
     Ok(())
+}
+
+/// Lets the assistant know of the accounts this person holds, or not. The owner
+/// switches the whole assistant instead.
+pub fn assist(db: &Connection, who: &Who, on: bool) -> Result {
+    if db.execute("UPDATE person SET assisted = ? WHERE id = ? AND NOT owner", params![on, who.person])? == 0 { Err(Error::NotFound) } else { Ok(()) }
 }
 
 fn must_be_invited(db: &Connection, person: Id) -> Result {

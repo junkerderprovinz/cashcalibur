@@ -23,8 +23,7 @@ use crate::ways::{self, Delivered};
 /// Where a bank sends the browser back to.
 const RETURN: &str = "/api/enable/return";
 
-pub async fn look(State(app): State<App>, Extension(who): Extension<Who>) -> Result<Json<Value>> {
-    who.must_own()?;
+pub async fn look(State(app): State<App>) -> Result<Json<Value>> {
     let ready = app.vault.read::<Login>(&app.db(), LOGIN)?.is_some();
     Ok(Json(json!({ "ready": ready })))
 }
@@ -109,10 +108,9 @@ pub struct Country {
 
 /// Every bank of one country or of all.
 pub async fn banks(State(app): State<App>, Extension(who): Extension<Who>, Query(of): Query<Country>) -> Result<Json<Vec<Listed>>> {
-    who.must_own()?;
     let query: Vec<_> = [("service", "AIS".to_owned())].into_iter().chain(of.country.map(|c| ("country", c))).collect();
     let offers: Offers = Service::of(&app)?.get("/aspsps", &query).await?;
-    let connected = connected(&app)?;
+    let connected = connected(&app, &who)?;
     let list = offers.aspsps.into_iter().map(|o| Listed {
         personal: o.psu_types.iter().any(|t| t == "personal"),
         business: o.psu_types.iter().any(|t| t == "business"),
@@ -122,10 +120,10 @@ pub async fn banks(State(app): State<App>, Extension(who): Extension<Who>, Query
     Ok(Json(list.collect()))
 }
 
-fn connected(app: &App) -> Result<Vec<(String, Bank)>> {
+fn connected(app: &App, who: &Who) -> Result<Vec<(String, Bank)>> {
     let db = app.db();
-    let mut read = db.prepare("SELECT name, access FROM bank WHERE way = 'enable' AND access IS NOT NULL")?;
-    let list = read.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(String, Vec<u8>)>>>()?;
+    let mut read = db.prepare("SELECT name, access FROM bank WHERE holder = ? AND way = 'enable' AND access IS NOT NULL")?;
+    let list = read.query_map([who.person], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(String, Vec<u8>)>>>()?;
     list.into_iter().map(|(name, access)| Ok((name, app.vault.unseal::<Access>(&access)?.bank))).collect()
 }
 
@@ -145,12 +143,11 @@ pub enum Start {
 
 /// Returns the address at which the user allows the access.
 pub async fn start(State(app): State<App>, Extension(who): Extension<Who>, Json(start): Json<Start>) -> Result<Json<Value>> {
-    who.must_own()?;
     let (known, bank, business, address) = match start {
         Start::New { bank, country, address, business } => (None, Bank { name: bank, country }, business, address),
         Start::Renew { renew, address } => {
-            let sql = "SELECT id, access FROM bank WHERE name = ? AND way = 'enable'";
-            let (id, access): (Id, Option<Vec<u8>>) = app.db().query_row(sql, [renew], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            let sql = "SELECT id, access FROM bank WHERE name = ? AND holder = ? AND way = 'enable'";
+            let (id, access): (Id, Option<Vec<u8>>) = app.db().query_row(sql, params![renew, who.person], |r| Ok((r.get(0)?, r.get(1)?)))?;
             let access: Access = app.vault.unseal(&access.ok_or(Error::Upstream("access_missing"))?)?;
             (Some(id), access.bank, access.business, address)
         }
@@ -223,9 +220,10 @@ struct Granted {
 /// where it brings an account that is new, the newest one from before.
 async fn arrive(app: &App, back: Back) -> Result<(String, Option<i64>)> {
     let failed = Error::Upstream("authorization_failed");
-    let sql = "DELETE FROM consent WHERE state_hash = ?1 AND julianday(until) >= julianday(?2) AND person_id IN (SELECT id FROM person WHERE owner) RETURNING bank_id";
-    let known: Option<Option<Id>> = app.db().query_row(sql, params![digest(&back.state), Timestamp::now()], |r| r.get(0)).optional()?;
-    let Some(known) = known else { return Err(failed) };
+    let sql = "DELETE FROM consent WHERE state_hash = ?1 AND julianday(until) >= julianday(?2) RETURNING person_id, bank_id";
+    let known: Option<(i64, Option<Id>)> =
+        app.db().query_row(sql, params![digest(&back.state), Timestamp::now()], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+    let Some((person, known)) = known else { return Err(failed) };
     if let Some(error) = back.error {
         return Err(if error == "access_denied" { Error::Upstream("authorization_declined") } else { failed });
     }
@@ -236,22 +234,23 @@ async fn arrive(app: &App, back: Back) -> Result<(String, Option<i64>)> {
     }
     let until = day_of(session.access.valid_until);
     let access = Access { bank: session.aspsp, business: session.psu_type == "business", accounts: session.accounts };
-    let (name, known) = app.write(&Who::owner(), |db| {
-        let (bank, name) = place(app, db, known, &access)?;
+    let who = Who::of(&app.db(), person)?;
+    let (bank, name, known) = app.write(&who, |db| {
+        let (bank, name) = place(app, db, &who, known, &access)?;
         let mut new = false;
         for a in access.accounts.iter().filter(|a| a.uid.is_some()) {
             new |= ways::find(db, bank, &a.reference(), a.iban())?.is_none();
         }
-        let newest = db.query_row("SELECT coalesce(max(id), 0) FROM account", [], |r| r.get(0))?;
+        let newest = db.query_row("SELECT coalesce(max(id), 0) FROM account WHERE holder = ?", [person], |r| r.get(0))?;
         db.execute(
-            "UPDATE bank SET access = ?, valid_until = ?, trouble = NULL, loading = 1, due_at = ? WHERE name = ?",
-            params![app.vault.seal(&access)?, until, Timestamp::now() + 1.hour(), name],
+            "UPDATE bank SET access = ?, valid_until = ?, trouble = NULL, loading = 1, due_at = ? WHERE id = ?",
+            params![app.vault.seal(&access)?, until, Timestamp::now() + 1.hour(), bank],
         )?;
-        Ok((name, new.then_some(newest)))
+        Ok((bank, name, new.then_some(newest)))
     })?;
-    let (app, bank) = (app.clone(), name.clone());
+    let app = app.clone();
     tokio::spawn(async move {
-        if let Err(e) = ways::refresh(&app, &bank).await {
+        if let Err(e) = ways::refresh(&app, bank).await {
             tracing::warn!("fetch a new bank: {}", e.code());
         }
     });
@@ -259,14 +258,14 @@ async fn arrive(app: &App, back: Back) -> Result<(String, Option<i64>)> {
 }
 
 /// The bank to renew, or the one that has these accounts already, or a new one.
-fn place(app: &App, db: &Connection, known: Option<Id>, access: &Access) -> Result<(Id, String)> {
+fn place(app: &App, db: &Connection, who: &Who, known: Option<Id>, access: &Access) -> Result<(Id, String)> {
     if let Some(id) = known {
         return Ok((id, db.query_row("SELECT name FROM bank WHERE id = ?", [id], |r| r.get(0))?));
     }
     let accounts: Vec<Delivered> =
         access.accounts.iter().map(|a| Delivered { reference: a.reference(), iban: a.iban().map(str::to_owned), ..Delivered::default() }).collect();
     let (bank, name) =
-        ways::place(db, "enable", &access.bank.name, &accounts, |bank| Ok(ways::belong(db, bank, &accounts)? || never_delivered(app, db, bank, access)?))?;
+        ways::place(db, who, "enable", &access.bank.name, &accounts, |bank| Ok(ways::belong(db, bank, &accounts)? || never_delivered(app, db, bank, access)?))?;
     db.execute("DELETE FROM no_account WHERE bank_id = ?", [bank])?;
     Ok((bank, name))
 }

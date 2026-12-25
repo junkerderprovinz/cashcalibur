@@ -174,7 +174,7 @@ fn reminders(db: &Connection, today: Date) -> Result<Vec<News>> {
 fn review(db: &Connection, today: Date) -> Result<Option<News>> {
     let ki: Map<String, Value> = settings::read(db, "ki")?.unwrap_or_default();
     let last = month(months_later(today, -1));
-    let any = "SELECT EXISTS (SELECT 1 FROM temp.seen_booking WHERE substr(day, 1, 7) = ?)";
+    let any = "SELECT assisted AND EXISTS (SELECT 1 FROM temp.seen_booking WHERE substr(day, 1, 7) = ?) FROM person WHERE id = (SELECT person_id FROM temp.me)";
     let ready = ki.get("on") == Some(&Value::Bool(true)) && today.day() <= LOOK_BACK && db.query_row(any, [&last], |r| r.get(0))?;
     Ok(ready.then(|| News { key: format!("review:{last}"), code: "review", values: json!({ "month": last }) }))
 }

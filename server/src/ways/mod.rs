@@ -278,7 +278,6 @@ pub struct Connect {
 }
 
 pub async fn connect(State(app): State<App>, Extension(who): Extension<Who>, Json(new): Json<Connect>) -> Result<Json<Answer>> {
-    who.must_own()?;
     let access = open(&app, &new.way, new.fields).await?;
     let delivery = fetch(&app, &new.way, &access, &Reach { app: app.clone(), bank: None }).await?;
     let name = keep(&app, &who, &new.way, &new.name, new.renew, access, delivery).await?;
@@ -292,10 +291,10 @@ async fn keep(app: &App, who: &Who, way: &str, name: &str, renew: bool, access: 
     ready(app, &delivery).await?;
     app.write(who, |db| {
         let nameless = exchanges::nameless(way);
-        let same = if nameless && !renew { opened_by(app, db, way, &access)? } else { None };
+        let same = if nameless && !renew { opened_by(app, db, who, way, &access)? } else { None };
         let (bank, name) = match same {
             Some(bank) => bank,
-            None => place(db, way, name, &delivery.accounts, |bank| match way {
+            None => place(db, who, way, name, &delivery.accounts, |bank| match way {
                 // Addresses need no login, so they all lie together.
                 "address" => Ok(true),
                 "fints" if let Some(same) = fints::same_login(app, db, bank, &access)? => Ok(same),
@@ -319,34 +318,35 @@ async fn keep(app: &App, who: &Who, way: &str, name: &str, renew: bool, access: 
 /// Digits that tell several logins at the same bank apart.
 const NUMBER: &str = "' 0123456789'";
 
-/// The bank a connection belongs to. If it is none of the same name, it is
-/// another login there and gets a number.
-fn place(db: &Connection, way: &str, name: &str, accounts: &[Delivered], fits: impl Fn(Id) -> Result<bool>) -> Result<(Id, String)> {
+/// The bank of this person a connection belongs to. If it is none of the same
+/// name, it is another login there and gets a number.
+fn place(db: &Connection, who: &Who, way: &str, name: &str, accounts: &[Delivered], fits: impl Fn(Id) -> Result<bool>) -> Result<(Id, String)> {
     let base = name.trim();
     if base.is_empty() {
         return Err(Error::Invalid("name_missing"));
     }
-    let sql = format!("SELECT id, name FROM bank WHERE way = ?1 AND rtrim(name, {NUMBER}) = rtrim(?2, {NUMBER}) ORDER BY name <> ?2, id");
-    let here = db.prepare(&sql)?.query_map([way, base], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(Id, String)>>>()?;
+    let sql = format!("SELECT id, name FROM bank WHERE holder = ?3 AND way = ?1 AND rtrim(name, {NUMBER}) = rtrim(?2, {NUMBER}) ORDER BY name <> ?2, id");
+    let here = db.prepare(&sql)?.query_map(params![way, base, who.person], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(Id, String)>>>()?;
     for (bank, name) in here {
         if fits(bank)? {
             return Ok((bank, name));
         }
     }
-    let taken = |name: &str| db.query_row("SELECT EXISTS (SELECT 1 FROM bank WHERE name = ?)", [name], |r| r.get::<_, bool>(0));
+    let taken =
+        |name: &str| db.query_row("SELECT EXISTS (SELECT 1 FROM bank WHERE name = ? AND holder = ?)", params![name, who.person], |r| r.get::<_, bool>(0));
     // Accounts that were cut off know what their bank was called.
     let sql = format!(
-        "SELECT bank_name FROM account WHERE bank_id IS NULL AND bank_ref IN (SELECT value FROM json_each(?1)) AND rtrim(bank_name, {NUMBER}) = rtrim(?2, {NUMBER})
-         AND bank_name NOT IN (SELECT name FROM bank) ORDER BY bank_name <> ?2 LIMIT 1"
+        "SELECT bank_name FROM account WHERE holder = ?3 AND bank_id IS NULL AND bank_ref IN (SELECT value FROM json_each(?1)) AND rtrim(bank_name, {NUMBER}) = rtrim(?2, {NUMBER})
+         AND bank_name NOT IN (SELECT name FROM bank WHERE holder = ?3) ORDER BY bank_name <> ?2 LIMIT 1"
     );
-    let known: Option<String> = db.query_row(&sql, params![references(accounts)?, base], |r| r.get(0)).optional()?;
+    let known: Option<String> = db.query_row(&sql, params![references(accounts)?, base, who.person], |r| r.get(0)).optional()?;
     let mut name = known.unwrap_or_else(|| base.to_owned());
     let mut number = 1;
     while taken(&name)? {
         number += 1;
         name = format!("{base} {number}");
     }
-    db.execute("INSERT INTO bank (name, way) VALUES (?, ?)", params![name, way])?;
+    db.execute("INSERT INTO bank (holder, name, way) VALUES (?, ?, ?)", params![who.person, name, way])?;
     Ok((Id(db.last_insert_rowid()), name))
 }
 
@@ -366,10 +366,10 @@ fn belong(db: &Connection, bank: Id, accounts: &[Delivered]) -> Result<bool> {
     Ok(db.query_row(&sql, params![bank, references(accounts)?, ibans], |r| r.get(0))?)
 }
 
-/// The bank that was connected with this very key.
-fn opened_by(app: &App, db: &Connection, way: &str, access: &Value) -> Result<Option<(Id, String)>> {
-    let mut read = db.prepare("SELECT id, name, access FROM bank WHERE way = ? AND access IS NOT NULL")?;
-    for bank in read.query_map([way], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, Vec<u8>>(2)?)))? {
+/// The bank this person has connected with this very key.
+fn opened_by(app: &App, db: &Connection, who: &Who, way: &str, access: &Value) -> Result<Option<(Id, String)>> {
+    let mut read = db.prepare("SELECT id, name, access FROM bank WHERE holder = ? AND way = ? AND access IS NOT NULL")?;
+    for bank in read.query_map(params![who.person, way], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, Vec<u8>>(2)?)))? {
         let (id, name, old) = bank?;
         if app.vault.unseal::<Value>(&old)?["key"] == access["key"] {
             return Ok(Some((id, name)));
@@ -383,14 +383,14 @@ fn lacks_access(db: &Connection, bank: Id) -> Result<bool> {
     Ok(db.query_row("SELECT access IS NULL FROM bank WHERE id = ?", [bank], |r| r.get(0))?)
 }
 
-/// The account here that a bank calls by a reference. Several logins at one bank
-/// use the same one for an account they share, only exchanges call theirs the
-/// same for everybody.
+/// The account of the same holder that a bank calls by a reference. Several
+/// logins at one bank use the same one for an account they share, only exchanges
+/// call theirs the same for everybody.
 fn find(db: &Connection, bank: Id, reference: &str, iban: Option<&str>) -> Result<Option<Id>> {
     let sql = format!(
         "SELECT a.id FROM account a JOIN bank k ON k.id = ?1 LEFT JOIN bank o ON o.id = a.bank_id
-         WHERE a.iban = ?3 OR a.bank_ref = ?2 AND (a.bank_id = k.id OR a.bank_id IS NULL AND a.bank_name = k.name
-               OR a.bank_ref NOT IN ('coins', 'shares') AND rtrim(a.bank_name, {NUMBER}) = rtrim(k.name, {NUMBER}) AND (a.bank_id IS NULL OR o.way = k.way))
+         WHERE a.holder = k.holder AND (a.iban = ?3 OR a.bank_ref = ?2 AND (a.bank_id = k.id OR a.bank_id IS NULL AND a.bank_name = k.name
+               OR a.bank_ref NOT IN ('coins', 'shares') AND rtrim(a.bank_name, {NUMBER}) = rtrim(k.name, {NUMBER}) AND (a.bank_id IS NULL OR o.way = k.way)))
          ORDER BY a.bank_id IS k.id DESC, a.bank_ref IS ?2 DESC, a.bank_name IS k.name DESC LIMIT 1"
     );
     Ok(db.query_row(&sql, params![bank, reference, iban], |r| r.get(0)).optional()?)
@@ -409,12 +409,12 @@ pub struct Since {
 }
 
 pub async fn fetch_now(State(app): State<App>, Extension(who): Extension<Who>, Path(name): Path<String>, Json(known): Json<Since>) -> Result<Json<Answer>> {
-    who.must_own()?;
+    let bank = app.db().query_row("SELECT id FROM bank WHERE name = ? AND holder = ?", params![name, who.person], |r| r.get(0))?;
     // A client that hangs up must not keep the outcome from being written down,
     // or the next fetch would send a wrong PIN again.
     let work = tokio::spawn({
         let app = app.clone();
-        async move { refresh(&app, &name).await }
+        async move { refresh(&app, bank).await }
     });
     work.await??;
     Answer::new(&app, &who, known.since, Value::Null)
@@ -422,8 +422,8 @@ pub async fn fetch_now(State(app): State<App>, Extension(who): Extension<Who>, P
 
 /// Fetches what is new at a bank. What goes wrong is also kept with the bank,
 /// for whoever opens the app later.
-pub async fn refresh(app: &App, name: &str) -> Result {
-    let (bank, way): (Id, String) = app.db().query_row("SELECT id, way FROM bank WHERE name = ?", [name], |r| Ok((r.get(0)?, r.get(1)?)))?;
+pub async fn refresh(app: &App, bank: Id) -> Result {
+    let way: String = app.db().query_row("SELECT way FROM bank WHERE id = ?", [bank], |r| r.get(0))?;
     // Held until the outcome is written down.
     let _turn = if way == "fints" { Some(app.fints.turn()?) } else { None };
     let (access, trouble, restored): (Option<Vec<u8>>, Option<String>, Option<i64>) = {
@@ -436,11 +436,12 @@ pub async fn refresh(app: &App, name: &str) -> Result {
     {
         return Err(e);
     }
-    let access = if way == "address" { address::known(&app.db(), name)? } else { app.vault.unseal(&access.ok_or(Error::Upstream("access_missing"))?)? };
+    let access = if way == "address" { address::known(&app.db(), bank)? } else { app.vault.unseal(&access.ok_or(Error::Upstream("access_missing"))?)? };
     let reach = Reach { app: app.clone(), bank: Some(bank) };
-    let done = async { arrive(app, name, restored, fetch(app, &way, &access, &reach).await?).await };
+    let done = async { arrive(app, bank, restored, fetch(app, &way, &access, &reach).await?).await };
     if let Err(e) = done.await {
-        app.write(&Who::owner(), |db| {
+        let who = holder(&app.db(), bank)?;
+        app.write(&who, |db| {
             let code = e.code();
             let due = db.query_row("SELECT due_at FROM bank WHERE id = ?", [bank], |r| r.get(0))?;
             let refusal = way == "fints" && matches!(code, "bank_refused" | "service_unclear");
@@ -461,6 +462,11 @@ pub async fn refresh(app: &App, name: &str) -> Result {
     Ok(())
 }
 
+/// Whoever has connected a bank. What it brings is written down in their name.
+fn holder(db: &Connection, bank: Id) -> Result<Who> {
+    Who::of(db, db.query_row("SELECT holder FROM bank WHERE id = ?", [bank], |r| r.get(0))?)
+}
+
 /// When to come back after trouble. A try by hand does not push back a turn
 /// that is still ahead.
 fn after_trouble(due: Option<Timestamp>, wait: SignedDuration) -> Timestamp {
@@ -471,10 +477,10 @@ fn after_trouble(due: Option<Timestamp>, wait: SignedDuration) -> Timestamp {
 /// Writes down what a connected bank delivered. `restored` is when a backup had
 /// last been put in place as the fetch began. After another one the delivery would
 /// hide the time between the two, so only a new access stays.
-async fn arrive(app: &App, name: &str, restored: Option<i64>, delivery: Delivery) -> Result {
+async fn arrive(app: &App, bank: Id, restored: Option<i64>, delivery: Delivery) -> Result {
     ready(app, &delivery).await?;
-    app.write(&Who::owner(), |db| {
-        let bank: Id = db.query_row("SELECT id FROM bank WHERE name = ?", [name], |r| r.get(0))?;
+    let who = holder(&app.db(), bank)?;
+    app.write(&who, |db| {
         if settings::read(db, RESTORED)? != restored {
             if let Some(access) = delivery.access.filter(|_| delivery.more.is_none()) {
                 db.execute("UPDATE bank SET access = ?, trouble = NULL WHERE id = ?", params![app.vault.seal(&access)?, bank])?;
@@ -608,7 +614,7 @@ fn take(app: &App, db: &Connection, bank: Id, mut new: Delivered) -> Result<Opti
     let id = match known {
         Some(id) => id,
         None => {
-            db.execute("INSERT INTO account (name, kind) VALUES (?, ?)", params![new.name.trim(), new.kind])?;
+            db.execute("INSERT INTO account (holder, name, kind) SELECT holder, ?, ? FROM bank WHERE id = ?", params![new.name.trim(), new.kind, bank])?;
             Id(db.last_insert_rowid())
         }
     };
@@ -746,6 +752,5 @@ pub fn remember_worth(db: &Connection, today: Date) -> Result {
 /// Ends a connection. Its accounts stay with their bookings and are kept by
 /// hand from then on.
 pub fn drop_bank(db: &Connection, who: &Who, name: &str) -> Result {
-    who.must_own()?;
-    if db.execute("DELETE FROM bank WHERE name = ?", [name])? == 0 { Err(Error::NotFound) } else { Ok(()) }
+    if db.execute("DELETE FROM bank WHERE name = ? AND holder = ?", params![name, who.person])? == 0 { Err(Error::NotFound) } else { Ok(()) }
 }

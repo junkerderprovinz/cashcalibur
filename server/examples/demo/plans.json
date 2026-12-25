@@ -91,5 +91,19 @@
     {"words": ["Stadtapotheke"], "place": {"category": "Gesundheit & Pflege", "sub": "Apotheke"}},
     {"words": ["Strandbad", "Weihnachtsmarkt"], "place": {"category": "Freizeit & Reisen", "sub": "Ausflüge"}},
     {"words": ["Tankstelle Nord"], "place": {"category": "Mobilität", "sub": "Tankstelle & Ladesäule"}}
-  ]
+  ],
+  "me": "Alex",
+  "people": [
+    {"name": "Mara", "joined": true, "account": {"name": "Haushaltskonto", "kind": "giro", "art": "wohnen", "balance": 41250}, "shared": true, "bookings": [
+      {"day": "2026-12-14", "name": "Drogerie am Markt", "amount": -2340, "category": "Gesundheit & Pflege", "sub": "Drogerie"},
+      {"day": "2026-12-19", "name": "Bio-Eck", "amount": -7485, "category": "Lebensmittel", "sub": "Supermarkt", "common": true}]},
+    {"name": "Luis", "joined": true, "account": {"name": "Girokonto", "kind": "giro", "art": null, "balance": 98000}, "shared": false, "bookings": [
+      {"day": "2026-12-17", "name": "Getränke Hoffmann", "amount": -3630, "category": "Lebensmittel", "sub": "Getränke", "common": true}]},
+    {"name": "Kim", "joined": false}
+  ],
+  "common": [
+    {"day": "2026-12-01", "name": "Hausverwaltung Lindenhof", "amounts": [33000, 30000, 26000]},
+    {"day": "2026-12-18", "name": "Markthalle Süd"}
+  ],
+  "settled": [{"from": "Luis", "amount": 10000}]
 }

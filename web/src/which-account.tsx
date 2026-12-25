@@ -3,11 +3,13 @@ import { AccountTile } from "./bank-tile.tsx";
 import { useBusy } from "./busy.ts";
 import type { Account } from "./data.ts";
 import { money } from "./format.ts";
+import { Seers, turnFor } from "./people.tsx";
+import { others } from "./persons.ts";
 import { actAll, state } from "./state.ts";
 import { attempt, worthOf } from "./store.ts";
 import { Action, Facts, Row, Tile, steps, type FrameParts } from "./ui.tsx";
 import { forwardFoot } from "./way.tsx";
-import { brought, joining, left } from "./whose.ts";
+import { brought, fresh, joining, left } from "./whose.ts";
 
 /** The account of a bank and what the user keeps by hand that it could be. `apart` is there while it can still stay on its own. */
 export const OwnPick = (props: { a: Account; own: Account[]; picked?: Account; onPick: (own?: string) => void; apart?: boolean }) => (
@@ -21,20 +23,44 @@ export const OwnPick = (props: { a: Account; own: Account[]; picked?: Account; o
   </div>
 );
 
+const waiting = (bank: string): FrameParts => ({ title: bank, body: <div class="blank small"><Tile glyph="IconSync" /><h2>Die Bank wird gefragt</h2></div> });
+/** Runs once there is something to ask about, or once the bank has nothing more to bring. */
+const onceThere = (bank: string, list: () => Account[], there: (list: Account[]) => void, nothing: () => void) => {
+  let over = false;
+  createEffect(() => {
+    const found = list();
+    if (over || (!found.length && state.banks.find((b) => b.name === bank)?.loading)) return;
+    over = true;
+    untrack(() => (found.length ? there(found) : nothing()));
+  });
+};
+
+/** Asks who else sees what has just come. */
+export function whoSees(name: string, since: number, done: () => void): Accessor<FrameParts> {
+  const [come, setCome] = createSignal(false);
+  onceThere(name, () => fresh(since), () => setCome(true), done);
+  const list = () => fresh(since);
+  const ids = () => list().map((a) => a.id);
+  const everywhere = () => others().map((p) => p.id).filter((id) => list().every((a) => a.shared!.includes(id)));
+  return steps(come, (there) => !there ? waiting(name) : {
+    title: "Freigeben",
+    body: (
+      <div class="stack">
+        <p class="said">{list().length === 1 ? `Wer soll ${list()[0].name} noch sehen?` : `Wer soll die ${list().length} Konten von ${name} noch sehen? Beim Konto selbst kannst du das später einzeln ändern.`}</p>
+        <Seers value={everywhere()} onTurn={(person) => void turnFor(ids(), person)} />
+      </div>
+    ),
+    foot: <Action label="Fertig" glyph="IconCheck" main onClick={done} />,
+  });
+}
+
 /** Asks for every account a bank has brought since then which one of the user's own it is. Nothing is joined before the end, so whoever leaves half way keeps them apart. */
 export function whichAccount(bank: string, since: number, done: () => void): Accessor<FrameParts> {
   const [asked, setAsked] = createSignal<Account[]>([]);
   const [at, setAt] = createSignal<number>();
   const [picks, setPicks] = createSignal<Record<string, string | undefined>>({});
   const { busy, run } = useBusy();
-  createEffect(() => {
-    if (at() !== undefined) return;
-    const list = brought(since);
-    if (list.length) {
-      setAsked(list);
-      setAt(0);
-    } else if (!state.banks.find((b) => b.name === bank)?.loading) untrack(done);
-  });
+  onceThere(bank, () => brought(since), (list) => { setAsked(list); setAt(0); }, done);
   const free = (a: Account) => left(a, asked(), picks());
   const picked = (a: Account) => free(a).find((own) => own.id === picks()[a.id]);
   const finish = () => run(async () => {
@@ -42,7 +68,7 @@ export function whichAccount(bank: string, since: number, done: () => void): Acc
     if (!joins.length || (await attempt(actAll(joins).then(() => true)))) done();
   });
   return steps(at, (i) => {
-    if (i === undefined) return { title: bank, body: <div class="blank small"><Tile glyph="IconSync" /><h2>Die Bank wird gefragt</h2></div> };
+    if (i === undefined) return waiting(bank);
     const a = asked()[i];
     const next = () => asked().findIndex((b, j) => j > i && free(b).length > 0);
     const before = asked().findLastIndex((b, j) => j < i && free(b).length > 0);

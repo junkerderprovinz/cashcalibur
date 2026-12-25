@@ -1,6 +1,7 @@
 //! Signing in takes several steps, since the bank asks back. What it asks is
 //! shown to the user, and the work goes on with their answer.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -42,7 +43,8 @@ const LONGEST_PRODUCT: usize = 25;
 
 #[derive(Default)]
 pub struct Desk {
-    session: Mutex<Option<Session>>,
+    /// Everybody has at most one.
+    sessions: Mutex<HashMap<i64, Session>>,
     /// Whoever sends a PIN holds this, so a wrong one is not tried twice.
     turn: Arc<tokio::sync::Mutex<()>>,
 }
@@ -53,8 +55,8 @@ impl Desk {
         self.turn.clone().try_lock_owned().map_err(|_| Error::Upstream("service_busy"))
     }
 
-    fn session(&self) -> MutexGuard<'_, Option<Session>> {
-        self.session.lock().unwrap_or_else(|e| e.into_inner())
+    fn sessions(&self) -> MutexGuard<'_, HashMap<i64, Session>> {
+        self.sessions.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
@@ -225,8 +227,7 @@ pub struct About {
     banks: Vec<Found>,
 }
 
-pub async fn about(State(app): State<App>, Extension(who): Extension<Who>, Query(q): Query<Find>) -> Result<Json<About>> {
-    who.must_own()?;
+pub async fn about(State(app): State<App>, Query(q): Query<Find>) -> Result<Json<About>> {
     let product = registration(&app.db())?.is_some();
     let banks = Banks::read(app.dir.as_deref())?;
     let banks = banks.find(&q.find).into_iter().take(20).map(Found::from).collect();
@@ -280,12 +281,13 @@ struct Plan {
 }
 
 impl Plan {
-    fn new(app: &App, start: Start) -> Result<Plan> {
+    fn new(app: &App, who: &Who, start: Start) -> Result<Plan> {
         let fields = &start.fields;
         if let Some(name) = start.again {
-            let sql = "SELECT id, access, trouble FROM bank WHERE name = ? AND way = 'fints'";
+            let sql = "SELECT id, access, trouble FROM bank WHERE name = ? AND holder = ? AND way = 'fints'";
             let db = app.db();
-            let (bank, sealed, trouble): (Id, Option<Vec<u8>>, Option<String>) = db.query_row(sql, [&name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            let (bank, sealed, trouble): (Id, Option<Vec<u8>>, Option<String>) =
+                db.query_row(sql, params![name, who.person], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
             let restored = settings::read(&db, RESTORED)?;
             drop(db);
             let mut access: Access = app.vault.unseal(&sealed.ok_or(Error::Upstream("access_missing"))?)?;
@@ -314,16 +316,16 @@ impl Plan {
     }
 
     async fn run(self, app: &App, who: &Who, user: &mut User) -> Result<String> {
-        if self.reach.bank.is_none() {
+        let Some(bank) = self.reach.bank else {
             let mut delivery = sign_in(app, self.access, None, &self.reach, user).await?;
             let access = delivery.access.take().unwrap_or_default();
             return keep(app, who, "fints", &self.name, false, access, delivery).await;
-        }
-        let done = async { arrive(app, &self.name, self.restored, sign_in(app, self.access, self.last, &self.reach, user).await?).await };
+        };
+        let done = async { arrive(app, bank, self.restored, sign_in(app, self.access, self.last, &self.reach, user).await?).await };
         if let Err(e) = done.await {
             // Anything else leaves the stored PIN as good or bad as it was.
             if needs_user(e.code()).is_some() {
-                app.write(who, |db| Ok(db.execute("UPDATE bank SET trouble = ? WHERE name = ?", params![e.code(), self.name])?))?;
+                app.write(who, |db| Ok(db.execute("UPDATE bank SET trouble = ? WHERE id = ?", params![e.code(), bank])?))?;
             }
             return Err(e);
         }
@@ -389,15 +391,20 @@ async fn device(app: &App, access: &Access, state: &SessionState, last: Option<S
 }
 
 pub async fn start(State(app): State<App>, Extension(who): Extension<Who>, Json(start): Json<Start>) -> Result<Json<Answer>> {
-    who.must_own()?;
     if registration(&app.db())?.is_none() {
         return Err(Error::Invalid("product_missing"));
     }
-    // Whoever starts anew has given up on what was open.
-    *app.fints.session() = None;
+    {
+        let mut sessions = app.fints.sessions();
+        // Whoever starts anew has given up on what was open.
+        sessions.remove(&who.person);
+        if sessions.values().any(|s| !s.work.is_finished()) {
+            return Err(Error::Upstream("service_busy"));
+        }
+    }
     let turn = timeout(TURN, app.fints.turn.clone().lock_owned()).await.map_err(|_| Error::Upstream("service_busy"))?;
     let since = start.since;
-    let plan = Plan::new(&app, start)?;
+    let plan = Plan::new(&app, &who, start)?;
 
     let id = hex::encode(secrets::random::<16>()?);
     let (show, shown) = watch::channel(Shown { nr: 0, step: Step::Working });
@@ -420,7 +427,7 @@ pub async fn start(State(app): State<App>, Extension(who): Extension<Who>, Json(
         }
     });
     let first = step(&id, &shown.borrow())?;
-    *app.fints.session() = Some(Session { id, shown, said: tell, work });
+    app.fints.sessions().insert(who.person, Session { id, shown, said: tell, work });
     Answer::new(&app, &who, since, first)
 }
 
@@ -445,10 +452,9 @@ pub struct Said {
 
 /// Takes an answer and returns the next step as soon as there is one.
 pub async fn answer(State(app): State<App>, Extension(who): Extension<Who>, Path(id): Path<String>, Json(said): Json<Said>) -> Result<Json<Answer>> {
-    who.must_own()?;
     let (mut shown, tell) = {
-        let session = app.fints.session();
-        let session = session.as_ref().filter(|s| s.id == id).ok_or(Error::NotFound)?;
+        let sessions = app.fints.sessions();
+        let session = sessions.get(&who.person).filter(|s| s.id == id).ok_or(Error::NotFound)?;
         (session.shown.clone(), session.said.clone())
     };
     if let Some(text) = said.answer {
@@ -462,8 +468,7 @@ pub async fn answer(State(app): State<App>, Extension(who): Extension<Who>, Path
 }
 
 pub async fn stop(State(app): State<App>, Extension(who): Extension<Who>, Path(id): Path<String>) -> Result<Json<Value>> {
-    who.must_own()?;
-    let mut session = app.fints.session().take_if(|s| s.id == id).ok_or(Error::NotFound)?;
+    let (_, mut session) = app.fints.sessions().extract_if(|person, s| *person == who.person && s.id == id).next().ok_or(Error::NotFound)?;
     session.work.abort();
     // The bank is free for others once this has really ended.
     let _ = (&mut session.work).await;

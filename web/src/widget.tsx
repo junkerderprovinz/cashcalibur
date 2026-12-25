@@ -6,6 +6,7 @@ import { INCOME, total } from "./data.ts";
 import { euros, money, shortDay } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { PERIODS, daysOf, type Period } from "./periods.ts";
+import { heldBy } from "./persons.ts";
 import { worthText } from "./prices.ts";
 import { freeLabel, isShort } from "./shortfall.ts";
 import { state, type Sheet } from "./state.ts";
@@ -58,8 +59,8 @@ function Widget(props: { live?: boolean }) {
 }
 
 function Shows() {
-  const row = (id: string, name: string, tile: JSX.Element) => <Row name={name} tile={tile} picked={id === state.widget.shows} plain onClick={() => prefer({ widget: { ...state.widget, shows: id } })} />;
-  return <div class="rows">{row("free", "Was noch frei ist", <Tile art="geldbeutel" />)}<For each={active()}>{(a) => row(a.id, a.name, <AccountTile a={a} />)}</For>{row("all", "Alles zusammen", <Tile art="tresor" />)}</div>;
+  const row = (id: string, name: string, tile: JSX.Element, sub?: string) => <Row name={name} sub={sub} tile={tile} picked={id === state.widget.shows} plain onClick={() => prefer({ widget: { ...state.widget, shows: id } })} />;
+  return <div class="rows">{row("free", "Was noch frei ist", <Tile art="geldbeutel" />)}<For each={active()}>{(a) => row(a.id, a.name, <AccountTile a={a} />, heldBy(a))}</For>{row("all", "Alles zusammen", <Tile art="tresor" />)}</div>;
 }
 /** The span the widget adds up spending and income for. */
 function Span() {

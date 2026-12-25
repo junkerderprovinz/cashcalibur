@@ -623,19 +623,43 @@ async fn a_stopped_or_replaced_dialog_is_gone() {
 }
 
 #[tokio::test]
-async fn only_the_owner_may_connect_a_bank() {
+async fn everybody_signs_in_at_their_own_bank_with_the_number_of_the_owner() {
     let bank = Bank::start().await;
     let c = connected(&bank).await;
-    let giro = c.account("Girokonto").await["id"].clone();
     let owner = c.locked("correct horse").await;
-    let link = owner.act(json!({ "do": "invite", "name": "Mara", "sees": [giro] })).await["code"].clone();
-    let mara = c.accept(&link, "mara mag meer").await;
-    let refused = (StatusCode::FORBIDDEN, json!({ "error": "owner_only" }));
-    assert_eq!(mara.send("GET", "/fints", Value::Null).await, refused);
-    assert_eq!(mara.send("PUT", "/fints", json!({ "product": "X" })).await, refused);
-    assert_eq!(mara.send("POST", "/fints", typed()).await, refused);
-    assert_eq!(mara.send("POST", "/fints/x", json!({ "nr": 0 })).await, refused);
-    assert_eq!(mara.send("DELETE", "/fints/x", Value::Null).await, refused);
+    let mara = owner.invites("Mara", &["Girokonto"]).await;
+    assert_eq!(mara.send("PUT", "/fints", json!({ "product": "X" })).await, (StatusCode::FORBIDDEN, json!({ "error": "owner_only" })));
+    assert_eq!(mara.ok("GET", "/fints", Value::Null).await["product"], true);
+    assert_eq!(mara.send("POST", "/fints", json!({ "again": "Hausbank" })).await, (StatusCode::NOT_FOUND, json!({ "error": "not_found" })));
+
+    assert_eq!(start(&mara, typed()).await["name"], "Hausbank");
+    let state = mara.state().await;
+    let holders: Vec<&Value> = state["accounts"].as_array().unwrap().iter().filter(|a| a["name"] == "Girokonto").map(|a| &a["holder"]).collect();
+    assert_eq!(holders, [&json!("1"), &mara.id().await]);
+    assert_eq!(owner.state().await["accounts"].as_array().unwrap().iter().filter(|a| a["name"] == "Girokonto").count(), 1);
+}
+
+#[tokio::test]
+async fn nobody_reaches_or_ends_the_sign_in_of_somebody_else() {
+    let bank = Bank::start().await;
+    {
+        let mut desk = bank.desk();
+        desk.methods = vec![bank::APP_BY_HAND];
+        desk.guarded = vec!["HKIDN"];
+        desk.waits = 1;
+    }
+    let c = client(&bank).await;
+    let owner = c.locked("correct horse").await;
+    let mara = owner.invites("Mara", &[]).await;
+    let step = start(&mara, typed()).await;
+    assert_eq!(step["step"], "confirm");
+    assert_eq!(next(&owner, &step, Some("ok")).await, (StatusCode::NOT_FOUND, json!({ "error": "not_found" })));
+    let path = format!("/fints/{}", step["id"].as_str().unwrap());
+    assert_eq!(owner.send("DELETE", &path, Value::Null).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(owner.send("POST", "/fints", typed()).await.1, json!({ "error": "service_busy" }));
+    let step = say(&mara, &step, "ok").await;
+    assert_eq!(say(&mara, &step, "ok").await["name"], "Hausbank");
+    assert_eq!(owner.state().await["accounts"], json!([]));
 }
 
 #[tokio::test]

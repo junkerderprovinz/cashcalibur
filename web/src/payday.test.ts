@@ -63,6 +63,14 @@ describe("the free money", () => {
     expect(store.free().from).toBe("Gehaltskonto");
     expect(lines()).toEqual([["Verein", -10], ["Strom", -50], ["Steuer", -200]]);
   });
+  test("is my own before that of an account somebody shares with me", async () => {
+    const theirs = { id: "1", holder: "2", name: "Ihr Giro", kind: "giro", balance: 5000 };
+    const mine = { id: "2", holder: "1", name: "Sparbuch", kind: "sparen", sort: "sparbuch", balance: 100000 };
+    await fill({ accounts: [theirs, mine] });
+    expect(store.free().from).toBe("Sparbuch");
+    await fill({ accounts: [theirs, mine], upcoming: [salary("2026-12-27")] });
+    expect(store.free().from).toBe("Ihr Giro");
+  });
   test("does not come from a wallet, not even from an empty one", async () => {
     await fill({ accounts: [{ id: "1", name: "Wallet", kind: "krypto", balance: 0 }, { id: "2", name: "Geldbeutel", kind: "bar", balance: 4000 }] });
     expect(store.free().from).toBe("Geldbeutel");

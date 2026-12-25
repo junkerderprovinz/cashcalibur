@@ -5,6 +5,7 @@ import type { Account } from "./data.ts";
 import { euros } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { grow } from "./grow.ts";
+import { heldBy } from "./persons.ts";
 import { worthText } from "./prices.ts";
 import { bankOf, synced } from "./store.ts";
 import { Picture } from "./ui.tsx";
@@ -25,11 +26,15 @@ const Letterhead = (props: { bank: string }) => (
 /** The mark once more, large and faint behind the card. */
 const Ghost = (props: { bank: string | null }) => <Show when={props.bank !== null && !lookOf(props.bank).plain && lookOf(props.bank).mark}>{(code) => <Svg code={code()} class="account-ghost" />}</Show>;
 
+const Holder = (props: { a: Account }) => <Show when={heldBy(props.a)}>{(said) => <span class="holder">{said()}</span>}</Show>;
+const spoken = (a: Account) => [a.name, heldBy(a)].filter(Boolean).join(", ");
+
 /** An account to switch on or off, small enough that several fit side by side. */
 export const AccountChip = (props: { a: Account; on: boolean; onClick: () => void }) => (
-  <button type="button" class={props.a.archived ? "pickaccount shelved" : "pickaccount"} aria-pressed={props.on} aria-label={`${props.a.name}, ${worthText(props.a)}`} style={paint(lookOf(props.a.bank))} onClick={() => props.onClick()}>
+  <button type="button" class={props.a.archived ? "pickaccount shelved" : "pickaccount"} aria-pressed={props.on} aria-label={`${spoken(props.a)}, ${worthText(props.a)}`} style={paint(lookOf(props.a.bank))} onClick={() => props.onClick()}>
     <span class="pickaccount-top">{pocketMark(props.a)}<i aria-hidden="true"><Show when={props.on}><Glyph name="IconCheck" size={12} /></Show></i></span>
     <span class="pickaccount-name">{props.a.name}</span>
+    <Holder a={props.a} />
     <b class="glim-num">{worthText(props.a, euros)}</b>
   </button>
 );
@@ -44,7 +49,8 @@ export function AccountCard(props: { a: Account }) {
       <span class="account-foot">
         <span>
           <span class="account-name">{name()}</span>
-          <Show when={!hand() && !props.a.archived}>
+          <Holder a={props.a} />
+          <Show when={!heldBy(props.a) && !hand() && !props.a.archived}>
             <span class="account-state"><Glyph name={synced(props.a) ? "IconSync" : "IconPencil"} size={12} /><Show when={bankOf(props.a)} fallback="nicht mehr verbunden">{(b) => (soon(b()) ? `Zugriff ${soon(b())}` : isCut(b()) ? "Zugriff fehlt" : fetched(b()))}</Show></span>
           </Show>
         </span>
@@ -55,17 +61,18 @@ export function AccountCard(props: { a: Account }) {
 }
 /** The same account as one low line, for people with many of them. */
 export const AccountLine = (props: { a: Account }) => (
-  <button type="button" class={props.a.archived ? "accountline archived" : "accountline"} style={paint(lookOf(props.a.bank))} data-konto={props.a.id} aria-label={`${props.a.name}, ${props.a.bank ?? "von Hand geführt"}, ${worthText(props.a)}`} onClick={(e) => grow(e.currentTarget, `konto/${props.a.id}`)}>
+  <button type="button" class={props.a.archived ? "accountline archived" : "accountline"} style={paint(lookOf(props.a.bank))} data-konto={props.a.id} aria-label={`${spoken(props.a)}, ${props.a.bank ?? "von Hand geführt"}, ${worthText(props.a)}`} onClick={(e) => grow(e.currentTarget, `konto/${props.a.id}`)}>
     <Show when={props.a.bank === null} fallback={<BankMark look={lookOf(props.a.bank)} />}><Portrait a={props.a} class="accountline-art" /></Show>
-    <span class="accountline-name">{props.a.name}</span>
+    <span class="accountline-name">{props.a.name}<Holder a={props.a} /></span>
     <b class="glim-num">{worthText(props.a)}</b>
   </button>
 );
 /** One account in a card with others, small enough that several fit side by side. */
 export const AccountPocket = (props: { a: Account }) => (
-  <button type="button" class="pickaccount" style={paint(lookOf(props.a.bank))} data-konto={props.a.id} aria-label={`${props.a.name}, ${worthText(props.a)}`} onClick={(e) => grow(e.currentTarget, `konto/${props.a.id}`)}>
+  <button type="button" class="pickaccount" style={paint(lookOf(props.a.bank))} data-konto={props.a.id} aria-label={`${spoken(props.a)}, ${worthText(props.a)}`} onClick={(e) => grow(e.currentTarget, `konto/${props.a.id}`)}>
     <span class="pickaccount-top">{pocketMark(props.a)}</span>
     <span class="pickaccount-name">{props.a.name}</span>
+    <Holder a={props.a} />
     <b class="glim-num">{worthText(props.a)}</b>
   </button>
 );

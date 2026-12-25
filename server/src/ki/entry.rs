@@ -10,7 +10,7 @@ use super::choices::{Choices, number_or_null, text_or_null};
 use super::day::{self, Day, bare};
 use super::money::Money;
 use super::plain::Plain;
-use super::{Model, Question, ask, object};
+use super::{Model, Question, ask, confided, object};
 use crate::accounts::KIND;
 use crate::app::App;
 use crate::auth::Who;
@@ -128,7 +128,7 @@ struct Understood {
 pub async fn dictated(app: &App, who: &Who, sentence: &str) -> Result<Option<Dictated>> {
     let today = app.today();
     let (said, prepared) = {
-        let db = app.read(who)?;
+        let db = confided(app, who)?;
         let money = Money { currency: rates::main(&db)?, german: true };
         let Some(said) = heard(&money, sentence, today) else { return Ok(None) };
         if said.amount.is_some() && said.shop.is_some() && said.day != Day::Unclear {
@@ -158,7 +158,7 @@ pub async fn dictated(app: &App, who: &Who, sentence: &str) -> Result<Option<Dic
     let sane = |u: &Understood| u.amount.is_none_or(|a| (0.01..1e7).contains(&a)) && (0..400).contains(&u.days_ago);
     let Ok(more) = ask(app, &model, question, sane).await else {
         // What was understood without the model still helps.
-        return propose(&*app.read(who)?, said, None, today).map(Some);
+        return propose(&*confided(app, who)?, said, None, today).map(Some);
     };
     let said = Said {
         amount: said.amount.or(more.amount.map(|a| (a * 100.0).round() as i64)),
@@ -170,7 +170,7 @@ pub async fn dictated(app: &App, who: &Who, sentence: &str) -> Result<Option<Dic
         },
     };
     let place = more.category.and_then(|n| choices.id(n));
-    propose(&*app.read(who)?, said, place, today).map(Some)
+    propose(&*confided(app, who)?, said, place, today).map(Some)
 }
 
 fn propose(db: &Connection, said: Said, guess: Option<i64>, today: Date) -> Result<Dictated> {

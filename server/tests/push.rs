@@ -480,3 +480,30 @@ async fn whoever_wants_to_hears_of_an_expense_that_is_theirs_too() {
     assert_eq!(got[0]["values"], json!({ "by": "Alex", "name": "Bio-Eck Supermarkt", "mine": 3000, "amount": 6000, "currency": "EUR" }));
     assert!(!codes(&his.got(&fake)).contains(&"pot"), "the payer knows");
 }
+
+#[tokio::test]
+async fn news_goes_only_to_whoever_sees_what_it_is_about() {
+    let fake = Fake::start().await;
+    for name in ["lina", "mara"] {
+        fake.answer(&format!("POST /send/{name}"), json!({}));
+    }
+    let client = Client::with(&fake).begun().await;
+    let owner = client.locked("correct horse").await;
+    let mara = owner.invites("Mara", &[]).await;
+    mara.act(json!({ "do": "addAccount", "name": "Haushalt", "balance": 200_000 })).await;
+    let (hers, his) = (Browser::on(&mara, "mara").await, Browser::on(&owner, "lina").await);
+    let table =
+        ["15.10.2026;Netzwerk Nord;-34,95", "15.11.2026;Netzwerk Nord;-34,95", "01.12.2026;Bio-Eck Supermarkt;-950,00", "15.12.2026;Netzwerk Nord;-39,95"];
+    mara.import("Haushalt", &table).await;
+    mara.act(json!({ "do": "putContract", "contract": { "name": "Netzwerk Nord", "amount": 3995, "day": 15, "category": "Wohnen", "from": "2026-10" } })).await;
+    mara.act(json!({ "do": "limit", "category": "Lebensmittel", "limit": 50_000 })).await;
+    let holder = mara.id().await;
+    let sql = "INSERT INTO bank (holder, name, way, valid_until) VALUES (?, 'Nordbank', 'enable', '2026-12-29')";
+    client.app.db().execute(sql, [holder.as_str().unwrap()]).unwrap();
+    tell(&client).await;
+    let got = hers.got(&fake);
+    let mut told = codes(&got);
+    told.sort_unstable();
+    assert_eq!(told, ["access", "limit", "price"]);
+    assert_eq!(his.got(&fake), Vec::<Value>::new());
+}

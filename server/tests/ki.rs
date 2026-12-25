@@ -578,7 +578,7 @@ async fn a_month_is_summed_up_with_its_own_figures() {
 }
 
 #[tokio::test]
-async fn the_partner_may_ask_but_only_about_accounts_they_see() {
+async fn an_invited_person_may_ask_but_only_about_accounts_they_see() {
     let (fake, c) = assisted().await;
     c.act(json!({ "do": "addAccount", "name": "Geheim", "balance": 77700 })).await;
     c.import("Giro Lina", &["01.12.2026;Kino am Ring;-10,00"]).await;
@@ -589,8 +589,8 @@ async fn the_partner_may_ask_but_only_about_accounts_they_see() {
     owner
         .act(json!({ "do": "putGoal", "goal": { "name": "Rad", "art": "fahrrad", "target": 90000, "monthly": 14700, "account": giro, "feeds": feeds } }))
         .await;
-    let link = owner.act(json!({ "do": "invite", "name": "Mara", "sees": [giro] })).await["code"].clone();
-    let mara = c.accept(&link, "mara mag meer").await;
+    let mara = owner.invites("Mara", &["Giro Lina"]).await;
+    mara.act(json!({ "do": "assist", "on": true })).await;
 
     fake.answer(OLLAMA, says(json!({ "text": "Das weiß ich nicht.", "rows": [] })));
     mara.ok("POST", "/ki/ask", json!({ "question": "Was kostete der Juwelier?" })).await;
@@ -600,6 +600,72 @@ async fn the_partner_may_ask_but_only_about_accounts_they_see() {
     for path in ["/ki/models", "/ki/check"] {
         assert_eq!(refused(&mara, path, json!({})).await, "owner_only");
     }
+}
+
+#[tokio::test]
+async fn whoever_is_invited_has_no_assistant_before_they_switch_it_on() {
+    let (fake, c) = assisted().await;
+    let owner = c.locked("correct horse").await;
+    let mara = owner.invites("Mara", &["Giro Lina"]).await;
+    let ki = mara.state().await["ki"].clone();
+    assert_eq!(
+        (&ki["offered"], &ki["on"], &ki["address"], &ki["model"], &ki["hasKey"]),
+        (&json!(true), &json!(false), &Value::Null, &Value::Null, &Value::Null)
+    );
+    for (path, body) in [
+        ("/ki/ask", json!({ "question": "Was kostete der Kiosk?" })),
+        ("/ki/ask", json!({ "question": "Trag 12 € beim Bäcker ein" })),
+        ("/ki/review", json!({})),
+        ("/ki/fitting", json!({ "name": "Auto", "words": "", "subs": [] })),
+    ] {
+        assert_eq!(refused(&mara, path, body).await, "ki_off", "{path}");
+    }
+    let (_, photo) = mara.raw("POST", "/ki/receipt", vec![0xff, 0xd8, 0xff, 0xe0]).await;
+    assert_eq!(serde_json::from_slice::<Value>(&photo).unwrap()["error"], "ki_off");
+    assert!(fake.asked().is_empty());
+
+    mara.act(json!({ "do": "assist", "on": true })).await;
+    assert_eq!(mara.state().await["ki"]["on"], true);
+    owner.act(json!({ "do": "ki", "patch": { "on": false } })).await;
+    let ki = mara.state().await["ki"].clone();
+    assert_eq!((&ki["offered"], &ki["on"]), (&json!(false), &json!(false)));
+    assert_eq!(owner.refused(json!({ "do": "assist", "on": false })).await, "not_found");
+}
+
+#[tokio::test]
+async fn the_assistant_hears_of_an_account_only_once_its_holder_lets_it() {
+    let (fake, c) = assisted().await;
+    c.import("Giro Lina", &["01.12.2026;Kino am Ring;-10,00"]).await;
+    let owner = c.locked("correct horse").await;
+    let mara = owner.invites("Mara", &["Giro Lina"]).await;
+    mara.act(json!({ "do": "addAccount", "name": "Haushalt", "balance": 50000 })).await;
+    mara.import("Haushalt", &["02.12.2026;Zoohandlung Korn;-31,00", "02.11.2026;Zoohandlung Korn;-31,00"]).await;
+    mara.share("Haushalt", &[&owner]).await;
+    owner
+        .act(json!({ "do": "putContract", "contract": { "name": "Zoohandlung Korn", "amount": 3100, "day": 2, "category": null, "from": "2026-11", "notice": "", "remind": false } }))
+        .await;
+    fake.answer(OLLAMA, says(json!({ "text": "Das weiß ich nicht.", "rows": [] })));
+    let ask = async |c: &Client| {
+        c.ok("POST", "/ki/ask", json!({ "question": "Was ging im Haushalt raus?" })).await;
+        fake.last(OLLAMA).body
+    };
+    let sent = ask(&owner).await;
+    assert!(sent.contains("Kino am Ring") && !sent.contains("Zoohandlung") && !sent.contains("31,00"), "{sent}");
+
+    fake.answer(OLLAMA, says(json!({ "bookings": [] })));
+    let looking = tokio::spawn(coinrealm::clockwork::watch(c.app.clone()));
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    looking.abort();
+    assert!(fake.asked().iter().all(|a| !a.body.contains("Zoohandlung")));
+
+    mara.act(json!({ "do": "assist", "on": true })).await;
+    let looking = tokio::spawn(coinrealm::clockwork::watch(c.app.clone()));
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    looking.abort();
+    let sent = fake.last(OLLAMA).body;
+    assert!(sent.contains("Zoohandlung") && !sent.contains("Kino am Ring"), "{sent}");
+    fake.answer(OLLAMA, says(json!({ "text": "Das weiß ich nicht.", "rows": [] })));
+    assert!(ask(&owner).await.contains("Zoohandlung"));
 }
 
 #[tokio::test]

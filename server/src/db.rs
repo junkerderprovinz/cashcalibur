@@ -23,9 +23,11 @@ const MIGRATIONS: &[&str] = &[
 /// The price of a contract is the last one they see too, while its amount may
 /// come from a hidden account. Where a hidden contract has its name, it has a
 /// number behind it that only those get to read who see both.
+/// `withheld` has the accounts the assistant must not hear of while it is asked.
 const SCOPE: &str = "
     CREATE TEMP TABLE me (person_id INTEGER);
     CREATE TEMP TABLE visible (account_id INTEGER PRIMARY KEY);
+    CREATE TEMP TABLE withheld (account_id INTEGER PRIMARY KEY);
     CREATE TEMP VIEW reach AS SELECT holder AS person_id, id AS account_id FROM account UNION ALL SELECT person_id, account_id FROM sees;
     CREATE TEMP VIEW seen_booking AS SELECT * FROM booking WHERE account_id IN (SELECT account_id FROM visible);
     CREATE TEMP VIEW seen_contract AS SELECT c.*, coalesce((
@@ -36,7 +38,8 @@ const SCOPE: &str = "
                 WHERE (fold(o.name) = fold(c.alias) OR fold(o.alias) = fold(c.alias) AND o.id < c.id)
                   AND (o.made_by = me.person_id OR EXISTS (SELECT 1 FROM seen_booking b WHERE b.contract_id = o.id))), c.alias, c.name) AS shown
         FROM contract c, me
-        WHERE c.made_by = me.person_id OR EXISTS (SELECT 1 FROM seen_booking b WHERE b.contract_id = c.id);
+        WHERE c.made_by = me.person_id AND NOT EXISTS (SELECT 1 FROM booking WHERE contract_id = c.id AND account_id IN (SELECT account_id FROM withheld))
+           OR EXISTS (SELECT 1 FROM seen_booking b WHERE b.contract_id = c.id);
     CREATE TEMP VIEW seen_project AS SELECT p.* FROM project p, me
         WHERE p.made_by = me.person_id OR EXISTS (SELECT 1 FROM seen_booking b WHERE b.project_id = p.id);
     CREATE TEMP VIEW seen_rule AS WITH payee AS MATERIALIZED (

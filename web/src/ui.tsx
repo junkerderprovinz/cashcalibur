@@ -208,10 +208,10 @@ export function Seg(props: { label: string; items: [id: string, name: string, gl
   return <Selector label={props.label} items={items()} value={props.value} onChange={(id) => props.onChange(id)} labels={props.items.some((i) => i[2]) ? "textGlyph" : "text"} fit hue={false} />;
 }
 
-export function Switch(props: { label: string; sub?: string; checked: boolean; onChange: (on: boolean) => void; art?: Art }) {
+export function Switch(props: { label: string; sub?: string; checked: boolean; onChange: (on: boolean) => void; art?: Art; tile?: JSX.Element }) {
   return (
     <button type="button" role="switch" aria-checked={props.checked} class="row" onClick={() => props.onChange(!props.checked)}>
-      <Show when={props.art}><Tile art={props.art} /></Show>
+      <Show when={props.art} fallback={props.tile}><Tile art={props.art} /></Show>
       <span class="tx"><span class="nm">{props.label}</span><Show when={props.sub}><span class="sb">{props.sub}</span></Show></span>
       <span class="sw" aria-hidden="true"><i /></span>
     </button>

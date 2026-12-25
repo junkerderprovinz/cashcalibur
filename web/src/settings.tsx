@@ -9,14 +9,15 @@ import { BankRow } from "./connect.tsx";
 import { saveFile } from "./files.ts";
 import { money } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
-import { KiRow } from "./ki-connect.tsx";
+import { KiRow, serviceOf } from "./ki-connect.tsx";
 import { Lock } from "./lock.tsx";
 import { Looks } from "./looks.tsx";
 import { People } from "./people.tsx";
+import { others } from "./persons.ts";
 import { hearNews } from "./push.ts";
 import { Rules } from "./rules.tsx";
 import { signOut, state } from "./state.ts";
-import { active, attempt, open, prefer, setKi } from "./store.ts";
+import { active, attempt, isMine, open, prefer, setKi, tell } from "./store.ts";
 import { Action, Row, SheetFrame, Switch, Tile, go, useWidth } from "./ui.tsx";
 import { hears } from "./voice.tsx";
 import { WidgetPage } from "./widget.tsx";
@@ -59,7 +60,7 @@ export function Settings(props: { page?: string }) {
 }
 
 function Banks() {
-  const own = () => active().filter((a) => !a.bank);
+  const own = () => active().filter((a) => isMine(a) && !a.bank);
   return (
     <div class="stack gap">
       <Card title="Verbunden" hueIndex={0}>
@@ -75,13 +76,31 @@ function Banks() {
   );
 }
 
-function KiPage() {
+const WHAT_IT_IS = "Eine KI erklärt dir deine Zahlen, ordnet Buchungen zu und beantwortet Fragen. Ohne sie geht alles andere genauso.";
+/** Whoever was invited decides only whether the assistant hears of their accounts. */
+function InvitedKi() {
+  const service = () => serviceOf(state.ki.service);
+  const goes = () => (service()?.own ? "Deine Buchungen gehen dafür an den KI-Server, den ihr hier benutzt." : `Deine Buchungen gehen dafür an ${service()?.name}.`);
+  return (
+    <Card title="Assistent" hueIndex={4}>
+      <div class="stack">
+        <p class="said">{WHAT_IT_IS}</p>
+        <Show when={state.ki.offered} fallback={<p class="said">Gerade ist hier keine KI an. Frag am besten, wer CoinRealm eingerichtet hat.</p>}>
+          <div class="rows"><Switch label="KI verwenden" art="c-ki" checked={state.ki.on} onChange={(on) => void tell({ do: "assist", on })} /></div>
+          <p class="from">{goes()} Ist der Schalter aus, erfährt sie nichts von deinen Konten, auch nicht über die Leute, mit denen du sie teilst.</p>
+        </Show>
+      </div>
+    </Card>
+  );
+}
+function OwnKi() {
   return (
     <div class="stack gap">
-      <Show when={state.ki.service} fallback={<Card title="Assistent" hueIndex={4}><p class="said">Eine KI erklärt dir deine Zahlen, ordnet Buchungen zu und beantwortet Fragen. Ohne sie geht alles andere genauso.</p></Card>}>
+      <Show when={state.ki.service} fallback={<Card title="Assistent" hueIndex={4}><p class="said">{WHAT_IT_IS}</p></Card>}>
         <Card title="Verbunden" hueIndex={0}>
           <div class="glim-connection-list"><KiRow /></div>
           <div class="rows"><Switch label="KI verwenden" art="c-ki" checked={state.ki.on} onChange={(on) => setKi({ on })} /></div>
+          <Show when={others().length}><p class="from">Von den Konten der anderen erfährt sie erst, wenn die es bei sich einschalten.</p></Show>
         </Card>
       </Show>
       <Show when={state.ki.on}>
@@ -101,6 +120,10 @@ function KiPage() {
       <Action label={state.ki.service ? "Andere KI verbinden" : "KI verbinden"} glyph="IconAdd" main={!state.ki.service} wide onClick={() => open({ kind: "ki-connect" })} />
     </div>
   );
+}
+
+function KiPage() {
+  return <Show when={state.person.owner} fallback={<InvitedKi />}><OwnKi /></Show>;
 }
 
 const SPOKEN = LANGUAGES.filter((l) => l.value === "de");

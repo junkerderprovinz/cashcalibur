@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use super::entry::{self, Dictated, Entry};
 use super::facts::{Basis, Facts, Row};
 use super::plain::Plain;
-use super::{Model, Question, Setup, ask, object};
+use super::{Model, Question, Setup, ask, confided, object};
 use crate::app::App;
 use crate::auth::Who;
 use crate::calendar::days_later;
@@ -57,7 +57,7 @@ struct Said {
 }
 
 pub async fn answer(State(app): State<App>, Extension(who): Extension<Who>, Json(asked): Json<Asked>) -> Result<Json<Answer>> {
-    let setup = Setup::with(&app.db(), |s| s.ask || s.entry)?;
+    let setup = Setup::with(&*confided(&app, &who)?, |s| s.ask || s.entry)?;
     if setup.entry {
         match entry::dictated(&app, &who, &asked.question).await? {
             Some(Dictated::Entry(entry)) => return Ok(Json(Answer { entry: Some(entry), ..Answer::default() })),
@@ -73,7 +73,7 @@ pub async fn answer(State(app): State<App>, Extension(who): Extension<Who>, Json
     }
     let language = setup.language(asked.language);
     let (model, facts, text) = {
-        let db = app.read(&who)?;
+        let db = confided(&app, &who)?;
         let facts = Facts::all(&db, language.starts_with("de"), app.today(), &asked.question)?;
         let plain = Plain::new(&db)?;
         let before = &asked.before[asked.before.len().saturating_sub(4)..];
@@ -103,7 +103,7 @@ pub async fn review(State(app): State<App>, Extension(who): Extension<Who>, Json
         Some(month) => format!("{month}-01").parse::<Date>().map_err(|_| Error::Invalid("month_unknown"))?.last_of_month().min(today),
     };
     let (model, facts, language) = {
-        let db = app.read(&who)?;
+        let db = confided(&app, &who)?;
         let language = Setup::with(&db, |s| s.review)?.language(about.language);
         (Model::kept(&app, &db)?, Facts::month(&db, language.starts_with("de"), last, today)?, language)
     };

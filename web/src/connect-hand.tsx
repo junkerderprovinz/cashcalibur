@@ -1,5 +1,6 @@
 import { Select } from "@glimstone/solid/Select";
 import { Show, createSignal } from "solid-js";
+import { confirmed } from "./access.ts";
 import { ACCOUNT_PICTURES, guessAccount } from "./bank-tile.tsx";
 import { useBusy } from "./busy.ts";
 import { ArtGrid } from "./categories.tsx";
@@ -7,12 +8,13 @@ import { AMOUNT, DAY, NAME, PURPOSE, askColumns, type Columns, type Table } from
 import type { Art, Sort } from "./data.ts";
 import { Field, SymbolButton, euroInput } from "./fields.tsx";
 import { currencySign, toNumber } from "./format.ts";
+import { Seers, ShareRow, turned } from "./people.tsx";
 import { pickFile } from "./pick-file.ts";
 import { sentence } from "./refusals.ts";
 import { RUNS, SORTS, guessSort } from "./sorts.ts";
-import { state, sync } from "./state.ts";
+import { act, state, sync } from "./state.ts";
 import { contents, type Contents } from "./statement.ts";
-import { attempt, say, tell } from "./store.ts";
+import { attempt, say } from "./store.ts";
 import { Action, steps } from "./ui.tsx";
 import { forwardFoot, walk, type Way } from "./way.tsx";
 import { ask } from "./wire.ts";
@@ -25,23 +27,28 @@ export function byHand(way: Way) {
   const [balance, setBalance] = createSignal("");
   const [art, setArt] = createSignal<Art>();
   const [said, setSaid] = createSignal<Sort>();
-  const [choosing, setChoosing] = createSignal(false);
+  const [shared, setShared] = createSignal<string[]>([]);
+  const [step, setStep] = createSignal<"form" | "art" | "share">("form");
   const { busy, run } = useBusy();
   const sort = () => said() ?? guessSort(name()) ?? "bargeld";
   const shown = () => art() ?? (said() ? undefined : guessAccount(name())) ?? SORTS[sort()].art;
   const amount = () => toNumber(balance());
-  const toForm = () => setChoosing(false);
-  const go = () => run(async () => { if (await tell({ do: "addAccount", name: name().trim(), balance: amount(), sort: sort(), art: shown() })) way.done(name().trim()); });
-  return steps(choosing, (choose) => choose
-    ? { title: "Bild wählen", back: toForm, body: <ArtGrid from={ACCOUNT_PICTURES} hint="Zum Beispiel Sparschwein" value={shown()} onPick={(x) => { setArt(x); toForm(); }} />, foot: <Action label="Zurück" glyph="IconBack" onClick={toForm} /> }
+  const toForm = () => setStep("form");
+  const go = () => run(async () => { if (await attempt(confirmed(() => act({ do: "addAccount", name: name().trim(), balance: amount(), sort: sort(), art: shown(), shared: shared() })))) way.done(name().trim()); });
+  const back = () => <Action label="Zurück" glyph="IconBack" onClick={toForm} />;
+  return steps(step, (at) => at === "art"
+    ? { title: "Bild wählen", back: toForm, body: <ArtGrid from={ACCOUNT_PICTURES} hint="Zum Beispiel Sparschwein" value={shown()} onPick={(x) => { setArt(x); toForm(); }} />, foot: back() }
+    : at === "share"
+    ? { title: "Freigeben", back: toForm, body: <div class="stack"><Seers value={shared()} onTurn={(person) => setShared(turned(shared(), person))} /></div>, foot: back() }
     : {
       title: "Konto von Hand", back: way.back,
       body: (
         <div class="stack">
-          <SymbolButton art={shown()} onClick={() => setChoosing(true)} />
+          <SymbolButton art={shown()} onClick={() => setStep("art")} />
           <Field label="Name" hint="Name, etwa Bargeld oder Sparbuch" value={name()} onChange={setName} />
           <SortPick value={sort()} onChange={setSaid} />
           <Field label="Was jetzt drauf ist" hint={`Was jetzt drauf ist, in ${currencySign()}`} value={balance()} onChange={setBalance} clean={euroInput} number />
+          <ShareRow value={shared()} onClick={() => setStep("share")} />
         </div>
       ),
       foot: forwardFoot(way.back, "Anlegen", "IconCheck", () => void go(), () => busy() || !name().trim() || Number.isNaN(amount())),

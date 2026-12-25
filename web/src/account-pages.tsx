@@ -10,10 +10,11 @@ import { Dividends } from "./dividends.tsx";
 import { ahead, later, monthOn } from "./forecast.ts";
 import { coins, euros, longDay, money, monthName, price, relativeDay, shortDay, signed } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
+import { heldBy } from "./persons.ts";
 import { doubts, worthText } from "./prices.ts";
 import { sortOf } from "./sorts.ts";
 import { state } from "./state.ts";
-import { active, bankOf, closeWithout, dayOf, heldIn, isDepot, isPlainDepot, open, placeOf, positionsOf, prefer, showBookings, synced, worthOf } from "./store.ts";
+import { active, bankOf, closeWithout, dayOf, heldIn, isDepot, isMine, isPlainDepot, open, placeOf, positionsOf, prefer, showBookings, synced, worthOf } from "./store.ts";
 import { Action, BookingRow, CategoryTile, Curve, Facts, Hero, Limited, Row, Seg, SheetFrame } from "./ui.tsx";
 import { WealthPager } from "./wealth.tsx";
 
@@ -73,14 +74,15 @@ function Coins(props: { a: Account }) {
 }
 
 const mineOf = (id: string) => state.bookings.filter((b) => b.account === id);
-const from = (a: Account) => balanceFrom(a, bankOf(a));
+const from = (a: Account) => heldBy(a) ?? balanceFrom(a, bankOf(a));
 const Latest = (props: { id: string }) => (
   <Card title="Zuletzt" hueIndex={0}>
     <Limited items={mineOf(props.id)} all="Alle anzeigen" to={() => showBookings({}, props.id)} render={(b) => <BookingRow b={b} day={relativeDay(b.day, today())} />} />
   </Card>
 );
-const Edit = (props: { a: Account }) => <Action label="Bearbeiten" glyph="IconPencil" wide onClick={() => open({ kind: "account", id: props.a.id })} />;
-const Back = (props: { a: Account }) => <Show when={props.a.archived}><Action label="Zurückholen" glyph="IconRestore" main wide onClick={() => void bringBack(props.a)} /></Show>;
+/** Only whoever holds an account can change it. */
+const Edit = (props: { a: Account }) => <Show when={isMine(props.a)}><Action label="Bearbeiten" glyph="IconPencil" wide onClick={() => open({ kind: "account", id: props.a.id })} /></Show>;
+const Back = (props: { a: Account }) => <Show when={props.a.archived && isMine(props.a)}><Action label="Zurückholen" glyph="IconRestore" main wide onClick={() => void bringBack(props.a)} /></Show>;
 
 export function AccountPage(props: { id: string }) {
   const account = () => state.accounts.find((a) => a.id === props.id);
@@ -143,7 +145,7 @@ function MoneyPage(props: { a: Account }) {
         <Back a={props.a} />
         <Show when={!synced(props.a) && !props.a.archived} fallback={<Edit a={props.a} />}>
           <Action label="Buchung eintragen" glyph="IconAdd" main wide onClick={() => open({ kind: "add", account: props.a.id })} />
-          <div class="pair"><Action label="Stand korrigieren" glyph="IconSliders" wide onClick={() => open({ kind: "balance", id: props.a.id })} /><Edit a={props.a} /></div>
+          <div class={isMine(props.a) ? "pair" : "stack"}><Action label="Stand korrigieren" glyph="IconSliders" wide onClick={() => open({ kind: "balance", id: props.a.id })} /><Edit a={props.a} /></div>
         </Show>
       </div>
       <Show when={!forward()} fallback={<BigOnes a={props.a} />}>

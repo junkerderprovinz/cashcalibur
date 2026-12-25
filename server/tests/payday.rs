@@ -264,3 +264,19 @@ async fn a_debit_to_an_own_account_still_belongs_to_its_contract() {
     assert!(paid["route"].is_array());
     assert_eq!(upcoming(&c).await, Vec::<String>::new());
 }
+
+#[tokio::test]
+async fn my_own_salary_counts_before_that_on_a_shared_account() {
+    let (fake, c) = assisted().await;
+    add_account(&c, "Giro", "giro", 0).await;
+    c.import("Giro", &["28.09.2026;Muster GmbH;2.000,00", "28.10.2026;Muster GmbH;2.000,00", "28.11.2026;Muster GmbH;2.000,00"]).await;
+    let owner = c.locked("correct horse").await;
+    let mara = owner.invites("Mara", &["Giro"]).await;
+    mara.act(json!({ "do": "assist", "on": true })).await;
+    assert_eq!(figures(&fake, &mara).await["free until payday"], "6,000.00 €");
+    add_account(&mara, "Lohnkonto", "giro", 0).await;
+    mara.import("Lohnkonto", &["30.09.2026;Hafen AG;100,00", "30.10.2026;Hafen AG;100,00", "30.11.2026;Hafen AG;100,00"]).await;
+    let hers = figures(&fake, &mara).await;
+    assert_eq!((&hers["free until payday"], &hers["days until payday"]), (&json!("300.00 €"), &json!(8)));
+    assert_eq!(figures(&fake, &owner).await["free until payday"], "6,000.00 €");
+}

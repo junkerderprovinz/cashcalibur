@@ -251,8 +251,9 @@ export const worthByKind = () => byKind().filter((k) => k.sum > 0);
 export const overdrawnKinds = () => byKind().filter((k) => k.sum < 0);
 /** A connected bank delivers its bookings itself, so nothing is entered there by hand. */
 export const synced = (a: Account) => a.connected;
-export const bankOf = (a: Account) => (a.connected ? state.banks.find((b) => b.name === a.bank) : undefined);
-export const accountsAt = (bank: string) => active().filter((a) => a.connected && a.bank === bank);
+export const bankOf = (a: Account) => (a.connected && isMine(a) ? state.banks.find((b) => b.name === a.bank) : undefined);
+/** What one of my banks brings. Somebody else can have the same bank. */
+export const accountsAt = (bank: string) => active().filter((a) => isMine(a) && a.connected && a.bank === bank);
 /** What a booking does to the balance of its account. Foreign money counts at the rate the balance has, so the past does not move with the rate. */
 export function effect(a: Account, b: Pick<Booking, "amount" | "raw" | "currency">) {
   const rate = b.currency && a.rates?.[b.currency];
@@ -266,7 +267,7 @@ export const middle = (list: number[]): number | null => (list.length ? list.toS
 /** What a full month usually costs in a category: the median, so one holiday does not count as normal. Nothing while no month is over. */
 export const usual = (category: string) => middle(finished().map((m) => spentOn(category, m)));
 /** The account the salary arrives on, or whatever comes closest to it. */
-export const mainAccount = () => active().find((a) => a.id === payday().account && (everyday(a) !== undefined || isDepot(a))) ?? active().filter((a) => everyday(a) !== undefined).sort((a, b) => everyday(a)! - everyday(b)!)[0];
+export const mainAccount = () => active().find((a) => a.id === payday().account && (everyday(a) !== undefined || isDepot(a))) ?? active().filter((a) => everyday(a) !== undefined).sort((a, b) => Number(isMine(b)) - Number(isMine(a)) || everyday(a)! - everyday(b)!)[0];
 /** Where something comes from or goes to the next time: the account it was last booked on, or the main one where that is unknown or archived. */
 export const homeOf = (account?: string) => (active().find((a) => a.id === account) ?? mainAccount())?.id;
 /** What the main account has left until the salary. What goes off elsewhere is paid by the money there. */

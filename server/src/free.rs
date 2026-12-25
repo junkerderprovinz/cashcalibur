@@ -25,6 +25,7 @@ pub struct Free {
 struct Account {
     id: Id,
     balance: i64,
+    mine: bool,
     kind: String,
     /// How well money can be spent from it, the best first.
     everyday: Option<u8>,
@@ -39,7 +40,7 @@ impl Free {
         let main = accounts
             .iter()
             .find(|a| Some(a.id) == arrives && (a.everyday.is_some() || a.kind == "depot"))
-            .or_else(|| accounts.iter().filter(|a| a.everyday.is_some()).min_by_key(|a| a.everyday));
+            .or_else(|| accounts.iter().filter(|a| a.everyday.is_some()).min_by_key(|a| (!a.mine, a.everyday)));
         // Another account pays its own debits. Those of an unknown or archived one
         // fall to this one.
         let elsewhere = |id: Option<Id>| accounts.iter().any(|a| Some(a.id) == id && main.is_none_or(|m| m.id != a.id));
@@ -60,13 +61,13 @@ impl Free {
 /// The accounts in use.
 fn accounts(db: &Connection) -> Result<Vec<Account>> {
     let mut read = db.prepare(&format!(
-        "SELECT a.id, a.opening + coalesce((SELECT sum(amount) FROM booking WHERE account_id = a.id), 0), {KIND}, a.name, a.sort
+        "SELECT a.id, a.opening + coalesce((SELECT sum(amount) FROM booking WHERE account_id = a.id), 0), {KIND}, a.name, a.sort, a.holder = (SELECT person_id FROM temp.me)
          FROM account a WHERE a.id IN temp.visible AND NOT a.archived ORDER BY a.id",
     ))?;
     let list = read.query_map([], |r| {
         let kind: String = r.get(2)?;
         let sort = sorts::of(r.get(4)?, &r.get::<_, String>(3)?, &kind);
-        Ok(Account { id: r.get(0)?, balance: r.get(1)?, everyday: sorts::everyday(&kind, sort.as_deref()), kind })
+        Ok(Account { id: r.get(0)?, balance: r.get(1)?, everyday: sorts::everyday(&kind, sort.as_deref()), mine: r.get(5)?, kind })
     })?;
     Ok(list.collect::<rusqlite::Result<_>>()?)
 }

@@ -523,19 +523,36 @@ async fn an_account_in_several_currencies_is_one() {
 }
 
 #[tokio::test]
-async fn only_the_owner_sets_up_and_starts() {
+async fn only_the_owner_sets_up_the_service() {
     let set = Set::connected().await;
-    let code = set.c.locked("correct horse").await.act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await["code"].clone();
-    let mara = set.c.accept(&code, "mara mag meer").await;
-    for (method, path, body) in [
-        ("GET", "/enable", Value::Null),
-        ("PUT", "/enable", json!({ "app": "a", "key": "b", "address": HOME })),
-        ("DELETE", "/enable", Value::Null),
-        ("GET", "/enable/banks", Value::Null),
-        ("POST", "/enable/start", json!({ "renew": "Sparhafen", "address": HOME })),
-    ] {
-        assert_eq!(mara.send(method, path, body).await, (StatusCode::FORBIDDEN, json!({ "error": "owner_only" })), "{method} {path}");
+    let mara = set.c.locked("correct horse").await.invites("Mara", &[]).await;
+    for (method, body) in [("PUT", json!({ "app": "a", "key": "b", "address": HOME })), ("DELETE", Value::Null)] {
+        assert_eq!(mara.send(method, "/enable", body).await, (StatusCode::FORBIDDEN, json!({ "error": "owner_only" })), "{method}");
     }
+    assert_eq!(mara.ok("GET", "/enable", Value::Null).await, json!({ "ready": true }));
+}
+
+#[tokio::test]
+async fn two_people_with_one_shared_account_both_have_it_as_their_own() {
+    let Set { c, fake, key } = Set::connected().await;
+    let owner = c.locked("correct horse").await;
+    let mara = owner.invites("Mara", &[]).await;
+    let list = mara.ok("GET", "/enable/banks", Value::Null).await;
+    assert_eq!(named(&list, "Sparhafen")["connected"], Value::Null);
+    let renew = mara.send("POST", "/enable/start", json!({ "renew": "Sparhafen", "address": HOME })).await;
+    assert_eq!(renew, (StatusCode::NOT_FOUND, json!({ "error": "not_found" })));
+
+    fake.answer("POST /sessions", session("s2", "u2"));
+    deliver(&fake, "u2");
+    let hers = Set { c: mara, fake, key };
+    let state = hers.start(json!({ "bank": "Sparhafen", "country": "DE", "address": HOME })).await;
+    assert!(hers.back(&format!("state={state}&code=c2")).await.starts_with("/?bank=Sparhafen&known="));
+    let state = hers.settled().await;
+    let hers = hers.c;
+    assert_eq!((state["accounts"].as_array().unwrap().len(), state["banks"][0]["name"].as_str()), (1, Some("Sparhafen")));
+    assert_eq!(state["accounts"][0]["holder"], hers.id().await);
+    let his = owner.state().await;
+    assert_eq!((his["accounts"].as_array().unwrap().len(), &his["accounts"][0]["holder"], &his["accounts"][0]["connected"]), (1, &json!("1"), &json!(true)));
 }
 
 #[tokio::test]

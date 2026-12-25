@@ -1,16 +1,19 @@
 import type { EncryptionKey, SignInTileCard } from "@glimstone/core";
 import { ConnectionRow, EncryptionCard, FieldRow, SignInTile, Toggle } from "@glimstone/solid";
 import { Show, createResource, onCleanup } from "solid-js";
-import { KEY, TILE } from "./access-words.ts";
+import { KEY, SHARING, TILE } from "./access-words.ts";
 import { confirmed, signIn } from "./access.ts";
 import { canAsk, remember } from "./curtain.ts";
 import { Glyph } from "./glyph.tsx";
+import { others } from "./persons.ts";
 import { setOnDevice, state, sync } from "./state.ts";
 import { attempt, say } from "./store.ts";
 import { ask } from "./wire.ts";
 
 const CARDS: SignInTileCard[] = ["password", "askPassword", "twoFactor", "passkeys", "sessions"];
 const FINGER = "Mit Fingerabdruck öffnen";
+/** Only the owner can take the password away, so the window says that before anybody types one. */
+const INVITED: typeof TILE = { ...SHARING, password: { ...TILE.password, removeText: "Das darf nur, wer CoinRealm eingerichtet hat. Dein Passwort kannst du aber jederzeit ändern.", goes: { ...TILE.password.goes, twoFactor: "Die Zwei-Faktor-Authentifizierung bleibt an.", passkeys: { one: "{count} Passkey bleibt.", other: "{count} Passkeys bleiben." } } } };
 const NO_SERVICES = { groups: [], entries: [] };
 
 function Encryption(props: { hueIndex: number }) {
@@ -38,7 +41,7 @@ export function Lock() {
   const waiting = () => (state.locked ? undefined : TILE.needsPassword.title);
   return (
     <SignInTile
-      api={signIn} text={TILE} lang="de" providers={NO_SERVICES} cards={CARDS} notify={say} hueStart={4}
+      api={signIn} text={!state.person.owner ? INVITED : others().length ? SHARING : TILE} lang="de" providers={NO_SERVICES} cards={CARDS} notify={say} hueStart={4}
       ways={
         <ConnectionRow
           name={FINGER} mark={<Glyph name="IconPhone" size={32} />} status="Gilt nur auf diesem Gerät. CoinRealm fragt beim Öffnen nach deinem Finger oder deinem Gesicht."

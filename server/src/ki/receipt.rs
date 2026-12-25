@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::choices::{Choices, number_or_null, text_or_null};
-use super::{Model, Picture, Question, Setup, ask, object};
+use super::{Model, Picture, Question, Setup, ask, confided, object};
 use crate::app::App;
 use crate::auth::Who;
 use crate::calendar::days_later;
@@ -52,7 +52,7 @@ struct Line {
 
 pub async fn read(State(app): State<App>, Extension(who): Extension<Who>, photo: Bytes) -> Result<Json<Receipt>> {
     let (model, choices) = {
-        let db = app.read(&who)?;
+        let db = confided(&app, &who)?;
         Setup::with(&db, |s| s.receipts)?;
         (Model::kept(&app, &db)?, Choices::read(&db)?)
     };

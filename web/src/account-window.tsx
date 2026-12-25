@@ -8,9 +8,10 @@ import { Field, SymbolButton, euroInput } from "./fields.tsx";
 import { balanceToday } from "./forecast.ts";
 import { currencyName, currencySign, money, plainAmount, toNumber } from "./format.ts";
 import { onlyHere, whatGoes, whatStays } from "./leaving.ts";
+import { Seers, ShareRow, turnFor } from "./people.tsx";
 import { sortOf } from "./sorts.ts";
 import { actAll, set, state } from "./state.ts";
-import { accountsAt, attempt, close, closeWithout, isSayable, say, synced, tell, worthOf } from "./store.ts";
+import { accountsAt, attempt, close, closeWithout, isMine, isSayable, say, synced, tell, worthOf } from "./store.ts";
 import { Action, Drop, Row, SheetFrame, Switch, Tile, nav, saveFoot, steps } from "./ui.tsx";
 import { forwardFoot } from "./way.tsx";
 import { OwnPick } from "./which-account.tsx";
@@ -60,7 +61,7 @@ export async function bringBack(a: Account) {
 }
 
 export function AccountWindow(props: { id: string }) {
-  const account = () => state.accounts.find((a) => a.id === props.id);
+  const account = () => state.accounts.find((a) => a.id === props.id && isMine(a));
   closeWithout(account);
   return <Show when={account()}>{(a) => <AccountForm a={a()} />}</Show>;
 }
@@ -75,7 +76,7 @@ function AccountForm(props: { a: Account }) {
   const [name, setName] = createSignal(untrack(() => props.a.name));
   const [art, setArt] = createSignal<Art>(untrack(() => props.a.art) ?? "boerse");
   const [start, setStart] = createSignal(untrack(() => plainAmount(first())));
-  const [step, setStep] = createSignal<"form" | "art" | "drop" | "join">("form");
+  const [step, setStep] = createSignal<"form" | "art" | "drop" | "join" | "share">("form");
   const [sort, setSort] = createSignal(untrack(() => sortOf(props.a)));
   const [same, setSame] = createSignal<string>();
   const [along, setAlong] = createSignal(false);
@@ -93,6 +94,11 @@ function AccountForm(props: { a: Account }) {
   const toForm = () => setStep("form");
   const parts = steps(step, (at) => {
     if (at === "art") return { title: "Bild wählen", back: toForm, body: <ArtGrid from={ACCOUNT_PICTURES} hint="Zum Beispiel Sparschwein" value={art()} onPick={(x) => { setArt(x); toForm(); }} /> };
+    if (at === "share") return {
+      title: "Freigeben", back: toForm,
+      body: <div class="stack"><Seers value={props.a.shared!} onTurn={(person) => void turnFor([props.a.id], person)} /></div>,
+      foot: <Action label="Zurück" glyph="IconBack" onClick={toForm} />,
+    };
     if (at === "join") {
       const picked = () => own().find((x) => x.id === same());
       return {
@@ -121,6 +127,7 @@ function AccountForm(props: { a: Account }) {
           <Field label="Name" value={name()} onChange={setName} />
           <Show when={sayable()}><SortPick value={sort()} onChange={setSort} /></Show>
           <Show when={begins()}><Field label="Anfangsstand" hint={`Anfangsstand in ${currencySign()}`} value={start()} onChange={setStart} clean={euroInput} number /></Show>
+          <ShareRow value={props.a.shared!} onClick={() => setStep("share")} />
           <Show when={own().length}><div class="rows"><Row name="Mit einem eigenen Konto zusammenlegen" tile={<Tile glyph="IconLink" />} onClick={() => setStep("join")} /></div></Show>
           <Show when={props.a.archived} fallback={<Action label="Archivieren" glyph="IconArchive" wide disabled={busy()} onClick={() => void run(() => archive(props.a))} />}>
             <Action label="Zurückholen" glyph="IconRestore" wide disabled={busy()} onClick={() => void run(async () => { await bringBack(props.a); close(); })} />

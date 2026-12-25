@@ -21,5 +21,7 @@ export function joining(a: Account, own: Account) {
 }
 /** Accounts are numbered in the order they come, so everything new lies above this. */
 export const newest = () => Math.max(0, ...state.accounts.map((a) => Number(a.id)));
+/** My accounts that have come since then. */
+export const fresh = (since: number) => state.accounts.filter((a) => isMine(a) && Number(a.id) > since);
 /** What banks have brought since then that could be here already. */
-export const brought = (since: number) => state.accounts.filter((a) => isMine(a) && a.connected && Number(a.id) > since && candidates(a).length > 0);
+export const brought = (since: number) => fresh(since).filter((a) => a.connected && candidates(a).length > 0);

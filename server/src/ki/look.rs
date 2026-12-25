@@ -10,7 +10,7 @@ use tokio::time::{sleep, timeout};
 
 use super::choices::{Choices, number_or_null, text_or_null};
 use super::plain::{DIGITS, Plain};
-use super::{Model, Question, Setup, ask, object};
+use super::{Model, Question, Setup, ask, confided, object};
 use crate::app::App;
 use crate::auth::Who;
 use crate::calendar::months_later;
@@ -89,10 +89,24 @@ pub async fn watch(app: App) {
     }
 }
 
+/// Everybody is asked about apart from the others, with what they hold.
 async fn look(app: &App) -> Result {
+    let people = {
+        let db = app.db();
+        let mut read = db.prepare("SELECT id FROM person WHERE assisted ORDER BY id")?;
+        read.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?
+    };
+    for person in people {
+        let who = Who::of(&app.db(), person)?;
+        look_for(app, &who).await?;
+    }
+    Ok(())
+}
+
+async fn look_for(app: &App, who: &Who) -> Result {
     loop {
         let (setup, model, choices, groups, question) = {
-            let db = app.read(&Who::owner())?;
+            let db = confided(app, who)?;
             let setup = Setup::read(&db)?;
             if !setup.on || !(setup.sort || setup.notes) {
                 return Ok(());
@@ -111,7 +125,7 @@ async fn look(app: &App) -> Result {
             Err(Error::Upstream("ki_unclear")) => vec![],
             Err(e) => return Err(e),
         };
-        app.write(&Who::owner(), |db| {
+        app.write(who, |db| {
             for group in &groups {
                 for id in &group.ids {
                     db.execute("UPDATE booking SET looked = 1 WHERE id = ?", [id])?;

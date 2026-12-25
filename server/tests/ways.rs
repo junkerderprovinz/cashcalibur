@@ -1,5 +1,6 @@
 mod common;
 
+use axum::http::StatusCode;
 use common::{Client, Fake, named};
 use serde_json::{Value, json};
 
@@ -581,13 +582,48 @@ async fn an_archived_account_comes_back_with_a_new_connection_only() {
 }
 
 #[tokio::test]
-async fn only_the_owner_connects() {
-    let (c, _) = connected().await;
+async fn everybody_connects_banks_of_their_own() {
+    let (c, fake) = connected().await;
     let owner = c.locked("correct horse").await;
-    let code = owner.act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await["code"].clone();
-    let mara = c.accept(&code, "mara mag meer").await;
-    assert_eq!(mara.send("POST", "/banks/SimpleFIN/fetch", json!({ "since": 0 })).await.1, json!({ "error": "owner_only" }));
-    assert_eq!(mara.state().await["banks"], json!([]));
+    let mara = owner.invites("Mara", &[]).await;
+    assert_eq!(mara.send("POST", "/banks/SimpleFIN/fetch", json!({ "since": 0 })).await, (StatusCode::NOT_FOUND, json!({ "error": "not_found" })));
+    assert_eq!(mara.refused(json!({ "do": "dropBank", "name": "SimpleFIN" })).await, "not_found");
+
+    connect(&mara).await;
+    let (hers, his) = (mara.state().await, owner.state().await);
+    assert_eq!(
+        (hers["banks"][0]["name"].as_str(), hers["accounts"].as_array().unwrap().len(), hers["bookings"].as_array().unwrap().len()),
+        (Some("SimpleFIN"), 2, 1)
+    );
+    assert_eq!((his["accounts"].as_array().unwrap().len(), his["bookings"].as_array().unwrap().len()), (2, 1));
+    assert_eq!(named(&hers["accounts"], "Checking")["holder"], mara.id().await);
+    assert_ne!(named(&hers["accounts"], "Checking")["id"], named(&his["accounts"], "Checking")["id"]);
+
+    fake.answer("GET /simplefin/accounts", bridge(json!([{ "id": "t3", "posted": day(4), "amount": "-7.00", "description": "Diner" }])));
+    mara.ok("POST", "/banks/SimpleFIN/fetch", json!({ "since": 0 })).await;
+    assert_eq!((mara.bookings().await.len(), owner.bookings().await.len()), (2, 1));
+    mara.act(json!({ "do": "dropBank", "name": "SimpleFIN" })).await;
+    assert_eq!((mara.state().await["banks"].clone(), owner.state().await["banks"][0]["name"].clone()), (json!([]), json!("SimpleFIN")));
+}
+
+#[tokio::test]
+async fn what_a_bank_brings_by_itself_goes_to_whoever_connected_it() {
+    let (c, fake) = connected().await;
+    let owner = c.locked("correct horse").await;
+    let mara = owner.invites("Mara", &[]).await;
+    connect(&mara).await;
+    owner.act(json!({ "do": "dropBank", "name": "SimpleFIN" })).await;
+    let new = json!({ "id": "a3", "conn_id": "c1", "name": "Holiday", "currency": "EUR", "balance": "80.00", "balance-date": day(20), "transactions": [] });
+    let mut list = bridge(json!([]));
+    list["accounts"].as_array_mut().unwrap().push(new);
+    fake.answer("GET /simplefin/accounts", list);
+    c.app.db().execute("UPDATE bank SET due_at = NULL", []).unwrap();
+    let work = tokio::spawn(coinrealm::clockwork::run(c.app.clone()));
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    work.abort();
+    let names = |state: Value| state["accounts"].as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+    assert!(names(mara.state().await).contains(&"Holiday".to_owned()));
+    assert!(!names(owner.state().await).contains(&"Holiday".to_owned()));
 }
 
 #[tokio::test]

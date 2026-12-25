@@ -236,7 +236,7 @@ fn scope(db: &Connection, who: &Who) -> Result {
 }
 
 fn see_as(db: &Connection, person: i64) -> Result {
-    db.execute("DELETE FROM temp.me", [])?;
+    db.execute_batch("DELETE FROM temp.me; DELETE FROM temp.withheld;")?;
     db.execute("INSERT INTO temp.me VALUES (?)", [person])?;
     show_accounts(db)
 }

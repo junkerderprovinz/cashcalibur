@@ -9,6 +9,7 @@ use rusqlite::params;
 use crate::app::App;
 use crate::auth;
 use crate::error::Result;
+use crate::ids::Id;
 use crate::{prices, receipts, ways};
 
 pub use crate::backups::back_up;
@@ -66,7 +67,7 @@ async fn fetch_banks(app: App) {
     match due(&app) {
         Ok(banks) => {
             for bank in banks {
-                note("fetch a bank", ways::refresh(&app, &bank).await);
+                note("fetch a bank", ways::refresh(&app, bank).await);
             }
         }
         Err(e) => note("find the banks to fetch", Err(e)),
@@ -76,10 +77,10 @@ async fn fetch_banks(app: App) {
 /// After most errors a FinTS bank waits for the user, because a stored PIN tried
 /// over and over locks the login. A bank from a backup without its access waits
 /// as well, only addresses need none.
-fn due(app: &App) -> Result<Vec<String>> {
+fn due(app: &App) -> Result<Vec<Id>> {
     let db = app.db();
     let mut read = db.prepare(
-        "SELECT name FROM bank WHERE (due_at IS NULL OR julianday(due_at) <= julianday(?1))
+        "SELECT id FROM bank WHERE (due_at IS NULL OR julianday(due_at) <= julianday(?1))
          AND (access IS NOT NULL OR way = 'address')
          AND (way <> 'fints' OR trouble IS NULL OR trouble IN ('service_down', 'service_busy', 'product_missing', 'currency_unknown')
               OR trouble IN ('bank_refused', 'service_unclear') AND refusals < ?2)",

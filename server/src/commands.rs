@@ -183,6 +183,9 @@ enum Command {
     DropPerson {
         person: Id,
     },
+    Assist {
+        on: bool,
+    },
     CallMe {
         name: String,
     },
@@ -311,6 +314,7 @@ fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Valu
         Command::Invite { name, sees } => json!(people::invite(db, who, &name, &sees, today)?),
         Command::InviteAgain { person } => json!(people::invite_again(db, who, person, today)?),
         Command::DropPerson { person } => nothing(people::drop_person(db, who, person)?),
+        Command::Assist { on } => nothing(people::assist(db, who, on)?),
         Command::CallMe { name } => nothing(people::call_me(db, who, &name)?),
         Command::Share { account, with } => nothing(people::share(db, account, &with)?),
 

@@ -50,7 +50,7 @@ export const CARD: SignInText = {
   password: "Passwort", name: "Name", signIn: "Anmelden", signingIn: "Wird angemeldet", passkey: "Mit Passkey anmelden", forgot: "Passwort vergessen?", back,
   code: "Code aus deiner Authenticator-App", codeHint: "Handy nicht da? Dann nimm einen der Codes, die du beim Einrichten gesichert hast.", codeInvalid: "Der Code stimmt nicht.",
   resetCode: "Code aus dem Container-Log",
-  resetCodeTip: "In Unraid öffnest du den Reiter Docker, klickst auf das Symbol von CoinRealm und dann auf Logs. Woanders zeigt dir docker logs den Code. Er gilt zehn Minuten. Zurückgesetzt wird das Passwort der Person, die CoinRealm eingerichtet hat. Wer eingeladen wurde, lässt sich einfach einen neuen Link schicken.",
+  resetCodeTip: "In Unraid öffnest du den Reiter Docker, klickst auf das Symbol von CoinRealm und dann auf Logs. Woanders zeigt dir docker logs den Code. Er gilt zehn Minuten. Zurücksetzen lässt sich so nur das Passwort, mit dem CoinRealm eingerichtet wurde.",
   resetRejected: "Der Code stimmt nicht oder ist abgelaufen. Ist er abgelaufen, steht jetzt ein neuer im Log.",
   newPassword, confirmPassword, setPassword, saving: "Wird gespeichert", mismatch, shortHint, failed, show, hide,
 };
@@ -64,6 +64,7 @@ export function afterReset({ passkeys, twoFactor }: SignInRemoved) {
   return ["Alle anderen Geräte sind abgemeldet.", ...gone, ...(gone.length ? ["Unter Einstellungen > Sperre kannst du das wieder einrichten."] : [])].join(" ");
 }
 
+const afterTenMinutes = (what: string) => `Für einen neuen Passkey, ${what} darf deine Anmeldung höchstens zehn Minuten alt sein. Ist sie älter, reicht hier dein Passwort. Schaltest du das aus, musst du dich dafür ab- und wieder anmelden.`;
 export const TILE: SignInTileText = {
   // The parts for services, tokens and accounts are never drawn here.
   ...signInTileTextEn,
@@ -86,7 +87,7 @@ export const TILE: SignInTileText = {
   askPassword: {
     title: "Nachfrage bei Änderungen", label: "Bei Änderungen nach dem Passwort fragen",
     hint: "Vor heiklen Änderungen fragt CoinRealm nach deinem Passwort.",
-    when: "Für einen neuen Passkey, die Zwei-Faktor-Authentifizierung, neue Wiederherstellungscodes und das Teilen deiner Konten darf deine Anmeldung höchstens zehn Minuten alt sein. Ist sie älter, reicht hier dein Passwort. Schaltest du das aus, musst du dich dafür ab- und wieder anmelden.",
+    when: afterTenMinutes("die Zwei-Faktor-Authentifizierung und neue Wiederherstellungscodes"),
     on: "CoinRealm fragt vor heiklen Änderungen nach deinem Passwort.",
     off: "CoinRealm fragt nicht mehr. Für heikle Änderungen musst du dich dann neu anmelden.",
   },
@@ -116,6 +117,9 @@ export const TILE: SignInTileText = {
   services: { ...signInTileTextEn.services, missing: "Es fehlt noch ein Name." },
   via: { ...signInTileTextEn.via, password: "Passwort", passkey: "Passkey" },
 };
+
+/** The same once there is somebody to share an account with. */
+export const SHARING: SignInTileText = { ...TILE, askPassword: { ...TILE.askPassword, when: afterTenMinutes("die Zwei-Faktor-Authentifizierung, neue Wiederherstellungscodes und das Teilen deiner Konten") } };
 
 export const REAUTH: SignInReauthText = {
   title: "Dein Passwort, bitte", text: "Deine Anmeldung ist schon eine Weile her. Mit deinem Passwort geht es gleich weiter.", password: "Passwort", confirm: "Weiter", cancel, close, show, hide,

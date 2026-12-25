@@ -13,6 +13,8 @@ mod receipt;
 mod services;
 mod talk;
 
+use std::sync::MutexGuard;
+
 use axum::extract::{DefaultBodyLimit, Extension, State};
 use axum::routing::post;
 use axum::{Json, Router, middleware};
@@ -72,6 +74,18 @@ impl Setup {
         let fits = |l: &String| (2..=5).contains(&l.len()) && l.chars().all(|c| c.is_ascii_alphabetic() || c == '-');
         wanted.or(self.language.clone()).filter(fits).unwrap_or_else(|| "de".into())
     }
+}
+
+/// What somebody sees and the assistant may know. Whoever has not switched it on
+/// for themselves cannot use it, and it hears nothing of the accounts they hold.
+fn confided<'a>(app: &'a App, who: &Who) -> Result<MutexGuard<'a, Connection>> {
+    let db = app.read(who)?;
+    if !db.query_row("SELECT assisted FROM person WHERE id = ?", [who.person], |r| r.get::<_, bool>(0))? {
+        return Err(Error::Invalid("ki_off"));
+    }
+    db.execute("INSERT INTO temp.withheld SELECT a.id FROM account a JOIN person p ON p.id = a.holder WHERE NOT p.assisted", [])?;
+    db.execute("DELETE FROM temp.visible WHERE account_id IN (SELECT account_id FROM temp.withheld)", [])?;
+    Ok(db)
 }
 
 /// Whom to ask. What a client leaves out is as it was set up, so a service can

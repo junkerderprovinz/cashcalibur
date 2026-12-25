@@ -41,7 +41,7 @@ export function Ask() {
   const voice = useVoice(say);
   const ideas = () => questions().filter((q) => !state.chat.some((c) => c.who === "me" && c.q === q) && (state.ki.entry || !q.startsWith("Trag")));
   return (
-    <Show when={state.ki.on} fallback={<div class="blank glim-hue"><Tile glyph="IconKi" /><h2>Hier kannst du deine Finanzen etwas fragen</h2><Action label="KI einrichten" glyph="IconKi" main onClick={() => go("einstellungen/ki")} /></div>}>
+    <Show when={state.ki.on} fallback={<div class="blank glim-hue"><Tile glyph="IconKi" /><h2>Hier kannst du deine Finanzen etwas fragen</h2><Action label={state.person.owner ? "KI einrichten" : "KI einschalten"} glyph="IconKi" main onClick={() => go("einstellungen/ki")} /></div>}>
       <div class="chat glim-hue">
         <div class="talk" aria-live="polite">
           <Show when={!state.chat.length}><div class="blank small"><Tile glyph="IconKi" /><h2>Was möchtest du wissen?</h2></div></Show>

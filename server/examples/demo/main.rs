@@ -84,7 +84,70 @@ async fn fill(app: &App) -> anyhow::Result<()> {
     for candidate in list(&state["candidates"]).iter().filter(|c| c["name"] != "Fitnessclub Nord") {
         act(&router, json!({ "do": "declineCandidate", "name": candidate["name"] })).await?;
     }
+
+    act(&router, json!({ "do": "callMe", "name": plans["me"] })).await?;
+    let people = people(&app.db(), &plans)?;
+    for expense in list(&plans["common"]) {
+        let sql = "SELECT id FROM booking WHERE day = ? AND name = ?";
+        let id: i64 = app.db().query_row(sql, params![expense["day"].as_str(), expense["name"].as_str()], |r| r.get(0))?;
+        let with: Vec<Value> = people.iter().enumerate().map(|(i, person)| json!({ "person": person.to_string(), "amount": expense["amounts"][i] })).collect();
+        act(&router, json!({ "do": "putCommon", "id": id.to_string(), "with": with })).await?;
+    }
+    for payment in list(&plans["settled"]) {
+        let from: i64 = app.db().query_row("SELECT id FROM person WHERE name = ?", [payment["from"].as_str()], |r| r.get(0))?;
+        act(&router, json!({ "do": "settle", "from": from.to_string(), "to": "1", "amount": payment["amount"] })).await?;
+    }
     Ok(())
+}
+
+/// Lets others use the app as well, which takes an invitation and a password
+/// anywhere else. Gives back whoever is there, the owner first.
+fn people(db: &Connection, plans: &Value) -> anyhow::Result<Vec<i64>> {
+    let mut here = vec![1];
+    for person in list(&plans["people"]) {
+        db.execute("INSERT INTO person (name, password) VALUES (?, iif(?, '', NULL))", params![person["name"].as_str(), person["joined"].as_bool()])?;
+        if person["joined"] == true {
+            here.push(db.last_insert_rowid());
+        }
+    }
+    for person in list(&plans["people"]).iter().filter(|p| p["joined"] == true) {
+        let account = &person["account"];
+        let spent: i64 = list(&person["bookings"]).iter().filter_map(|b| b["amount"].as_i64()).sum();
+        db.execute(
+            "INSERT INTO account (name, kind, art, opening, holder) VALUES (?, ?, ?, ?, (SELECT id FROM person WHERE name = ?))",
+            params![
+                account["name"].as_str(),
+                account["kind"].as_str(),
+                account["art"].as_str(),
+                account["balance"].as_i64().unwrap_or_default() - spent,
+                person["name"].as_str()
+            ],
+        )?;
+        let id = db.last_insert_rowid();
+        if person["shared"] == true {
+            db.execute(
+                "INSERT INTO sees SELECT p.id, a.id FROM person p, account a WHERE a.id = ? AND p.id <> a.holder AND (p.owner OR p.password IS NOT NULL)",
+                [id],
+            )?;
+        }
+        for b in list(&person["bookings"]) {
+            let name = b["name"].as_str().unwrap_or_default();
+            db.execute(
+                "INSERT INTO booking (day, name, payee_key, amount, category_id, account_id, looked)
+                 VALUES (?, ?, ?, ?, (SELECT c.id FROM category c JOIN category p ON p.id = c.parent_id WHERE c.name = ? AND p.name = ?), ?, 1)",
+                params![b["day"].as_str(), name, name.to_lowercase().replace('-', " "), b["amount"].as_i64(), b["sub"].as_str(), b["category"].as_str(), id],
+            )?;
+            if b["common"] == true {
+                db.execute("INSERT INTO common (booking_id, added) VALUES (last_insert_rowid(), ?)", [b["day"].as_str()])?;
+                let common = db.last_insert_rowid();
+                for person in &here {
+                    let part = -b["amount"].as_i64().unwrap_or_default() / here.len() as i64;
+                    db.execute("INSERT INTO portion (common_id, person_id, weight, amount) VALUES (?, ?, 1, ?)", params![common, person, part])?;
+                }
+            }
+        }
+    }
+    Ok(here)
 }
 
 async fn act(router: &Router, command: Value) -> anyhow::Result<Value> {

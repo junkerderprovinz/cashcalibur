@@ -2,7 +2,7 @@ import { expect, test, vi } from "vitest";
 import type { Account, Booking } from "./data.ts";
 import { onlyHere, whatGoes, whatStays } from "./leaving.ts";
 
-const { shared } = vi.hoisted(() => ({ shared: { today: "2026-05-20", bookings: [] as Partial<Booking>[], goals: [] as { account: string }[], loans: [] as { name: string }[], contracts: ["Handy", "Strom", "Verein", "Kredit", "Musik", "Zeitung"].map((name) => ({ name, ...(name === "Zeitung" && { until: "2026-04" }) })) } }));
+const { shared } = vi.hoisted(() => ({ shared: { today: "2026-05-20", bookings: [] as Partial<Booking>[], goals: [] as { account: string }[], person: { id: "1" }, people: [{ id: "1", name: "Lina" }, { id: "2", name: "Mara" }, { id: "3", name: "Kim" }], loans: [] as { name: string }[], contracts: ["Handy", "Strom", "Verein", "Kredit", "Musik", "Zeitung"].map((name) => ({ name, ...(name === "Zeitung" && { until: "2026-04" }) })) } }));
 vi.mock("./state.ts", () => ({ state: shared }));
 const account = { id: "1", name: "Tagesgeld" } as Account;
 
@@ -30,4 +30,9 @@ test("only the contracts of loans stay when the others go along", () => {
 test("an account with nothing on it takes nothing along", () => {
   Object.assign(shared, { bookings: [], goals: [] });
   expect([whatGoes(account, null), whatStays(account)]).toEqual(["Auf diesem Konto gibt es keine Buchungen.", undefined]);
+});
+test("whoever sees an account does so no more once it is deleted", () => {
+  Object.assign(shared, { bookings: [], goals: [] });
+  expect(whatGoes({ ...account, shared: ["2"] }, null)).toBe("Auf diesem Konto gibt es keine Buchungen. Auch Mara sieht es dann nicht mehr.");
+  expect(whatGoes({ ...account, shared: ["2", "3"] }, null)).toBe("Auf diesem Konto gibt es keine Buchungen. Auch Mara und Kim sehen es dann nicht mehr.");
 });

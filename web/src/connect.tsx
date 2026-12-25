@@ -13,6 +13,7 @@ import { byAddress, byExchange, byRoute } from "./connect-keys.tsx";
 import type { Bank, BankWay } from "./data.ts";
 import { farDay } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
+import { others } from "./persons.ts";
 import { sentence } from "./refusals.ts";
 import { state, type Landed } from "./state.ts";
 import { accountsAt, close, closeWithout, fetchNow, open, say, tell } from "./store.ts";
@@ -22,8 +23,8 @@ import { Action, Facts, SheetFrame, Shut, go, nav, type FrameParts } from "./ui.
 import { walk, type Way } from "./way.tsx";
 import { WAY_MARKS } from "./way-marks.ts";
 import { ROUTES } from "./ways.ts";
-import { whichAccount } from "./which-account.tsx";
-import { brought, byHand as keptByHand, newest } from "./whose.ts";
+import { whichAccount, whoSees } from "./which-account.tsx";
+import { brought, byHand as keptByHand, fresh, newest } from "./whose.ts";
 
 const FETCHES = "Ruft Buchungen selbst ab";
 const LANDS = "Weitere Länder";
@@ -47,10 +48,10 @@ const LOST = ["access_missing", "enable_missing"];
 
 /** From the tile to the finished account. The first start walks through the same steps. With `bank` it renews the access of one that is here, with `landed` it goes on where the bank has sent the user back. */
 export function ConnectSteps(props: { done: (name: string) => void; frame: (p: Accessor<FrameParts>) => JSX.Element; first?: string; bank?: string; landed?: Landed }) {
-  const [at, setAt] = createSignal<{ way?: string; file?: string; name?: string }>(untrack(() => ({ way: props.first, name: props.landed?.bank })));
+  const [at, setAt] = createSignal<{ way?: string; file?: string; name?: string; sharing?: boolean }>(untrack(() => ({ way: props.first, name: props.landed?.bank, sharing: !keptByHand().length })));
   const since = untrack(() => props.landed?.known ?? newest());
   let gone = false;
-  /** The bank whose accounts are still asked about. */
+  /** What was connected while there are still questions about it. */
   let asking: string | undefined;
   const told = (name: string) => say(`${name} ist dabei.`);
   onCleanup(() => {
@@ -59,16 +60,18 @@ export function ConnectSteps(props: { done: (name: string) => void; frame: (p: A
   });
   const bank = untrack(() => props.bank);
   const lost = LOST.includes(state.banks.find((b) => b.name === bank)?.trouble ?? "");
+  const share = (name: string) => (others().length && fresh(since).length ? setAt({ name, sharing: true }) : props.done(name));
   const way: Way = {
     bank,
     back: () => (bank ? close() : setAt({})),
-    done: (name) => (gone ? told(name) : brought(since).length ? setAt({ name }) : props.done(name)),
+    done: (name) => (gone ? told(name) : brought(since).length ? setAt({ name }) : share(name)),
   };
   const byStatement = (file: string) => setAt({ way: "file", file });
-  return props.frame(walk(at, ({ way: id, file, name }) => {
+  return props.frame(walk(at, ({ way: id, file, name, sharing }) => {
     if (name) {
       asking = name;
-      return whichAccount(name, since, () => { asking = undefined; props.done(name); });
+      const done = () => { asking = undefined; props.done(name); };
+      return sharing ? whoSees(name, since, done) : whichAccount(name, since, () => (others().length ? setAt({ name, sharing: true }) : done()));
     }
     const route = ROUTES.find((r) => r.id === id);
     if (route) return byRoute(route, way);
@@ -81,15 +84,15 @@ export function ConnectSteps(props: { done: (name: string) => void; frame: (p: A
       case "fints": return byFints(way, byStatement);
       case "wallet": return byAddress(way);
       case "file": return byFile(way, file);
-      case "hand": return byHand(way);
+      case "hand": return byHand({ ...way, done: (name) => (gone ? told(name) : props.done(name)) });
       default: return byExchange(way, EXCHANGES.find((e) => e.id === id));
     }
   }));
 }
 export const connected = (name: string) => { close(); say(`${name} ist dabei.`); go("vermoegen"); };
 
-/** Where the bank has just sent the user back with an account that could be here already. */
-export const landed = (): Landed | undefined => (cameBack.bank && cameBack.known !== null && keptByHand().length ? { bank: cameBack.bank, known: Number(cameBack.known) } : undefined);
+/** Where the bank has just sent the user back with an account there is something to ask about. */
+export const landed = (): Landed | undefined => (cameBack.bank && cameBack.known !== null && (keptByHand().length || others().length) ? { bank: cameBack.bank, known: Number(cameBack.known) } : undefined);
 /** Tells how it went at the bank. The first start does that in its own steps. */
 if (cameBack.bank || cameBack.trouble)
   createRoot((dispose) => createEffect(() => {

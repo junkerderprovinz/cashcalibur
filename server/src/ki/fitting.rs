@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::choices::number_or_null;
 use super::plain::{DIGITS, Plain};
-use super::{Model, Question, Setup, ask, object};
+use super::{Model, Question, Setup, ask, confided, object};
 use crate::app::App;
 use crate::auth::Who;
 use crate::categories::Hit;
@@ -58,7 +58,7 @@ struct Name {
 /// Which words and which bookings belong to a category.
 pub async fn fitting(State(app): State<App>, Extension(who): Extension<Who>, Json(draft): Json<Draft>) -> Result<Json<Fitting>> {
     let (model, names, question) = {
-        let db = app.read(&who)?;
+        let db = confided(&app, &who)?;
         let language = Setup::with(&db, |s| s.sort)?.language(None);
         if draft.name.trim().is_empty() {
             return Err(Error::Invalid("name_missing"));
@@ -101,7 +101,7 @@ pub async fn fitting(State(app): State<App>, Extension(who): Extension<Who>, Jso
         (Model::kept(&app, &db)?, names, question)
     };
     let found = ask(&app, &model, question, |_: &Found| true).await?;
-    let db = app.read(&who)?;
+    let db = confided(&app, &who)?;
     let was = places::top(&db, draft.was.as_deref().unwrap_or(&draft.name))?;
     let mut hits: Vec<Hit> = vec![];
     for fit in found.shops.into_iter().filter(|f| f.fits == "yes") {

@@ -33,7 +33,7 @@ const SERVICES: Service[] = [
   net("cerebras", "Cerebras", "Besonders schnell", AI_MARKS.cerebras), net("kimi", "Kimi", "von Moonshot", MCP_MARKS.kimi), net("qwen", "Qwen", "von Alibaba", MCP_MARKS.qwen), net("zai", "Z.ai", "GLM-Modelle", AI_MARKS.zai),
   net("minimax", "MiniMax", "aus China", AI_MARKS.minimax), net("deepinfra", "DeepInfra", "Offene Modelle", AI_MARKS.deepinfra), net("venice", "Venice", "Speichert nichts", AI_MARKS.venice),
 ];
-const serviceOf = (id: string | null) => SERVICES.find((s) => s.id === id);
+export const serviceOf = (id: string | null) => SERVICES.find((s) => s.id === id);
 /** Servers of one's own that may want a key. */
 const LOCKABLE = ["eigene", "openwebui", "anythingllm", "vllm", "localai"];
 /** A model at home most likely runs on the machine that also runs this app. */

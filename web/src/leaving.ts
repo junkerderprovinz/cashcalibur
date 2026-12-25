@@ -1,5 +1,7 @@
 import { thisMonth } from "./calendar.ts";
 import type { Account, Contract } from "./data.ts";
+import { joined } from "./format.ts";
+import { nameOf, others } from "./persons.ts";
 import { state } from "./state.ts";
 
 /** The contracts that only this account was debited for and that go on without it. Those of loans always do. */
@@ -17,8 +19,10 @@ export function whatGoes(a: Account, cut: string | null, along = false) {
   const { free, loans } = onlyHere(a);
   const gone = along ? free : 0;
   const left = along ? 0 : free + loans;
+  const seeing = others().filter((p) => a.shared?.includes(p.id)).map(nameOf);
   return [
     mine.length ? `${mine.length === 1 ? "Die Buchung dieses Kontos verschwindet" : `Die ${mine.length} Buchungen dieses Kontos verschwinden`} mit, auch aus der Auswertung.` : "Auf diesem Konto gibt es keine Buchungen.",
+    ...(seeing.length ? [`Auch ${joined(seeing)} ${seeing.length === 1 ? "sieht" : "sehen"} es dann nicht mehr.`] : []),
     ...(goals ? [goals === 1 ? "Ein Sparziel darauf verschwindet auch." : `${goals} Sparziele darauf verschwinden auch.`] : []),
     ...(cut ? [`Die Verbindung zu ${cut} wird getrennt.`] : []),
     ...(left ? [left === 1 ? "Ein Vertrag wurde nur hier abgebucht. Er bleibt und zählt weiter mit." : `${left} Verträge wurden nur hier abgebucht. Sie bleiben und zählen weiter mit.`] : []),

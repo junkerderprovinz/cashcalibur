@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use super::{Delivered, Delivery, Fields, typed};
 use crate::error::{Error, Result};
+use crate::ids::Id;
 use crate::outside::{self, Outside};
 use keys::Form;
 use reading::Wallet;
@@ -93,8 +94,8 @@ pub fn open(fields: &Fields) -> Result<Value> {
 
 /// The addresses at a bank follow from its accounts, so that one more joins
 /// them and a deleted one is not looked up any longer.
-pub fn known(db: &Connection, bank: &str) -> Result<Value> {
-    let mut read = db.prepare("SELECT bank_ref, name FROM account WHERE bank_id = (SELECT id FROM bank WHERE name = ?)")?;
+pub fn known(db: &Connection, bank: Id) -> Result<Value> {
+    let mut read = db.prepare("SELECT bank_ref, name FROM account WHERE bank_id = ?")?;
     let list = read.query_map([bank], |r| Ok(Known { address: r.get(0)?, name: r.get(1)? }))?;
     Ok(json!(list.collect::<rusqlite::Result<Vec<_>>>()?))
 }

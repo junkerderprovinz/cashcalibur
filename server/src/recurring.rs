@@ -144,7 +144,8 @@ fn steady(groups: BTreeMap<String, Vec<Seen>>, today: Date) -> Vec<Candidate> {
 /// The most days between two salaries, after one that came half a month early.
 const LONGEST: i32 = 47;
 
-/// The largest regular income, when it comes next.
+/// The largest regular income, when it comes next. One on an account that
+/// somebody else shares counts only without one of their own.
 fn salary(db: &Connection, today: Date) -> Result<Option<Expected>> {
     let groups = groups(
         db,
@@ -154,7 +155,12 @@ fn salary(db: &Connection, today: Date) -> Result<Option<Expected>> {
         [days_later(today, -200)],
     )?;
     let regular = groups.into_values().filter_map(monthly).filter(|(last, _)| days_between(last.day, today) <= LONGEST);
-    let Some((last, day)) = regular.max_by_key(|(last, _)| last.amount) else { return Ok(None) };
+    let mut mine = db.prepare("SELECT EXISTS (SELECT 1 FROM account a, temp.me WHERE a.id = ? AND a.holder = me.person_id)")?;
+    let mut ranked = vec![];
+    for (last, day) in regular {
+        ranked.push((mine.query_row([last.account], |r| r.get::<_, bool>(0))?, last, day));
+    }
+    let Some((_, last, day)) = ranked.into_iter().max_by_key(|(mine, last, _)| (*mine, last.amount)) else { return Ok(None) };
     let due = next_due(last.day, day, 1, today);
     let place = last.category.map(|c| Place::of(db, c)).transpose()?;
     let (category, sub) = place.map_or((None, None), |p| (Some(p.category), p.sub));
