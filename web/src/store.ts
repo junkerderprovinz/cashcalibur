@@ -31,7 +31,13 @@ export async function attempt<T>(run: Promise<T>): Promise<T | undefined> {
 export const tell = (command: Parameters<typeof act>[0]) => attempt(act(command).then(() => true));
 
 export const prefer = (patch: Partial<Prefs>) => attempt(arrange(patch).then(() => true));
-export const setKi = (patch: Partial<Ki> & { key?: string }) => tell({ do: "ki", patch });
+type KiPatch = Partial<Ki> & { key?: string };
+export const setKi = (patch: KiPatch) => tell({ do: "ki", patch });
+/** Switches the assistant on at a service. The server takes a task it never heard of as off, so every switch goes along as it is shown. */
+export function connectKi(service: KiPatch) {
+  const { ask, review, sort, notes, receipts, finds, saving, entry } = state.ki;
+  return setKi({ on: true, ask, review, sort, notes, receipts, finds, saving, entry, ...service });
+}
 
 const index = createRoot(() => {
   const months = createMemo(() => {
