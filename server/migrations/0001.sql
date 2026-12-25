@@ -135,6 +135,8 @@ CREATE TABLE account (
     address   TEXT,
     currency  TEXT NOT NULL DEFAULT 'EUR',
     opening   INTEGER NOT NULL DEFAULT 0 CONSTRAINT amount_too_large CHECK (opening BETWEEN -10000000000000 AND 10000000000000),
+    -- The day of the last balance a statement gave.
+    stated_day TEXT,
     archived  INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 
@@ -308,6 +310,10 @@ CREATE TABLE booking (
     aside            INTEGER NOT NULL DEFAULT 0,
     own              INTEGER NOT NULL DEFAULT 0,
     fix              INTEGER NOT NULL DEFAULT 0,
+    -- Entered by hand before a statement gave a balance, which holds it.
+    settled          INTEGER NOT NULL DEFAULT 0,
+    -- The app it was moved in from, until the bank has it too.
+    source           TEXT,
     route_from       INTEGER,
     route_to         INTEGER,
     split_of         INTEGER,
@@ -327,6 +333,7 @@ CREATE TABLE booking (
 CREATE INDEX booking_day ON booking (day DESC, id DESC);
 CREATE INDEX booking_payee ON booking (payee_key);
 CREATE INDEX booking_account ON booking (account_id, day);
+CREATE INDEX booking_ref ON booking (account_id, bank_ref) WHERE bank_ref IS NOT NULL;
 CREATE INDEX booking_category ON booking (category_id);
 CREATE INDEX booking_contract ON booking (contract_id);
 CREATE INDEX booking_refund ON booking (refund_of) WHERE refund_of IS NOT NULL;

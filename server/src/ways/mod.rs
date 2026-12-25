@@ -28,7 +28,7 @@ use crate::calendar::{day_of, days_later, month};
 use crate::commands::Answer;
 use crate::error::{Error, Result};
 use crate::ids::Id;
-use crate::intake::{self, Entry, Statement};
+use crate::intake::{self, Entry, Origin, Statement};
 use crate::outside::Outside;
 use crate::{prices, rates};
 
@@ -380,7 +380,7 @@ fn take(app: &App, db: &Connection, bank: Id, mut new: Delivered) -> Result {
         params![bank, new.reference, new.iban, new.address, id],
     )?;
     show_accounts(db)?;
-    intake::take(db, id, &statement)?;
+    intake::take(db, id, &statement, &Origin::Bank, app.today())?;
     if let Some(holdings) = holdings {
         hold(db, id, holdings, app.today())?;
     }

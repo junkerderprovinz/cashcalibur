@@ -1,22 +1,31 @@
 //! A table out of an Excel or a CSV file, whose columns are asked for by name.
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
-use std::io::Cursor;
+use std::io::{self, Cursor, Read};
 
 use calamine::{Data, Reader, Xls, Xlsx, open_workbook_from_rs};
 use jiff::civil::Date;
 use serde::Serialize;
+use zip::ZipArchive;
 
 use crate::error::{Error, Result};
+use crate::import::qif::Written;
 use crate::import::{cents, decode};
+use crate::payee::without_umlauts;
 
 /// Decades of bookings with twenty columns each.
 const MOST_CELLS: usize = 2_000_000;
+
+/// What that many cells take when they are unpacked, with room to spare.
+const MOST_UNPACKED: u64 = 200 << 20;
 
 #[derive(Default, Debug)]
 pub struct Sheet {
     columns: HashMap<String, usize>,
     rows: Vec<Vec<String>>,
+    /// The marks before the decimals of each column.
+    marks: Vec<String>,
 }
 
 /// A table whose columns the user has to name.
@@ -42,7 +51,7 @@ impl Sheet {
             for (i, row) in table.iter().enumerate().take(30) {
                 let columns: HashMap<String, usize> = row.iter().enumerate().rev().map(|(i, name)| (plain(name), i)).collect();
                 if needed.iter().all(|names| names.iter().any(|n| columns.contains_key(*n))) {
-                    return Ok(Opened::Sheet(Sheet { columns, rows: table[i + 1..].to_vec() }));
+                    return Ok(Opened::Sheet(Sheet::of(columns, table[i + 1..].to_vec())));
                 }
             }
         }
@@ -59,31 +68,58 @@ impl Sheet {
     /// The widest table with the columns the user has picked.
     pub fn picked(bytes: &[u8], columns: &HashMap<String, usize>) -> Result<Sheet> {
         let table = tables(bytes)?.into_iter().max_by_key(|t| t.iter().map(Vec::len).max()).unwrap_or_default();
-        Ok(Sheet { columns: columns.clone(), rows: table })
+        Ok(Sheet::of(columns.clone(), table))
+    }
+
+    fn of(columns: HashMap<String, usize>, rows: Vec<Vec<String>>) -> Sheet {
+        let mut marks = vec![String::new(); rows.iter().map(Vec::len).max().unwrap_or(0)];
+        for row in &rows {
+            for (cell, marks) in row.iter().zip(&mut marks) {
+                if let Some(mark) = decimal_mark(cell)
+                    && !marks.contains(mark)
+                {
+                    marks.push(mark);
+                }
+            }
+        }
+        Sheet { columns, rows, marks }
     }
 
     pub fn rows(&self) -> impl Iterator<Item = Line<'_>> {
-        self.rows.iter().map(|cells| Line { columns: &self.columns, cells })
+        self.rows.iter().map(|cells| Line { sheet: self, cells })
     }
 
-    /// Finds the way days are written that fits every line, since `03/04` alone
-    /// can be either of two.
-    pub fn days(&self, names: Names, formats: &[&'static str]) -> Result<Days> {
-        let days: Vec<&str> = self.rows().map(|r| day_part(r.get(names))).filter(|d| d.contains(|c: char| c.is_ascii_digit())).collect();
-        let fits = |f: &&&str| days.iter().all(|d| Date::strptime(f, d).is_ok());
-        let format = formats.iter().find(fits).or_else(|| formats.iter().max_by_key(|f| days.iter().filter(|d| Date::strptime(f, d).is_ok()).count()));
-        Ok(Days { names, format: format.ok_or(Error::Invalid("file_unknown"))? })
+    /// Settles whether `03/04` means the day or the month first, by what fits
+    /// most lines. Where both do, `usually` decides.
+    pub fn days(&self, names: Names, usually: First) -> Days {
+        let texts = self.rows().map(|line| day_part(line.get(names)));
+        let open: Vec<(&str, Written)> = texts.filter_map(|text| Some((text, Written::read(text)?))).filter(|(_, day)| !day.certain).collect();
+        let fitting = |day_first| open.iter().filter(|(_, day)| day.day(day_first).is_some()).count();
+        // Americans write slashes.
+        let usual = usually == First::Day || open.iter().any(|(text, _)| text.contains('-'));
+        let day_first = match fitting(true).cmp(&fitting(false)) {
+            Ordering::Equal => usual,
+            more => more.is_gt(),
+        };
+        Days { names, day_first }
     }
+}
+
+/// What comes first in a date with slashes.
+#[derive(PartialEq)]
+pub enum First {
+    Day,
+    Month,
 }
 
 pub struct Days {
     names: Names,
-    format: &'static str,
+    day_first: bool,
 }
 
 impl Days {
     pub fn of(&self, line: &Line) -> Option<Date> {
-        Date::strptime(self.format, day_part(line.get(self.names))).ok()
+        Written::read(day_part(line.get(self.names)))?.day(self.day_first)
     }
 }
 
@@ -92,15 +128,21 @@ fn day_part(text: &str) -> &str {
 }
 
 pub struct Line<'a> {
-    columns: &'a HashMap<String, usize>,
+    sheet: &'a Sheet,
     cells: &'a [String],
 }
 
 impl<'a> Line<'a> {
     /// The cell of the first column there is, empty if there is none.
     pub fn get(&self, names: Names) -> &'a str {
-        let cell = names.iter().find_map(|n| self.cells.get(*self.columns.get(*n)?));
-        cell.map_or("", |c| unescaped(c))
+        self.at(names).map_or("", |(_, cell)| cell)
+    }
+
+    fn at(&self, names: Names) -> Option<(usize, &'a str)> {
+        names.iter().find_map(|n| {
+            let column = *self.sheet.columns.get(*n)?;
+            Some((column, unescaped(self.cells.get(column)?)))
+        })
     }
 
     pub fn some(&self, names: Names) -> Option<String> {
@@ -108,7 +150,8 @@ impl<'a> Line<'a> {
     }
 
     pub fn cents(&self, names: Names) -> Option<i64> {
-        amount(self.get(names))
+        let (column, cell) = self.at(names)?;
+        amount(cell, &self.sheet.marks[column])
     }
 }
 
@@ -117,11 +160,28 @@ fn unescaped(cell: &str) -> &str {
     cell.strip_prefix('\'').filter(|rest| rest.starts_with(['=', '+', '-', '@'])).unwrap_or(cell)
 }
 
-/// A number with a single mark in it has its decimals behind it, however many
-/// there are.
-fn amount(text: &str) -> Option<i64> {
-    let bare: String = text.chars().filter(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '-')).collect();
+fn bare(text: &str) -> String {
+    text.chars().filter(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '-')).collect()
+}
+
+/// The last mark of a number, unless it may also stand before thousands.
+fn decimal_mark(cell: &str) -> Option<char> {
+    let bare = bare(cell);
+    let at = bare.rfind(['.', ','])?;
+    let (before, behind) = (bare[..at].trim_start_matches('-'), bare[at + 1..].trim_end_matches('-'));
+    let group = before.rsplit(['.', ',']).next().unwrap_or_default().len();
+    let thousands = behind.len() == 3 && (1..=3).contains(&group) && !before.starts_with('0');
+    (!thousands).then(|| bare.as_bytes()[at].into())
+}
+
+/// Reads a number whose only mark can have any number of decimals behind it.
+/// Three digits there are thousands, unless the column has `marks` that say
+/// otherwise.
+fn amount(text: &str, marks: &str) -> Option<i64> {
+    let bare = bare(text);
+    let thousands = decimal_mark(&bare).is_none() && !bare.contains(|c| marks.contains(c));
     if bare.matches(['.', ',']).count() == 1
+        && !thousands
         && let Ok(number) = bare.trim_end_matches('-').replace(',', ".").parse::<f64>()
         && !bare.ends_with('-')
     {
@@ -153,6 +213,7 @@ fn tables(bytes: &[u8]) -> Result<Vec<Vec<Vec<String>>>> {
 /// the memory.
 fn first_sheet(bytes: &[u8]) -> Result<Vec<Vec<String>>> {
     let unknown = || Error::Invalid("file_unknown");
+    must_fit(bytes)?;
     let mut book: Xlsx<_> = open_workbook_from_rs(Cursor::new(bytes)).map_err(|_| unknown())?;
     let name = book.sheet_names().first().cloned().ok_or_else(unknown)?;
     let mut cells = book.worksheet_cells_reader(&name).map_err(|_| unknown())?;
@@ -176,8 +237,25 @@ fn first_sheet(bytes: &[u8]) -> Result<Vec<Vec<String>>> {
     Ok(rows)
 }
 
+/// Counts what the packed files hold before any of it is kept.
+fn must_fit(bytes: &[u8]) -> Result {
+    let unknown = |_| Error::Invalid("file_unknown");
+    let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(unknown)?;
+    let mut room = MOST_UNPACKED;
+    for i in 0..zip.len() {
+        let file = zip.by_index(i).map_err(unknown)?;
+        let named = file.size();
+        let real = io::copy(&mut file.take(room + 1), &mut io::sink()).map_err(|_| Error::Invalid("file_unknown"))?;
+        room = room.checked_sub(named.max(real)).ok_or(Error::Invalid("file_too_large"))?;
+    }
+    Ok(())
+}
+
 fn text(cell: &Data) -> String {
     match cell {
+        // With a comma, so that it says nothing about the dots in cells that
+        // hold their amount as text.
+        Data::Float(number) if number.fract() != 0.0 => format!("{number:.2}").replace('.', ","),
         Data::DateTime(at) => {
             let (year, month, day, ..) = at.to_ymd_hms_milli();
             format!("{year:04}-{month:02}-{day:02}")
@@ -189,7 +267,7 @@ fn text(cell: &Data) -> String {
 /// Column names without case, umlauts and extra spaces.
 fn plain(name: &str) -> String {
     let name = name.trim_start_matches('\u{feff}').to_lowercase();
-    name.replace('ä', "ae").replace('ö', "oe").replace('ü', "ue").replace('ß', "ss").split_whitespace().collect::<Vec<_>>().join(" ")
+    without_umlauts(&name).split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 #[cfg(test)]
@@ -200,8 +278,22 @@ mod tests {
     fn decimals_of_any_length() {
         for (text, expected) in [("-12.340000000000", -1234), ("12.5", 1250), ("-1.234,56 €", -123456), ("€1,234.56", 123456), ("7", 700), ("1234.0", 123400)]
         {
-            assert_eq!(amount(text), Some(expected), "{text}");
+            assert_eq!(amount(text, ""), Some(expected), "{text}");
         }
-        assert_eq!(amount(""), None);
+        assert_eq!(amount("", ""), None);
+    }
+
+    fn amounts(column: &[&str]) -> Vec<i64> {
+        let rows = column.iter().map(|cell| vec![(*cell).to_owned()]).collect();
+        Sheet::of(HashMap::from([("betrag".to_owned(), 0)]), rows).rows().filter_map(|line| line.cents(&["betrag"])).collect()
+    }
+
+    #[test]
+    fn three_digits_behind_a_mark_are_thousands_unless_the_column_says_otherwise() {
+        assert_eq!(amounts(&["-1.200 €", "-12,50 €"]), [-120000, -1250]);
+        assert_eq!(amounts(&["-1.200 €", "300 €"]), [-120000, 30000]);
+        assert_eq!(amounts(&["1,200", "12.50"]), [120000, 1250]);
+        assert_eq!(amounts(&["1.200", "12.5"]), [120, 1250]);
+        assert_eq!(amounts(&["0.125", "1234.125"]), [13, 123413]);
     }
 }

@@ -217,6 +217,7 @@ pub fn edit(db: &Connection, new: Edit) -> Result {
     }
     let sql = "SELECT amount, split_of, refund_of, (SELECT coalesce(sum(amount), 0) FROM booking WHERE refund_of = ?1) FROM booking WHERE id = ?1";
     let (was, whole, purchase, back): (i64, Option<Id>, Option<Id>, i64) = db.query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+    unsettle(db, id, 1)?;
     if new.amount != was.abs() {
         if whole.is_some() {
             return Err(Error::Invalid("booking_divided"));
@@ -232,8 +233,23 @@ pub fn edit(db: &Connection, new: Edit) -> Result {
         db.execute("UPDATE booking SET amount = ? WHERE id = ?", params![was.signum() * new.amount, id])?;
     }
     db.execute(
-        "UPDATE booking SET account_id = ?, day = ?, name = ?, payee_key = ? WHERE id = ?5 OR split_of = ?6",
+        "UPDATE booking SET account_id = ?1, day = ?2, name = ?3, payee_key = ?4,
+                settled = coalesce((SELECT ?2 <= stated_day AND (settled OR account_id <> ?1 OR day > stated_day) FROM account WHERE id = ?1), 0)
+         WHERE id = ?5 OR split_of = ?6",
         params![new.account, new.day, name, Payee::of(name, "").key, id, whole],
+    )?;
+    unsettle(db, id, -1)
+}
+
+/// Takes a booking out of the balance a statement gave, so that the balance
+/// stays when it changes or goes. A sign of -1 puts it back.
+fn unsettle(db: &Connection, id: Id, sign: i64) -> Result {
+    db.execute(
+        "UPDATE account SET opening = opening + ?1 * b.amount
+         FROM (SELECT account_id, sum(amount) AS amount FROM booking
+               WHERE settled AND (id = ?2 OR split_of = (SELECT split_of FROM booking WHERE id = ?2)) GROUP BY account_id) b
+         WHERE account.id = b.account_id",
+        params![sign, id],
     )?;
     Ok(())
 }
@@ -246,6 +262,7 @@ fn must_be_own(db: &Connection, id: Id) -> Result {
 
 pub fn remove(db: &Connection, id: Id) -> Result {
     must_be_own(db, id)?;
+    unsettle(db, id, 1)?;
     db.execute("DELETE FROM booking WHERE id = ?1 OR split_of = (SELECT split_of FROM booking WHERE id = ?1)", [id])?;
     Ok(())
 }
@@ -306,8 +323,8 @@ pub fn split(db: &Connection, id: Id, parts: &[Part]) -> Result {
     )?;
     for part in parts {
         db.execute(
-            "INSERT INTO booking (account_id, day, name, payee_key, purpose, iban, own, split_of, split_sum, amount, category_id)
-             SELECT account_id, day, name, payee_key, purpose, iban, own, split_of, split_sum, ?, ? FROM booking WHERE id = ?",
+            "INSERT INTO booking (account_id, day, name, payee_key, purpose, iban, own, settled, source, split_of, split_sum, amount, category_id)
+             SELECT account_id, day, name, payee_key, purpose, iban, own, settled, source, split_of, split_sum, ?, ? FROM booking WHERE id = ?",
             params![amount.signum() * part.amount, part.place.id(db)?, id],
         )?;
     }

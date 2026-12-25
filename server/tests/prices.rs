@@ -144,7 +144,7 @@ async fn a_month_keeps_its_worth_when_prices_move_and_when_all_is_sold() {
     c.ok("POST", "/banks/Bitpanda/fetch", json!({ "since": 0 })).await;
     DAYS.store(92, Ordering::Relaxed);
     let worth = c.state().await["worth"].clone();
-    let giro = 99000;
+    let giro = 100_000;
     assert_eq!(
         worth,
         json!([

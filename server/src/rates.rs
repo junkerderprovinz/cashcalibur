@@ -27,6 +27,17 @@ pub fn main(db: &Connection) -> Result<String> {
     Ok(settings::read(db, "currency")?.unwrap_or_else(|| "EUR".into()))
 }
 
+/// Three letters for a currency that somebody may have written with its sign.
+pub fn code(written: &str) -> Option<String> {
+    let written = written.trim().to_uppercase();
+    match written.as_str() {
+        "€" | "EURO" => Some("EUR".into()),
+        "$" | "US$" => Some("USD".into()),
+        "£" => Some("GBP".into()),
+        _ => (written.len() == 3 && written.bytes().all(|b| b.is_ascii_uppercase())).then_some(written),
+    }
+}
+
 /// The first account decides, as long as nothing has been written down yet.
 pub fn settle(db: &Connection, currency: &str) -> Result {
     let used = "SELECT EXISTS (SELECT 1 FROM account)";

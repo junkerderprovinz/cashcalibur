@@ -146,9 +146,10 @@ pub fn correct(db: &Connection, id: Id, balance: i64, today: Date) -> Result {
 /// Moves the opening so that the account holds `balance` at the end of `day`.
 pub fn set_balance(db: &Connection, id: Id, balance: i64, day: Date) -> Result {
     db.execute(
-        "UPDATE account SET opening = ?1 - coalesce((SELECT sum(amount) FROM booking WHERE account_id = ?2 AND day <= ?3), 0) WHERE id = ?2",
+        "UPDATE account SET opening = ?1 - coalesce((SELECT sum(amount) FROM booking WHERE account_id = ?2 AND day <= ?3), 0), stated_day = ?3 WHERE id = ?2",
         params![balance, id, day],
     )?;
+    db.execute("UPDATE booking SET settled = 1 WHERE account_id = ? AND day <= ? AND own AND NOT settled", params![id, day])?;
     Ok(())
 }
 

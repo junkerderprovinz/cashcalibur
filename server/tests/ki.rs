@@ -331,10 +331,9 @@ async fn a_wish_is_held_against_the_money_that_is_left() {
     let sent = asked(&fake);
     let text: Value = serde_json::from_str(sent["messages"][1]["content"].as_str().unwrap()).unwrap();
     let figures = &text["facts"]["figures"];
-    // 1,000 euros at the start, and what the statement brought on top.
-    assert_eq!(figures["free until payday"], "8,476.50 €");
+    assert_eq!(figures["free until payday"], "1,000.00 €");
     assert_eq!(figures["days until payday"], 8);
-    assert_eq!(figures["left on payday after paying 300.00 €"], "8,106.14 €");
+    assert_eq!(figures["left on payday after paying 300.00 €"], "629.64 €");
     assert!(sent["messages"][0]["content"].as_str().unwrap().contains("Write in English"));
 }
 

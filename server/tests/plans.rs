@@ -141,7 +141,7 @@ async fn wealth_is_known_for_the_months_before() {
     let c = Client::new().await;
     c.import("Giro", &["15.10.2026;Kiosk;-100,00", "15.11.2026;Kiosk;-50,00"]).await;
     let worth = c.state().await["worth"].clone();
-    assert_eq!(worth, json!([{ "month": "2026-10", "value": 90000 }, { "month": "2026-11", "value": 85000 }]));
+    assert_eq!(worth, json!([{ "month": "2026-10", "value": 105000 }, { "month": "2026-11", "value": 100000 }]));
 }
 
 #[tokio::test]
@@ -151,7 +151,7 @@ async fn an_archived_account_leaves_the_months_before_as_well() {
     let old = c.act(json!({ "do": "addAccount", "name": "Alt", "balance": 7000 })).await;
     c.import("Alt", &["16.11.2026;Kiosk;-10,00"]).await;
     c.act(json!({ "do": "patchAccount", "id": old, "archived": true })).await;
-    assert_eq!(c.state().await["worth"], json!([{ "month": "2026-11", "value": 95000 }]));
+    assert_eq!(c.state().await["worth"], json!([{ "month": "2026-11", "value": 100000 }]));
 }
 
 #[tokio::test]

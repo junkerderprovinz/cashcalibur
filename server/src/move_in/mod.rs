@@ -12,18 +12,19 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::accounts::{self, set_balance};
+use crate::accounts;
 use crate::app::App;
 use crate::auth::Who;
 use crate::commands::Answer;
 use crate::error::{Error, Result};
 use crate::ids::Id;
-use crate::intake::{self, Entry, Statement};
+use crate::intake::{self, Entry, Fresh, Origin, Statement};
+use crate::payee::Payee;
 use crate::places::{self, Place};
 use crate::rates;
 use crate::sorting::Sorter;
 use crate::ways::converted;
-use apps::{Found, Label, Read};
+use apps::{Found, Label, Read, Row};
 
 pub const LARGEST: usize = 50 << 20;
 
@@ -71,6 +72,8 @@ struct Look {
     known: usize,
     from: Option<Date>,
     to: Option<Date>,
+    /// Lines that stay behind because nobody can read their day.
+    undated: usize,
     accounts: Vec<LookAccount>,
     categories: Vec<LookCategory>,
 }
@@ -110,15 +113,20 @@ async fn open(app: &App, from: &str, file: Vec<u8>, choices: &Choices) -> Result
     let read = tokio::task::spawn_blocking(move || apps::read(&from, &file, columns.as_ref(), today)).await??;
     let Read::Found(mut found) = read else { return Ok(read) };
     found.rows.retain(|r| r.entry.amount != 0);
-    if found.rows.is_empty() {
+    let written = found.rows.iter_mut().map(|r| &mut r.currency).chain(found.openings.values_mut().map(|o| &mut o.currency));
+    for currency in written.flatten() {
+        *currency = rates::code(currency).ok_or(Error::Invalid("currency_unknown"))?;
+    }
+    if found.rows.is_empty() && found.openings.is_empty() {
         return Err(Error::Invalid("file_empty"));
     }
-    if found.rows.iter().map(|r| &r.account).collect::<HashSet<_>>().len() > accounts::TOO_MANY {
+    if found.rows.iter().map(|r| &r.account).chain(found.openings.keys()).collect::<HashSet<_>>().len() > accounts::TOO_MANY {
         return Err(Error::Invalid("accounts_too_many"));
     }
     let foreign = {
         let db = app.db();
-        let mut currencies: BTreeSet<String> = found.rows.iter().filter_map(|r| r.currency.clone()).collect();
+        let mut currencies: BTreeSet<String> =
+            found.rows.iter().filter_map(|r| r.currency.clone()).chain(found.openings.values().filter_map(|o| o.currency.clone())).collect();
         if db.query_row("SELECT EXISTS (SELECT 1 FROM account)", [], |r| r.get(0))? {
             currencies.insert(rates::main(&db)?);
         }
@@ -144,7 +152,7 @@ pub async fn look(State(app): State<App>, Extension(who): Extension<Who>, Query(
     let accounts = accounts_of(&tx, &from.from, &found, &choices)?;
     let known = run(&tx, &who, &from.from, &found, &choices, app.today())?.known;
     let days = || found.rows.iter().map(|r| r.entry.day);
-    Ok(Json(json!(Look { count: found.rows.len(), known, from: days().min(), to: days().max(), accounts, categories })))
+    Ok(Json(json!(Look { count: found.rows.len(), known, from: days().min(), to: days().max(), undated: found.undated, accounts, categories })))
 }
 
 #[derive(Serialize, Default)]
@@ -162,23 +170,65 @@ pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, Query(
 }
 
 /// The accounts of the file in the order they appear, with those here that
-/// they belong to.
+/// they belong to. Some only have an opening balance.
 fn accounts_of(db: &Connection, from: &str, found: &Found, choices: &Choices) -> Result<Vec<LookAccount>> {
     let mut list: Vec<LookAccount> = vec![];
-    for row in &found.rows {
-        if let Some(known) = list.iter_mut().find(|a| a.name == row.account) {
-            known.count += 1;
+    let rows = found.rows.iter().map(|r| (&r.account, &r.iban, 1));
+    let openings = found.openings.iter().map(|(name, opening)| (name, &opening.iban, 0));
+    for (name, iban, count) in rows.chain(openings) {
+        if let Some(known) = list.iter_mut().find(|a| a.name == *name) {
+            known.count += count;
             continue;
         }
-        let account = match choices.accounts.iter().find(|c| c.name == row.account) {
+        let account = match choices.accounts.iter().find(|c| c.name == *name) {
             Some(AccountChoice { to: Some(id), .. }) => Some(*id),
             // Asking for a new account a second time means the one from before.
-            Some(_) => went_to(db, from, &row.account)?,
-            None => place_of(db, from, &row.account, row.iban.as_deref())?,
+            Some(_) => went_to(db, from, name)?,
+            None if name.is_empty() => recognised(db, from, found)?,
+            None => place_of(db, from, name, iban.as_deref())?,
         };
-        list.push(LookAccount { name: row.account.clone(), account, count: 1 });
+        list.push(LookAccount { name: name.clone(), account, count });
     }
     Ok(list)
+}
+
+/// The account that has most of what the file holds from the same time, for a
+/// file that does not name one. Two exports of one app call a payee the same,
+/// so there the names have to agree as well.
+fn recognised(db: &Connection, from: &str, found: &Found) -> Result<Option<Id>> {
+    let mut read = db.prepare(
+        "SELECT day, coalesce(raw, split_sum, amount), iif(source = ?1, payee_key, '') FROM booking
+         WHERE account_id = ?2 AND NOT fix AND (split_of IS NULL OR split_of = id)",
+    )?;
+    let entries: Vec<_> = found.rows.iter().filter(|r| r.account.is_empty()).map(|r| (&r.entry, Payee::of(&r.entry.payee, &r.entry.purpose).key)).collect();
+    let mut best = (0, None);
+    for id in db.prepare("SELECT account_id FROM temp.visible ORDER BY account_id")?.query_map([], |r| r.get(0))? {
+        let id: Id = id?;
+        let mut here: HashMap<(Date, i64, String), usize> = HashMap::new();
+        for booking in read.query_map(params![from, id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))? {
+            *here.entry(booking?).or_default() += 1;
+        }
+        let days = || here.keys().map(|k| k.0);
+        let (Some(first), Some(last)) = (days().min(), days().max()) else { continue };
+        let then = entries.iter().filter(|(e, _)| (first..=last).contains(&e.day));
+        let all = then.clone().count();
+        let mut known = 0;
+        for (entry, key) in then {
+            for key in [key.as_str(), ""] {
+                if let Some(left) = here.get_mut(&(entry.day, entry.amount, key.to_owned()))
+                    && *left > 0
+                {
+                    *left -= 1;
+                    known += 1;
+                    break;
+                }
+            }
+        }
+        if known * 2 > all && known > best.0 {
+            best = (known, Some(id));
+        }
+    }
+    Ok(best.1)
 }
 
 fn went_to(db: &Connection, from: &str, name: &str) -> Result<Option<Id>> {
@@ -249,14 +299,15 @@ fn run(db: &Connection, who: &Who, from: &str, found: &Found, choices: &Choices,
     let mut ours = HashMap::new();
     let mut added = vec![];
     for account in accounts_of(db, from, found, choices)? {
-        let rows: Vec<_> = found.rows.iter().filter(|r| r.account == account.name).collect();
-        let mut currencies = rows.iter().filter_map(|r| r.currency.as_deref());
+        let rows: Vec<&Row> = found.rows.iter().filter(|r| r.account == account.name).collect();
+        let opening = found.openings.get(&account.name);
+        let mut currencies = rows.iter().filter_map(|r| r.currency.as_deref()).chain(opening.and_then(|o| o.currency.as_deref()));
         let currency = match currencies.next() {
             Some(first) if currencies.any(|c| c != first) => return Err(Error::Invalid("currency_mixed")),
             Some(first) => first.to_owned(),
             None => rates::main(db)?,
         };
-        let iban = rows.iter().find_map(|r| r.iban.as_deref());
+        let iban = rows.iter().find_map(|r| r.iban.as_deref()).or(opening.and_then(|o| o.iban.as_deref()));
         let id = match account.account {
             Some(id) => {
                 accounts::must_see(db, id)?;
@@ -265,40 +316,25 @@ fn run(db: &Connection, who: &Who, from: &str, found: &Found, choices: &Choices,
             None => create(db, who, from, &account.name, iban, &currency, choices)?,
         };
         let entries = rows.iter().map(|r| Entry { reference: r.entry.reference.as_ref().map(|r| format!("{from}:{r}")), ..r.entry.clone() });
-        // The bank may call the other side differently than the app does.
-        let statement = Statement { entries: entries.collect(), balance: found.balances.get(&account.name).copied(), loose: true, ..Statement::default() };
+        // The bank itself knows better what a connected account holds.
+        let balance = if by_hand(db, id)? { found.balances.get(&account.name).copied() } else { None };
         let factor = rates::factor(db, &currency)?;
-        let mut statement = converted(statement, factor);
-        let balance = statement.balance.take();
-        let last: Option<Date> = db.query_row("SELECT max(day) FROM booking WHERE account_id = ?", [id], |r| r.get(0))?;
-        let past = || -> Result<i64> {
-            let sql = "SELECT coalesce(sum(amount), 0) FROM booking WHERE account_id = ? AND day <= ?";
-            Ok(db.query_row(sql, params![id, last.unwrap_or(today)], |r| r.get(0))?)
-        };
-        let before = past()?;
-        let taken = intake::take(db, id, &statement)?;
+        let statement = converted(Statement { entries: entries.collect(), balance, ..Statement::default() }, factor);
+        let taken = intake::take(db, id, &statement, &Origin::App(from.to_owned()), today)?;
         done.added += taken.added;
         done.known += taken.known;
-        match balance {
-            Some((day, balance)) if account.account.is_none() || last.is_none_or(|last| day >= last) && by_hand(db, id)? => set_balance(db, id, balance, day)?,
-            _ if account.account.is_none() => {
-                let opening = found.openings.get(&account.name).map_or(0, |o| (*o as f64 * factor).round() as i64);
-                db.execute("UPDATE account SET opening = ? WHERE id = ?", params![opening, id])?;
-            }
-            // What is older than anything here is already in the balance.
-            _ => {
-                db.execute("UPDATE account SET opening = opening - ? WHERE id = ?", params![past()? - before, id])?;
-            }
+        if let (None, Some(opening)) = (account.account, opening) {
+            db.execute("UPDATE account SET opening = ? WHERE id = ?", params![(opening.amount as f64 * factor).round() as i64, id])?;
         }
         db.execute("INSERT OR REPLACE INTO moved_in VALUES (?, ?, ?)", params![from, account.name, id])?;
-        added.extend(taken.fresh.iter().map(|(i, booking)| (rows[*i], *booking, id)));
+        added.extend(taken.fresh.into_iter().map(|f| (rows[f.entry], f, id)));
         ours.insert(account.name, id);
         done.accounts.push(id);
     }
 
     let moves = places::fixed(db, "move")?;
     let mut open = HashSet::new();
-    for (row, booking, account) in &added {
+    for (row, Fresh { booking, sorted, .. }, account) in &added {
         if let Some(note) = &row.note {
             db.execute("UPDATE booking SET note = coalesce(note, ?) WHERE id = ?", params![note, booking])?;
         }
@@ -308,7 +344,9 @@ fn run(db: &Connection, who: &Who, from: &str, found: &Found, choices: &Choices,
                 Some(other) => route(db, *booking, row.entry.amount, *account, *other)?,
                 None => drop(open.insert(*booking)),
             }
-        } else if let Some(label) = &row.label {
+        } else if let Some(label) = &row.label
+            && !sorted
+        {
             let place = places.get(&(label.group.clone(), label.name.clone())).copied().flatten();
             db.execute("UPDATE booking SET category_id = ? WHERE id = ? AND route_from IS NULL", params![place, booking])?;
         }
@@ -319,7 +357,7 @@ fn run(db: &Connection, who: &Who, from: &str, found: &Found, choices: &Choices,
 
 fn create(db: &Connection, who: &Who, from: &str, name: &str, iban: Option<&str>, currency: &str, choices: &Choices) -> Result<Id> {
     who.must_own()?;
-    let called = choices.accounts.iter().find(|c| c.name == name).and_then(|c| c.called.as_deref());
+    let called = choices.accounts.iter().find(|c| c.name == name).and_then(|c| c.called.clone());
     let title = match from {
         "finanzguru" => "Finanzguru",
         "wallet" => "Wallet",
@@ -332,9 +370,26 @@ fn create(db: &Connection, who: &Who, from: &str, name: &str, iban: Option<&str>
         _ => "Konto",
     };
     rates::settle(db, currency)?;
-    let id = accounts::add(db, called.unwrap_or(if name.is_empty() { title } else { name }), iban)?;
+    let called = match called {
+        Some(called) => called,
+        None if name.is_empty() => free_name(db, title)?,
+        None => name.to_owned(),
+    };
+    let id = accounts::add(db, &called, iban)?;
     db.execute("UPDATE account SET currency = ? WHERE id = ?", params![currency, id])?;
     Ok(id)
+}
+
+/// The name with a number behind it where it is in use.
+fn free_name(db: &Connection, name: &str) -> Result<String> {
+    let mut used = db.prepare("SELECT EXISTS (SELECT 1 FROM account WHERE fold(name) = fold(?))")?;
+    let mut free = name.to_owned();
+    let mut number = 1;
+    while used.query_row([&free], |r| r.get(0))? {
+        number += 1;
+        free = format!("{name} {number}");
+    }
+    Ok(free)
 }
 
 fn by_hand(db: &Connection, account: Id) -> Result<bool> {
