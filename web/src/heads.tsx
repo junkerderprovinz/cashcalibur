@@ -6,6 +6,7 @@ import type { Art, Expected, Tint } from "./data.ts";
 import { daysBetween, euros, money, shortDay, tinyDay } from "./format.ts";
 import { span, still } from "./motion.ts";
 import { monthRange, nextDayOf } from "./periods.ts";
+import { freeLabel, freeLine, isShort, leftLabel, paid } from "./shortfall.ts";
 import { set, state, type HeadId } from "./state.ts";
 import { due, free, open, openComing, payday, placeOf, spentParts } from "./store.ts";
 import { Picture, Rolling, go, hue, useWidth } from "./ui.tsx";
@@ -15,10 +16,6 @@ const artOf = (b: Expected) => {
   const c = state.categories.find((x) => x.name === category);
   return c?.subs.find((s) => s.name === sub)?.art ?? c?.art ?? null;
 };
-/** Without a known salary the money has to last until the end of the month. */
-const paid = () => payday().amount > 0;
-const untilThen = () => `Das kannst du bis ${shortDay(payday().day)} noch ausgeben`;
-const daily = (perDay: number) => `${paid() ? "Dann kommt dein Gehalt" : "Dann ist der Monat um"}. Bis dahin sind es ${euros(perDay)} am Tag.`;
 
 /** The free amount with what it is made of. The whole block opens the explanation. */
 function Figure(props: { label: string; value: number; line: string }) {
@@ -26,7 +23,7 @@ function Figure(props: { label: string; value: number; line: string }) {
   return (
     <button type="button" class="hero glim-hue" aria-label="So setzt sich der freie Betrag zusammen" onClick={() => open({ kind: "free" })}>
       <span class="hero-label">{props.label}</span>
-      <span class="hero-figure glim-num"><Rolling value={props.value} format={money} /></span>
+      <span class="hero-figure glim-num"><Rolling value={Math.abs(props.value)} format={money} /></span>
       <span class="hero-line">{props.line}</span>
       <span class="hero-sum">
         <span><b class="glim-num">{euros(f().balance)}</b>auf dem {f().from ?? "Konto"}</span><i aria-hidden="true">−</i><span><b class="glim-num">{euros(f().owed)}</b>wird noch abgebucht</span>
@@ -125,12 +122,13 @@ function Road() {
     roll(share(n), span("--ct-coin-dur") * 0.2);
   };
   const then = () => nextDayOf(today(), day());
-  const left = () => f().left - ((f().left - f().atPayday) / f().days) * day();
+  const left = () => (day() ? Math.round(f().left - ((f().left - f().atPayday) / f().days) * day()) : f().left);
   const place = (t: number): JSX.CSSProperties => { const p = spot(s(), t); return { "inset-inline-start": `${(p.x / s().w) * 100}%`, top: `${(p.y / s().h) * 100}%` }; };
-  const label = () => (!day() ? untilThen() : day() === f().days ? `Am ${paid() ? "Zahltag" : "Monatsende"} sind noch etwa da` : `Am ${shortDay(then())} hast du noch etwa`);
+  const label = () => (day() ? leftLabel(left(), day() < f().days ? then() : undefined) : freeLabel());
+  const said = () => { const missing = isShort(left()) ? "es fehlen " : ""; return day() ? `${shortDay(then())}, ${missing}etwa ${euros(Math.abs(left()))}` : `Heute, ${missing}${money(Math.abs(left()))}`; };
   return (
     <section class="head-road">
-      <Figure label={label()} value={day() ? Math.round(left()) : f().left} line={day() ? "Wenn du weiter so viel ausgibst wie bisher" : daily(f().perDay)} />
+      <Figure label={label()} value={left()} line={day() ? "Wenn du weiter so viel ausgibst wie bisher" : freeLine()} />
       <div ref={box} class="road glim-hue" style={{ "aspect-ratio": `${s().w} / ${s().h}` }} data-held={held() ? "" : undefined} onClick={send}>
         <svg viewBox={`0 0 ${s().w} ${s().h}`} aria-hidden="true">
           <path class="road-edge" d={route().path} transform="translate(0 6)" />
@@ -154,7 +152,7 @@ function Road() {
           }}
         </For>
         <div
-          ref={coin} class="road-coin" role="slider" tabIndex={0} aria-label="Blick auf einen Tag bis zum Gehalt" aria-valuemin={0} aria-valuemax={f().days} aria-valuenow={day()} aria-valuetext={day() ? `${shortDay(then())}, etwa ${euros(left())}` : `Heute, ${money(f().left)}`}
+          ref={coin} class="road-coin" role="slider" tabIndex={0} aria-label="Blick auf einen Tag bis zum Gehalt" aria-valuemin={0} aria-valuemax={f().days} aria-valuenow={day()} aria-valuetext={said()}
           onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setHeld(true); }} onPointerMove={move} onPointerUp={back} onPointerCancel={back} onKeyDown={key} onBlur={() => { if (day() > 0) back(); }}
         ><i aria-hidden="true" /></div>
       </div>
@@ -249,7 +247,7 @@ function JarHead() {
   createEffect(on([gold, grey], ([g, s]) => onCleanup(pour(view, g, s))));
   return (
     <section class="head-jar">
-      <Figure label={untilThen()} value={f().left} line={daily(f().perDay)} />
+      <Figure label={freeLabel()} value={f().left} line={freeLine()} />
       <div class="jar" role="img" aria-label={`Ein Glas mit Münzen, jede steht für ${euros(each())}. ${gold()} sind frei, ${grey()} werden noch abgebucht.`}>
         <canvas ref={view} style={{ width: `${W}px`, height: `${H}px` }} />
         <i class="jar-glass" /><i class="jar-shine" /><i class="jar-rim" />
@@ -309,12 +307,12 @@ function CircleHead() {
         </g></svg>
         <Index each={spots()}>{(p, i) => <button type="button" class="spot" aria-pressed={at() === p().id} aria-label={`${p().id}, ${euros(p().sum)}`} style={{ "inset-inline-start": `${50 + (Math.sin(p().a) * 146 * 100) / 380}%`, top: `${50 - (Math.cos(p().a) * 142 * 100) / 340}%`, "--i": i }} onClick={() => pick(p().id)}><Picture art={p().art} letter={p().id} /></button>}</Index>
         <button type="button" class="circle-mid" aria-label={here().id === FREE ? "So setzt sich der freie Betrag zusammen" : `${here().id}, ansehen`} onClick={() => here().run()}>
-          <span class="hero-label">{here().id}</span>
-          <span class="hero-figure glim-num"><Rolling value={here().sum} format={euros} /></span>
+          <span class="hero-label">{isShort(here().sum) ? "Es fehlen" : here().id}</span>
+          <span class="hero-figure glim-num"><Rolling value={Math.abs(here().sum)} format={euros} /></span>
           <span class="from">{here().line}</span>
         </button>
       </div>
-      <p class="hero-line center">Bis zum {paid() ? "Gehalt" : "Monatsende"} sind es {euros(f().perDay)} am Tag. {euros(f().owed)} werden noch abgebucht, die sind schon abgezogen.</p>
+      <p class="hero-line center"><Show when={!isShort(f().left)}>Bis zum {paid() ? "Gehalt" : "Monatsende"} sind es {euros(f().perDay)} am Tag. </Show>{euros(f().owed)} werden noch abgebucht, die sind schon abgezogen.</p>
       <p class="from center">Tipp einen Teil an, dann siehst du, was dahintersteckt.</p>
     </section>
   );

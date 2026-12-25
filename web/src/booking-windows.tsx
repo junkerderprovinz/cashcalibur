@@ -6,7 +6,7 @@ import type { Kind } from "./catalog.ts";
 import { ArtGrid, CategoryPick, count } from "./categories.tsx";
 import { INCOME, perMonth, type Art, type Booking, type Rhythm } from "./data.ts";
 import { AmountInput, Field, SymbolButton } from "./fields.tsx";
-import { daysBetween, euros, foreign, longDay, money, monthName, monthShort, plainAmount, shortDay, signed, toNumber } from "./format.ts";
+import { daysBetween, foreign, longDay, money, monthName, monthShort, plainAmount, shortDay, signed, toNumber } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { goalStep } from "./goals.tsx";
 import { asOrder, told, type Said } from "./ki.ts";
@@ -16,6 +16,7 @@ import { pictureOf } from "./pictures.ts";
 import { projectStep } from "./projects.tsx";
 import { attachReceipt, pickReceipt, readReceipt, smaller, useReceipt } from "./receipt.tsx";
 import { RHYTHMS } from "./rhythm.ts";
+import { isShort, outlook, paid } from "./shortfall.ts";
 import { fedBy, standingOf } from "./standing.ts";
 import { act, actAll, set, state, type Filter, type Place } from "./state.ts";
 import { accountsAt, active, attempt, bookingOf, close, closeWithout, due, free, ideaOf, nameOfBooking, noteOf, open, patchBooking, payday, related, routeOf, ruleFor, say, sortBooking, synced, tell } from "./store.ts";
@@ -216,15 +217,17 @@ const Amount = (props: { b: Booking }) => (
 const list = (names: string[]) => new Intl.ListFormat("de").format(names);
 export function FreeSheet() {
   const f = createMemo(free);
-  const paid = () => payday().amount > 0;
   const reserved = () => state.contracts.filter((c) => c.reserve && (c.every ?? 1) > 1);
+  const rest = (): [string, JSX.Element][] => (isShort(f().left)
+    ? [["Es fehlen", <strong>{money(-f().left)}</strong>]]
+    : [["Bleibt zum Ausgeben", <strong>{money(f().left)}</strong>], [`Verteilt auf ${f().days === 1 ? "1 Tag" : `${f().days} Tage`}`, `${money(f().perDay)} am Tag`]]);
   /** What else there is, by name while that stays short. */
   const others = () => { const names = active().filter((a) => a.name !== f().from).map((a) => a.name); return names.length > 3 ? "Deine anderen Konten" : list(names); };
   return (
     <SheetFrame title="So kommt der Betrag zustande">
       <p class="said">Von deinem Kontostand gehen die Verträge ab, die noch vor dem {paid() ? "Gehalt" : "Monatsende"} am {shortDay(payday().day)} abgebucht werden. Was dann bleibt, kannst du ausgeben.</p>
-      <Facts list={[[`Stand ${f().from ?? "Konto"}`, money(f().balance)], ...due().map((b): [string, string] => [`${b.name}, ${shortDay(b.day)}`, signed(b.amount)]), ...reserved().map((c): [string, string] => [`Für ${c.name} zurückgelegt`, signed(-perMonth(c))]), ["Bleibt zum Ausgeben", <strong>{money(f().left)}</strong>], [`Verteilt auf ${f().days === 1 ? "1 Tag" : `${f().days} Tage`}`, `${money(f().perDay)} am Tag`]]} />
-      <p class="note">Gibst du weiter so viel aus wie bisher im {monthName(thisMonth())}, sind am {paid() ? "Zahltag" : "Monatsende"} noch etwa {euros(f().atPayday)} da.{others() && ` ${others()} ${active().length === 2 ? "zählt" : "zählen"} hier nicht mit.`}</p>
+      <Facts list={[[`Stand ${f().from ?? "Konto"}`, money(f().balance)], ...due().map((b): [string, string] => [`${b.name}, ${shortDay(b.day)}`, signed(b.amount)]), ...reserved().map((c): [string, string] => [`Für ${c.name} zurückgelegt`, signed(-perMonth(c))]), ...rest()]} />
+      <p class="note">Gibst du weiter so viel aus wie bisher im {monthName(thisMonth())}, {outlook()}.{others() && ` ${others()} ${active().length === 2 ? "zählt" : "zählen"} hier nicht mit.`}</p>
     </SheetFrame>
   );
 }
