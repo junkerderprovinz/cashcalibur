@@ -183,6 +183,28 @@ async fn a_hidden_loan_stays_out_of_reach() {
 }
 
 #[tokio::test]
+async fn a_loan_stays_with_whoever_entered_it() {
+    let (owner, mara) = couple().await;
+    let loan =
+        |id: Value, name: &str| json!({ "id": id, "name": name, "art": "fahrrad", "sum": 90000, "rate": 0.0, "pay": 9000, "from": "2026-12", "extras": [] });
+    let running = json!({ "pay": 9000, "end": "2027-10" });
+    owner.act(json!({ "do": "putLoan", "loan": loan(Value::Null, "Boot"), "now": null })).await;
+
+    mara.act(json!({ "do": "putLoan", "loan": loan(Value::Null, "Sofa"), "now": null })).await;
+    let paid = mara.act(json!({ "do": "putLoan", "loan": loan(Value::Null, "Rad"), "now": running })).await;
+    mara.act(json!({ "do": "putLoan", "loan": loan(paid, "Rad"), "now": null })).await;
+    mara.act(json!({ "do": "putLoan", "loan": loan(Value::Null, "Lampe"), "now": running })).await;
+    mara.act(json!({ "do": "deleteContract", "name": "Lampe" })).await;
+
+    let loans = mara.state().await["loans"].as_array().unwrap().clone();
+    assert_eq!(loans.iter().map(|l| l["name"].as_str().unwrap()).collect::<Vec<_>>(), ["Sofa", "Rad", "Lampe"]);
+    for l in loans {
+        mara.act(json!({ "do": "deleteLoan", "id": l["id"] })).await;
+    }
+    assert_eq!(owner.state().await["loans"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn a_contract_tells_nothing_about_hidden_bookings() {
     let (owner, mara) = couple().await;
     let guess = json!({ "name": "Juwelier Gold", "amount": 29000, "day": 2, "from": "2026-12" });

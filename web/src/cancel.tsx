@@ -8,7 +8,7 @@ import { Field } from "./fields.tsx";
 import { saveFile, toClipboard } from "./files.ts";
 import { daysBetween, farDay, farMonth } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
-import { deadlines, readNotice, shift, spellNotice, wayOut, type Way } from "./notice.ts";
+import { deadlines, lastMonth, readNotice, reminderOf, spellNotice, wayOut, type Way } from "./notice.ts";
 import { state } from "./state.ts";
 import { close, closeWithout, held, open, patchContract, prefer, say } from "./store.ts";
 import { Action, SheetFrame, Switch, useWidth } from "./ui.tsx";
@@ -50,20 +50,17 @@ export function PapersFields(props: { id: string }) {
   );
 }
 
-const AHEAD: [id: string, label: string][] = [["7", "1 Woche vorher"], ["14", "2 Wochen vorher"], ["1m", "1 Monat vorher"], ["2m", "2 Monate vorher"]];
-const LATER: [id: string, label: string][] = [["1m", "In 1 Monat"], ["3m", "In 3 Monaten"], ["6m", "In 6 Monaten"], ["12m", "In 12 Monaten"]];
-/** When the reminder comes. A contract without a deadline has none to count back from, so it counts from the day it was asked for. */
+const BEFORE: Record<string, string> = { 7: "1 Woche vorher", 14: "2 Wochen vorher", "1m": "1 Monat vorher", "2m": "2 Monate vorher" };
+const AFTER: Record<string, string> = { "1m": "In 1 Monat", "3m": "In 3 Monaten", "6m": "In 6 Monaten", "12m": "In 12 Monaten" };
 export function Reminder(props: { c: Contract; onChange: (patch: Partial<Contract>) => void }) {
-  const way = () => wayOut(props.c);
-  const by = () => { const w = way(); return w?.often ? undefined : w?.by; };
-  const list = () => (by() ? AHEAD : LATER);
-  const at = () => list().find(([id]) => id === props.c.remindIn)?.[0] ?? (by() ? "1m" : "3m");
-  const day = () => (by() ? shift(by()!, at(), -1) : shift(props.c.remindFrom ?? today(), at(), 1));
-  const last = () => (by() ? `Kündigen kannst du bis ${farDay(by()!)}.` : way()?.often ? "Kündigen kannst du jederzeit." : "");
+  const r = () => reminderOf(props.c);
+  const list = () => r().choices.map((value) => ({ value, label: (r().by ? BEFORE : AFTER)[value], glyph: () => <Glyph name="IconNotifications" size={16} /> }));
+  const when = () => (r().sent ? `Die Erinnerung war am ${farDay(r().day)} dran.` : r().day <= today() ? "Die Mitteilung kommt gleich aufs Handy." : `Am ${farDay(r().day)} kommt eine Mitteilung aufs Handy.`);
+  const last = () => (r().by ? `Kündigen kannst du bis ${farDay(r().by!)}.` : wayOut(props.c)?.often ? "Kündigen kannst du jederzeit." : "");
   return (
     <div class="labelled remind">
-      <Select label="Wann die Erinnerung kommt" hideLabel width="fill" options={list().map(([value, label]) => ({ value, label, glyph: () => <Glyph name="IconNotifications" size={16} /> }))} value={at()} onChange={(remindIn) => props.onChange({ remindIn, remindFrom: today() })} />
-      <p class="from" role="status">{day() <= today() ? "Die Mitteilung kommt gleich aufs Handy." : `Am ${farDay(day())} kommt eine Mitteilung aufs Handy.`} {last()}</p>
+      <Select label="Wann die Erinnerung kommt" hideLabel width="fill" options={list()} value={r().at} onChange={(remindIn) => props.onChange({ remindIn, remindFrom: today() })} />
+      <p class="from" role="status">{when()} {last()}</p>
     </div>
   );
 }
@@ -130,7 +127,11 @@ function Letter(props: { c: Contract }) {
     return end > today() ? `Du kannst jederzeit kündigen. Schickst du es heute ab, endet der Vertrag um den ${farDay(end)}.` : "Du kannst jederzeit kündigen, eine Frist gibt es nicht.";
   };
   const send = async (on: boolean) => {
-    const until = on ? (way().end ?? today()).slice(0, 7) : undefined;
+    const until = on ? lastMonth(props.c) : undefined;
+    if (on && !until) {
+      open({ kind: "notice", id: props.c.name });
+      return say("Trag zuerst die Kündigungsfrist ein. Dann weiß die App, wann der Vertrag endet.");
+    }
     if (!(await patchContract(id, () => ({ until }))) || !until) return;
     say(`${props.c.name} endet im ${farMonth(until)}.`);
     close();

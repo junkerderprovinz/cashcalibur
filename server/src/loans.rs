@@ -1,10 +1,12 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
+use crate::calendar::{month, months_later};
 use crate::contracts;
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::payee::Payee;
+use crate::recurring;
 
 /// `rate` is the interest of a year in percent, `pay` the first monthly
 /// payment, `from` its month. What is left follows from these.
@@ -35,7 +37,7 @@ pub struct Now {
     end: String,
 }
 
-const SEEN: &str = "SELECT * FROM loan WHERE contract_id IN (SELECT id FROM temp.seen_contract) OR (SELECT owner FROM temp.me)";
+const SEEN: &str = "SELECT l.* FROM loan l, temp.me WHERE me.owner OR l.made_by = me.person_id OR l.contract_id IN (SELECT id FROM temp.seen_contract)";
 
 pub fn list(db: &Connection) -> Result<Vec<Loan>> {
     let mut read = db.prepare(&format!("SELECT id, name, art, sum, rate, pay, since, extras FROM ({SEEN}) ORDER BY id"))?;
@@ -73,7 +75,7 @@ pub fn put(db: &Connection, loan: Loan, now: Option<Now>) -> Result<Id> {
             id
         }
         None => {
-            db.execute("INSERT INTO loan (name, art, sum, rate, pay, since) VALUES ('', '', 0, 0, 0, '')", [])?;
+            db.execute("INSERT INTO loan (name, art, sum, rate, pay, since, made_by) VALUES ('', '', 0, 0, 0, '', (SELECT person_id FROM temp.me))", [])?;
             Id(db.last_insert_rowid())
         }
     };
@@ -89,6 +91,8 @@ pub fn put(db: &Connection, loan: Loan, now: Option<Now>) -> Result<Id> {
         "UPDATE loan SET contract_id = ?, name = ?, art = ?, sum = ?, rate = ?, pay = ?, since = ?, extras = ? WHERE id = ?",
         params![contract, name, loan.art, loan.sum, loan.rate, loan.pay, loan.from, serde_json::to_string(&loan.extras)?, id],
     )?;
+    contracts::link(db)?;
+    meet_debits(db)?;
     Ok(id)
 }
 
@@ -109,6 +113,88 @@ fn pays(db: &Connection, contract: Option<i64>, name: &str, from: &str, now: &No
     };
     db.execute("UPDATE contract SET name = ?, amount = ?, since = ?, until = ? WHERE id = ?", params![name, now.pay, from, now.end, id])?;
     Ok(id)
+}
+
+/// A loan none of whose payments has turned up yet.
+struct Waiting {
+    contract: i64,
+    from: String,
+    pays: [i64; 2],
+}
+
+/// What a payee takes every month.
+struct Debit {
+    contract: Option<i64>,
+    payee_key: String,
+    category: Option<i64>,
+    amount: i64,
+    /// The month after the first, since a payment for the 1st can be booked a
+    /// few days early.
+    second: String,
+}
+
+impl Waiting {
+    fn fits(&self, debit: &Debit) -> bool {
+        self.pays.contains(&debit.amount) && debit.second >= self.from
+    }
+}
+
+/// Ties loans to their debits, which the bank books under a name of its own. A
+/// loan only takes those of its exact rate, and only where nothing else fits.
+pub fn meet_debits(db: &Connection) -> Result {
+    let sql = "SELECT k.id, l.since, l.pay, k.amount FROM loan l JOIN temp.seen_contract k ON k.id = l.contract_id
+               WHERE NOT EXISTS (SELECT 1 FROM booking WHERE contract_id = k.id)";
+    let mut read = db.prepare(sql)?;
+    let waiting = read.query_map([], |r| Ok(Waiting { contract: r.get(0)?, from: r.get(1)?, pays: [r.get(2)?, r.get(3)?] }))?;
+    let waiting = waiting.collect::<rusqlite::Result<Vec<_>>>()?;
+    if !waiting.is_empty() {
+        let debits = debits(db)?;
+        for loan in &waiting {
+            let fits: Vec<&Debit> = debits.iter().filter(|d| loan.fits(d)).collect();
+            let [debit] = fits[..] else { continue };
+            if waiting.iter().filter(|l| l.fits(debit)).count() > 1 {
+                continue;
+            }
+            drop_contract(db, debit.contract)?;
+            db.execute(
+                "UPDATE contract SET payee_key = ?, category_id = coalesce(?, category_id) WHERE id = ?",
+                params![debit.payee_key, debit.category, loan.contract],
+            )?;
+        }
+        contracts::link(db)?;
+    }
+    // Nobody is asked for the day of a loan, so it is the usual one of its debits.
+    db.execute(
+        "UPDATE contract SET day = d.day
+         FROM (SELECT contract_id, CAST(substr(day, 9, 2) AS INTEGER) AS day,
+                      row_number() OVER (PARTITION BY contract_id ORDER BY substr(day, 9, 2)) AS nth, count(*) OVER (PARTITION BY contract_id) AS total
+               FROM temp.seen_booking WHERE contract_id IN (SELECT contract_id FROM loan)) d
+         WHERE contract.id = d.contract_id AND d.nth = d.total / 2 + 1",
+        [],
+    )?;
+    Ok(())
+}
+
+/// The monthly payees that belong to no loan, known as a contract or not.
+fn debits(db: &Connection) -> Result<Vec<Debit>> {
+    let mut read = db.prepare(
+        "SELECT id, payee_key, category_id, amount, coalesce(strftime('%Y-%m', since || '-01', '+1 month'), '') FROM temp.seen_contract c
+         WHERE every = 1 AND until IS NULL AND id NOT IN (SELECT contract_id FROM loan WHERE contract_id IS NOT NULL)
+           AND EXISTS (SELECT 1 FROM booking WHERE contract_id = c.id)",
+    )?;
+    let known = read.query_map([], |r| Ok(Debit { contract: r.get(0)?, payee_key: r.get(1)?, category: r.get(2)?, amount: r.get(3)?, second: r.get(4)? }))?;
+    let mut list = known.collect::<rusqlite::Result<Vec<_>>>()?;
+    if let Some(newest) = db.query_row("SELECT max(day) FROM temp.seen_booking", [], |r| r.get(0))? {
+        let offered = recurring::regular(db, newest)?.into_iter().filter(|c| c.every == 1);
+        list.extend(offered.map(|c| Debit {
+            contract: None,
+            payee_key: c.key,
+            category: c.category,
+            amount: c.amount,
+            second: month(months_later(c.since, 1)),
+        }));
+    }
+    Ok(list)
 }
 
 fn drop_contract(db: &Connection, contract: Option<i64>) -> Result {

@@ -23,3 +23,35 @@ test("an extra payment ends the loan sooner or lowers the rate", () => {
 test("a loan that is paid off has nothing ahead", () => {
   expect(loans.loanNow(car({ from: "2025-01" }))).toMatchObject({ left: 0, end: "2025-12", months: 0, next: "" });
 });
+
+const FUTURE = { sum: 6000, pay: 200, from: "2027-06" };
+
+test("an extra payment before the first rate lowers the loan", () => {
+  const extra = { day: "2026-12-10", amount: 1000 };
+  expect(loans.loanNow(car(FUTURE))).toMatchObject({ left: 6000, end: "2029-11", pay: 200 });
+  expect(loans.loanNow(loans.withExtra(car(FUTURE), { ...extra, mode: "less" }))).toMatchObject({ left: 5000, end: "2029-11", pay: 166.67 });
+  expect(loans.loanNow(loans.withExtra(car(FUTURE), { ...extra, mode: "sooner" }))).toMatchObject({ left: 5000, end: "2029-06", pay: 200 });
+});
+
+test("an extra payment of everything before the first rate pays the loan off", () => {
+  expect(loans.loanNow(loans.withExtra(car(FUTURE), { day: "2026-12-10", amount: 6000, mode: "less" }))).toMatchObject({ left: 0, end: "", next: "", months: 0, share: 1 });
+});
+
+test("a loan of seventy years ends when it is paid off", () => {
+  const house = loans.loanNow(car({ sum: 300_000, rate: 1, pay: 500, from: "2027-01" }));
+  expect(house).toMatchObject({ months: 833, end: "2096-05" });
+  expect(house.ahead.at(-1)!.left).toBe(0);
+});
+
+test("a loan that takes more than a hundred years names no end", () => {
+  expect(loans.loanNow(car({ sum: 300_000, rate: 1, pay: 251, from: "2027-01" })).end).toBe("");
+});
+
+test.each([[0, 1], [1, 0]])("several loans are followed from next month to the latest end", (first, second) => {
+  const list = [car({ sum: 6000, pay: 200, from: "2027-01" }), car({ sum: 4800, pay: 200, from: "2027-12" })];
+  const all = loans.debts([list[first], list[second]]);
+  expect(all).toMatchObject({ left: 10_800, end: "2029-11" });
+  expect(all.ahead[0]).toEqual({ month: "2027-01", left: 10_600 });
+  expect(all.ahead.at(-1)).toEqual({ month: "2029-11", left: 0 });
+  expect(all.ahead).toHaveLength(35);
+});

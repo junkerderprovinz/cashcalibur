@@ -8,7 +8,7 @@ use crate::ids::{Id, given};
 use crate::payee::Payee;
 use crate::places::{self, Place};
 use crate::sorting::{Sorter, learn};
-use crate::{contracts, people, projects};
+use crate::{contracts, goals, people, projects};
 
 /// Fields a client reads as absent are left out, which keeps years of
 /// bookings small.
@@ -174,6 +174,7 @@ pub fn add(db: &Connection, new: New, today: Date) -> Result<Id> {
         contracts::link(db)?;
     }
     projects::gather(db, id)?;
+    goals::feed(db, id, id)?;
     Ok(id)
 }
 
@@ -237,9 +238,10 @@ pub fn edit(db: &Connection, new: Edit) -> Result {
     if new.amount <= 0 {
         return Err(Error::Invalid("amount_missing"));
     }
-    let sql = "SELECT account_id, amount, split_of, refund_of, (SELECT coalesce(sum(amount), 0) FROM booking WHERE refund_of = ?1), contract_id FROM booking WHERE id = ?1";
-    let (left, was, whole, purchase, back, contract): (Id, i64, Option<Id>, Option<Id>, i64, Option<i64>) =
-        db.query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?;
+    let sql = "SELECT account_id, amount, split_of, refund_of, (SELECT coalesce(sum(amount), 0) FROM booking WHERE refund_of = ?1), contract_id, name <> ?2
+               FROM booking WHERE id = ?1";
+    let (left, was, whole, purchase, back, contract, renamed): (Id, i64, Option<Id>, Option<Id>, i64, Option<i64>, bool) =
+        db.query_row(sql, params![id, name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))?;
     unsettle(db, id, 1)?;
     if new.amount != was.abs() {
         if whole.is_some() {
@@ -263,6 +265,11 @@ pub fn edit(db: &Connection, new: Edit) -> Result {
         params![new.account, new.day, name, Payee::of(name, "").key, id, whole],
     )?;
     people::start_over(db, left, new.account)?;
+    if renamed || left != new.account {
+        let first = whole.unwrap_or(id);
+        goals::take_back(db, first)?;
+        goals::feed(db, first, Id(i64::MAX))?;
+    }
     unsettle(db, id, -1)?;
     contracts::link(db)
 }
@@ -291,6 +298,7 @@ pub fn remove(db: &Connection, id: Id) -> Result {
     unsettle(db, id, 1)?;
     let sql = "SELECT contract_id, coalesce(split_sum, amount) FROM booking WHERE id = (SELECT coalesce(split_of, id) FROM booking WHERE id = ?)";
     let (contract, amount) = db.query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    goals::take_back(db, db.query_row("SELECT coalesce(split_of, id) FROM booking WHERE id = ?", [id], |r| r.get(0))?)?;
     db.execute("DELETE FROM booking WHERE id = ?1 OR split_of = (SELECT split_of FROM booking WHERE id = ?1)", [id])?;
     contracts::put_right(db, contract, amount)
 }

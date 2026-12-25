@@ -2,7 +2,7 @@
 //! the salary the free money has to last until.
 
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use jiff::civil::Date;
 use rusqlite::{Connection, params};
@@ -78,12 +78,22 @@ struct Seen {
     account: Id,
 }
 
+/// The contracts to offer.
 pub fn candidates(db: &Connection, today: Date) -> Result<Vec<Candidate>> {
+    let mut list = regular(db, today)?;
+    let mut declined = db.prepare("SELECT payee_key FROM no_contract")?;
+    let declined = declined.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<HashSet<String>>>()?;
+    list.retain(|c| !declined.contains(&c.key));
+    Ok(list)
+}
+
+/// Every regular payment that belongs to no contract, declined ones included.
+pub fn regular(db: &Connection, today: Date) -> Result<Vec<Candidate>> {
     let groups = groups(
         db,
         "SELECT payee_key, name, day, amount, category_id, account_id FROM spending
          WHERE amount < 0 AND contract_id IS NULL AND day >= ? AND account_id IN temp.visible
-           AND payee_key NOT IN (SELECT payee_key FROM no_contract UNION SELECT payee_key FROM contract)
+           AND payee_key NOT IN (SELECT payee_key FROM contract)
          ORDER BY day",
         days_later(today, -400),
     )?;

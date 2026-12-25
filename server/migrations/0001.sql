@@ -279,7 +279,8 @@ CREATE TABLE loan (
     rate        REAL NOT NULL,
     pay         INTEGER NOT NULL CONSTRAINT amount_too_large CHECK (pay BETWEEN -10000000000000 AND 10000000000000),
     since       TEXT NOT NULL,
-    extras      TEXT NOT NULL DEFAULT '[]'
+    extras      TEXT NOT NULL DEFAULT '[]',
+    made_by     INTEGER REFERENCES person ON DELETE SET NULL
 ) STRICT;
 
 CREATE TABLE goal (
@@ -372,6 +373,15 @@ CREATE INDEX booking_split ON booking (split_of) WHERE split_of IS NOT NULL;
 CREATE INDEX booking_holding ON booking (holding_id) WHERE holding_id IS NOT NULL;
 CREATE INDEX booking_trade ON booking (trade_id) WHERE trade_id IS NOT NULL;
 CREATE INDEX booking_rev ON booking (rev);
+
+-- What a booking has added to a goal, which goes again with one that was
+-- entered by mistake.
+CREATE TABLE fed (
+    booking_id INTEGER NOT NULL REFERENCES booking ON DELETE CASCADE,
+    goal_id    INTEGER NOT NULL REFERENCES goal ON DELETE CASCADE,
+    amount     INTEGER NOT NULL,
+    PRIMARY KEY (booking_id, goal_id)
+) STRICT;
 
 -- What the assistant wrote about facts that are still the same. key is a hash
 -- of everything it was asked with.

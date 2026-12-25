@@ -298,7 +298,7 @@ impl Facts {
         for (name, saved, target, monthly) in goals {
             self.known.extend([target, monthly, target - saved]);
             let text = |cents| self.money.text(cents);
-            let about = format!("saved for a goal of {}, {} missing, {} added every month", text(target), text(target - saved), text(monthly));
+            let about = format!("saved for a goal of {}, {} missing, {} planned every month", text(target), text(target - saved), text(monthly));
             self.row(about, Row { kind: "goal", name, amount: saved, category: None, month: None });
         }
         Ok(())
