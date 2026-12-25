@@ -5,7 +5,7 @@ import { Glyph } from "./glyph.tsx";
 import { onlyChanges } from "./merge.ts";
 import { act, state, type Place } from "./state.ts";
 import { attempt, close, closeWithout, held, open, ruleHits, say, tell, wordsOf } from "./store.ts";
-import { Action, CategoryTile, Row, SheetFrame, Switch, Tile, saveFoot } from "./ui.tsx";
+import { Action, CategoryTile, Drop, Row, SheetFrame, Switch, Tile, saveFoot } from "./ui.tsx";
 import { Words, allWords } from "./words.tsx";
 
 export function Rules() {
@@ -68,7 +68,7 @@ export function RuleWindow(props: { id?: string }) {
     say(`Die Regel für ${gone.join(", ")} ist gelöscht.`);
   };
   return (
-    <SheetFrame steady title={old ? "Regel bearbeiten" : "Neue Regel"} foot={saveFoot(old ? "Speichern" : "Anlegen", save, () => !all().length || !place() || !!taken() || busy(), old ? "IconSave" : "IconCheck")}>
+    <SheetFrame steady title={old ? "Regel bearbeiten" : "Neue Regel"} foot={<><Show when={old}><Drop ask="Wirklich löschen?" disabled={busy()} onClick={drop} /></Show>{saveFoot(old ? "Speichern" : "Anlegen", save, () => !all().length || !place() || !!taken() || busy(), old ? "IconSave" : "IconCheck")}</>}>
       <div class="stack">
         <Words words={words()} text={text()} onWords={setWords} onText={setText} hint="Stichwort, etwa Bäckerei">
           <Show when={taken()} fallback={<p class="from">{all().length > 1 ? "Eines davon im Namen reicht. " : ""}{!all().length ? "Es reicht, wenn das Stichwort im Namen vorkommt. Mit höchstens vier Buchstaben muss es dort als eigenes Wort stehen." : hits() ? `Passt auf ${count(hits())}.` : "Bisher heißt keine Buchung so."}</p>}><p class="note warn" role="alert">Für „{taken()}“ gibt es schon eine Regel.</p></Show>
@@ -77,7 +77,6 @@ export function RuleWindow(props: { id?: string }) {
           {(p) => <Row name={p().sub ?? p().category} sub={p().sub ? p().category : "Kategorie"} tile={<CategoryTile name={p().category} sub={p().sub} />} onClick={() => setChoose(true)} />}
         </Show>
         <Show when={!choose()}><Switch label="Auch für alte Buchungen" art="sanduhr" checked={past()} onChange={setPast} /></Show>
-        <Show when={old && !choose()}><Action label="Regel löschen" ask="Wirklich löschen?" glyph="IconTrash" wide disabled={busy()} onClick={drop} /></Show>
       </div>
     </SheetFrame>
   );

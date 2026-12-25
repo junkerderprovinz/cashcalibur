@@ -9,6 +9,7 @@ use crate::calendar::{days_later, month, months_later};
 use crate::error::Result;
 use crate::free::Free;
 use crate::ids::Id;
+use crate::notice::{deadline, term_deadline, term_end};
 use crate::{contracts, people, rates, settings};
 
 pub struct News {
@@ -109,13 +110,15 @@ fn accesses(db: &Connection, today: Date) -> Result<Vec<News>> {
 /// Contracts the user wants to be reminded of, before the last day to cancel
 /// or some time after they asked.
 fn reminders(db: &Connection, today: Date) -> Result<Vec<News>> {
-    let mut read =
-        db.prepare("SELECT id, shown, notice, coalesce(remind_in, ''), remind_from FROM temp.seen_contract WHERE remind AND until IS NULL ORDER BY id")?;
+    let mut read = db.prepare(
+        "SELECT id, shown, notice, coalesce(remind_in, ''), remind_from, start, term FROM temp.seen_contract WHERE remind AND until IS NULL ORDER BY id",
+    )?;
     let mut rows = read.query([])?;
     let mut list = vec![];
     while let Some(r) = rows.next()? {
         let (id, name, notice, after): (Id, String, String, String) = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
-        let by = deadline(&notice, today);
+        let term = term_end(r.get(5)?, r.get(6)?);
+        let by = deadline(&notice, term, today);
         let day = match by {
             Some(by) => match after.as_str() {
                 "7" | "14" => days_later(by, if after == "7" { -7 } else { -14 }),
@@ -124,6 +127,10 @@ fn reminders(db: &Connection, today: Date) -> Result<Vec<News>> {
             },
             None => {
                 let Some(from) = r.get::<_, Option<String>>(4)?.and_then(|d| d.parse().ok()) else { continue };
+                // One that was asked for in time for the end of the term does not come again after it.
+                if term.and_then(|end| term_deadline(&notice, end)).is_some_and(|by| from <= by) {
+                    continue;
+                }
                 // Anything else was picked for a deadline this contract does not have.
                 let months = match after.as_str() {
                     "1m" => 1,
@@ -141,27 +148,6 @@ fn reminders(db: &Connection, today: Date) -> Result<Vec<News>> {
     Ok(list)
 }
 
-const MONTHS: [&str; 12] = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
-
-/// The last day to cancel a contract that ends once a year. The client writes
-/// a notice as in `3 Monate zum Jahresende` or `1 Monat zum 15. März`.
-fn deadline(notice: &str, today: Date) -> Option<Date> {
-    let words: Vec<&str> = notice.split([' ', ',']).collect();
-    let ahead = words.windows(2).find(|w| w[1].starts_with("Monat")).and_then(|w| w[0].parse::<u8>().ok()).map_or(0, i32::from);
-    let end = if notice.contains("Jahresende") {
-        Date::new(today.year(), 12, 31).ok()?
-    } else {
-        let at = words.windows(3).find(|w| w[0].eq_ignore_ascii_case("zum") && MONTHS.contains(&w[2]))?;
-        let month = MONTHS.iter().position(|m| *m == at[2])? as i8 + 1;
-        Date::new(today.year(), month, 1).ok()?.with().day(at[1].trim_end_matches('.').parse().ok()?).build().ok()?
-    };
-    let by = |end: Date| {
-        let day = months_later(end, -ahead);
-        if end == end.last_of_month() { day.last_of_month() } else { day }
-    };
-    [end, months_later(end, 12), months_later(end, 24)].into_iter().map(by).find(|by| *by >= today)
-}
-
 /// The assistant's look back at a month, for whoever has one.
 fn review(db: &Connection, today: Date) -> Result<Option<News>> {
     let ki: Map<String, Value> = settings::read(db, "ki")?.unwrap_or_default();
@@ -169,27 +155,4 @@ fn review(db: &Connection, today: Date) -> Result<Option<News>> {
     let any = "SELECT EXISTS (SELECT 1 FROM temp.seen_booking WHERE substr(day, 1, 7) = ?)";
     let ready = ki.get("on") == Some(&Value::Bool(true)) && today.day() <= LOOK_BACK && db.query_row(any, [&last], |r| r.get(0))?;
     Ok(ready.then(|| News { key: format!("review:{last}"), code: "review", values: json!({ "month": last }) }))
-}
-
-#[cfg(test)]
-mod tests {
-    use jiff::civil::date;
-
-    use super::*;
-
-    #[test]
-    fn a_notice_leads_to_the_last_day_to_cancel() {
-        let today = date(2026, 12, 22);
-        for (notice, by) in [
-            ("3 Monate zum Jahresende", Some(date(2027, 9, 30))),
-            ("Zum Jahresende", Some(date(2026, 12, 31))),
-            ("1 Monat zum 15. März", Some(date(2027, 2, 15))),
-            ("1 Monat zum 1. Januar", Some(date(2027, 12, 1))),
-            ("Zum Monatsende", None),
-            ("Jederzeit", None),
-            ("", None),
-        ] {
-            assert_eq!(deadline(notice, today), by, "{notice}");
-        }
-    }
 }

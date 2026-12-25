@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Account } from "./data.ts";
-import { brought, byHand, candidates, guessKind, joining, left, newest } from "./whose.ts";
+import { brought, byHand, candidates, joining, left, newest } from "./whose.ts";
 
 const { shared } = vi.hoisted(() => ({ shared: { today: "2026-12-24", bookings: [], positions: [], accounts: [] as Account[], widget: { shows: "free", small: true } } }));
 vi.mock("./state.ts", () => ({ state: shared }));
@@ -35,9 +35,10 @@ test("has nothing to ask where no account is kept by hand", () => {
   shared.accounts = [own("1", "Bargeld"), ofBank("2", "Giro")];
   expect(brought(0)).toEqual([]);
 });
-test("guesses savings and a current account by the name, and cash for the rest", () => {
-  const kinds = ["Haushalt", "Mein Sparbuch", "Sparkasse", "Sparkasse Tagesgeld", "Sparda Girokonto", "Notgroschen", ""].map(guessKind);
-  expect(kinds).toEqual(["bar", "sparen", "bar", "sparen", "giro", "sparen", "bar"]);
+test("a credit card and a fixed term deposit kept by hand can be one of the bank, a depot only another depot", () => {
+  shared.accounts = [own("1", "Gold", { kind: "giro", sort: "kreditkarte" }), own("2", "Zinsen", { kind: "sparen", sort: "festgeld" }), own("3", "Aktien", { kind: "depot", sort: "depot" })];
+  expect(names(candidates(ofBank("7", "Visa")))).toEqual(["Gold", "Zinsen"]);
+  expect(names(candidates(ofBank("7", "Depot", { kind: "depot" })))).toEqual(["Aktien"]);
 });
 test("the widget follows an account that goes on as another one", () => {
   const [giro, haushalt] = [shared.accounts[5], shared.accounts[0]];

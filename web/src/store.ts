@@ -1,10 +1,11 @@
 import { createEffect, createMemo, createRoot, createSignal, untrack } from "solid-js";
 import { finished, thisMonth, today } from "./calendar.ts";
-import { INCOME, total, type Account, type AccountKind, type Booking, type Contract, type Expected } from "./data.ts";
+import { INCOME, total, type Account, type Booking, type Contract, type Expected } from "./data.ts";
 import { daysBetween, farMonth, hasAmount, money, shortDay } from "./format.ts";
 import { dayIn, dayOpen } from "./rhythm.ts";
 import { monthRange, monthsOf, within, type Range } from "./periods.ts";
 import { sentence } from "./refusals.ts";
+import { SHARES, everyday, shareOf, type Share } from "./sorts.ts";
 import { WHOLE, act, arrange, send, set, state, type Filter, type Ki, type Place, type Prefs, type Sheet } from "./state.ts";
 import { Refused } from "./wire.ts";
 
@@ -239,10 +240,11 @@ export const depotWorth = (a: Account) => positionsOf(a).reduce((s, p) => s + p.
 export const coinPrice = (sign: string) => state.coins[sign]?.price ?? 0;
 export const coinsWorth = (a: Account) => (a.coins ?? []).reduce((s, [sign, n]) => s + n * coinPrice(sign), 0);
 export const worthOf = (a: Account) => a.balance + depotWorth(a) + coinsWorth(a);
-export const KINDS: [AccountKind, string, number][] = [["giro", "Girokonto", 5], ["sparen", "Sparen", 7], ["depot", "Depot", 3], ["krypto", "Krypto", 1], ["bar", "Bargeld", 6]];
-/** What an account can be said to be. A depot and coins are known by what lies in them. */
-export const SAYABLE = KINDS.filter(([kind]) => kind !== "depot" && kind !== "krypto");
-const byKind = () => KINDS.map(([kind, name, tint]) => ({ kind, name, tint, sum: Math.round(active().filter((a) => a.kind === kind).reduce((s, a) => s + worthOf(a), 0) * 100) / 100 }));
+/** A depot kept by hand has nothing but its value. */
+export const isPlainDepot = (a: Account) => isDepot(a) && a.bank === null && !positionsOf(a).length;
+/** Whether the user can say what an account is. Any other depot and coins are known by what lies in them. */
+export const isSayable = (a: Account) => a.kind !== "krypto" && (!isDepot(a) || isPlainDepot(a));
+const byKind = () => (Object.keys(SHARES) as Share[]).map((kind) => ({ kind, name: SHARES[kind][0], tint: SHARES[kind][1], sum: Math.round(active().filter((a) => shareOf(a) === kind).reduce((s, a) => s + worthOf(a), 0) * 100) / 100 }));
 /** The wealth by the kind of account. An overdrawn one has no share. */
 export const worthByKind = () => byKind().filter((k) => k.sum > 0);
 export const overdrawnKinds = () => byKind().filter((k) => k.sum < 0);
@@ -263,7 +265,7 @@ export const middle = (list: number[]): number | null => (list.length ? list.toS
 /** What a full month usually costs in a category: the median, so one holiday does not count as normal. Nothing while no month is over. */
 export const usual = (category: string) => middle(finished().map((m) => spentOn(category, m)));
 /** The account the salary arrives on, or whatever comes closest to it. */
-export const mainAccount = () => active().find((a) => a.id === payday().account) ?? active().find((a) => a.kind === "giro") ?? active().find((a) => !isDepot(a) && a.kind !== "krypto");
+export const mainAccount = () => active().find((a) => a.id === payday().account && (everyday(a) !== undefined || isDepot(a))) ?? active().filter((a) => everyday(a) !== undefined).sort((a, b) => everyday(a)! - everyday(b)!)[0];
 /** Where something comes from or goes to the next time: the account it was last booked on, or the main one where that is unknown or archived. */
 export const homeOf = (account?: string) => (active().find((a) => a.id === account) ?? mainAccount())?.id;
 /** What the main account has left until the salary. What goes off elsewhere is paid by the money there. */

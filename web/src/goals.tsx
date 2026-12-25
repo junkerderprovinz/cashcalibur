@@ -13,11 +13,12 @@ import { done, goalEnd, goalLine } from "./goal-end.ts";
 import { onlyChanges } from "./merge.ts";
 import { burst } from "./motion.ts";
 import { monthRange } from "./periods.ts";
+import { everyday } from "./sorts.ts";
 import { arriving, holders, keepsFeeds, lastFor, spareOf, standing, stillComes, withFeeds, type Standing } from "./standing.ts";
 import { state } from "./state.ts";
 import { close, closeWithout, open, prefer, say, tell } from "./store.ts";
 import { Portrait, ThingRow } from "./things.tsx";
-import { Action, Bar, Facts, Hero, Picture, Row, Seg, SheetFrame, Tile, accountName, saveFoot, steps, type FrameParts } from "./ui.tsx";
+import { Action, Bar, Drop, Facts, Hero, Picture, Row, Seg, SheetFrame, Shut, Tile, accountName, saveFoot, steps, type FrameParts } from "./ui.tsx";
 
 const cents = (n: number) => Math.round(n * 100) / 100;
 /** What lies on an account and is not meant for a goal yet. */
@@ -119,7 +120,7 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
   const [art, setArt] = createSignal<string>();
   const [target, setTarget] = createSignal("");
   const [monthly, setMonthly] = createSignal("");
-  const [account, setAccount] = createSignal(untrack(holders).find((a) => a.kind === "sparen")?.id ?? untrack(holders)[0]?.id ?? "");
+  const [account, setAccount] = createSignal(untrack(holders).find((a) => a.kind === "sparen" && everyday(a) !== undefined)?.id ?? untrack(holders)[0]?.id ?? "");
   const shown = () => art() ?? guess(name()) ?? "z-zielscheibe";
   const view = () => setStep("view");
   const typed = () => ({ name: name().trim(), art: shown(), account: account(), target: toNumber(target()), monthly: toNumber(monthly()) });
@@ -163,7 +164,6 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
       <Show when={fed()} fallback={<Field label={`${currencySign()} jeden Monat`} hint={`Jeden Monat, in ${currencySign()}`} value={monthly()} onChange={setMonthly} clean={amountOnly} number />}><p class="from center">{arriving(old!()) > 0 ? `Jeden Monat kommen ${euros(arriving(old!()))} aus deinen Buchungen dazu.` : "Aus deinen Buchungen kommt zurzeit nichts dazu."}</p></Show>
       <Show when={places().length > 1}><Select label="Konto" hideLabel width="fill" options={places().map((a) => ({ value: a.id, label: `Liegt auf ${a.name}`, glyph: () => <Glyph name="IconWallet" size={16} /> }))} value={account()} onChange={setAccount} /></Show>
       <Show when={end()}>{(end) => <p class="note ok" role="status">Damit hast du es im {farMonth(end())} geschafft.</p>}</Show>
-      <Show when={start}><Action label="Sparziel löschen" ask="Wirklich löschen?" glyph="IconTrash" wide disabled={busy()} onClick={drop} /></Show>
     </div>
   );
 
@@ -241,7 +241,6 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
         <div class="head"><p class="big glim-num">{money(g().saved)}</p><p class="quiet">von {euros(g().target)}</p></div>
         <Bar share={g().saved / g().target} />
         <Show when={done(g())} fallback={<Facts list={facts()} />}><p class="note ok">Geschafft! Das Geld für {g().name} ist zusammen.</p></Show>
-        <Action label="Geld dazulegen oder herausnehmen" glyph="IconCoins" main wide onClick={() => setStep("money")} />
         <div class="rows">
           <For each={g().feeds}>
             {(f) => {
@@ -262,11 +261,11 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
   const parts = steps(step, (at): FrameParts => {
     switch (at) {
       case "art": return { title: "Bild wählen", back: () => setStep("form"), body: <ArtGrid value={shown()} onPick={(a) => { setArt(a); setStep("form"); }} hint="Zum Beispiel Urlaub oder Auto" /> };
-      case "form": return { title: start ? "Sparziel bearbeiten" : "Neues Sparziel", back: start && view, body: formBody(), foot: saveFoot(start ? "Speichern" : "Anlegen", save, () => !name().trim() || !(typed().target > 0) || Number.isNaN(typed().monthly) || !account() || busy(), start ? "IconSave" : "IconCheck") };
+      case "form": return { title: start ? "Sparziel bearbeiten" : "Neues Sparziel", back: start && view, body: formBody(), foot: <><Show when={start}><Drop ask="Wirklich löschen?" disabled={busy()} onClick={drop} /></Show>{saveFoot(start ? "Speichern" : "Anlegen", save, () => !name().trim() || !(typed().target > 0) || Number.isNaN(typed().monthly) || !account() || busy(), start ? "IconSave" : "IconCheck")}</> };
       case "money": return moneyStep();
       case "feed": return feedStep();
       case "feedsum": return shareStep();
-      case "view": return { body: viewBody(), foot: <><Action label="Schließen" glyph="IconClose" onClick={close} /><Action label="Bearbeiten" glyph="IconPencil" onClick={edit} /></> };
+      case "view": return { body: viewBody(), foot: <><Shut /><Action label="Bearbeiten" glyph="IconPencil" onClick={edit} /><Action label="Betrag ändern" glyph="IconCoins" main onClick={() => setStep("money")} /></> };
     }
   });
   return <SheetFrame steady title={parts().title ?? old!().name} at={step()} back={parts().back} foot={parts().foot}>{parts().body}</SheetFrame>;

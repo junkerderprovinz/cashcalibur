@@ -39,14 +39,17 @@ const CARD_ARTS = RESERVE.find(([g]) => g === "Zahlungskarten")![1].map(([art, n
 /** Pictures that suit an account, with the words that lead to them. They come first in the choice. */
 const ACCOUNT_ARTS: [Art, string][] = [
   ["boerse", "bargeld bar portemonnaie geldbörse brieftasche"], ["sparen", "sparbuch sparen sparschwein sparkonto"], ["tresor", "tresor safe rücklage notgroschen"], ["geldsack", "erspartes geld"], ["scheine", "scheine"],
+  ["z-bank", "girokonto konto bank"], ["p-familie", "gemeinschaftskonto gemeinsam familie"], ["n-firmenkonto", "geschäftskonto firma firmenkonto"], ["a-tagesgeld", "tagesgeld"], ["a-festgeld", "festgeld termingeld"], ["a-bausparen", "bausparen bausparer bausparvertrag"], ["a-betrieb", "vermögenswirksame betriebsrente"],
+  ["a-rente", "rente altersvorsorge riester"], ["v-familie", "lebensversicherung"], ["l-kaution", "kaution mietkaution"], ["n-handschlag", "verliehen verliehenes"], ["z-gutschein", "guthabenkarte"], ["z-kiste", "sonstiges"],
   ["karten", "karte karten"], ...CARD_ARTS, ["kassenkarte", "kundenkarte"], ["geschenke", "gutschein geschenk"], ["krypto", "krypto bitcoin wallet"], ["depot", "depot aktien fonds"], ["kinder", "taschengeld kind kinder"], ["wohnen", "haushaltskasse haushalt wohnung"],
   ["reisen", "urlaub reise urlaubskasse"], ["feier", "feier verein kasse"], ["auto", "auto"], ["kredit", "kredit darlehen schulden"],
 ];
-export const guessAccount = (name: string): Art => {
+export const guessAccount = (name: string): Art | undefined => {
   const words = name.toLowerCase().split(/[^\p{L}]+/u).filter((w) => w.length > 2);
-  return ACCOUNT_ARTS.find(([, all]) => all.split(" ").some((a) => words.some((w) => w === a || (w.length > 4 && a.startsWith(w)) || (a.length > 4 && w.startsWith(a)))))?.[0] ?? "boerse";
+  return ACCOUNT_ARTS.find(([, all]) => all.split(" ").some((a) => words.some((w) => w === a || (w.length > 4 && a.startsWith(w)) || (a.length > 4 && w.startsWith(a)))))?.[0];
 };
-export const ACCOUNT_PICTURES: typeof ARTS = [...ACCOUNT_ARTS.flatMap(([art, words]) => [...PICTURES, ...RESERVE.flatMap(([, l]) => l)].filter((p) => p[0] === art).map(([a, n, w]): (typeof ARTS)[number] => [a, n, `${w} ${words}`])), ...PICTURES.filter((p) => !ACCOUNT_ARTS.some(([a]) => a === p[0]))];
+const EVERY = [...RESERVE.flatMap(([, l]) => l), ...PICTURES];
+export const ACCOUNT_PICTURES: typeof ARTS = [...ACCOUNT_ARTS.map(([art, words]): (typeof ARTS)[number] => { const [, name, more] = EVERY.find((p) => p[0] === art)!; return [art, name, `${more} ${words}`]; }), ...PICTURES.filter((p) => !ACCOUNT_ARTS.some(([a]) => a === p[0]))];
 
 export const AccountTile = (props: { a: Account }) => <BankTile bank={props.a.bank} art={props.a.art} />;
 export function BankTile(props: { bank: string | null; art?: Art }) {

@@ -18,7 +18,7 @@ import { state, type Landed } from "./state.ts";
 import { accountsAt, close, closeWithout, fetchNow, open, say, tell } from "./store.ts";
 import { STATES, SURE, buttons, useSure, useTest } from "./sure.ts";
 import { Tiles, type Choice } from "./tiles.tsx";
-import { Action, Facts, SheetFrame, go, nav, type FrameParts } from "./ui.tsx";
+import { Action, Facts, SheetFrame, Shut, go, nav, type FrameParts } from "./ui.tsx";
 import { walk, type Way } from "./way.tsx";
 import { WAY_MARKS } from "./way-marks.ts";
 import { ROUTES } from "./ways.ts";
@@ -149,14 +149,18 @@ function BankDetails(props: { bank: Bank }) {
   ];
   const drop = () => run(async () => { if (await cut(props.bank)) close(); });
   return (
-    <SheetFrame title={props.bank.name}>
+    <SheetFrame title={props.bank.name} foot={(
+      <>
+        <Action label="Trennen" ask="Wirklich trennen?" glyph="IconUnlink" class="away" disabled={busy()} onClick={() => void drop()} />
+        <Shut />
+        <Action label="Abrufen" glyph="IconRefresh" disabled={busy()} onClick={() => void run(() => fetchNow(props.bank.name))} />
+      </>
+    )}>
       <Facts list={facts()} />
       <div class="stack">
         <Show when={props.bank.trouble}>{(code) => <p class="note warn">{sentence(code())}</p>}</Show>
         <Show when={props.bank.loading}><p class="note">Ältere Buchungen kommen noch. Das kann eine Weile dauern.</p></Show>
         <Show when={mayRenew(props.bank)}><Action label="Zugriff erneuern" glyph="IconRetry" main wide onClick={() => open({ kind: "connect", way: props.bank.via, bank: props.bank.name })} /></Show>
-        <Action label="Jetzt abrufen" glyph="IconRefresh" wide disabled={busy()} onClick={() => void run(() => fetchNow(props.bank.name))} />
-        <Action label="Verbindung trennen" ask="Wirklich trennen?" glyph="IconUnlink" wide disabled={busy()} onClick={() => void drop()} />
       </div>
     </SheetFrame>
   );

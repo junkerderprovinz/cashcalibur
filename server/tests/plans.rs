@@ -83,6 +83,22 @@ async fn a_contract_entered_by_hand_can_be_changed_and_ended() {
 }
 
 #[tokio::test]
+async fn a_contract_keeps_its_beginning_and_its_minimum_term() {
+    let c = Client::new().await;
+    c.act(json!({ "do": "putContract", "contract": { "name": "Handy", "amount": 1500, "day": 4, "from": "2026-12" } })).await;
+    let mut contract = named(&c.state().await["contracts"], "Handy");
+    assert_eq!((&contract["start"], &contract["term"]), (&Value::Null, &Value::Null));
+    (contract["start"], contract["term"]) = (json!("2025-06-12"), json!(24));
+    c.act(json!({ "do": "putContract", "was": "Handy", "contract": contract })).await;
+    let mut contract = named(&c.state().await["contracts"], "Handy");
+    assert_eq!((&contract["from"], &contract["start"], &contract["term"]), (&json!("2026-12"), &json!("2025-06-12"), &json!(24)));
+    contract["term"] = Value::Null;
+    c.act(json!({ "do": "putContract", "was": "Handy", "contract": contract })).await;
+    let contract = named(&c.state().await["contracts"], "Handy");
+    assert_eq!((&contract["start"], &contract["term"]), (&json!("2025-06-12"), &Value::Null));
+}
+
+#[tokio::test]
 async fn dividing_a_debit_changes_no_price() {
     let c = Client::new().await;
     let rent = |day: &str, amount: &str| format!("{day}.2026;Hausverwaltung;-{amount}");

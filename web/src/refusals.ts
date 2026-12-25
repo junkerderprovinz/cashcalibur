@@ -9,6 +9,7 @@ const SENTENCES: Record<string, string> = {
   not_found: "Das gibt es inzwischen nicht mehr.",
   already_started: "CoinRealm ist schon eingerichtet.",
   already_two: "Ihr seid schon zu zweit.",
+  sort_unknown: "Diese Art von Konto kenne ich hier nicht.",
   name_missing: "Es fehlt noch ein Name.",
   name_taken: "Den Namen gibt es schon.",
   subcategory_twice: "Zwei Unterkategorien heißen gleich.",

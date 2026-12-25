@@ -189,7 +189,14 @@ impl Talk<'_> {
             iban: info.iban.as_ref().map(|i| i.as_str().to_owned()),
             kind: match info.class {
                 Some((AccountClass::Checking, _)) => Some("giro"),
-                Some((AccountClass::Savings | AccountClass::FixedDeposit, _)) => Some("sparen"),
+                Some((AccountClass::Savings, _)) => Some("sparen"),
+                _ => None,
+            },
+            sort: match info.class {
+                Some((AccountClass::FixedDeposit, _)) => Some("festgeld"),
+                Some((AccountClass::CreditCard, _)) => Some("kreditkarte"),
+                Some((AccountClass::HomeSavings, _)) => Some("bausparen"),
+                Some((AccountClass::Insurance, _)) => Some("leben"),
                 _ => None,
             },
             currency: currency.to_owned(),

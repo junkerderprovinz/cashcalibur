@@ -42,6 +42,12 @@ pub struct Contract {
     /// What has been put aside for the next debit.
     #[serde(skip_serializing_if = "Option::is_none", skip_deserializing)]
     pub saved: Option<i64>,
+    /// The day it began, which can be long before the first debit seen here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start: Option<Date>,
+    /// How many months it runs at least, counted from `start`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub term: Option<i32>,
     /// How to get out of it, empty while nobody has said so.
     #[serde(default)]
     pub notice: String,
@@ -69,7 +75,7 @@ pub struct Before {
 
 pub fn list(db: &Connection, today: Date) -> Result<Vec<Contract>> {
     let mut read = db.prepare(
-        "SELECT id, shown, price, day, category_id, since, until, every, saving_from, notice, remind, remind_in, remind_from, papers
+        "SELECT id, shown, price, day, category_id, since, until, every, saving_from, notice, remind, remind_in, remind_from, papers, start, term
          FROM temp.seen_contract ORDER BY price / every DESC",
     )?;
     let mut rows = read.query([])?;
@@ -107,6 +113,8 @@ pub fn list(db: &Connection, today: Date) -> Result<Vec<Contract>> {
                 let months = (every - months_between(today, next)).min(months_between(since, today) + 1);
                 amount * i64::from(months.clamp(1, every)) / i64::from(every)
             }),
+            start: r.get(14)?,
+            term: r.get(15)?,
             notice: r.get(9)?,
             remind: r.get(10)?,
             remind_in: r.get(11)?,
@@ -187,7 +195,7 @@ pub fn put(db: &Connection, was: Option<&str>, new: Contract, today: Date) -> Re
     set_price(db, id, amount)?;
     db.execute(
         "UPDATE contract SET day = ?, every = ?, since = ?, until = ?, category_id = ?, saving_from = iif(?, coalesce(saving_from, ?), NULL),
-                notice = ?, remind = ?, remind_in = ?, remind_from = ?, papers = ? WHERE id = ?",
+                notice = ?, remind = ?, remind_in = ?, remind_from = ?, papers = ?, start = ?, term = ? WHERE id = ?",
         params![
             new.day.clamp(1, 31),
             new.every.clamp(1, 24),
@@ -201,6 +209,8 @@ pub fn put(db: &Connection, was: Option<&str>, new: Contract, today: Date) -> Re
             new.remind_in,
             new.remind_from,
             new.papers.map(|p| p.to_string()),
+            new.start,
+            new.term.map(|t| t.clamp(1, 120)),
             id
         ],
     )?;
@@ -383,7 +393,9 @@ pub fn unite(db: &Connection, first: i64, second: i64) -> Result {
                 category_id = coalesce(contract.category_id, o.category_id), saving_from = coalesce(contract.saving_from, o.saving_from),
                 notice = coalesce(nullif(contract.notice, ''), o.notice), papers = coalesce(contract.papers, o.papers),
                 remind = max(contract.remind, o.remind), remind_in = coalesce(contract.remind_in, o.remind_in),
-                remind_from = coalesce(contract.remind_from, o.remind_from)
+                remind_from = coalesce(contract.remind_from, o.remind_from),
+                start = iif(contract.term IS NULL AND o.term IS NOT NULL, o.start, coalesce(contract.start, o.start)),
+                term = coalesce(contract.term, o.term)
          FROM contract o WHERE contract.id = ? AND o.id = ?",
         [stays, goes],
     )?;

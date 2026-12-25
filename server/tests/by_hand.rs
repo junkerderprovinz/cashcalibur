@@ -76,6 +76,28 @@ async fn an_account_nobody_has_named_a_kind_for_gets_the_likeliest() {
 }
 
 #[tokio::test]
+async fn what_an_account_is_said_to_be_decides_its_kind() {
+    let c = Client::new().await;
+    let looks = async |name: &str| {
+        let a = c.account(name).await;
+        (a["kind"].as_str().unwrap().to_owned(), a["sort"].as_str().map(str::to_owned))
+    };
+    let of = |kind: &str, sort: &str| (kind.to_owned(), Some(sort.to_owned()));
+    let card = c.act(json!({ "do": "addAccount", "name": "Gold", "sort": "kreditkarte", "balance": -31300 })).await;
+    assert_eq!((looks("Gold").await, &c.account("Gold").await["balance"]), (of("giro", "kreditkarte"), &json!(-31300)));
+    c.act(json!({ "do": "patchAccount", "id": card, "sort": "kaution" })).await;
+    assert_eq!(looks("Gold").await, of("sparen", "kaution"));
+    c.act(json!({ "do": "patchAccount", "id": card, "name": "Tagesgeld" })).await;
+    assert_eq!(looks("Tagesgeld").await, of("sparen", "kaution"), "what was said counts, whatever the name");
+    c.act(json!({ "do": "patchAccount", "id": card, "kind": "giro" })).await;
+    assert_eq!(looks("Tagesgeld").await, ("giro".to_owned(), None), "a name says nothing against the kind");
+    c.act(json!({ "do": "patchAccount", "id": card, "kind": null })).await;
+    assert_eq!(looks("Tagesgeld").await, of("sparen", "tagesgeld"));
+    assert_eq!(c.refused(json!({ "do": "patchAccount", "id": card, "sort": "zauber" })).await, "sort_unknown");
+    assert_eq!(c.refused(json!({ "do": "addAccount", "name": "Neu", "sort": "zauber" })).await, "sort_unknown");
+}
+
+#[tokio::test]
 async fn the_bank_takes_over_what_came_from_another_app() {
     let c = Client::new().await;
     move_in(&c, "outbank", OUTBANK).await;

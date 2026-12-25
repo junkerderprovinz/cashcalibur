@@ -79,7 +79,7 @@ export function Bookings() {
         <Show when={list().length > count()}><Action label="Ältere anzeigen" glyph="IconMoveDown" wide onClick={() => setCount(count() + PAGE)} /></Show>
       </div>
       <Show when={wide() && current()?.id} keyed>
-        {(id) => <BookingBody id={id} frame={(p) => <PaneFrame title={nameOfBooking(bookingOf(id) ?? { name: "" })} parts={p()} />} />}
+        {(id) => <BookingBody id={id} frame={(p) => <PaneFrame title={p().title ?? nameOfBooking(bookingOf(id) ?? { name: "" })} parts={p()} />} />}
       </Show>
     </div>
   );

@@ -107,8 +107,13 @@ pub async fn fetch(outside: &Outside, access: &Value, reach: &Reach) -> Result<D
             iban: account.formatted_account.filter(|n| !n.is_empty() && !n.contains('*')),
             kind: match account.kind.as_str() {
                 "CHECKING" => Some("giro"),
-                "SAVINGS" | "TERMDEPOSIT" => Some("sparen"),
+                "SAVINGS" => Some("sparen"),
                 "INVESTMENT" | "KIWISAVER" => Some("depot"),
+                _ => None,
+            },
+            sort: match account.kind.as_str() {
+                "CREDITCARD" => Some("kreditkarte"),
+                "TERMDEPOSIT" => Some("festgeld"),
                 _ => None,
             },
             currency: balance.currency,

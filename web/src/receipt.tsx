@@ -6,7 +6,7 @@ import { pickFile } from "./pick-file.ts";
 import { othersOn, partsOf, whyWhole, type Reading } from "./receipt-parts.ts";
 import { send, set, state } from "./state.ts";
 import { attempt, nameOfBooking, say, setKi, tell } from "./store.ts";
-import { Action, CategoryTile, Row, Tile, Typing, type FrameParts } from "./ui.tsx";
+import { Action, CategoryTile, Drop, Row, Tile, Typing, type FrameParts } from "./ui.tsx";
 import { ask } from "./wire.ts";
 
 const LONGEST = 2000;
@@ -47,8 +47,10 @@ export function useReceipt(b: Accessor<Booking>, done: () => void) {
   const empty = (): FrameParts => ({ at: "receipt-new", back: done, foot: <Action label="Zurück" glyph="IconBack" onClick={done} />, body: (
     <div class="stack">
       <p class="said">Häng ein Foto vom Kassenzettel an, dann findest du ihn bei dieser Buchung wieder.{reads() ? " Deine KI liest auch gleich, was drauf steht." : ""}</p>
-      <Action label="Foto machen" glyph="IconFileImage" main wide disabled={upload.busy()} onClick={() => pickReceipt("camera", take)} />
-      <Action label="Datei wählen" glyph="IconUpload" wide disabled={upload.busy()} onClick={() => pickReceipt("files", take)} />
+      <div class="pair">
+        <Action label="Datei wählen" glyph="IconUpload" wide disabled={upload.busy()} onClick={() => pickReceipt("files", take)} />
+        <Action label="Foto machen" glyph="IconReceipt" main wide disabled={upload.busy()} onClick={() => pickReceipt("camera", take)} />
+      </div>
     </div>
   ) });
   const full = (): FrameParts => {
@@ -79,7 +81,7 @@ export function useReceipt(b: Accessor<Booking>, done: () => void) {
       done();
       say(`${title} ist auf ${parts.length + 1} Teile verteilt.`);
     };
-    return { at: "receipt", back: done, foot: <><Action label="Entfernen" ask="Wirklich entfernen?" glyph="IconTrash" disabled={upload.busy()} onClick={remove} /><Action label="Zurück" glyph="IconBack" onClick={done} /></>, body: (
+    return { at: "receipt", back: done, foot: <><Drop label="Entfernen" ask="Wirklich entfernen?" disabled={upload.busy()} onClick={remove} /><Action label="Zurück" glyph="IconBack" onClick={done} /><Show when={!reader.busy() && others().length}><Action label="So aufteilen" glyph="IconModules" main disabled={upload.busy()} onClick={divide} /></Show></>, body: (
       <div class="stack">
         <Show when={!paper()} fallback={<div class="rows"><Row name="Kassenzettel öffnen" sub="PDF" tile={<Tile art="beleg" />} onClick={() => window.open(url, "_blank", "noopener")} /></div>}>
           <div class="receipt"><img ref={photo} alt={`Kassenzettel von ${name()} über ${money(-b().amount)}`} style={{ width: "100%" }} /></div>
@@ -89,7 +91,6 @@ export function useReceipt(b: Accessor<Booking>, done: () => void) {
           <Match when={others().length}>
             <p class="said">Deine KI hat gelesen, dass nicht alles zu {b().sub ?? b().category} gehört:</p>
             <div class="rows"><For each={others()}>{(i) => <Row name={i.name} sub={i.place.sub ?? i.place.category} tile={<CategoryTile name={i.place.category} sub={i.place.sub} />} value={money(i.amount / 100)} />}</For></div>
-            <Action label="So aufteilen" glyph="IconModules" main wide disabled={upload.busy()} onClick={divide} />
           </Match>
           <Match when={b().split}>{null}</Match>
           <Match when={reading()}>{(r) => <p class="from center">{whyWhole(r(), b(), known())}</p>}</Match>

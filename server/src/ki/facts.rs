@@ -1,7 +1,7 @@
 //! Works out everything the assistant may talk about. The model only picks
 //! from this and puts it into words.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use jiff::civil::Date;
 use rusqlite::{Connection, params};
@@ -16,8 +16,9 @@ use crate::contracts::Contract;
 use crate::error::Result;
 use crate::free::Free;
 use crate::goals::{self, Goal};
+use crate::notice::{deadline, term_end};
 use crate::payee::words;
-use crate::{contracts, rates};
+use crate::{contracts, rates, sorts};
 
 /// How many finished months say what is usual.
 const PAST: i32 = 5;
@@ -186,9 +187,9 @@ impl Facts {
             facts.known.push(wish);
             facts.sum(&format!("left on payday after paying {named}"), at_payday - wish);
         }
-        facts.savings(db)?;
+        facts.accounts(db)?;
         facts.categories(db, today, question)?;
-        facts.contracts(contracts);
+        facts.contracts(contracts, today);
         facts.payees(db, today, question)?;
         facts.goals(db)?;
         facts.latest(db)?;
@@ -215,13 +216,26 @@ impl Facts {
         Ok(at_payday)
     }
 
-    fn savings(&mut self, db: &Connection) -> Result {
-        let sql = format!(
-            "SELECT sum(a.opening + coalesce((SELECT sum(amount) FROM booking WHERE account_id = a.id), 0)) FROM account a
-             WHERE a.id IN temp.visible AND NOT a.archived AND {KIND} = 'sparen'"
-        );
-        if let Some(sum) = db.query_row(&sql, [], |r| r.get(0))? {
-            self.sum("on savings accounts", sum);
+    fn accounts(&mut self, db: &Connection) -> Result {
+        let mut read = db.prepare(&format!(
+            "SELECT a.opening + coalesce((SELECT sum(amount) FROM booking WHERE account_id = a.id), 0), {KIND}, a.name, a.sort FROM account a
+             WHERE a.id IN temp.visible AND NOT a.archived AND {KIND} IN ('sparen', 'giro')"
+        ))?;
+        let mut sums = BTreeMap::<_, i64>::new();
+        let mut rows = read.query([])?;
+        while let Some(r) = rows.next()? {
+            let (balance, kind, name): (i64, String, String) = (r.get(0)?, r.get(1)?, r.get(2)?);
+            let sort = sorts::of(r.get(3)?, &name, &kind);
+            let what = match sort.as_deref() {
+                Some("kreditkarte") => "balance of the credit cards",
+                sort if sorts::tied(sort) => "in pensions, life insurance, deposits and loans to others",
+                _ if kind == "sparen" => "on savings accounts",
+                _ => continue,
+            };
+            *sums.entry(what).or_default() += balance;
+        }
+        for (what, sum) in sums {
+            self.sum(what, sum);
         }
         Ok(())
     }
@@ -259,7 +273,7 @@ impl Facts {
         Ok(())
     }
 
-    fn contracts(&mut self, contracts: Vec<Contract>) {
+    fn contracts(&mut self, contracts: Vec<Contract>, today: Date) {
         for c in contracts {
             let row = Row { kind: "contract", name: c.name, amount: c.amount, category: c.category, month: None };
             let mut about = match c.every {
@@ -276,6 +290,13 @@ impl Facts {
             }
             if !c.notice.is_empty() {
                 about += &format!(", notice: {}", self.plain.text(&c.notice, DIGITS));
+            }
+            let term = term_end(c.start, c.term);
+            if let Some((months, end)) = c.term.zip(term) {
+                about += &format!(", minimum term: {months} months until {end}");
+            }
+            if let Some(by) = deadline(&c.notice, term, today).filter(|_| c.until.is_none()) {
+                about += &format!(", last day to cancel: {by}");
             }
             self.row(about, row);
         }

@@ -45,6 +45,8 @@ impl Candidate {
             reserve: false,
             next: None,
             saved: None,
+            start: None,
+            term: None,
             notice: String::new(),
             remind: false,
             remind_in: None,

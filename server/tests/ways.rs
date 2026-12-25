@@ -248,6 +248,28 @@ async fn an_account_said_to_be_cash_takes_the_kind_of_the_bank_it_goes_on_with()
 }
 
 #[tokio::test]
+async fn an_account_whose_sort_is_known_keeps_it_when_it_goes_on_as_that_of_the_bank() {
+    for (sort, kind) in [("kreditkarte", "giro"), ("festgeld", "sparen"), ("kaution", "sparen")] {
+        let (c, _) = connected().await;
+        let own = c.act(json!({ "do": "addAccount", "name": "Meins", "sort": sort })).await;
+        c.act(json!({ "do": "joinAccount", "id": c.account("Checking").await["id"], "with": own })).await;
+        let account = c.account("Meins").await;
+        assert_eq!((&account["kind"], &account["sort"], &account["connected"]), (&json!(kind), &json!(sort), &json!(true)));
+    }
+}
+
+#[tokio::test]
+async fn cash_takes_the_sort_the_account_of_the_bank_has() {
+    let (c, _) = connected().await;
+    let checking = c.account("Checking").await["id"].clone();
+    c.act(json!({ "do": "patchAccount", "id": checking, "sort": "kreditkarte" })).await;
+    let own = c.act(json!({ "do": "addAccount", "name": "Haushalt", "sort": "bargeld" })).await;
+    c.act(json!({ "do": "joinAccount", "id": checking, "with": own })).await;
+    let account = c.account("Haushalt").await;
+    assert_eq!((&account["kind"], &account["sort"]), (&json!("giro"), &json!("kreditkarte")));
+}
+
+#[tokio::test]
 async fn a_goal_is_fed_on_when_its_account_goes_on_as_that_of_the_bank() {
     let fake = Fake::start().await;
     let c = Client::with(&fake).begun().await;
@@ -381,8 +403,12 @@ async fn joining_accounts_leaves_one_contract_of_two_for_the_same_debits() {
     let loan = json!({ "name": "Autokredit", "art": "auto", "sum": 900000, "rate": 4.9, "pay": 16943, "from": "2024-03", "extras": [] });
     c.act(json!({ "do": "putLoan", "loan": loan, "now": { "pay": 16943, "end": "2029-02" } })).await;
     c.act(json!({ "do": "takeCandidate", "name": "Nordkredit Bank" })).await;
+    let mut taken = named(&c.state().await["contracts"], "Nordkredit Bank");
+    (taken["start"], taken["term"]) = (json!("2024-03-15"), json!(24));
+    c.act(json!({ "do": "putContract", "was": "Nordkredit Bank", "contract": taken })).await;
     c.act(json!({ "do": "joinAccount", "id": checking, "with": giro })).await;
     let state = c.state().await;
+    assert_eq!((&state["contracts"][0]["start"], &state["contracts"][0]["term"]), (&json!("2024-03-15"), &json!(24)));
     assert_eq!((state["contracts"].as_array().unwrap().len(), &state["contracts"][0]["name"]), (1, &json!("Autokredit")));
     let list = state["bookings"].as_array().unwrap();
     assert_eq!(list.len(), 4);

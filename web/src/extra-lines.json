@@ -38,5 +38,9 @@
  {
   "name": "IconColourMany",
   "svg": "<circle cx=\"12\" cy=\"7.3\" r=\"3.6\"/><circle cx=\"6.8\" cy=\"16.4\" r=\"3.6\"/><circle cx=\"17.2\" cy=\"16.4\" r=\"3.6\"/>"
+ },
+ {
+  "name": "IconReceipt",
+  "svg": "<path d=\"M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-3-2-2 2-2-2-2 2-2-2z\"/><path d=\"M9 7h6M9 11h6M13 15h2\"/>"
  }
 ]

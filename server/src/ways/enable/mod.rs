@@ -172,6 +172,7 @@ async fn delivered(service: &Service<'_>, uid: &str, account: &Account, bank: &s
             Some("SVGS") => Some("sparen"),
             _ => None,
         },
+        sort: (account.cash_account_type.as_deref() == Some("CARD")).then_some("kreditkarte"),
         currency,
         ..Delivered::default()
     };

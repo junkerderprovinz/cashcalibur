@@ -4,7 +4,9 @@ import { answer, booking, shelf } from "./fake-state.ts";
 
 vi.stubGlobal("localStorage", shelf());
 vi.stubGlobal("window", globalThis);
-const { dropAsk, dropSaid, sortedSaid } = await import("./booking-words.ts");
+const { categoryWord, dayWord, dropAsk, dropSaid, editing, sortedSaid } = await import("./booking-words.ts");
+const { today } = await import("./calendar.ts");
+const { nextDayOf } = await import("./periods.ts");
 const { forget, state, sync } = await import("./state.ts");
 const { alikeOf, bookingOf, holds, routeOf, ruleFor, ruleHits, sortBooking } = await import("./store.ts");
 const { standing } = await import("./standing.ts");
@@ -30,6 +32,27 @@ test("sorting several bookings only counts those that moved", () => {
   expect(sortedSaid(1, 1, place)).toBe("1 Buchung zählt jetzt zu Kino.");
   expect(sortedSaid(3, 4, place)).toBe("3 Buchungen zählen jetzt zu Kino. Eine Erstattung bleibt bei ihrem Einkauf.");
   expect(sortedSaid(1, 3, place)).toBe("1 Buchung zählt jetzt zu Kino. 2 Erstattungen bleiben bei ihrem Einkauf.");
+});
+
+test("only spending still has to say what it was for", () => {
+  expect(categoryWord(null, true)).toBeUndefined();
+  expect(categoryWord({ category: "Freizeit" }, true)).toBe("Freizeit");
+  expect(categoryWord({ category: "Freizeit", sub: "Kino" }, true)).toBe("Kino");
+  expect(categoryWord(null, false)).toBe("Einkommen");
+});
+
+test("a day close by goes by its word, any other by its date", () => {
+  expect([today(), nextDayOf(today())].map(dayWord)).toEqual(["Heute", "Morgen"]);
+  expect(dayWord("2020-03-09")).toBe("9. März 2020");
+});
+
+test("editing a booking sorts it only where its category has changed", () => {
+  const own = { ...booking("1", "Kiosk"), category: "Freizeit" };
+  const typed = { name: "Kiosk am See", amount: 4, day: "2026-11-03", account: "1" };
+  const edit = { do: "editBooking", id: "1", ...typed };
+  expect(editing(own, typed, { category: "Freizeit" })).toEqual([edit]);
+  expect(editing(own, typed, null)).toEqual([edit]);
+  expect(editing(own, typed, { category: "Freizeit", sub: "Kino" })).toEqual([edit, { do: "sort", id: "1", place: { category: "Freizeit", sub: "Kino" }, always: false }]);
 });
 
 test("a short word of a rule has to stand alone in a name", () => {

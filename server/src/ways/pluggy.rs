@@ -149,6 +149,7 @@ fn delivered(account: Account, list: Vec<Transaction>, card: bool) -> Delivered 
             "SAVINGS_ACCOUNT" => Some("sparen"),
             _ => None,
         },
+        sort: card.then_some("kreditkarte"),
         currency: account.currency_code,
         statement: Statement { balance: standing(&entries, balance), entries, ..Statement::default() },
         ..Delivered::default()

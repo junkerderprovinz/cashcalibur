@@ -31,7 +31,7 @@ use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::intake::{self, Entry, Origin, Statement};
 use crate::sorting::Sorter;
-use crate::{bookings, prices, rates, shares};
+use crate::{bookings, prices, rates, shares, sorts};
 
 /// How far a fetch reaches back behind the last one, for bookings a bank
 /// enters late.
@@ -88,6 +88,8 @@ pub struct Delivered {
     pub iban: Option<String>,
     /// `giro`, `sparen`, `depot` or `krypto`, where the service says so.
     pub kind: Option<&'static str>,
+    /// What it is more exactly. It decides the kind.
+    pub sort: Option<&'static str>,
     /// Three letters. Amounts and prices are in this currency. Empty where an
     /// account holds nothing but coins.
     pub currency: String,
@@ -607,6 +609,11 @@ fn take(app: &App, db: &Connection, bank: Id, mut new: Delivered) -> Result<Opti
             Id(db.last_insert_rowid())
         }
     };
+    if let Some(sort) = new.sort {
+        // What the user has said stays.
+        let sql = "UPDATE account SET kind = ?1, sort = ?2 WHERE id = ?3 AND sort IS NULL AND coalesce(kind, ?1) = ?1";
+        db.execute(sql, params![sorts::kind_of(sort)?, sort, id])?;
+    }
     db.execute(
         "UPDATE account SET bank_id = ?1, bank_name = (SELECT name FROM bank WHERE id = ?1), bank_ref = ?2, iban = coalesce(?3, iban), address = ?4,
                 currency = ?5, rates = ?6, synced_at = iif(?7, synced_at, ?8)

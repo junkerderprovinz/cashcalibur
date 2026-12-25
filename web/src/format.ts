@@ -42,6 +42,7 @@ export function relativeDay(iso: string, today: string) {
 /** The size of a file as systems with units of a thousand show it. */
 export const fileSize = (bytes: number) => (bytes < 1e6 ? `${Math.ceil(bytes / 1e3)} KB` : `${(bytes / 1e6).toLocaleString("de-DE", { maximumFractionDigits: 1 })} MB`);
 export const count = (n: number) => (n === 1 ? "1 Buchung" : `${n} Buchungen`);
+export const joined = (names: string[]) => new Intl.ListFormat("de").format(names);
 const GROUPS = "[1-9]\\d{0,2}";
 const GERMAN = new RegExp(`^-?(\\d*|${GROUPS}(\\.\\d{3})+)(,\\d*)?$`);
 const ENGLISH = new RegExp(`^-?(\\d*|${GROUPS}(,\\d{3})+)(\\.\\d*)?$`);

@@ -67,6 +67,16 @@ describe("the free money", () => {
     await fill({ accounts: [{ id: "1", name: "Wallet", kind: "krypto", balance: 0 }, { id: "2", name: "Geldbeutel", kind: "bar", balance: 4000 }] });
     expect(store.free().from).toBe("Geldbeutel");
   });
+  test("never comes from an account that does not pay for the everyday, not even with a salary on it", async () => {
+    const never = ["kreditkarte", "kinder", "kaution", "festgeld", "bausparen", "vl", "rente", "leben", "verliehen", "depot"].map((sort, i) => ({ id: String(i + 10), name: sort, sort, kind: sort === "depot" ? "depot" : ["kreditkarte", "kinder"].includes(sort) ? "giro" : "sparen", balance: 100 }));
+    await fill({ accounts: never, upcoming: [salary("2026-12-30", { account: "10" })] });
+    expect(store.free().from).toBeUndefined();
+    const better = [["Zinsen", "sparen", "tagesgeld"], ["Firma", "giro", "geschaeft"], ["Haushalt", "giro", "gemeinschaft"]].map(([name, kind, sort], i) => ({ id: String(i + 30), name, kind, sort, balance: 100 }));
+    for (const n of [1, 2, 3]) {
+      await fill({ accounts: [...never, ...better.slice(0, n)] });
+      expect(store.free().from).toBe(better[n - 1].name);
+    }
+  });
   test("takes a contract that is due whole and not a second time", async () => {
     const yearly = contract("Kfz", "2026-12-28", 120000, { every: 12, reserve: true, saved: 110000 });
     await fill({ upcoming: [debit("Kfz", "2026-12-28", 120000)], contracts: [yearly] });

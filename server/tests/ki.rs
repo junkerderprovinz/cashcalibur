@@ -427,6 +427,17 @@ fn facts_sent(fake: &Fake) -> Value {
 }
 
 #[tokio::test]
+async fn the_assistant_knows_how_long_a_contract_runs() {
+    let (fake, c) = assisted().await;
+    let phone = json!({ "name": "Handy", "amount": 1500, "day": 3, "from": "2026-12", "notice": "1 Monat, jederzeit", "start": "2026-03-15", "term": 24 });
+    c.act(json!({ "do": "putContract", "was": null, "contract": phone })).await;
+    fake.answer(OLLAMA, says(json!({ "text": "Bis Februar 2028.", "rows": [] })));
+    c.ok("POST", "/ki/ask", json!({ "question": "Wann komme ich aus dem Handyvertrag?" })).await;
+    let about = facts_sent(&fake)["rows"].to_string();
+    assert!(about.contains("minimum term: 24 months until 2028-03-14, last day to cancel: 2028-02-14"), "{about}");
+}
+
+#[tokio::test]
 async fn every_part_of_a_divided_debit_belongs_to_its_contract() {
     let (fake, c) = assisted().await;
     let rent = json!({ "name": "Lindenhof", "amount": 30000, "day": 3, "category": "Wohnen", "from": "2026-12", "every": 1, "notice": "", "remind": false });
@@ -492,7 +503,13 @@ async fn savings_are_known_by_the_name_of_the_account() {
     c.act(json!({ "do": "addAccount", "name": "Polster", "balance": 12345, "kind": "sparen" })).await;
     let old = c.act(json!({ "do": "addAccount", "name": "Sparbuch", "balance": 700 })).await;
     c.act(json!({ "do": "patchAccount", "id": old, "archived": true })).await;
-    assert_eq!(facts(&fake, &c, "/ki/ask", ask).await["figures"]["on savings accounts"], "523,45 €");
+    for (name, sort, balance) in [("Kaution", "kaution", 90000), ("Rente", "rente", 10000), ("Gold", "kreditkarte", -31300)] {
+        c.act(json!({ "do": "addAccount", "name": name, "balance": balance, "sort": sort })).await;
+    }
+    let figures = facts(&fake, &c, "/ki/ask", ask).await["figures"].clone();
+    assert_eq!(figures["on savings accounts"], "523,45 €");
+    assert_eq!(figures["in pensions, life insurance, deposits and loans to others"], "1.000,00 €");
+    assert_eq!(figures["balance of the credit cards"], "-313,00 €");
 }
 
 #[tokio::test]

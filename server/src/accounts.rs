@@ -10,18 +10,16 @@ use crate::calendar::{month, months_later};
 use crate::error::{Error, Result};
 use crate::ids::{Id, given};
 use crate::intake::{self, Origin, Statement};
-use crate::{contracts, goals, people, rates};
+use crate::{contracts, goals, people, rates, sorts};
 
 /// More accounts than one file can sensibly hold.
 pub const TOO_MANY: usize = 200;
 
-/// The kind of an account `a`, guessed where nobody has said it. A Sparkasse or
-/// a Sparda-Bank does not make it savings.
+/// The kind of an account `a`, guessed where nobody has said it.
 pub const KIND: &str = "coalesce(a.kind, CASE
     WHEN EXISTS (SELECT 1 FROM coin WHERE account_id = a.id) THEN 'krypto'
     WHEN EXISTS (SELECT 1 FROM holding WHERE account_id = a.id) THEN 'depot'
-    WHEN EXISTS (SELECT 1 FROM json_each('[\"spar\",\"tagesgeld\",\"festgeld\",\"rücklage\",\"notgroschen\"]') WHERE instr(replace(replace(fold(a.name), 'sparkasse', ''), 'sparda', ''), value)) THEN 'sparen'
-    WHEN a.bank_name IS NOT NULL THEN 'giro' ELSE 'bar' END)";
+    ELSE coalesce(guessed_kind(a.name), iif(a.bank_name IS NOT NULL, 'giro', 'bar')) END)";
 
 #[derive(Serialize)]
 pub struct Account {
@@ -35,6 +33,9 @@ pub struct Account {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     rates: BTreeMap<String, f64>,
     kind: String,
+    /// What it is more exactly, where anything tells.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sort: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     coins: Vec<(String, f64)>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -47,19 +48,21 @@ pub struct Account {
 pub fn list(db: &Connection) -> Result<Vec<Account>> {
     let mut coins = db.prepare("SELECT sign, amount FROM coin WHERE account_id = ? ORDER BY sign")?;
     let mut read = db.prepare(&format!(
-        "SELECT a.id, a.name, a.bank_name, a.opening + coalesce(sum(b.amount), 0), {KIND}, a.address, a.art, a.archived, a.bank_id IS NOT NULL, a.rates
+        "SELECT a.id, a.name, a.bank_name, a.opening + coalesce(sum(b.amount), 0), {KIND}, a.address, a.art, a.archived, a.bank_id IS NOT NULL, a.rates, a.sort
          FROM account a LEFT JOIN booking b ON b.account_id = a.id
          WHERE a.id IN temp.visible GROUP BY a.id ORDER BY a.id",
     ))?;
     let list = read.query_map([], |r| {
         let id: Id = r.get(0)?;
         let coins = coins.query_map([id], |c| Ok((c.get(0)?, c.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        let (name, kind): (String, String) = (r.get(1)?, r.get(4)?);
         Ok(Account {
             id,
-            name: r.get(1)?,
+            sort: sorts::of(r.get(10)?, &name, &kind),
+            name,
             bank: r.get(2)?,
             balance: r.get(3)?,
-            kind: r.get(4)?,
+            kind,
             coins,
             address: r.get(5)?,
             art: r.get(6)?,
@@ -78,17 +81,20 @@ pub struct New {
     balance: i64,
     bank: Option<String>,
     kind: Option<String>,
+    /// Decides the kind.
+    sort: Option<String>,
     art: Option<String>,
 }
 
 pub fn create(db: &Connection, who: &Who, new: New, today: Date) -> Result<Id> {
     who.must_own()?;
     rates::settle(db, ["EUR"].into_iter())?;
+    let kind = new.sort.as_deref().map(sorts::kind_of).transpose()?;
     let id = add(db, &new.name, None)?;
     let typed = (new.balance != 0).then_some(today);
     db.execute(
-        "UPDATE account SET opening = ?, typed_day = ?, bank_name = ?, kind = ?, art = ? WHERE id = ?",
-        params![new.balance, typed, new.bank, new.kind, new.art, id],
+        "UPDATE account SET opening = ?, typed_day = ?, bank_name = ?, kind = ?, sort = ?, art = ? WHERE id = ?",
+        params![new.balance, typed, new.bank, kind.or(new.kind.as_deref()), new.sort, new.art, id],
     )?;
     Ok(id)
 }
@@ -109,6 +115,7 @@ pub struct Change {
     name: Option<String>,
     #[serde(default, deserialize_with = "given")]
     kind: Option<Option<String>>,
+    sort: Option<String>,
     #[serde(default, deserialize_with = "given")]
     art: Option<Option<String>>,
     archived: Option<bool>,
@@ -122,7 +129,10 @@ pub fn change(db: &Connection, who: &Who, new: Change) -> Result {
         db.execute("UPDATE account SET name = ? WHERE id = ?", params![name, new.id])?;
     }
     if let Some(kind) = new.kind {
-        db.execute("UPDATE account SET kind = ? WHERE id = ?", params![kind, new.id])?;
+        db.execute("UPDATE account SET kind = ?, sort = NULL WHERE id = ?", params![kind, new.id])?;
+    }
+    if let Some(sort) = new.sort {
+        db.execute("UPDATE account SET kind = ?, sort = ? WHERE id = ?", params![sorts::kind_of(&sort)?, sort, new.id])?;
     }
     if let Some(art) = new.art {
         db.execute("UPDATE account SET art = ? WHERE id = ?", params![art, new.id])?;
@@ -213,8 +223,9 @@ pub fn join(db: &Connection, who: &Who, id: Id, by_hand: Id) -> Result {
     db.execute("UPDATE booking SET route_from = iif(route_from = ?1, ?2, route_from), route_to = iif(route_to = ?1, ?2, route_to)", [id, by_hand])?;
     before.follow(db)?;
     db.execute(
-        "UPDATE account SET (bank_id, bank_name, bank_ref, iban, kind, address, currency, rates, synced_at, first_worth, first_day)
-             = (SELECT bank_id, bank_name, bank_ref, coalesce(iban, account.iban), coalesce(nullif(account.kind, 'bar'), kind), address, currency, rates, synced_at,
+        "UPDATE account SET (bank_id, bank_name, bank_ref, iban, kind, sort, address, currency, rates, synced_at, first_worth, first_day)
+             = (SELECT bank_id, bank_name, bank_ref, coalesce(iban, account.iban), coalesce(nullif(account.kind, 'bar'), kind),
+                       iif(coalesce(account.kind, 'bar') = 'bar', sort, account.sort), address, currency, rates, synced_at,
                        coalesce(account.first_worth, first_worth), coalesce(account.first_day, first_day) FROM account b WHERE b.id = ?1)
          WHERE id = ?2",
         [id, by_hand],

@@ -5,10 +5,11 @@ use rusqlite::Connection;
 use rusqlite::functions::FunctionFlags;
 
 use crate::sorting::holds;
+use crate::sorts::guessed_kind;
 
 type Key = [u8; 32];
 
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001.sql")];
+const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001.sql"), include_str!("../migrations/0002.sql"), include_str!("../migrations/0003.sql")];
 
 /// Who is asking and what they may see, filled anew for every request. Someone
 /// invited sees a contract, a rule or a collection when it touches a booking
@@ -110,6 +111,7 @@ fn prepare(mut db: Connection) -> anyhow::Result<Connection> {
     let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
     db.create_scalar_function("fold", 1, flags, |c| Ok(c.get::<Option<String>>(0)?.map(|t| t.to_lowercase())))?;
     db.create_scalar_function("holds", 2, flags, |c| Ok(holds(&c.get::<String>(0)?, &c.get::<String>(1)?)))?;
+    db.create_scalar_function("guessed_kind", 1, flags, |c| Ok(guessed_kind(&c.get::<String>(0)?)))?;
     let done: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
     if done > newest() {
         bail!("the database was written by a newer version of CoinRealm");
@@ -139,6 +141,36 @@ mod tests {
 
     fn account(db: &Connection) -> String {
         db.query_row("SELECT name FROM account", [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn an_older_database_keeps_its_accounts_and_learns_their_sorts() {
+        let folder = TempDir::new().unwrap();
+        let path = folder.path().join("a.db");
+        let old = keyed(&path, &KEY).unwrap();
+        old.execute_batch(MIGRATIONS[0]).unwrap();
+        old.pragma_update(None, "user_version", 1).unwrap();
+        let rows = "INSERT INTO account (name, kind, opening) VALUES ('Tagesgeld', 'sparen', 500), ('Kreditkarte', 'bar', -300), ('Mein PayPal', 'bar', 7),
+                    ('Kreditkarte Bank', 'giro', 1), ('Haushalt', NULL, 2)";
+        old.execute(rows, []).unwrap();
+        drop(old);
+
+        let db = open(&path, &KEY).unwrap();
+        let mut read = db.prepare("SELECT concat_ws(' ', name, kind, sort, opening) FROM account ORDER BY id").unwrap();
+        let rows: Vec<String> = read.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(rows, ["Tagesgeld sparen 500", "Kreditkarte giro kreditkarte -300", "Mein PayPal giro online 7", "Kreditkarte Bank giro 1", "Haushalt 2"]);
+    }
+
+    #[test]
+    fn a_contract_from_before_it_could_have_a_term_is_kept() {
+        let mut old = Connection::open_in_memory().unwrap();
+        old.execute_batch(MIGRATIONS[0]).unwrap();
+        old.pragma_update(None, "user_version", 1).unwrap();
+        old.execute("INSERT INTO contract (name, payee_key, amount, day, since, notice) VALUES ('Strom', 'strom', 8400, 23, '2025-01', 'Jederzeit')", [])
+            .unwrap();
+        let new = unpacked(&readable(&mut old).unwrap()).unwrap();
+        let kept = new.query_row("SELECT name, notice, start, term FROM contract", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)));
+        assert_eq!(kept.unwrap(), ("Strom".to_owned(), "Jederzeit".to_owned(), None::<String>, None::<i32>));
     }
 
     #[test]

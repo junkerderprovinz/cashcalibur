@@ -365,6 +365,17 @@ async fn an_account_whose_bookings_a_bank_never_tells_is_no_trouble() {
 }
 
 #[tokio::test]
+async fn the_bank_says_what_its_accounts_are() {
+    let bank = Bank::start().await;
+    bank.desk().accounts = vec![bank::FIXED, bank::CARD];
+    let c = connected(&bank).await;
+    for (name, kind, sort) in [("Anlage", "sparen", "festgeld"), ("Gold", "giro", "kreditkarte")] {
+        let account = c.account(name).await;
+        assert_eq!((&account["kind"], &account["sort"]), (&json!(kind), &json!(sort)));
+    }
+}
+
+#[tokio::test]
 async fn an_account_that_shows_up_while_nobody_can_confirm_brings_the_rest_with_the_next_sign_in() {
     let bank = Bank::start().await;
     bank.desk().days = 400;

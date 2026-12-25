@@ -1,17 +1,11 @@
 import { state } from "./state.ts";
-import type { Account, AccountKind } from "./data.ts";
+import type { Account } from "./data.ts";
 import { active } from "./store.ts";
 
 /** Cash lies at no bank. */
 const CASH = /^(bar|kasse)$|bargeld|portemonnaie|geldbörse|geldbeutel|brieftasche/i;
 /** The accounts a bank could turn out to have as well. */
 export const byHand = () => active().filter((a) => !a.connected && !CASH.test(a.name.trim()));
-const SAVED = /spar|tagesgeld|festgeld|rücklage|notgroschen/;
-/** What an account is by its name. A Sparkasse or a Sparda-Bank does not make it savings. */
-export function guessKind(name: string): AccountKind {
-  const bare = name.toLowerCase().replace(/sparkasse|sparda/g, "");
-  return SAVED.test(bare) ? "sparen" : bare.includes("giro") ? "giro" : "bar";
-}
 const isMoney = (a: Account) => ["giro", "sparen"].includes(a.kind);
 /** What the user keeps by hand that one of a bank could be. One that nobody said the kind of passes for cash and could be any. */
 export const candidates = (of: Account) => byHand().filter((a) => a.kind === "bar" || a.kind === of.kind || (isMoney(a) && isMoney(of)));

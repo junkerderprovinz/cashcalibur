@@ -1,3 +1,4 @@
+import cases from "../../server/src/notice-cases.json";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { Contract } from "./data.ts";
 import { answer } from "./fake-state.ts";
@@ -54,6 +55,37 @@ test("a day moved by months stays inside a shorter month", () => {
   expect(notice.shift("2027-03-31", "1m", -1)).toBe("2027-02-28");
   expect(notice.shift("2026-12-31", "2m", 1)).toBe("2027-02-28");
   expect(notice.shift("2027-01-05", "7", -1)).toBe("2026-12-29");
+});
+
+test.each(cases as (Partial<Contract> & { case: string; today: string; notice: string; by?: string; end?: string })[])("$case", async (c) => {
+  await on(c.today);
+  const { by, end, often } = notice.wayOut(c) ?? {};
+  expect({ by: often ? undefined : by, end }).toEqual({ by: c.by, end: c.end });
+});
+
+const year = { notice: "1 Monat, jederzeit", start: "2026-03-15", term: 12 };
+test("a contract cancelled to the end of its minimum term keeps that end", async () => {
+  await on("2027-02-20");
+  expect(notice.wayOut({ ...year, until: "2027-03" })).toEqual({ by: "2027-02-14", end: "2027-03-14" });
+  expect(notice.lastMonth(year)).toBe("2027-03");
+  expect(notice.wayOut({ ...year, notice: "Endet mit der letzten Rate" })).toBeNull();
+});
+
+test("the notice is for the time after a minimum term that still runs", async () => {
+  const said = (more: Partial<Contract>) => notice.noticeOf(contract({ ...year, ...more }));
+  expect(said({})).toBe("1 Monat, danach jederzeit");
+  expect(said({ notice: "Zum Jahresende" })).toBe("Danach zum Jahresende");
+  expect(said({ notice: "3 Monate zum 15. März" })).toBe("3 Monate, danach zum 15. März");
+  expect(said({ notice: "" })).toBe("");
+  expect(said({ start: "2024-03-15" })).toBe("1 Monat, jederzeit");
+});
+
+test("a reminder for the end of the minimum term is over with its last day to cancel", async () => {
+  const reminder = (more: Partial<Contract>) => notice.reminderOf(contract({ ...year, remindIn: "1m", remindFrom: "2026-05-01", ...more }));
+  expect(reminder({})).toMatchObject({ by: "2027-02-14", day: "2027-01-14", sent: false });
+  await on("2027-02-15");
+  expect(reminder({})).toMatchObject({ by: undefined, at: "1m", day: "2027-01-14", sent: true });
+  expect(reminder({ remindFrom: "2027-02-15" })).toMatchObject({ day: "2027-03-15", sent: false });
 });
 
 test("a debit that is late is expected tomorrow", () => {

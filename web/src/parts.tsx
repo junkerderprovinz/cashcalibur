@@ -4,11 +4,15 @@ import { useBusy } from "./busy.ts";
 import { CategoryPick } from "./categories.tsx";
 import type { Booking } from "./data.ts";
 import { amountOnly } from "./fields.tsx";
-import { currencySign, hasAmount, money, shortDay, toNumber } from "./format.ts";
+import { currencySign, foreign, hasAmount, longDay, money, shortDay, signed, toNumber } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import type { Place } from "./state.ts";
-import { backFor, bookingOf, canBeRefund, linkRefund, nameOfBooking, open, purchasesFor, refundIdea, refundsFor, say, stillPaid, tell } from "./store.ts";
-import { Action, BookingTile, CategoryTile, Limited, Row, Tile, type FrameParts } from "./ui.tsx";
+import { backFor, bookingOf, canBeRefund, linkRefund, nameOfBooking, open, purchasesFor, refundIdea, refundsFor, routeOf, say, stillPaid, tell } from "./store.ts";
+import { Action, BookingTile, CategoryTile, Limited, Row, Tile, accountName, type FrameParts } from "./ui.tsx";
+
+export const Amount = (props: { b: Booking }) => (
+  <div class="head"><p class="big glim-num">{signed(props.b.amount)}</p><p class="quiet">{longDay(props.b.day)}, {routeOf(props.b) ?? accountName(props.b.account)}{props.b.raw !== undefined && `, ursprünglich ${foreign(props.b.raw, props.b.currency!)}`}</p></div>
+);
 
 interface Part extends Place { key: number; text: string }
 const cents = (n: number) => Math.round(n * 100) / 100;
@@ -86,7 +90,7 @@ export function useLink(b: Accessor<Booking>, done: () => void) {
     const fitting = createMemo(() => (back() ? purchasesFor(b()) : refundsFor(b())));
     const list = createMemo(() => fitting().filter((x) => !q() || `${x.name} ${x.sub ?? ""} ${x.category ?? ""}`.toLowerCase().includes(q()) || hasAmount(q(), x.amount)));
     const link = (x: Booking) => { if (!busy()) void run(async () => { if (await (back() ? linkRefund(b().id, x.id) : linkRefund(x.id, b().id))) leave(); }); };
-    return { at: "link", back: leave, foot: <Action label="Zurück" glyph="IconBack" onClick={leave} />, body: (
+    return { title: "Buchung auswählen", at: "link", back: leave, foot: <Action label="Zurück" glyph="IconBack" onClick={leave} />, body: (
       <div class="stack">
         <p class="said">{back() ? `Wofür sind die ${money(b().amount)}?` : `Welches Geld gehört zu ${nameOfBooking(b())}?`} Es reicht, wenn nur ein Teil zurückkam.</p>
         <label class="field"><Glyph name="IconSearch" size={18} /><input type="search" aria-label={back() ? "Einkauf suchen" : "Eingang suchen"} placeholder={back() ? "Name oder Betrag des Einkaufs" : "Name oder Betrag"} value={find()} onInput={(e) => setFind(e.currentTarget.value)} /></label>
@@ -124,10 +128,10 @@ export function Ties(props: { b: Booking; onSplit: () => void; onLink: () => voi
         <div class="rows">
           <Show when={bought()}>{(p) => <Row name={`Für ${nameOfBooking(p())}`} sub={`${shortDay(p().day)}, ${money(-p().amount)}`} tile={<Tile art="tausch" />} end={<Action label="Lösen" glyph="IconUnlink" disabled={busy()} onClick={unlink} />} />}</Show>
           <Show when={idea()}>{(p) => <Row name={`Für den Einkauf vom ${shortDay(p().day)}?`} sub={`${p().name}, ${money(-p().amount)}`} tile={<Tile art="tausch" />} end={<Action label="Ja" glyph="IconCheck" disabled={busy()} onClick={() => run(() => linkRefund(props.b.id, p().id))} />} />}</Show>
-          <Show when={canBeRefund(props.b) && !bought()}><Row name="Als Erstattung verrechnen" sub="Auch wenn nur ein Teil zurückkam" tile={<Tile art="tausch" />} onClick={() => props.onLink()} /></Show>
+          <Show when={canBeRefund(props.b) && !bought()}><Row name="Als Erstattung verrechnen" sub="Buchung auswählen" tile={<Tile art="tausch" />} onClick={() => props.onLink()} /></Show>
           <For each={back()}>{(r) => <Row name={`${money(r.amount)} zurückbekommen`} sub={`${r.name}, ${shortDay(r.day)}`} tile={<Tile art="tausch" />} onClick={() => open({ kind: "booking", id: r.id })} />}</For>
           <Show when={spent()}>
-            <Show when={!props.b.contract && refundsFor(props.b).length}><Row name="Geld zurückbekommen?" sub="Mit dem Eingang verrechnen" tile={<Tile art="tausch" />} onClick={() => props.onLink()} /></Show>
+            <Show when={!props.b.contract && refundsFor(props.b).length}><Row name="Geld zurückbekommen?" sub="Buchung auswählen" tile={<Tile art="tausch" />} onClick={() => props.onLink()} /></Show>
             <Show when={props.b.split} fallback={<Row name="Aufteilen" sub="Auf mehrere Kategorien" tile={<Tile art="h-puzzle" />} onClick={() => props.onSplit()} />}>
               {(split) => <Row name="Wieder zusammenfügen" sub={`Teil von ${money(-split().sum)}`} tile={<Tile art="h-puzzle" />} onClick={join} />}
             </Show>

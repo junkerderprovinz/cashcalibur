@@ -29,6 +29,12 @@ test("a kind in the minus stands apart from those that share the wealth", () => 
   expect(worthByKind().map((k) => [k.name, k.sum])).toEqual([["Girokonto", 900], ["Sparen", 100.1]]);
   expect(overdrawnKinds().map((k) => [k.name, k.sum])).toEqual([["Bargeld", -313]]);
 });
+test("the wealth is split so that a card, savings and a deposit are found under their own names", () => {
+  const of = (sort: Account["sort"], kind: Account["kind"], balance: number) => account({ id: sort, sort, kind, balance });
+  shared.accounts = [of("kreditkarte", "giro", -313), of("gemeinschaft", "giro", 100), of("online", "giro", 20), of("bargeld", "bar", 5), of("festgeld", "sparen", 1000), of("leben", "sparen", 400), of("depot", "depot", 70), of("kaution", "sparen", 900), account({ id: "0", kind: "krypto", balance: 1 })];
+  expect(worthByKind().map((k) => [k.name, k.sum])).toEqual([["Girokonto", 100], ["Guthaben", 20], ["Bargeld", 5], ["Sparen", 1000], ["Vorsorge", 400], ["Depot", 70], ["Krypto", 1], ["Sonstiges", 900]]);
+  expect(overdrawnKinds().map((k) => [k.name, k.sum])).toEqual([["Kreditkarte", -313]]);
+});
 test("cents that cancel out leave no kind behind", () => {
   shared.accounts = [account({ balance: 0.1 }), account({ id: "2", balance: 0.2 }), account({ id: "3", balance: -0.3 })];
   expect([worthByKind(), overdrawnKinds()]).toEqual([[], []]);

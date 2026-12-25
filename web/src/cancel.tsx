@@ -8,11 +8,13 @@ import { Field, MonthPick } from "./fields.tsx";
 import { saveFile, toClipboard } from "./files.ts";
 import { daysBetween, farDay, farMonth } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
-import { deadlines, lastMonth, readNotice, reminderOf, spellNotice, wayOut, type Way } from "./notice.ts";
+import { deadlines, lastMonth, readNotice, reminderOf, spellMonths, spellNotice, wayOut, type Way } from "./notice.ts";
+import { longAgo } from "./periods.ts";
+import { dayIn } from "./rhythm.ts";
 import { state } from "./state.ts";
 import { close, closeWithout, held, open, patchContract, prefer, say } from "./store.ts";
 import { Action, SheetFrame, Switch, steps, useWidth } from "./ui.tsx";
-import { YearDayWheels } from "./wheels.tsx";
+import { DateWheels, YearDayWheels } from "./wheels.tsx";
 
 export { deadlines, wayOut, type Way };
 
@@ -65,9 +67,18 @@ export function Reminder(props: { c: Contract; onChange: (patch: Partial<Contrac
   );
 }
 
-const MONTHS_AHEAD: [months: string, label: string][] = [["0", "Keine Frist"], ["1", "1 Monat"], ["2", "2 Monate"], ["3", "3 Monate"], ["6", "6 Monate"], ["12", "12 Monate"]];
+const TERMS = [0, 1, 3, 6, 12, 18, 24, 36];
+const MONTHS_AHEAD = [0, 1, 2, 3, 6, 12];
+/** Lengths to pick from, along with one that is stored and not among them. */
+const lengths = (list: number[], stored: number, none: string) => (list.includes(stored) ? list : [...list, stored].sort((a, b) => a - b)).map((n) => ({ value: String(n), label: n ? spellMonths(n) : none, glyph: () => <Glyph name="IconCalendar" size={16} /> }));
 const ENDS: [id: string, label: string][] = [["any", "Jederzeit"], ["month", "Am Monatsende"], ["year", "Am Jahresende"], ["day", "An einem festen Tag"]];
-/** How long before its end a contract has to be cancelled, and when it can end. */
+/** The day of the first debit that is known here, which the beginning of a contract is guessed from. */
+function firstDebit(c: Contract) {
+  const day = dayIn(c.from, c.day);
+  const paid = state.bookings.findLast((b) => b.contract === c.name)?.day;
+  return paid && paid < day ? paid : day;
+}
+/** How long a contract runs at least, how long before its end it has to be cancelled, and when it can end afterwards. */
 export function NoticeWindow(props: { name: string }) {
   const contract = held(() => state.contracts, untrack(() => props.name));
   closeWithout(contract);
@@ -76,29 +87,45 @@ export function NoticeWindow(props: { name: string }) {
   const text = untrack(() => contract()?.notice ?? "");
   const known = readNotice(text);
   const fixed = known?.end.includes("-") ? known.end : undefined;
-  const [months, setMonths] = createSignal(String(known?.months ?? 1));
+  const stored = untrack(() => contract()?.start);
+  const least = untrack(() => contract()?.term ?? 0);
+  const [term, setTerm] = createSignal(least);
+  const [start, setStart] = createSignal(stored ?? untrack(() => (contract() ? firstDebit(contract()!) : today())));
+  const [guessed, setGuessed] = createSignal(!stored);
+  const [first, last] = untrack(() => [[longAgo(), start()].sort()[0], [`${Number(today().slice(0, 4)) + 2}-12-31`, start()].sort()[1]]);
+  const usual = known?.months ?? 1;
+  const [months, setMonths] = createSignal(usual);
   const [end, setEnd] = createSignal(fixed ? "day" : (known?.end ?? "any"));
   const [day, setDay] = createSignal(fixed ?? "12-31");
-  const notice = () => spellNotice({ months: Number(months()), end: end() === "day" ? day() : end() });
-  const lengths = () => (MONTHS_AHEAD.some(([n]) => n === months()) ? MONTHS_AHEAD : [...MONTHS_AHEAD, [months(), `${months()} Monate`]]);
+  const terms = () => ({ notice: spellNotice({ months: months(), end: end() === "day" ? day() : end() }), term: term() || undefined, ...(!!term() && { start: start() }) });
   const leave = () => (width() === "phone" ? open({ kind: "contract", id: contract()!.name }) : close());
-  const save = () => run(async () => { if (await patchContract(contract()!.id!, () => ({ notice: notice() }))) leave(); });
+  const save = () => run(async () => { if (await patchContract(contract()!.id!, terms)) leave(); });
+  const leaves = () => (term() ? "Wann er danach enden kann" : "Wann er enden kann");
   const said = () => {
-    const way = wayOut({ notice: notice() });
+    const way = wayOut(terms());
     if (!way?.end || way.end === today()) return "Du kannst jederzeit kündigen, eine Frist gibt es nicht.";
     if (way.often) return `Kündigst du heute, endet der Vertrag am ${farDay(way.end)}.`;
     return `Kündigen kannst du bis ${farDay(way.by!)}, dann endet der Vertrag am ${farDay(way.end)}.`;
   };
   return (
-    <SheetFrame title="Kündigungsfrist" back={width() === "phone" ? leave : undefined} foot={<><Action label="Abbrechen" glyph="IconClose" onClick={leave} /><Action label="Speichern" glyph="IconSave" main disabled={busy()} onClick={save} /></>}>
+    <SheetFrame title="Laufzeit und Kündigung" back={width() === "phone" ? leave : undefined} foot={<><Action label="Abbrechen" glyph="IconClose" onClick={leave} /><Action label="Speichern" glyph="IconSave" main disabled={busy()} onClick={save} /></>}>
       <div class="stack">
         <Show when={text && !known}><p class="from">Bisher steht hier: {text}</p></Show>
-        <div class="labelled"><span class="cap">Frist</span>
-          <Select label="Frist" hideLabel width="fill" options={lengths().map(([value, label]) => ({ value, label, glyph: () => <Glyph name="IconCalendar" size={16} /> }))} value={months()} onChange={setMonths} />
+        <div class="labelled"><span class="cap">Mindestlaufzeit</span>
+          <Select label="Mindestlaufzeit" hideLabel width="fill" options={lengths(TERMS, least, "Keine")} value={String(term())} onChange={(n) => setTerm(Number(n))} />
         </div>
-        <div class="labelled"><span class="cap">Ende der Laufzeit</span>
-          <Select label="Ende der Laufzeit" hideLabel width="fill" options={ENDS.map(([value, label]) => ({ value, label, glyph: () => <Glyph name="IconCalendar" size={16} /> }))} value={end()} onChange={setEnd} />
-          <Show when={end() === "day"}><YearDayWheels name="Ende der Laufzeit" value={day()} onPick={setDay} /></Show>
+        <Show when={term()}>
+          <div class="labelled">
+            <DateWheels name="Beginn" first={first} last={last} value={start()} onPick={(d) => { setGuessed(false); setStart(d); }} />
+            <Show when={guessed()}><p class="from">Geschätzt nach der ersten Abbuchung. Den genauen Tag findest du im Vertrag.</p></Show>
+          </div>
+        </Show>
+        <div class="labelled"><span class="cap">Kündigungsfrist</span>
+          <Select label="Kündigungsfrist" hideLabel width="fill" options={lengths(MONTHS_AHEAD, usual, "Keine Frist")} value={String(months())} onChange={(n) => setMonths(Number(n))} />
+        </div>
+        <div class="labelled"><span class="cap">{leaves()}</span>
+          <Select label={leaves()} hideLabel width="fill" options={ENDS.map(([value, label]) => ({ value, label, glyph: () => <Glyph name="IconCalendar" size={16} /> }))} value={end()} onChange={setEnd} />
+          <Show when={end() === "day"}><YearDayWheels name={leaves()} value={day()} onPick={setDay} /></Show>
         </div>
         <p class="note" role="status">{said()}</p>
       </div>

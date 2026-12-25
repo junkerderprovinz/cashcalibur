@@ -12,7 +12,7 @@ import { longAgo, nextDayOf, spell } from "./periods.ts";
 import { act, state } from "./state.ts";
 import { attempt, bookingOf, close, closeWithout, nameOfBooking, noteOf, open, patchBooking, say, spending, tell } from "./store.ts";
 import { Portrait, ThingRow } from "./things.tsx";
-import { Action, Bar, BookingRow, BookingTile, CategoryTile, Hero, Limited, Picture, Row, SheetFrame, Switch, Tile, go, nav, saveFoot, steps, type FrameParts } from "./ui.tsx";
+import { Action, Bar, BookingRow, BookingTile, CategoryTile, Drop, Hero, Limited, Picture, Row, SheetFrame, Switch, Tile, go, nav, saveFoot, steps, type FrameParts } from "./ui.tsx";
 import { RangeWheels } from "./wheels.tsx";
 import { Words, allWords } from "./words.tsx";
 
@@ -137,14 +137,13 @@ export function ProjectWindow(props: { id?: string }) {
         <Words words={words()} text={text()} onWords={setWords} onText={setText} hint={`Stichwort, etwa ${name().trim() || "Peru"}`}><p class="from">{said()}</p></Words>
         <Show when={all().length}><div class="rows"><Switch label="Auch vor dem Zeitraum, etwa Anzahlungen" art="z-kalender" checked={early()} onChange={setEarly} /></div></Show>
       </div>
-      <Show when={id}><Action label="Löschen" ask="Wirklich löschen?" glyph="IconTrash" wide disabled={busy()} onClick={drop} /></Show>
     </div>
   );
   const parts = steps(step, (at): FrameParts => {
     switch (at) {
       case "art": return { title: "Bild wählen", back: form, body: <ArtGrid value={shown()} onPick={(a) => { setArt(a); form(); }} hint="Zum Beispiel Italien oder Umzug" /> };
       case "days": return { title: "Von wann bis wann?", back: form, foot: <Action label="Fertig" glyph="IconCheck" main onClick={form} />, body: <RangeWheels first={longAgo()} from={from()} to={to()} last={`${Number(today().slice(0, 4)) + 2}-12-31`} onPick={(a, b) => { setFrom(a); setTo(b); }} /> };
-      case "form": return { title: id ? "Sammlung bearbeiten" : "Neue Sammlung", body: formBody(), foot: saveFoot(id ? "Speichern" : "Anlegen", save, () => !name().trim() || Number.isNaN(toNumber(budget())) || busy(), id ? "IconSave" : "IconCheck") };
+      case "form": return { title: id ? "Sammlung bearbeiten" : "Neue Sammlung", body: formBody(), foot: <><Show when={id}><Drop ask="Wirklich löschen?" disabled={busy()} onClick={drop} /></Show>{saveFoot(id ? "Speichern" : "Anlegen", save, () => !name().trim() || Number.isNaN(toNumber(budget())) || busy(), id ? "IconSave" : "IconCheck")}</> };
     }
   });
   return <SheetFrame steady title={parts().title!} at={step()} back={parts().back} foot={parts().foot}>{parts().body}</SheetFrame>;

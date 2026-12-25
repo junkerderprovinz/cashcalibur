@@ -7,7 +7,7 @@ import { lastOf, monthRange, ownRange } from "./periods.ts";
 import { sentence } from "./refusals.ts";
 import { act, set, state } from "./state.ts";
 import { attempt, close, open, setRange } from "./store.ts";
-import { Action, CategoryTile, Row, SheetFrame, Tile, Typing, go } from "./ui.tsx";
+import { Action, CategoryTile, Row, SheetFrame, Shut, Tile, Typing, go } from "./ui.tsx";
 import { Hearing, hears, useVoice } from "./voice.tsx";
 import { ask, fromCents, type Refused } from "./wire.ts";
 
@@ -109,7 +109,7 @@ export function KiMonth(props: { month: string }) {
   onCleanup(() => { here = false; });
   void hear("review", { month: props.month }).catch(() => review(props.month)).then((said) => { if (here) setA(said); });
   return (
-    <SheetFrame title={`Dein ${monthName(props.month)}`} foot={<><Action label="Schließen" glyph="IconClose" onClick={close} /><Show when={state.ki.ask}><Action label="Etwas fragen" glyph="IconKi" main onClick={() => { close(); go("fragen"); }} /></Show></>}>
+    <SheetFrame title={`Dein ${monthName(props.month)}`} foot={<><Shut /><Show when={state.ki.ask}><Action label="Etwas fragen" glyph="IconKi" main onClick={() => { close(); go("fragen"); }} /></Show></>}>
       <Show when={a()} fallback={<Typing />}>{(a) => <AnswerBody a={a()} month={props.month} />}</Show>
     </SheetFrame>
   );

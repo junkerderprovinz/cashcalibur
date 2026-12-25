@@ -268,6 +268,28 @@ async fn reminders_come_before_the_last_day_to_cancel() {
 }
 
 #[tokio::test]
+async fn a_reminder_within_the_minimum_term_comes_before_its_end_and_not_again_once_it_is_too_late() {
+    let fake = Fake::start().await;
+    fake.answer("POST /send/phone", json!({}));
+    let client = Client::with(&fake).begun().await;
+    let phone = Browser::on(&client, "phone").await;
+    for (name, start, asked) in [
+        ("Bald vorbei", "2026-02-10", "2026-05-01"),
+        ("Läuft noch lange", "2026-10-01", "2026-10-01"),
+        ("Tag verpasst", "2026-01-10", "2026-05-01"),
+        ("Danach gefragt", "2024-01-10", "2026-11-01"),
+    ] {
+        let contract = json!({ "name": name, "amount": 1000, "day": 5, "from": "2026-01", "remind": true, "remindIn": "1m", "remindFrom": asked,
+                               "notice": "1 Monat, jederzeit", "start": start, "term": 12 });
+        client.act(json!({ "do": "putContract", "contract": contract })).await;
+    }
+    tell(&client).await;
+    let got = phone.got(&fake);
+    let told: Vec<_> = got.iter().map(|m| &m["values"]).collect();
+    assert_eq!(told, [&json!({ "contract": "Bald vorbei", "by": "2027-01-09" }), &json!({ "contract": "Danach gefragt", "by": null })]);
+}
+
+#[tokio::test]
 async fn a_bank_that_will_ask_again_soon() {
     let fake = Fake::start().await;
     fake.answer("POST /send/phone", json!({}));

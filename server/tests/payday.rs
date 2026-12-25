@@ -107,6 +107,29 @@ async fn the_free_money_is_that_of_the_account_the_salary_arrives_on() {
 }
 
 #[tokio::test]
+async fn the_free_money_never_comes_from_an_account_that_does_not_pay_for_the_everyday() {
+    let (fake, c) = assisted().await;
+    let add = async |name: &str, sort: &str, balance: i64| c.act(json!({ "do": "addAccount", "name": name, "balance": balance, "sort": sort })).await;
+    for (at, sort) in ["kreditkarte", "kinder", "kaution", "festgeld", "bausparen", "vl", "rente", "leben", "verliehen", "depot"].into_iter().enumerate() {
+        add(sort, sort, 100 + at as i64).await;
+    }
+    assert_eq!(figures(&fake, &c).await["free until payday"], "0.00 €");
+    for (sort, free) in [("tagesgeld", "10.00 €"), ("geschaeft", "20.00 €"), ("giro", "30.00 €")] {
+        add(sort, sort, free.replace(['.', ' ', '€'], "").parse().unwrap()).await;
+        assert_eq!(figures(&fake, &c).await["free until payday"], free);
+    }
+}
+
+#[tokio::test]
+async fn a_salary_on_a_credit_card_does_not_make_it_the_one_money_is_spent_from() {
+    let (fake, c) = assisted().await;
+    c.act(json!({ "do": "addAccount", "name": "Gold", "sort": "kreditkarte" })).await;
+    add_account(&c, "Giro", "giro", 5000).await;
+    c.import("Gold", &SALARY).await;
+    assert_eq!(figures(&fake, &c).await["free until payday"], "50.00 €");
+}
+
+#[tokio::test]
 async fn debits_of_another_account_leave_the_free_money_alone() {
     let (fake, c) = assisted().await;
     add_account(&c, "Privat", "giro", 200000).await;

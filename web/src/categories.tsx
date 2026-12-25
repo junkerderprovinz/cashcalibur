@@ -12,18 +12,18 @@ import { SPARE, guess, plain } from "./guess.ts";
 import { onlyChanges } from "./merge.ts";
 import { act, state, type Hit, type Place } from "./state.ts";
 import { attempt, bookingOf, close, closeWithout, held, open, say, sortBooking, tell, useSent, usual } from "./store.ts";
-import { Action, CategoryTile, Picture, Row, SheetFrame, Tile, Typing, nav, saveFoot, steps, type FrameParts } from "./ui.tsx";
+import { Action, CategoryTile, Drop, Picture, Row, SheetFrame, Tile, Typing, nav, saveFoot, steps, type FrameParts } from "./ui.tsx";
 import { ask } from "./wire.ts";
 
 export { count, guess };
 
 /** The categories as pictures. One with subcategories asks for the finer choice next, which can be skipped. */
-export function CategoryPick(props: { value: Partial<Place> | null; onPick: (p: Place) => void; income?: boolean; only?: string; onNew?: () => void; live?: boolean }) {
+export function CategoryPick(props: { value: Partial<Place> | null; onPick: (p: Place) => void; income?: boolean; only?: string; onNew?: () => void }) {
   const [at, setAt] = createSignal<string | null>(null);
   const chosen = () => state.categories.find((c) => c.name === (props.only ?? at()));
   const pick = (c: Category) => {
     if (c.subs.length) setAt(c.name);
-    if (!c.subs.length || props.live) props.onPick({ category: c.name });
+    else props.onPick({ category: c.name });
   };
   const all = () => (
     <div class="picks">
@@ -39,8 +39,8 @@ export function CategoryPick(props: { value: Partial<Place> | null; onPick: (p: 
           <div class="stack">
             <Show when={!props.only}><Row name={c().name} sub="Zurück zu allen Kategorien" back tile={<CategoryTile name={c().name} />} onClick={() => setAt(null)} /></Show>
             <div class="picks">
-              <Show when={!props.live}><button type="button" onClick={() => props.onPick({ category: c().name })}><CategoryTile name={c().name} big /><span>Nur {c().name}</span></button></Show>
-              <For each={c().subs}>{(s) => <button type="button" aria-pressed={on(s.name)} onClick={() => props.onPick({ category: c().name, sub: props.live && on(s.name) ? undefined : s.name })}><CategoryTile name={c().name} sub={s.name} big /><span>{s.name}</span></button>}</For>
+              <button type="button" onClick={() => props.onPick({ category: c().name })}><CategoryTile name={c().name} big /><span>Nur {c().name}</span></button>
+              <For each={c().subs}>{(s) => <button type="button" aria-pressed={on(s.name)} onClick={() => props.onPick({ category: c().name, sub: s.name })}><CategoryTile name={c().name} sub={s.name} big /><span>{s.name}</span></button>}</For>
             </div>
           </div>
         );
@@ -140,12 +140,11 @@ export function CategoryWindow(props: { id?: string; assign?: string }) {
         <TintChoice value={tint()} onChange={setTint} />
         <p class="from">In dieser Farbe erkennst du die Kategorie in Balken und Diagrammen.</p>
       </div>
-      <Show when={old && !fixed}><Action label="Kategorie löschen" ask={mine().length ? undefined : "Wirklich löschen?"} glyph="IconTrash" wide disabled={busy()} onClick={() => (mine().length ? setStep("away") : drop(null))} /></Show>
     </div>
   );
   const parts = steps(step, (at): FrameParts => {
     switch (at) {
-      case "form": return { title: old ? "Kategorie bearbeiten" : "Neue Kategorie", body: form(), foot: saveFoot(old ? "Speichern" : "Anlegen", save, () => !clean() || taken() || twice() || Number.isNaN(toNumber(limit())) || busy(), old ? "IconSave" : "IconCheck") };
+      case "form": return { title: old ? "Kategorie bearbeiten" : "Neue Kategorie", body: form(), foot: <><Show when={old && !fixed}><Drop ask={mine().length ? undefined : "Wirklich löschen?"} disabled={busy()} onClick={() => (mine().length ? setStep("away") : drop(null))} /></Show>{saveFoot(old ? "Speichern" : "Anlegen", save, () => !clean() || taken() || twice() || Number.isNaN(toNumber(limit())) || busy(), old ? "IconSave" : "IconCheck")}</> };
       case "art": {
         const part = target() === null ? undefined : subs.find((s) => s.key === target());
         return { title: "Bild wählen", back: () => setStep("form"), body: <ArtGrid value={part ? part.art : shown()} onPick={(a) => { if (part) setSubs((s) => s.key === part.key, "art", a); else setArt(a); setStep("form"); }} /> };
@@ -291,11 +290,10 @@ export function LimitSheet(props: { name: string }) {
     say(limit ? `${name}: höchstens ${exact(limit)} im Monat.` : `${name} hat kein Limit mehr.`);
   };
   return (
-    <SheetFrame title={c()?.name ?? props.name} foot={saveFoot("Speichern", () => put(toNumber(value())), () => !(toNumber(value()) > 0) || busy())}>
+    <SheetFrame title={c()?.name ?? props.name} foot={<><Show when={c()?.limit}><Drop label="Entfernen" ask="Wirklich entfernen?" disabled={busy()} onClick={() => put(null)} /></Show>{saveFoot("Speichern", () => put(toNumber(value())), () => !(toNumber(value()) > 0) || busy())}</>}>
       <div class="stack">
         <AmountInput label="Limit im Monat" placeholder="0" value={value()} onChange={setValue} />
         <p class="quiet center">höchstens im Monat<Show when={often() !== null}>, sonst sind es etwa {euros(often()!)}</Show></p>
-        <Show when={c()?.limit}><Action label="Limit entfernen" ask="Wirklich entfernen?" glyph="IconTrash" wide disabled={busy()} onClick={() => put(null)} /></Show>
       </div>
     </SheetFrame>
   );

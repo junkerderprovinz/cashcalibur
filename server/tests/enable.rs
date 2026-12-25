@@ -297,6 +297,28 @@ async fn a_second_login_that_shares_an_account_is_a_connection_of_its_own() {
 }
 
 #[tokio::test]
+async fn a_card_is_known_as_one_unless_the_user_has_said_otherwise() {
+    let set = Set::new().await;
+    deliver(&set.fake, "card");
+    let mut new = session("s", "card");
+    new["accounts"][0]["product"] = json!("Gold");
+    new["accounts"][0]["cash_account_type"] = json!("CARD");
+    set.fake.answer("POST /sessions", new);
+    let state = set.start(sparhafen()).await;
+    set.back(&format!("state={state}&code=c")).await;
+    let id = named(&set.settled().await["accounts"], "Gold")["id"].clone();
+    let fetched = async || {
+        set.c.ok("POST", "/banks/Sparhafen/fetch", json!({ "since": 0 })).await;
+        set.c.account("Gold").await["sort"].clone()
+    };
+    assert_eq!(fetched().await, "kreditkarte");
+    set.c.app.db().execute("UPDATE account SET sort = NULL, kind = NULL", []).unwrap();
+    assert_eq!(fetched().await, "kreditkarte", "one from before sorts were known");
+    set.c.act(json!({ "do": "patchAccount", "id": id, "sort": "guthabenkarte" })).await;
+    assert_eq!(fetched().await, "guthabenkarte");
+}
+
+#[tokio::test]
 async fn an_account_that_joins_later_brings_its_whole_past() {
     let set = Set::new().await;
     deliver(&set.fake, "first");

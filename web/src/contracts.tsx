@@ -7,12 +7,13 @@ import { PapersFields, Reminder, wayOut } from "./cancel.tsx";
 import { between, perMonth, priceIn, type Contract, type Rhythm } from "./data.ts";
 import { daysBetween, euros, farDay, farMonth, longDay, money, monthName, monthShort, shortDay } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
+import { noticeOf, spellMonths, termEnd } from "./notice.ts";
 import { usePane } from "./pane.ts";
 import { hearNews } from "./push.ts";
 import { RHYTHMS, dayOpen, foundRhythm, monthAfter, nextDebit, over, rhythmOf } from "./rhythm.ts";
 import { state } from "./state.ts";
 import { close, closeWithout, held, open, patchContract, placeOf, say, tell } from "./store.ts";
-import { Action, CategoryTile, Facts, Hero, Row, SheetFrame, Switch, Tile, accountName, useWidth } from "./ui.tsx";
+import { Action, CategoryTile, Drop, Facts, Hero, Row, SheetFrame, Shut, Switch, Tile, accountName, useWidth } from "./ui.tsx";
 
 const monthly = (c: Contract) => (c.every ?? 1) === 1;
 /** The month a contract without a next debit ends in, or took its last one where nobody has cancelled it. */
@@ -75,7 +76,7 @@ export function Contracts() {
           </Show>
         </Card>
       </div>
-      <Show when={wide() && current()?.id} keyed>{(_) => <aside class="pane glim-hue"><h2>{current()!.name}</h2><Body c={current()!} /></aside>}</Show>
+      <Show when={wide() && current()?.id} keyed>{(_) => <aside class="pane glim-hue"><h2>{current()!.name}</h2><Body c={current()!} /><div class="acts"><Acts c={current()!} /></div></aside>}</Show>
     </div>
   );
 }
@@ -83,11 +84,25 @@ export function Contracts() {
 export function ContractWindow(props: { name: string }) {
   const contract = held(() => state.contracts, untrack(() => props.name));
   closeWithout(contract);
-  return <Show when={contract()}>{(c) => <SheetFrame title={c().name}><Body c={c()} /></SheetFrame>}</Show>;
+  return <Show when={contract()}>{(c) => <SheetFrame title={c().name} foot={<Acts c={c()} shut />}><Body c={c()} /></SheetFrame>}</Show>;
+}
+/** What can be done with a contract, in the foot of its window or below it in the pane. */
+function Acts(props: { c: Contract; shut?: boolean }) {
+  const { busy, run } = useBusy();
+  const drop = () => run(async () => {
+    const gone = props.c.name;
+    if (await tell({ do: "deleteContract", name: gone })) { close(); say(`${gone} steht nicht mehr bei den Verträgen.`); }
+  });
+  return (
+    <>
+      <Drop label="Kein Vertrag" ask="Wirklich entfernen?" disabled={busy()} onClick={drop} />
+      <Show when={props.shut}><Shut /></Show>
+      <Show when={!state.loans.some((l) => l.name === props.c.name) && wayOut(props.c)}><Action label="Kündigung" glyph="IconMail" class="at-cancel" onClick={() => open({ kind: "cancel", id: props.c.name })} /></Show>
+    </>
+  );
 }
 function Body(props: { c: Contract }) {
   const name = () => props.c.name;
-  const { busy, run } = useBusy();
   const loan = () => state.loans.find((l) => l.name === name());
   const bookings = () => state.bookings.filter((b) => b.contract === name());
   const found = () => foundRhythm(bookings().map((b) => b.day));
@@ -95,14 +110,17 @@ function Body(props: { c: Contract }) {
   const change = (patch: Partial<Contract>) => patchContract(props.c.id!, () => patch);
   const head = () => (monthly(props.c) ? `im Monat, ${euros(props.c.amount * 12)} im Jahr` : `${rhythmOf(props.c)[2]}, auf den Monat gerechnet ${money(perMonth(props.c))}`);
   const facts = () => {
-    const { from, until, notice, account } = props.c;
+    const { from, start, term, until, notice, account } = props.c;
+    const terms = () => open({ kind: "notice", id: name() });
     const list: [string, string, (() => void)?][] = [];
     if (next()) list.push(["Nächste Abbuchung", dayOpen(props.c) ? farMonth(next()!.slice(0, 7)) : dayAhead(next()!)]);
     if (account) list.push(["Konto", accountName(account)]);
-    list.push(["Läuft seit", farMonth(from)]);
+    list.push([start && start > today() ? "Beginnt" : "Läuft seit", start ? farDay(start) : farMonth(from)]);
+    const end = termEnd(props.c);
+    if (term && end && !loan()) list.push(["Mindestlaufzeit", `${spellMonths(term)}, bis ${farDay(end)}`, terms]);
     if (until) list.push([over(props.c) ? "Beendet" : "Endet", farMonth(until)]);
     if (loan()) list.push(["Kündigungsfrist", notice || "endet mit der letzten Rate"]);
-    else list.push(["Kündigungsfrist", notice || "noch nicht bekannt", () => open({ kind: "notice", id: name() })]);
+    else list.push([term ? "Kündigungsfrist" : "Laufzeit und Kündigung", noticeOf(props.c) || "noch nicht bekannt", terms]);
     return list;
   };
   const why = () => {
@@ -123,10 +141,6 @@ function Body(props: { c: Contract }) {
     if (on) void hearNews();
     void change({ remind: on, ...(on && { remindFrom: today() }) });
   };
-  const drop = () => run(async () => {
-    const gone = name();
-    if (await tell({ do: "deleteContract", name: gone })) { close(); say(`${gone} steht nicht mehr bei den Verträgen.`); }
-  });
   return (
     <div class="stack">
       <div class="head"><p class="big glim-num">{money(props.c.amount)}</p><p class="quiet">{head()}</p></div>
@@ -151,10 +165,8 @@ function Body(props: { c: Contract }) {
         <Show when={props.c.remind && !props.c.until}><Reminder c={props.c} onChange={change} /></Show>
         <Show when={wayOut(props.c)}>
           <PapersFields id={props.c.id!} />
-          <Action label={props.c.until ? "Kündigung ansehen" : "Kündigung vorbereiten"} glyph="IconMail" wide class="at-cancel" onClick={() => open({ kind: "cancel", id: name() })} />
         </Show>
       </Show>
-      <Action label="Kein Vertrag" ask="Wirklich entfernen?" glyph="IconTrash" wide disabled={busy()} onClick={drop} />
     </div>
   );
 }

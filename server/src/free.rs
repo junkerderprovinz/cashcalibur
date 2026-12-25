@@ -8,6 +8,7 @@ use crate::contracts::Contract;
 use crate::error::Result;
 use crate::ids::Id;
 use crate::recurring::{Expected, upcoming};
+use crate::sorts;
 
 pub struct Free {
     /// None while there is no account money is spent from.
@@ -25,6 +26,8 @@ struct Account {
     id: Id,
     balance: i64,
     kind: String,
+    /// How well money can be spent from it, the best first.
+    everyday: Option<u8>,
 }
 
 impl Free {
@@ -35,9 +38,8 @@ impl Free {
         let arrives = salary.as_ref().and_then(|s| s.account);
         let main = accounts
             .iter()
-            .find(|a| Some(a.id) == arrives)
-            .or_else(|| accounts.iter().find(|a| a.kind == "giro"))
-            .or_else(|| accounts.iter().find(|a| a.kind != "depot" && a.kind != "krypto"));
+            .find(|a| Some(a.id) == arrives && (a.everyday.is_some() || a.kind == "depot"))
+            .or_else(|| accounts.iter().filter(|a| a.everyday.is_some()).min_by_key(|a| a.everyday));
         // Another account pays its own debits. Those of an unknown or archived one
         // fall to this one.
         let elsewhere = |id: Option<Id>| accounts.iter().any(|a| Some(a.id) == id && main.is_none_or(|m| m.id != a.id));
@@ -58,9 +60,13 @@ impl Free {
 /// The accounts in use.
 fn accounts(db: &Connection) -> Result<Vec<Account>> {
     let mut read = db.prepare(&format!(
-        "SELECT a.id, a.opening + coalesce((SELECT sum(amount) FROM booking WHERE account_id = a.id), 0), {KIND}
+        "SELECT a.id, a.opening + coalesce((SELECT sum(amount) FROM booking WHERE account_id = a.id), 0), {KIND}, a.name, a.sort
          FROM account a WHERE a.id IN temp.visible AND NOT a.archived ORDER BY a.id",
     ))?;
-    let list = read.query_map([], |r| Ok(Account { id: r.get(0)?, balance: r.get(1)?, kind: r.get(2)? }))?;
+    let list = read.query_map([], |r| {
+        let kind: String = r.get(2)?;
+        let sort = sorts::of(r.get(4)?, &r.get::<_, String>(3)?, &kind);
+        Ok(Account { id: r.get(0)?, balance: r.get(1)?, everyday: sorts::everyday(&kind, sort.as_deref()), kind })
+    })?;
     Ok(list.collect::<rusqlite::Result<_>>()?)
 }

@@ -13,7 +13,7 @@ import { nextDebit } from "./rhythm.ts";
 import { state } from "./state.ts";
 import { attempt, close, closeWithout, open, say, tell, useSent } from "./store.ts";
 import { Portrait, ThingRow } from "./things.tsx";
-import { Action, Bar, CategoryTile, Curve, Facts, Hero, Limited, Row, SheetFrame, Tile, saveFoot, steps, type FrameParts } from "./ui.tsx";
+import { Action, Bar, CategoryTile, Curve, Drop, Facts, Hero, Limited, Row, SheetFrame, Shut, Tile, saveFoot, steps, type FrameParts } from "./ui.tsx";
 
 const percent = (n: number) => `${n.toLocaleString("de-DE", { maximumFractionDigits: 2 })} %`;
 export function LoanRow(props: { l: Loan }) {
@@ -125,7 +125,6 @@ function LoanSteps(props: { old?: Accessor<Loan> }) {
       <Show when={typed().endless}><p class="note warn" role="alert">Diese Rate deckt nicht einmal die Zinsen. So wird der Kredit nie abbezahlt.</p></Show>
       <Show when={typed().long}><p class="note warn" role="alert">Mit dieser Rate zahlst du länger als 100 Jahre.</p></Show>
       <Show when={typed().now}>{(n) => <p class="note ok" role="status">{n().left > 0 ? `Heute sind noch ${euros(n().left)} offen, die letzte Rate kommt im ${farMonth(n().end)}.` : "Dieser Kredit ist schon abbezahlt."}</p>}</Show>
-      <Show when={start}><Action label="Kredit löschen" ask="Wirklich löschen?" glyph="IconTrash" wide disabled={busy()} onClick={drop} /></Show>
     </div>
   );
   // The debit can be found meanwhile, on another device for one.
@@ -134,16 +133,16 @@ function LoanSteps(props: { old?: Accessor<Loan> }) {
     switch (now) {
       case "art": return { title: "Bild wählen", back: form, body: <ArtGrid value={shown()} onPick={(a) => { setArt(a); form(); }} hint="Zum Beispiel Auto oder Haus" /> };
       case "month": return { title: "Wann war die erste Rate?", back: form, foot: <Action label="Zurück" glyph="IconBack" onClick={form} />, body: <MonthPick value={from()} last={`${Number(thisMonth().slice(0, 4)) + 1}-12`} onPick={(m) => { setFrom(m); form(); }} /> };
-      case "form": return { title: start ? "Kredit bearbeiten" : "Kredit eintragen", back: start && view, body: formBody(), foot: saveFoot(start ? "Speichern" : "Eintragen", save, () => !typed().l.name || !typed().now || twice() || busy(), start ? "IconSave" : "IconCheck") };
+      case "form": return { title: start ? "Kredit bearbeiten" : "Kredit eintragen", back: start && view, body: formBody(), foot: <><Show when={start}><Drop ask="Wirklich löschen?" disabled={busy()} onClick={drop} /></Show>{saveFoot(start ? "Speichern" : "Eintragen", save, () => !typed().l.name || !typed().now || twice() || busy(), start ? "IconSave" : "IconCheck")}</> };
       case "extra": return extraStep(loan!, view);
       case "debit": return debitStep(loan!, view);
-      case "view": return { get title() { return loan!().name; }, body: <LoanView l={loan!()} onExtra={() => setStep("extra")} onDebit={() => setStep("debit")} />, foot: <><Action label="Schließen" glyph="IconClose" onClick={close} /><Action label="Bearbeiten" glyph="IconPencil" onClick={edit} /></> };
+      case "view": return { get title() { return loan!().name; }, body: <LoanView l={loan!()} onDebit={() => setStep("debit")} />, foot: <><Shut /><Action label="Bearbeiten" glyph="IconPencil" onClick={edit} /><Show when={loanNow(loan!()).left > 0}><Action class="at-extra" label="Einmalzahlung" glyph="IconCoins" main onClick={() => setStep("extra")} /></Show></> };
     }
   });
   return <SheetFrame steady title={parts().title!} at={at()} back={parts().back} foot={parts().foot}>{parts().body}</SheetFrame>;
 }
 
-function LoanView(props: { l: Loan; onExtra: () => void; onDebit: () => void }) {
+function LoanView(props: { l: Loan; onDebit: () => void }) {
   const { busy, run } = useBusy();
   const [at, setAt] = createSignal(0);
   const n = createMemo(() => loanNow(props.l));
@@ -170,7 +169,6 @@ function LoanView(props: { l: Loan; onExtra: () => void; onDebit: () => void }) 
         <Ahead left={n().left} ahead={n().ahead} at={at()} onPick={setAt} />
         <Facts list={facts()} />
         <Show when={props.l.debits}><div class="rows"><Row class="at-debit" name="Abbuchung" sub="Noch keine gefunden" tile={<Tile art="z-rechnung" />} onClick={() => props.onDebit()} /></div></Show>
-        <Action class="at-extra" label="Einmalzahlung eintragen" glyph="IconCoins" main wide onClick={() => props.onExtra()} />
       </Show>
       <Show when={props.l.extras.length}>
         <div class="rows">

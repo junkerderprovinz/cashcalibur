@@ -3,7 +3,7 @@ import { thisMonth } from "./calendar.ts";
 import type { Art } from "./data.ts";
 import { currencyName, currencySign, monthName, monthShort } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
-import { Picture } from "./ui.tsx";
+import { Picture, Tile } from "./ui.tsx";
 
 /** The name of a field stands in it. Once something is typed it moves to the end, so a filled one still says what it is. `clean` drops what does not belong into the field while it is typed. */
 export function Field(props: { label: string; value: string; onChange: (v: string) => void; onBlur?: () => void; glyph?: string; hint?: string; secret?: boolean; number?: boolean; focus?: boolean; clean?: (v: string) => string }) {
@@ -22,6 +22,15 @@ export function Field(props: { label: string; value: string; onChange: (v: strin
     </label>
   );
 }
+/** A row whose value is typed right where the others show theirs. */
+export const WriteRow = (props: { label: string; glyph: string; hint: string; value: string; onChange: (v: string) => void }) => (
+  <label class="row write">
+    <Tile glyph={props.glyph} />
+    <span class="tx"><span class="nm">{props.label}</span></span>
+    <input class="val" aria-label={props.label} autocomplete="off" placeholder={props.hint} value={props.value} onInput={(e) => props.onChange(e.currentTarget.value)} />
+    <span class="chev" aria-hidden="true"><Glyph name="IconPencil" size={14} /></span>
+  </label>
+);
 export const SymbolButton = (props: { art: Art; onClick: () => void }) => <button type="button" class="artpick" onClick={() => props.onClick()}><Picture art={props.art} /><span>Bild ändern</span></button>;
 /** Keeps what belongs to an amount. An overdrawn account starts with a minus. */
 export const euroInput = (v: string) => v.replace("\u2212", "-").replace(/[^\d.,-]/g, "").replace(/(?!^)-/g, "");

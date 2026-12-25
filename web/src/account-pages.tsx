@@ -11,8 +11,9 @@ import { ahead, later, monthOn } from "./forecast.ts";
 import { coins, euros, longDay, money, monthName, price, relativeDay, shortDay, signed } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { doubts, worthText } from "./prices.ts";
+import { sortOf } from "./sorts.ts";
 import { state } from "./state.ts";
-import { active, bankOf, closeWithout, dayOf, heldIn, open, placeOf, positionsOf, prefer, showBookings, synced, worthOf } from "./store.ts";
+import { active, bankOf, closeWithout, dayOf, heldIn, isDepot, isPlainDepot, open, placeOf, positionsOf, prefer, showBookings, synced, worthOf } from "./store.ts";
 import { Action, BookingRow, CategoryTile, Curve, Facts, Hero, Limited, Row, Seg, SheetFrame } from "./ui.tsx";
 import { WealthPager } from "./wealth.tsx";
 
@@ -98,7 +99,7 @@ export function AccountPage(props: { id: string }) {
               <div class="stack gap"><Coins a={a()} /><Show when={mineOf(a().id).length > 0}><Latest id={a().id} /></Show></div>
             </div>
           </Match>
-          <Match when={a().kind === "depot"}>
+          <Match when={isDepot(a()) && !isPlainDepot(a())}>
             <div class="grid two">
               <div class="stack">
                 <AccountHead a={a()}><Hero label="Wert heute" value={worthOf(a())} format={money}><span class="hero-line">{positionsOf(a()).length ? `davon ${money(a().balance)} nicht angelegt` : from(a())}</span></Hero></AccountHead>
@@ -126,7 +127,7 @@ function MoneyPage(props: { a: Account }) {
   const points = createMemo(() => monthOn(props.a).map(({ day, v, list }) => ({ v, label: shortDay(day), say: `${longDay(day)}, ${money(v)}`, list })));
   const here = () => points()[at()];
   const line = () => (at() === now() ? from(props.a) : here().list.length ? here().list.map((b) => b.name || "Korrektur").join(", ") : "Keine Buchung an diesem Tag");
-  const looksAhead = () => props.a.kind === "giro" && !props.a.archived && recent().length > 0;
+  const looksAhead = () => props.a.kind === "giro" && sortOf(props.a) !== "kreditkarte" && !props.a.archived && recent().length > 0;
   const choice = () => <Show when={looksAhead()}><Seg label="Zeitraum" items={[["month", "Dieser Monat"], ["far", "Nächste 3 Monate"]]} value={far() ? "far" : "month"} onChange={(v) => setFar(v === "far")} /></Show>;
   const forward = () => far() && looksAhead();
   return (
@@ -134,7 +135,7 @@ function MoneyPage(props: { a: Account }) {
       <div class="stack">
         <Show when={!forward()} fallback={<Ahead a={props.a} choice={choice()} />}>
           <AccountHead a={props.a}>
-            <Hero label={at() === now() ? "Kontostand heute" : at() < now() ? `Am ${here().label}` : `Voraussichtlich am ${here().label}`} value={here().v} format={money}><span class="hero-line">{line()}</span><Show when={at() === now()}><Later a={props.a} /></Show></Hero>
+            <Hero label={at() === now() ? (isDepot(props.a) ? "Wert heute" : "Kontostand heute") : at() < now() ? `Am ${here().label}` : `Voraussichtlich am ${here().label}`} value={here().v} format={money}><span class="hero-line">{line()}</span><Show when={at() === now()}><Later a={props.a} /></Show></Hero>
           </AccountHead>
           {choice()}
           <Show when={recent().length > 0}><Curve points={points()} now={now()} at={at()} onPick={(i) => setPicked(i === now() ? null : i)} step label={`Tag im ${monthName(thisMonth())}`} /></Show>

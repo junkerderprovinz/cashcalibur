@@ -55,9 +55,10 @@ export type Tint = number | string;
 export interface Category { id?: string; name: string; limit: number | null; art: Art | null; hue: Tint; subs: Sub[]; kind?: Kind; words: string }
 /** What an account is, for the split of the wealth. The server guesses it where nobody has said it. */
 export type AccountKind = "giro" | "sparen" | "depot" | "krypto" | "bar";
+export type Sort = "giro" | "gemeinschaft" | "geschaeft" | "kinder" | "kreditkarte" | "guthabenkarte" | "online" | "bargeld" | "tagesgeld" | "festgeld" | "sparkonto" | "sparbuch" | "bausparen" | "vl" | "depot" | "rente" | "leben" | "kaution" | "verliehen" | "sonstiges";
 /** An account without a bank is kept by hand. */
 /** `bank` keeps its name where the bank has stopped bringing the account, with `connected` off. `rates` says what one unit of the other currencies in it is worth. */
-export interface Account { id: string; name: string; bank: string | null; connected: boolean; balance: number; rates?: Record<string, number>; kind: AccountKind; coins?: [sign: string, amount: number][]; address?: string; art?: Art; archived?: boolean }
+export interface Account { id: string; name: string; bank: string | null; connected: boolean; balance: number; rates?: Record<string, number>; kind: AccountKind; sort?: Sort; coins?: [sign: string, amount: number][]; address?: string; art?: Art; archived?: boolean }
 /** `via` is a way or the exchange it comes from, `until` the day the user has to allow the access again. While `loading`, older bookings are still on their way.
  *  A bank that is `givenUp` has refused so often that the server waits for the user. */
 export interface Bank { name: string; via: string; until: string | null; synced: string | null; trouble: string | null; loading?: boolean; givenUp?: boolean }
@@ -89,8 +90,8 @@ export interface Project { id: string; name: string; art: Art; from: string; to:
 export type Rhythm = 1 | 2 | 3 | 6 | 12 | 24;
 /** One that is only offered has no `id`. `remindIn` says how long before the deadline the reminder comes. Without a deadline it counts from the day in `remindFrom`.
  *  `amount` is what one debit takes, `every` how many months lie between two, `from` the month of the first. `reserve` puts a yearly one aside month by month,
- *  and `saved` is what that has come to. `next` is the regular day of the next debit, which is missing after the last one. */
-export interface Contract { id?: string; name: string; amount: number; before?: { amount: number; until: string }; day: number; category: string | null; sub?: string; from: string; until?: string; every?: Rhythm; reserve?: boolean; saved?: number; next?: string; notice: string; remind: boolean; remindIn?: string; remindFrom?: string; papers?: Papers; account?: string }
+ *  and `saved` is what that has come to. `start` is the day it began, `term` how many months it runs at least from there. `next` is the regular day of the next debit, which is missing after the last one. */
+export interface Contract { id?: string; name: string; amount: number; before?: { amount: number; until: string }; day: number; category: string | null; sub?: string; from: string; until?: string; every?: Rhythm; reserve?: boolean; saved?: number; next?: string; start?: string; term?: number; notice: string; remind: boolean; remindIn?: string; remindFrom?: string; papers?: Papers; account?: string }
 /** Who fills in a category by itself: every booking whose name contains `name` or one of the words in `also`. */
 export interface Rule { id: string; name: string; also?: string[]; category: string; sub?: string; by: "ki" | "du" }
 export interface Partner { name: string; sees: string[]; joined: boolean }

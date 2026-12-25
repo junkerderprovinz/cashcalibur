@@ -1,35 +1,37 @@
+import { Select } from "@glimstone/solid/Select";
 import { Show, createSignal } from "solid-js";
 import { ACCOUNT_PICTURES, guessAccount } from "./bank-tile.tsx";
 import { useBusy } from "./busy.ts";
 import { ArtGrid } from "./categories.tsx";
 import { AMOUNT, DAY, NAME, PURPOSE, askColumns, type Columns, type Table } from "./columns.tsx";
-import type { AccountKind, Art } from "./data.ts";
+import type { Art, Sort } from "./data.ts";
 import { Field, SymbolButton, euroInput } from "./fields.tsx";
 import { currencySign, toNumber } from "./format.ts";
 import { pickFile } from "./pick-file.ts";
 import { sentence } from "./refusals.ts";
+import { RUNS, SORTS, guessSort } from "./sorts.ts";
 import { state, sync } from "./state.ts";
 import { contents, type Contents } from "./statement.ts";
-import { SAYABLE, attempt, say, tell } from "./store.ts";
-import { Action, Seg, steps } from "./ui.tsx";
+import { attempt, say, tell } from "./store.ts";
+import { Action, steps } from "./ui.tsx";
 import { forwardFoot, walk, type Way } from "./way.tsx";
-import { guessKind } from "./whose.ts";
 import { ask } from "./wire.ts";
 
-export const KindPick = (props: { value: AccountKind; onChange: (kind: AccountKind) => void }) => <Seg label="Art" items={SAYABLE.map(([kind, name]) => [kind, name])} value={props.value} onChange={(kind) => props.onChange(kind as AccountKind)} />;
+const CHOICE = RUNS.map(([heading, sorts]) => ({ heading, entries: sorts.map((value) => ({ value, label: SORTS[value].name })) }));
+export const SortPick = (props: { value: Sort; onChange: (sort: Sort) => void }) => <Select label="Art des Kontos" hideLabel width="fill" groups={CHOICE} value={props.value} onChange={props.onChange} />;
 
 export function byHand(way: Way) {
   const [name, setName] = createSignal("");
   const [balance, setBalance] = createSignal("");
   const [art, setArt] = createSignal<Art>();
-  const [said, setSaid] = createSignal<AccountKind>();
+  const [said, setSaid] = createSignal<Sort>();
   const [choosing, setChoosing] = createSignal(false);
   const { busy, run } = useBusy();
-  const shown = () => art() ?? guessAccount(name());
-  const kind = () => said() ?? guessKind(name());
+  const sort = () => said() ?? guessSort(name()) ?? "bargeld";
+  const shown = () => art() ?? (said() ? undefined : guessAccount(name())) ?? SORTS[sort()].art;
   const amount = () => toNumber(balance());
   const toForm = () => setChoosing(false);
-  const go = () => run(async () => { if (await tell({ do: "addAccount", name: name().trim(), balance: amount(), kind: kind(), art: shown() })) way.done(name().trim()); });
+  const go = () => run(async () => { if (await tell({ do: "addAccount", name: name().trim(), balance: amount(), sort: sort(), art: shown() })) way.done(name().trim()); });
   return steps(choosing, (choose) => choose
     ? { title: "Bild wählen", back: toForm, body: <ArtGrid from={ACCOUNT_PICTURES} hint="Zum Beispiel Sparschwein" value={shown()} onPick={(x) => { setArt(x); toForm(); }} />, foot: <Action label="Zurück" glyph="IconBack" onClick={toForm} /> }
     : {
@@ -38,7 +40,7 @@ export function byHand(way: Way) {
         <div class="stack">
           <SymbolButton art={shown()} onClick={() => setChoosing(true)} />
           <Field label="Name" hint="Name, etwa Bargeld oder Sparbuch" value={name()} onChange={setName} />
-          <KindPick value={kind()} onChange={setSaid} />
+          <SortPick value={sort()} onChange={setSaid} />
           <Field label="Was jetzt drauf ist" hint={`Was jetzt drauf ist, in ${currencySign()}`} value={balance()} onChange={setBalance} clean={euroInput} number />
         </div>
       ),

@@ -198,6 +198,10 @@ export function Action(props: { label: string; glyph: string; onClick: () => voi
   );
 }
 
+/** The way to get rid of what a window shows. It stands first in the foot and stays under the finger while it asks. */
+export const Drop = (props: { label?: string; ask?: string; disabled?: boolean; onClick: () => void }) => <Action label={props.label ?? "Löschen"} ask={props.ask} glyph="IconTrash" class="away" disabled={props.disabled} onClick={() => props.onClick()} />;
+export const Shut = () => <Action label="Schließen" glyph="IconClose" onClick={close} />;
+
 export function Seg(props: { label: string; items: [id: string, name: string, glyph?: string][]; value: string; onChange: (id: string) => void }) {
   const items = createMemo(() => props.items.map(([id, name, glyph]) => ({ id, label: name, glyph: glyph ? () => <Glyph name={glyph} size={16} /> : undefined })));
   return <Selector label={props.label} items={items()} value={props.value} onChange={(id) => props.onChange(id)} labels={props.items.some((i) => i[2]) ? "textGlyph" : "text"} fit hue={false} />;
@@ -277,7 +281,7 @@ export function SheetFrame(props: { title: string; children: JSX.Element; foot?:
           <h2>{props.title}</h2>
         </div>
         <div ref={body} class="sheet-body">{props.children}</div>
-        <div class="sheet-foot"><Show when={foot()} fallback={<Action label="Schließen" glyph="IconClose" onClick={close} />}>{foot()}</Show></div>
+        <div class="sheet-foot"><Show when={foot()} fallback={<Shut />}>{foot()}</Show></div>
       </div>
     </div>
   );

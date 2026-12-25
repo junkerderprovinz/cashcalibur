@@ -94,6 +94,17 @@ p, h1, h2, h3, dl, dd { margin: 0; }
 .sb.ask { color: var(--accent-ink); font-weight: 500; }
 .sb.over { color: var(--status-fail-text); }
 .val { flex: none; display: grid; justify-items: end; font-weight: 500; text-align: end; white-space: nowrap; }
+/* A list that is filled in: the names keep their width, what stands behind them takes the rest. */
+.entry .tx { flex: none; }
+.entry .val { flex: 1; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.entry .val > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.missing { color: var(--accent-ink); }
+.app .write { width: calc(100% + 16px); margin-inline: -8px; padding: var(--line-pad, 6px) 8px; cursor: text; }
+.app .write input { height: 44px; margin-block: -2px; padding: 0; border: 0; outline: 0; background: none; font-weight: 500; text-align: end; text-overflow: ellipsis; }
+/* An iPhone zooms in on a field with smaller type. */
+@supports (-webkit-touch-callout: none) { .app .write input { font-size: 1rem; } }
+.write input::placeholder { color: var(--stone-text-muted); font-weight: 400; opacity: 1; }
+.write:focus-within { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
 .chev { flex: none; margin-inline-start: -4px; color: var(--stone-text-muted); }
 .quiet { color: var(--stone-text-sub); font-weight: 400; }
 .app .row.picked { background: var(--accent); color: var(--accent-contrast); }
@@ -256,7 +267,20 @@ section > .rows { padding-inline: 8px; }
 .handle { position: absolute; top: 8px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--stone-text-muted); opacity: 0.6; }
 .sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding: 8px 20px 12px; }
 .sheet-foot { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: 8px 20px 20px; }
-@media (max-width: 390px) { .app .sheet-foot > .btn { padding-inline: 8px; gap: 6px; } }
+.sheet-foot, .pane > .acts { container: foot / inline-size; }
+.app .away { margin-inline-end: auto; }
+/* While a button asks its longer question, its neighbours step back to their glyphs, so the line stays one line. */
+@container foot (max-width: 430px) {
+  .app :is(.sheet-foot, .acts):has(> .btn:nth-child(3)) > .btn { padding-inline: 10px; gap: 6px; }
+  :is(.sheet-foot, .acts):has(> .btn:nth-child(3)):has(> .asking) > .btn:not(.asking, .main) > .lb { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  :is(.sheet-foot, .acts):has(> .btn:nth-child(3)):has(> .asking) > .btn:not(.asking, .main) > svg { display: block; }
+}
+@container foot (max-width: 300px) {
+  :is(.sheet-foot, .acts):has(> .asking) > .btn:not(.asking, .main) > .lb { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  :is(.sheet-foot, .acts):has(> .asking) > .btn:not(.asking, .main) > svg { display: block; }
+}
+@container foot (max-width: 350px) { .app :is(.sheet-foot, .acts):has(> .btn:nth-child(3)) > .btn { padding-inline: 6px; font-size: 0.8125rem; } }
+@media (max-width: 390px) { .sheet-foot { padding-inline: 12px; } .app .sheet-foot > .btn { padding-inline: 8px; gap: 6px; } }
 .banklist { height: 21rem; align-content: start; overflow-y: auto; scrollbar-width: none; margin-inline: -8px; padding-inline: 8px; }
 .app:not([data-w="phone"]) .layer { align-items: center; }
 .app:not([data-w="phone"]) .sheet { width: 460px; max-height: 86%; border-radius: var(--radius-card); }

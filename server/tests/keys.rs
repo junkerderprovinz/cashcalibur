@@ -259,6 +259,7 @@ async fn akahu_brings_settled_bookings_on_the_local_day() {
     assert_eq!(c.booking("Countdown").await["day"], "2026-12-04", "it was past midnight in Auckland");
     let (go, card) = (named(&state["accounts"], "Go"), named(&state["accounts"], "Card"));
     assert_eq!((&go["kind"], &go["balance"], &card["balance"]), (&json!("giro"), &json!(5000), &json!(-2050)));
+    assert_eq!((&card["kind"], &card["sort"]), (&json!("giro"), &json!("kreditkarte")));
 
     fetch(&c).await;
     assert!(fake.last("GET /v1/transactions").query.contains("start=20"), "every page is asked for with the same start");
@@ -309,6 +310,7 @@ async fn pluggy_reads_the_direction_from_the_type_and_brings_investments() {
     assert_eq!(booked(&c).await, pairs(&[("Maria", -4025), ("Netflix", -6000), ("Salario", 10000)]));
     assert_eq!((&c.booking("Maria").await["day"], &c.booking("Salario").await["day"]), (&json!("2026-12-02"), &json!("2026-12-05")));
     assert_eq!((&named(&state["accounts"], "Conta")["balance"], &named(&state["accounts"], "Gold")["balance"]), (&json!(15050), &json!(-6000)));
+    assert_eq!(named(&state["accounts"], "Gold")["sort"], "kreditkarte");
     let shares: Vec<_> =
         state["positions"].as_array().unwrap().iter().map(|p| (p["isin"].clone(), p["pieces"].clone(), p["price"].clone(), p["paid"].clone())).collect();
     assert_eq!(shares, [(json!("i2"), json!(1.0), json!(500.0), Value::Null), (json!("BRSTNCLTN7U7"), json!(3.0), json!(100.0), json!(80.0))]);
