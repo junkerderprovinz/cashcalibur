@@ -62,7 +62,7 @@ function keep(c: Coin, j: Jar) {
 }
 
 const TONES = { gold: ["#FFE9A3", "#F6BE3B", "#C98712", "#A66A08"], silver: ["#F3F4F5", "#C3C8CD", "#8D949B", "#6C737A"] };
-export function drawCoin(r: number, dots: number, tone: keyof typeof TONES) {
+export function drawCoin(r: number, dots: number, tone: keyof typeof TONES, sign: string) {
   const c = document.createElement("canvas");
   c.width = c.height = Math.ceil((2 * r + 2) * dots);
   const g = c.getContext("2d")!;
@@ -79,9 +79,11 @@ export function drawCoin(r: number, dots: number, tone: keyof typeof TONES) {
   inner.addColorStop(0, light); inner.addColorStop(0.5, body); inner.addColorStop(1, body);
   disc(r * 0.68, inner);
   g.fillStyle = deep;
-  g.font = `700 ${r * 0.95}px "IBM Plex Sans Variable", sans-serif`;
+  const font = (size: number) => { g.font = `700 ${size}px "IBM Plex Sans Variable", sans-serif`; };
+  font(r * 0.95);
+  font(r * 0.95 * Math.min(1, (r * 1.15) / g.measureText(sign).width));
   g.textAlign = "center";
   g.textBaseline = "middle";
-  g.fillText("€", 0, r * 0.06);
+  g.fillText(sign, 0, r * 0.06);
   return c;
 }

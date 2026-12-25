@@ -22,8 +22,18 @@ impl Money {
         format!("{text}{decimals}{part:02} {}", self.sign())
     }
 
+    /// The sign the page shows for it, so that an example tapped there is understood.
     fn sign(&self) -> &str {
-        if self.currency == "EUR" { "€" } else { &self.currency }
+        match self.currency.as_str() {
+            "EUR" => "€",
+            "USD" => "$",
+            "GBP" => "£",
+            "AUD" => "AU$",
+            "BRL" => "R$",
+            "CAD" => "CA$",
+            "NZD" => "NZ$",
+            code => code,
+        }
     }
 
     /// Every sum in a text, without its sign. A number is one when the currency
@@ -82,6 +92,7 @@ mod tests {
         assert_eq!(EURO(true).sums("Statt € 12,50 sind es EUR 9.999,99 für 30 Tage mit dem 49-Euro-Ticket"), [1250, 999_999, 4900]);
         assert_eq!(EURO(true).sums("Am 20.12. waren es 12 € bei 30 Einkäufen, dazu 10\u{2013}15 €"), [1200, 1500]);
         assert_eq!(Money { currency: "CHF".into(), german: true }.sums("CHF 80.\u{2013} und 1.200 CHF, nicht 7 €"), [8000, 120_000]);
+        assert_eq!(Money { currency: "USD".into(), german: false }.sums("$12.50 for lunch, 1,200 USD in all, not 7 €"), [1250, 120_000]);
     }
 
     #[test]

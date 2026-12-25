@@ -1,6 +1,6 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import { euros } from "./format.ts";
-import { worthByKind } from "./store.ts";
+import { active, worthByKind, worthOf } from "./store.ts";
 import { Swipes, type SwipePage } from "./swipe.tsx";
 import { Curve, hue, type Point } from "./ui.tsx";
 
@@ -10,14 +10,15 @@ const ROUND = 2 * Math.PI * R;
 function Donut() {
   const [at, setAt] = createSignal<string | null>(null);
   const list = createMemo(worthByKind);
-  const all = () => list().reduce((s, k) => s + k.sum, 0);
+  const all = () => active().reduce((s, a) => s + worthOf(a), 0);
+  const drawn = () => list().reduce((s, k) => s + k.sum, 0);
   const arcs = createMemo(() => {
     const gap = list().length > 1 ? 1.6 : 0;
     let from = 0;
-    return list().map((k) => { const len = (k.sum / all()) * ROUND; const start = from; from += len; return { ...k, len: Math.max(1, len - gap), start }; });
+    return list().map((k) => { const len = (k.sum / drawn()) * ROUND; const start = from; from += len; return { ...k, len: Math.max(1, len - gap), start }; });
   });
   const here = () => list().find((k) => k.kind === at());
-  const share = (n: number) => `${Math.max(1, Math.round((n / all()) * 100))} %`;
+  const share = (n: number) => `${Math.max(1, Math.round((n / drawn()) * 100))} %`;
   const tap = (kind: string) => setAt(at() === kind ? null : kind);
   return (
     <div class="donut">

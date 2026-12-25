@@ -7,6 +7,7 @@ import { euros, money, shortDay } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { PERIODS, daysOf, type Period } from "./periods.ts";
 import { worthText } from "./prices.ts";
+import { freeLabel, isShort } from "./shortfall.ts";
 import { state, type Sheet } from "./state.ts";
 import { active, free, open, payday, prefer, spending, worthOf } from "./store.ts";
 import { Action, Row, Switch, Tile, go } from "./ui.tsx";
@@ -23,8 +24,8 @@ function figures() {
   const list = state.bookings.filter((b) => b.day >= days.from && b.day <= days.to && (!account || b.account === account.id));
   const all = shows === "all";
   return {
-    period: days.label, label: account?.name ?? (all ? "Alles zusammen" : `Noch frei bis ${shortDay(payday().day)}`),
-    value: account ? worthText(account) : money(all ? active().reduce((s, a) => s + worthOf(a), 0) : free().left),
+    period: days.label, label: account?.name ?? (all ? "Alles zusammen" : isShort(free().left) ? freeLabel() : `Noch frei bis ${shortDay(payday().day)}`),
+    value: account ? worthText(account) : money(all ? active().reduce((s, a) => s + worthOf(a), 0) : Math.abs(free().left)),
     out: -total(spending(list)) || 0, in: total(list.filter((b) => b.category === INCOME)),
   };
 }

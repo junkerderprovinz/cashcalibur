@@ -10,18 +10,18 @@ import { Glyph } from "./glyph.tsx";
 import { LoanRow } from "./loan-pages.tsx";
 import { debts } from "./loans.ts";
 import { bestDepot, nextPayout, paid } from "./payouts.ts";
-import { monthRange } from "./periods.ts";
+import { monthRange, type Range } from "./periods.ts";
 import { ProjectRow } from "./projects.tsx";
 import { state, type CardId } from "./state.ts";
-import { inMonth, open, showBookings, spending, spentParts } from "./store.ts";
+import { inMonth, open, setRange, showBookings, spending, spentParts } from "./store.ts";
 import { Action, Bar, BookingRow, CategoryTile, PicRing, Picture, Rolling, Row, go } from "./ui.tsx";
 
 /** A card of the overview. Without `when` it always has something to say. */
 export interface HomeCard { when?: () => boolean; body: () => JSX.Element }
 
-/** The headline of a card that leads to its page. */
-const Lead = (props: { value: number; sub: JSX.Element; to: string; name: string }) => (
-  <button type="button" class="worth" aria-label={`${props.name}, ${money(props.value)}`} onClick={() => go(props.to)}>
+/** The headline of a card that leads to its page. `days` are those it adds up, so the page opens on them. */
+const Lead = (props: { value: number; sub: JSX.Element; to: string; name: string; days?: Range }) => (
+  <button type="button" class="worth" aria-label={`${props.name}, ${money(props.value)}`} onClick={() => { if (props.days) setRange(props.days); go(props.to); }}>
     <span class="worth-head"><b class="glim-num"><Rolling value={props.value} format={money} bare /></b><span class="chev" aria-hidden="true"><Glyph name="IconForward" size={14} /></span></span>
     <span class="sb">{props.sub}</span>
   </button>
@@ -49,7 +49,7 @@ function MonthCard() {
   };
   return (
     <Card title="Dieser Monat" hint="Verglichen wird mit dem, was du sonst bis zu diesem Tag ausgegeben hast." hueIndex={1}>
-      <Lead name="Dieser Monat" value={out()} to="auswertung" sub={compared()} />
+      <Lead name="Dieser Monat" value={out()} to="auswertung" days={monthRange(thisMonth())} sub={compared()} />
       <Show when={whole() > 0}>
         <Bar share={out() / whole()} mark={Math.min(1, byNow() / whole())} />
         <p class="from after">Ein ganzer Monat kostet dich sonst etwa {euros(whole())}.</p>

@@ -12,18 +12,23 @@ function whole(r: Range) {
 }
 
 export interface Part { name: string | null; sum: number }
-export interface Flow { income: number; spent: Part[]; out: number; fixed: number; saved: number; left: number }
-/** Where the money came from and went. Moves to a savings account count as put aside. */
+/** `back` is what categories got back beyond their spending, `own` what had to come from savings. With the income they make up `spent`, `saved` and `left`. */
+export interface Flow { income: number; back: number; own: number; spent: Part[]; out: number; fixed: number; saved: number; left: number }
+export const spentAll = (r: Range) => -total(spending(bookingsIn(r)));
+/** What was put aside. Moves to a savings account count as well. */
+export const savedIn = (list: Booking[]) => -total(list.filter((b) => kindOf(b.category) === "save" || (kindOf(b.category) === "move" && b.amount < 0)));
+/** Where the money came from and went. */
 export function flowOf(r: Range): Flow {
   const list = whole(r);
-  const sums = new Map<string | null, number>();
-  for (const b of spending(list)) sums.set(b.category, (sums.get(b.category) ?? 0) - b.amount);
-  const spent = [...sums].map(([name, sum]) => ({ name, sum })).filter((p) => p.sum > 0).sort((a, b) => b.sum - a.sum);
+  const parts = [...Map.groupBy(spending(list), (b) => b.category)].map(([name, bookings]) => ({ name, sum: -total(bookings) }));
+  const spent = parts.filter((p) => p.sum > 0).sort((a, b) => b.sum - a.sum);
+  const back = parts.reduce((s, p) => s + Math.max(0, -p.sum), 0);
   const income = total(list.filter((b) => b.category === INCOME));
-  const out = spent.reduce((s, p) => s + p.sum, 0);
-  const saved = -total(list.filter((b) => kindOf(b.category) === "save" || (kindOf(b.category) === "move" && b.amount < 0)));
-  const fixed = Math.min(out, -total(spending(list).filter((b) => b.contract)));
-  return { income, spent, out, fixed, saved, left: income - out - saved };
+  const out = -total(spending(list));
+  const saved = savedIn(list);
+  const fixed = Math.max(0, Math.min(out, -total(spending(list).filter((b) => b.contract))));
+  const left = Math.round((income - out - saved) * 100) / 100;
+  return { income, back, own: Math.max(0, -saved) + Math.max(0, -left), spent, out, fixed, saved, left };
 }
 
 /** What had been spent by the end of each day, up to today. */

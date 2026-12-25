@@ -100,7 +100,7 @@ fn heard(money: &Money, sentence: &str, today: Date) -> Option<Said> {
         if plain == "ein" && ends && !shop.is_empty() {
             break;
         }
-        if word.starts_with(|c: char| c.is_ascii_digit() || c == '€') || money.is_name(&plain) || RECEIVED.contains(&plain.as_str()) {
+        if word.starts_with(|c: char| c.is_ascii_digit()) || word.contains(['€', '$', '£']) || money.is_name(&plain) || RECEIVED.contains(&plain.as_str()) {
             continue;
         }
         if shop.is_empty() && before.contains(&plain.as_str()) {
@@ -223,6 +223,16 @@ mod tests {
         assert_eq!(said("Trag 12 € bei Euronics ein"), Some((Some(1200), Some("Euronics".into()), Day::Unsaid)));
         assert_eq!(said("Add 12€ at the bakery"), Some((Some(1200), Some("bakery".into()), Day::Unsaid)));
         assert_eq!(said("Trag was ein"), Some((None, None, Day::Unsaid)));
+    }
+
+    #[test]
+    fn the_sum_carries_the_sign_of_the_main_currency() {
+        for (currency, sentence) in [("USD", "Trag beim Bäcker 12 $ ein"), ("CAD", "Trag 12 CA$ beim Bäcker ein"), ("CHF", "Trag 12 CHF beim Bäcker ein")] {
+            let said = heard(&Money { currency: currency.into(), german: true }, sentence, TODAY).unwrap();
+            assert_eq!((said.amount, said.shop.as_deref()), (Some(1200), Some("Bäcker")), "{sentence}");
+        }
+        let foreign = heard(&Money { currency: "CHF".into(), german: true }, "Trag beim Bäcker 12 € ein", TODAY).unwrap();
+        assert_eq!((foreign.amount, foreign.shop.as_deref()), (None, Some("Bäcker")));
     }
 
     #[test]
