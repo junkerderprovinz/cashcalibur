@@ -58,7 +58,7 @@ export function Worth() {
 const Depot = (props: { a: Account }) => (
   <Card title="Im Depot" hueIndex={1}>
     <div class="rows"><For each={heldIn(props.a)}>{(p) => <Row name={p.name} sub={p.paid === null ? undefined : `${signed((p.price - p.paid) * p.pieces)} seit dem Kauf`} value={money(p.pieces * p.price)} onClick={() => open({ kind: "position", id: p.id })} />}</For></div>
-    <Show when={!heldIn(props.a).length}><EmptyState nested art="empty" title={props.a.balance ? "Einzelne Anlagen sind hier nicht bekannt." : "Hier liegt gerade nichts."} /></Show>
+    <Show when={!heldIn(props.a).length}><EmptyState nested art="empty" title={props.a.balance && !positionsOf(props.a).length ? "Einzelne Anlagen sind hier nicht bekannt." : "Hier liegt gerade nichts."} /></Show>
   </Card>
 );
 
@@ -102,7 +102,7 @@ export function AccountPage(props: { id: string }) {
           <Match when={typeOf(a()) === "depot"}>
             <div class="grid two">
               <div class="stack">
-                <AccountHead a={a()}><Hero label="Wert heute" value={worthOf(a())} format={money}><span class="hero-line">{heldIn(a()).length ? `davon ${money(a().balance)} nicht angelegt` : from(a())}</span></Hero></AccountHead>
+                <AccountHead a={a()}><Hero label="Wert heute" value={worthOf(a())} format={money}><span class="hero-line">{positionsOf(a()).length ? `davon ${money(a().balance)} nicht angelegt` : from(a())}</span></Hero></AccountHead>
                 <Back a={a()} />
                 <Edit a={a()} />
               </div>

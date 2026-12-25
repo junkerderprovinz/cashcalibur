@@ -1,4 +1,5 @@
 import type { Account } from "./data.ts";
+import { over } from "./rhythm.ts";
 import { state } from "./state.ts";
 
 /** Says what is deleted with an account and what stays behind without it. */
@@ -6,7 +7,7 @@ export function whatGoes(a: Account, cut: string | null) {
   const mine = state.bookings.filter((b) => b.account === a.id);
   const goals = state.goals.filter((g) => g.account === a.id).length;
   const elsewhere = new Set(state.bookings.filter((b) => b.account !== a.id).map((b) => b.contract));
-  const contracts = state.contracts.filter((c) => mine.some((b) => b.contract === c.name) && !elsewhere.has(c.name)).length;
+  const contracts = state.contracts.filter((c) => mine.some((b) => b.contract === c.name) && !elsewhere.has(c.name) && !over(c)).length;
   return [
     mine.length ? `${mine.length === 1 ? "Die Buchung dieses Kontos verschwindet" : `Die ${mine.length} Buchungen dieses Kontos verschwinden`} mit, auch aus der Auswertung.` : "Auf diesem Konto gibt es keine Buchungen.",
     ...(goals ? [goals === 1 ? "Ein Sparziel darauf verschwindet auch." : `${goals} Sparziele darauf verschwinden auch.`] : []),

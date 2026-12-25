@@ -13,7 +13,7 @@ export function Dividends(props: { a: Account }) {
   const shown = () => mine().filter((p) => p.pieces || of(p));
   const now = () => paid(thisYear(), mine());
   const before = () => paid(String(Number(thisYear()) - 1), mine());
-  const next = () => nextPayout(mine());
+  const next = () => nextPayout(props.a.archived ? [] : mine());
   const months = createMemo(() => Array.from({ length: 12 }, (_, i) => `${thisYear()}-${String(i + 1).padStart(2, "0")}`).map((m) => ({ m, sum: Math.max(0, paid(m, mine())) })));
   const top = () => Math.max(1, ...months().map((x) => x.sum));
   const best = () => Math.max(1, ...mine().map(of));
