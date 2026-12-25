@@ -1,22 +1,28 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use anyhow::{Context, bail};
 use axum::extract::DefaultBodyLimit;
 use axum::http::{Extensions, HeaderMap, StatusCode, Version};
 use axum::routing::{get, post, put};
 use axum::{Router, middleware};
+use ipnet::IpNet;
 use jiff::civil::Date;
 use rusqlite::{Connection, params};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 use tower_http::compression::CompressionLayer;
 use tower_http::compression::predicate::{DefaultPredicate, Predicate};
 
 use crate::auth::{self, Who};
 use crate::error::{Error, Result};
+use crate::keybox::{self, Keybox};
 use crate::outside::Outside;
 use crate::patience::Late;
 use crate::secrets::Vault;
 use crate::{about, backups, commands, db, export, import, ki, move_in, patience, prices, push, receipts, state, ways, web};
+
+pub const DATABASE: &str = "cointriumph.db";
+pub const KEY_FILE: &str = "key";
 
 #[derive(Clone)]
 pub struct App(Arc<Inner>);
@@ -24,17 +30,21 @@ pub struct App(Arc<Inner>);
 pub struct Inner {
     db: Mutex<Connection>,
     today: fn() -> Date,
+    pub keybox: Arc<Keybox>,
     pub vault: Vault,
     /// Where receipts and backups lie. None keeps everything in memory.
     pub dir: Option<PathBuf>,
     pub outside: Outside,
     pub hosts: Vec<String>,
+    pub proxies: Vec<IpNet>,
+    pub door: auth::Door,
     /// Password checks run one at a time, so guessing in parallel gains nothing.
-    pub sign_in_turn: tokio::sync::Mutex<()>,
+    pub sign_in_turn: Arc<tokio::sync::Mutex<()>>,
     pub fints: ways::fints::Desk,
     /// Held while files in the data folder are written, copied or cleared away.
     pub files: tokio::sync::Mutex<()>,
     changed: broadcast::Sender<i64>,
+    sessions: watch::Sender<()>,
 }
 
 impl std::ops::Deref for App {
@@ -46,27 +56,51 @@ impl std::ops::Deref for App {
 
 impl App {
     pub fn open(dir: &Path, today: fn() -> Date) -> anyhow::Result<App> {
+        App::unlocked(dir, Arc::new(App::keybox(dir)?), today)
+    }
+
+    /// The key of a data folder. A new one beside a database from before would
+    /// only hide that the right one is missing.
+    pub fn keybox(dir: &Path) -> anyhow::Result<Keybox> {
+        let key = dir.join(KEY_FILE);
+        if dir.join(DATABASE).exists() && !key.exists() {
+            bail!("{} is missing. Put it back, or restore a backup into an empty folder", key.display());
+        }
+        Keybox::open(&key)
+    }
+
+    /// Opens a data folder with its key.
+    pub fn unlocked(dir: &Path, keybox: Arc<Keybox>, today: fn() -> Date) -> anyhow::Result<App> {
         backups::sweep(dir)?;
-        Ok(App::with(db::open(&dir.join("cointriumph.db"))?, Vault::open(&dir.join("key"))?, Some(dir.to_owned()), today))
+        let db = db::open(&dir.join(DATABASE), &keybox.key(keybox::DATABASE).context("the key is locked")?)?;
+        if let Err(e) = keybox::follow(&keybox, &db) {
+            tracing::error!("take old passwords off the key: {e:?}");
+        }
+        App::with(db, keybox, Some(dir.to_owned()), today)
     }
 
     pub fn in_memory(today: fn() -> Date) -> anyhow::Result<App> {
-        Ok(App::with(db::in_memory()?, Vault::with([0; 32]), None, today))
+        App::with(db::in_memory()?, Arc::new(Keybox::in_memory()), None, today)
     }
 
-    fn with(db: Connection, vault: Vault, dir: Option<PathBuf>, today: fn() -> Date) -> App {
-        App(Arc::new(Inner {
+    fn with(db: Connection, keybox: Arc<Keybox>, dir: Option<PathBuf>, today: fn() -> Date) -> anyhow::Result<App> {
+        let vault = Vault::with(keybox.key(keybox::VAULT).context("the key is locked")?);
+        Ok(App(Arc::new(Inner {
             db: Mutex::new(db),
             today,
+            keybox,
             vault,
             dir,
             outside: Outside::default(),
             hosts: vec![],
-            sign_in_turn: tokio::sync::Mutex::new(()),
+            proxies: vec![],
+            door: auth::Door::default(),
+            sign_in_turn: Arc::default(),
             fints: ways::fints::Desk::default(),
             files: tokio::sync::Mutex::new(()),
             changed: broadcast::channel(16).0,
-        }))
+            sessions: watch::Sender::default(),
+        })))
     }
 
     /// Sends every request that would go to an outside service to `url`, for
@@ -85,6 +119,16 @@ impl App {
             inner.hosts = hosts.split(',').map(|h| h.trim().to_lowercase()).filter(|h| !h.is_empty()).collect();
         }
         self
+    }
+
+    /// Proxies in front of the app, separated by commas, whose word on where a
+    /// request comes from counts.
+    pub fn behind(mut self, proxies: &str) -> anyhow::Result<App> {
+        let proxies = auth::proxies(proxies)?;
+        if let Some(inner) = Arc::get_mut(&mut self.0) {
+            inner.proxies = proxies;
+        }
+        Ok(self)
     }
 
     pub fn today(&self) -> Date {
@@ -132,13 +176,19 @@ impl App {
         self.changed.subscribe()
     }
 
+    /// Lets every open page find out whether its session still counts. Whoever
+    /// ends one calls this before letting go of the database, or after.
+    pub fn sessions_ended(&self) {
+        self.sessions.send_replace(());
+    }
+
+    pub fn endings(&self) -> watch::Receiver<()> {
+        self.sessions.subscribe()
+    }
+
     pub fn router(self) -> Router {
-        let open = Router::new()
-            .route("/session", get(auth::status).post(auth::sign_in).delete(auth::sign_out))
-            .route("/invitation", post(auth::accept))
-            .route("/enable/return", get(ways::enable::back));
+        let open = Router::new().route("/session", get(auth::status)).route("/invitation", post(auth::accept)).route("/enable/return", get(ways::enable::back));
         let closed = Router::new()
-            .route("/password", put(auth::change_password))
             .route("/state", get(state::read))
             .route("/events", get(state::events))
             .route("/do", post(commands::run))
@@ -161,6 +211,8 @@ impl App {
             .route("/backups/restore", post(backups::restore_upload).layer(DefaultBodyLimit::disable()))
             .route("/backups/{name}", get(backups::fetch).delete(backups::remove))
             .route("/backups/{name}/restore", post(backups::restore_kept))
+            .route("/encryption", get(keybox::look))
+            .route("/encryption/codes", post(keybox::renew_codes))
             .route("/version", get(about::version).post(about::look))
             .route("/report", get(about::report))
             .route("/export.csv", get(export::table))
@@ -169,7 +221,7 @@ impl App {
         let gone = || async { Error::NotFound };
         let ready = |_: StatusCode, _: Version, _: &HeaderMap, about: &Extensions| about.get::<Late>().is_none();
         Router::new()
-            .nest("/api", open.merge(closed).fallback(gone))
+            .nest("/api", open.merge(closed).nest("/signin/v1", auth::routes(&self)).fallback(gone))
             .route("/health", get(|| async { "ok" }))
             .fallback(web::serve)
             .layer(middleware::from_fn(auth::same_site))

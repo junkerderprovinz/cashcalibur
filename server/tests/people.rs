@@ -8,30 +8,28 @@ use serde_json::{Value, json};
 async fn without_a_password_the_app_is_open_and_with_one_it_asks() {
     let c = Client::new().await;
     assert_eq!(c.ok("GET", "/session", Value::Null).await, json!({ "fresh": false, "locked": false, "signedIn": true }));
-    let token = c.ok("PUT", "/password", json!({ "current": "", "next": "correct horse" })).await["token"].as_str().unwrap().to_owned();
+    let own = c.locked("correct horse").await;
     assert_eq!(c.ok("GET", "/session", Value::Null).await, json!({ "fresh": false, "locked": true, "signedIn": false }));
-    assert_eq!(c.send("GET", "/state", Value::Null).await.0, StatusCode::UNAUTHORIZED);
-    assert_eq!(c.send("POST", "/session", json!({ "password": "wrong horse" })).await.1, json!({ "error": "wrong_password" }));
+    assert_eq!(c.send("GET", "/state", Value::Null).await, (StatusCode::UNAUTHORIZED, json!({ "error": "signed_out" })));
+    assert_eq!(c.barred("POST", "login", json!({ "password": "wrong horse" })).await, (401, "wrongPassword".into()));
 
-    let own = c.device(&token);
     own.state().await;
-    assert_eq!(own.send("PUT", "/password", json!({ "current": "nope", "next": "" })).await.1, json!({ "error": "wrong_password" }));
-    own.ok("DELETE", "/session", Value::Null).await;
+    assert_eq!(own.barred("DELETE", "me/password", json!({ "current": "nope" })).await, (401, "wrongPassword".into()));
+    own.signin("POST", "logout", json!({})).await;
     assert_eq!(own.send("GET", "/state", Value::Null).await.0, StatusCode::UNAUTHORIZED);
 
-    let again = c.ok("POST", "/session", json!({ "password": "correct horse" })).await["token"].as_str().unwrap().to_owned();
-    c.device(&again).ok("PUT", "/password", json!({ "current": "correct horse", "next": "" })).await;
+    c.sign_in("correct horse").await.remove_password("correct horse").await;
     c.state().await;
 }
 
 #[tokio::test]
 async fn a_new_password_signs_other_devices_out() {
     let c = Client::new().await;
-    let first = c.ok("PUT", "/password", json!({ "current": "", "next": "correct horse" })).await["token"].as_str().unwrap().to_owned();
-    let second = c.ok("POST", "/session", json!({ "password": "correct horse" })).await["token"].as_str().unwrap().to_owned();
-    c.device(&second).ok("PUT", "/password", json!({ "current": "correct horse", "next": "battery staple" })).await;
-    c.device(&second).state().await;
-    assert_eq!(c.device(&first).send("GET", "/state", Value::Null).await.0, StatusCode::UNAUTHORIZED);
+    let first = c.locked("correct horse").await;
+    let second = c.sign_in("correct horse").await;
+    second.change_password("correct horse", "battery staple").await;
+    second.state().await;
+    assert_eq!(first.send("GET", "/state", Value::Null).await.0, StatusCode::UNAUTHORIZED);
 }
 
 async fn couple() -> (Client, Client) {
@@ -40,12 +38,10 @@ async fn couple() -> (Client, Client) {
     c.import("Giro", &["01.12.2026;Kino am Ring;-10,00"]).await;
     c.import("Geheim", &["02.12.2026;Juwelier Gold;-300,00"]).await;
     c.act(json!({ "do": "putRule", "words": ["Juwelier"], "place": { "category": "Freizeit" }, "old": false })).await;
-    let token = c.ok("PUT", "/password", json!({ "current": "", "next": "correct horse" })).await["token"].as_str().unwrap().to_owned();
-    let owner = c.device(&token);
+    let owner = c.locked("correct horse").await;
     let link = owner.act(json!({ "do": "invite", "name": "Mara", "sees": [owner.account("Giro").await["id"]] })).await;
-    let accepted = c.ok("POST", "/invitation", json!({ "code": link, "password": "mara mag meer" })).await;
+    let mara = c.accept(&link, "mara mag meer").await;
     assert_eq!(c.send("POST", "/invitation", json!({ "code": link, "password": "zweites mal" })).await.1, json!({ "error": "invitation_gone" }));
-    let mara = c.device(accepted["token"].as_str().unwrap());
     (owner, mara)
 }
 
@@ -81,7 +77,7 @@ async fn a_person_taken_out_has_no_access_any_more() {
     assert_eq!(owner.state().await["partner"]["name"], "Mara");
     owner.act(json!({ "do": "dropPartner" })).await;
     assert_eq!(mara.send("GET", "/state", Value::Null).await.0, StatusCode::UNAUTHORIZED);
-    assert_eq!(owner.send("POST", "/session", json!({ "password": "mara mag meer" })).await.1, json!({ "error": "wrong_password" }));
+    assert_eq!(owner.guest().barred("POST", "login", json!({ "password": "mara mag meer" })).await, (401, "wrongPassword".into()));
 }
 
 #[tokio::test]
@@ -135,17 +131,16 @@ async fn without_a_password_the_app_only_answers_to_names_of_the_home_network() 
     assert_eq!(ask(&named, "Money.example").await.0, StatusCode::OK);
     assert_eq!(ask(&named, "evil.example").await, elsewhere);
 
-    let token = c.ok("PUT", "/password", json!({ "next": "correct horse" })).await["token"].clone();
-    assert_eq!(ask(&c.device(token.as_str().unwrap()), "money.example").await.0, StatusCode::OK);
+    assert_eq!(ask(&c.locked("correct horse").await, "money.example").await.0, StatusCode::OK);
 }
 
 #[tokio::test]
 async fn behind_https_the_cookie_stays_there() {
     let c = Client::new().await;
-    c.ok("PUT", "/password", json!({ "next": "correct horse" })).await;
+    c.locked("correct horse").await;
     let cookie = async |headers: &[(&str, &str)]| {
         let headers = [&[("content-type", "application/json")], headers].concat();
-        let (_, answer, _) = c.asking("POST", "/session", &headers, json!({ "password": "correct horse" }).to_string().into_bytes()).await;
+        let (_, answer, _) = c.guest().asking("POST", "/signin/v1/login", &headers, json!({ "password": "correct horse" }).to_string().into_bytes()).await;
         answer["set-cookie"].to_str().unwrap().to_owned()
     };
     assert!(cookie(&[("x-forwarded-proto", "https")]).await.contains("; Secure"));
@@ -157,9 +152,9 @@ async fn a_new_invitation_ends_the_old_sign_ins() {
     let (owner, mara) = couple().await;
     let code = owner.act(json!({ "do": "inviteAgain" })).await;
     mara.state().await;
-    let fresh = owner.device("").ok("POST", "/invitation", json!({ "code": code, "password": "mara mag wald" })).await["token"].clone();
+    let fresh = owner.accept(&code, "mara mag wald").await;
     assert_eq!(mara.send("GET", "/state", Value::Null).await.0, StatusCode::UNAUTHORIZED);
-    owner.device(fresh.as_str().unwrap()).state().await;
+    fresh.state().await;
 }
 
 #[tokio::test]

@@ -6,12 +6,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::app::App;
-use crate::auth::Who;
+use crate::auth::{self, Caller, Refusal, Who};
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::places::Place;
 use crate::state;
-use crate::{accounts, backups, bookings, categories, contracts, goals, loans, people, projects, receipts, rules, ways};
+use crate::{accounts, backups, bookings, categories, contracts, goals, keybox, loans, people, projects, receipts, rules, ways};
 
 #[derive(Deserialize)]
 pub struct Request {
@@ -175,18 +175,49 @@ enum Command {
     },
 }
 
-pub async fn run(State(app): State<App>, Extension(who): Extension<Who>, request: std::result::Result<Json<Request>, JsonRejection>) -> Result<Json<Answer>> {
+impl Command {
+    /// Whether it lets somebody else see something.
+    fn shares(&self) -> bool {
+        match self {
+            Command::Invite { .. } | Command::InviteAgain | Command::Sees { .. } => true,
+            Command::All { commands } => commands.iter().any(Command::shares),
+            _ => false,
+        }
+    }
+}
+
+pub async fn run(
+    State(app): State<App>,
+    Extension(who): Extension<Who>,
+    caller: Caller,
+    request: std::result::Result<Json<Request>, JsonRejection>,
+) -> Result<Json<Answer>, Refusal> {
     let Json(request) = request.map_err(|_| Error::Invalid("command_unknown"))?;
-    let (result, fewer) = app.write(&who, |db| {
+    if request.command.shares() {
+        who.must_own()?;
+        auth::must_be_fresh(&app, &caller)?;
+    }
+    let (result, fewer, dropped) = app.write(&who, |db| {
+        let people = || db.query_row("SELECT count(*) FROM person", [], |r| r.get::<_, i64>(0));
+        let before = people()?;
         let result = apply(&app, db, &who, request.command)?;
         bookings::follow_purchases(db)?;
         let fewer = db.query_row("SELECT EXISTS (SELECT 1 FROM gone WHERE rev = (SELECT rev FROM clock))", [], |r| r.get::<_, bool>(0))?;
-        Ok((result, fewer))
+        Ok((result, fewer, people()? < before))
     })?;
+    if dropped {
+        let app = app.clone();
+        // On its own, so that it happens even if the browser hangs up.
+        tokio::spawn(async move {
+            let _turn = app.sign_in_turn.lock().await;
+            keybox::password_gone(&app).await;
+        })
+        .await?;
+    }
     if fewer {
         receipts::tidy(&app).await?;
     }
-    Answer::new(&app, &who, request.since, result)
+    Ok(Answer::new(&app, &who, request.since, result)?)
 }
 
 fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Value> {

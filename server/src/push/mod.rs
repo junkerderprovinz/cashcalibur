@@ -5,18 +5,17 @@ mod seal;
 
 use axum::Json;
 use axum::extract::{Extension, State};
-use axum::http::HeaderMap;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
 use jiff::Timestamp;
 use jiff::civil::DateTime;
 use reqwest::{StatusCode, Url};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::app::App;
-use crate::auth::{self, Who};
+use crate::auth::{Caller, Who, password_set};
 use crate::calendar::days_later;
 use crate::error::{Error, Result};
 use crate::outside::public;
@@ -59,16 +58,19 @@ struct Keys {
     auth: String,
 }
 
-pub async fn subscribe(State(app): State<App>, Extension(who): Extension<Who>, headers: HeaderMap, Json(new): Json<Subscription>) -> Result<Json<Value>> {
+pub async fn subscribe(State(app): State<App>, Extension(who): Extension<Who>, caller: Caller, Json(new): Json<Subscription>) -> Result<Json<Value>> {
     let part = |text: &str| BASE64.decode(text.trim_end_matches('=')).map_err(|_| Error::Invalid("subscription_unclear"));
     let (browser, secret) = (part(&new.keys.p256dh)?, part(&new.keys.auth)?);
     if browser.len() != 65 || browser[0] != 4 || secret.len() != 16 || public(&new.endpoint).is_err() {
         return Err(Error::Invalid("subscription_unclear"));
     }
     let db = app.db();
-    let sql = "INSERT OR REPLACE INTO push (endpoint, person_id, session, browser, secret)
-               VALUES (?1, ?2, (SELECT token_hash FROM session WHERE token_hash = ?3), ?4, ?5)";
-    db.execute(sql, params![new.endpoint, who.person, auth::session(&headers), browser, secret])?;
+    let session: Option<Vec<u8>> = db.query_row("SELECT token_hash FROM session WHERE token_hash = ?", [caller.session()], |r| r.get(0)).optional()?;
+    if session.is_none() && password_set(&db)? {
+        return Err(Error::SignedOut);
+    }
+    let sql = "INSERT OR REPLACE INTO push (endpoint, person_id, session, browser, secret) VALUES (?, ?, ?, ?, ?)";
+    db.execute(sql, params![new.endpoint, who.person, session, browser, secret])?;
     Ok(Json(json!({})))
 }
 

@@ -1,0 +1,108 @@
+use aws_lc_rs::constant_time::verify_slices_are_equal;
+use axum::extract::State;
+use axum::http::StatusCode;
+use rusqlite::{Connection, OptionalExtension};
+use serde::Deserialize;
+use serde_json::json;
+
+use super::caller::{Caller, Cookie};
+use super::limits::Key;
+use super::password::{self, ADVISED, in_turn, wait};
+use super::refusal::{Answer, Body, Refusal, Reply, refuse};
+use super::session::{enter, find};
+use super::{Who, code, digest, passkeys, password_set};
+use crate::app::App;
+use crate::error::Result;
+use crate::keybox;
+
+/// The password was right and the code is still missing. Holds the person and
+/// which password it was, so that a new one ends the wait.
+const STEP: Cookie = Cookie { name: "cointriumph-step", path: "/api/signin/v1/login", seconds: 5 * 60 };
+
+pub async fn options(State(app): State<App>, caller: Caller) -> Answer {
+    let db = app.db();
+    let locked = password_set(&db)?;
+    let signed_in = locked && find(&app, &db, &caller)?.is_some();
+    let passkeys = locked && passkeys::any_here(&db, &caller)?;
+    Ok(json!({ "open": !locked, "owner": true, "minPassword": ADVISED, "signedIn": signed_in, "passkeys": passkeys, "services": [] }).into())
+}
+
+/// Signing in makes no sense while everybody is in.
+pub fn must_be_locked(db: &Connection) -> Result<(), Refusal> {
+    if password_set(db)? { Ok(()) } else { refuse(StatusCode::CONFLICT, "setPasswordFirst") }
+}
+
+/// Signs somebody in and says who it is.
+pub fn welcome(app: &App, db: &Connection, person: i64, via: &str, caller: &Caller) -> Answer {
+    let cookies = enter(app, db, person, via, caller)?;
+    Ok(Reply { body: json!({ "visitor": Who::of(db, person)?.visitor(via) }), cookies })
+}
+
+/// Whose count a wrong password goes to.
+fn trying(app: &App, caller: &Caller) -> Vec<Key> {
+    match caller.known(app) {
+        Some(person) => vec![Key::Known(person)],
+        None => caller.origin.map(Key::address).into_iter().chain([Key::Strangers]).collect(),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct Login {
+    #[serde(default)]
+    password: String,
+}
+
+/// The password alone tells who is signing in.
+pub async fn login(State(app): State<App>, caller: Caller, Body(given): Body<Login>) -> Answer {
+    must_be_locked(&app.db())?;
+    in_turn(&app, move |app| {
+        let keys = trying(app, &caller);
+        app.door.limits.check(&keys)?;
+        let people = {
+            let db = app.db();
+            let mut read = db.prepare("SELECT id, password FROM person WHERE password IS NOT NULL ORDER BY id")?;
+            read.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(i64, String)>>>()?
+        };
+        let Some((person, hash)) = people.into_iter().find(|(_, hash)| password::matches(&given.password, hash)) else {
+            app.door.limits.count(&keys);
+            return refuse(StatusCode::UNAUTHORIZED, "wrongPassword");
+        };
+        wait(keybox::password_used(app, person, &given.password));
+        let db = app.db();
+        // The owner may have dropped the other person in the meantime.
+        if hash_of(&db, person)?.as_ref() != Some(&hash) {
+            return refuse(StatusCode::UNAUTHORIZED, "wrongPassword");
+        }
+        if code::is_on(&db, person)? {
+            let cookie = STEP.seal(app, &caller, &(person, digest(&hash)))?;
+            return Ok(Reply { body: json!({ "step": "code" }), cookies: vec![cookie] });
+        }
+        welcome(app, &db, person, "password", &caller)
+    })
+    .await
+}
+
+fn hash_of(db: &Connection, person: i64) -> Result<Option<String>> {
+    Ok(db.query_row("SELECT password FROM person WHERE id = ?", [person], |r| r.get(0)).optional()?.flatten())
+}
+
+pub async fn with_code(State(app): State<App>, caller: Caller, Body(given): Body<code::Code>) -> Answer {
+    let mut db = app.db();
+    let tx = db.transaction()?;
+    must_be_locked(&tx)?;
+    let Some((person, hash)) = STEP.open::<(i64, Vec<u8>)>(&app, &caller) else { return refuse(StatusCode::UNAUTHORIZED, "stepExpired") };
+    let same = hash_of(&tx, person)?.is_some_and(|h| verify_slices_are_equal(&digest(&h), &hash).is_ok());
+    if !same || !code::is_on(&tx, person)? {
+        return refuse(StatusCode::UNAUTHORIZED, "stepExpired");
+    }
+    let tries = [Key::code(person, caller.known(&app))];
+    app.door.limits.check(&tries)?;
+    if !code::spend(&app, &tx, person, &given.code)? {
+        app.door.limits.count(&tries);
+        return refuse(StatusCode::UNAUTHORIZED, "wrongCode");
+    }
+    let mut reply = welcome(&app, &tx, person, "password", &caller)?;
+    tx.commit()?;
+    reply.cookies.push(STEP.clear(&caller));
+    Ok(reply)
+}

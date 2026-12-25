@@ -1,0 +1,652 @@
+//! The key to everything in the data folder, in a file beside it that a copy of
+//! the folder alone does not open.
+//!
+//! The same machine opens the file by itself, so work by the clock goes on after
+//! a restart. On another machine it takes a password of the app or a recovery
+//! code, which seals the key to the new machine. Until there is a password, or
+//! where nothing tells the machine from others, the key stays readable.
+
+mod machine;
+
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+
+use anyhow::{Context, bail};
+use aws_lc_rs::hmac;
+use axum::Json;
+use axum::extract::{Extension, State as Shared};
+use axum::http::header;
+use axum::response::{IntoResponse, Response};
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tempfile::Builder;
+
+use crate::app::App;
+use crate::auth::{self, Caller, Refusal, Who};
+use crate::error::{Error, Result};
+use crate::secrets::{Stretch, Vault, random};
+
+type Key = [u8; 32];
+
+/// What a key is for.
+pub const DATABASE: &str = "database";
+pub const VAULT: &str = "vault";
+
+const VERSION: u32 = 1;
+const CODES: usize = 5;
+const CODE_LENGTH: usize = 20;
+/// Without the letters and digits that look alike.
+const CODE_SIGNS: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
+/// How the file is called while it is being written.
+const UNFINISHED: &str = ".key-";
+
+pub struct Keybox {
+    /// None keeps the key in memory.
+    path: Option<PathBuf>,
+    machine: Vec<String>,
+    inner: Mutex<Inner>,
+}
+
+struct Inner {
+    /// None while nothing has opened the file.
+    key: Option<Key>,
+    file: File,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct State {
+    pub locked: bool,
+    /// The key lies in the file as it is.
+    pub readable: bool,
+    /// A password opens the key on another machine.
+    pub recoverable: bool,
+    pub codes: usize,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct File {
+    version: u32,
+    /// The key itself while it is not sealed.
+    key: Option<Key>,
+    machine: Option<Seal>,
+    /// Tells whether `machine` still fits the parts of this machine. The key
+    /// goes into it, so it gives nothing away.
+    sealed_to: Option<Key>,
+    /// By person. There are two for one while a new password is on its way.
+    passwords: BTreeMap<i64, Vec<Seal>>,
+    codes: Option<Seal>,
+    /// Tells a damaged key from the right one.
+    check: Key,
+}
+
+/// The key, sealed for any one of several secrets.
+#[derive(Clone, Serialize, Deserialize)]
+struct Seal {
+    #[serde(flatten)]
+    stretch: Stretch,
+    boxes: Vec<Vec<u8>>,
+}
+
+impl Seal {
+    fn new(key: &Key, what: &str, secrets: &[String]) -> Result<Seal> {
+        let stretch = Stretch::new()?;
+        let lock = |secret: &String| Ok(vault(&stretch, secret)?.seal_bytes(key, what.as_bytes())?);
+        Ok(Seal { boxes: secrets.iter().map(lock).collect::<Result<_>>()?, stretch })
+    }
+
+    /// The key and which of the boxes the secret opened.
+    fn open(&self, what: &str, secret: &str) -> Option<(Key, usize)> {
+        let vault = vault(&self.stretch, secret).ok()?;
+        self.boxes.iter().enumerate().find_map(|(i, sealed)| Some((vault.unseal_bytes(sealed, what.as_bytes()).ok()?.try_into().ok()?, i)))
+    }
+}
+
+fn vault(stretch: &Stretch, secret: &str) -> anyhow::Result<Vault> {
+    Ok(Vault::with(stretch.key(secret).context("the key file is damaged")?))
+}
+
+fn password_of(person: i64) -> String {
+    format!("password {person}")
+}
+
+impl Inner {
+    fn open_key(&self) -> Result<Key> {
+        Ok(self.key.context("the key is locked")?)
+    }
+}
+
+impl Keybox {
+    /// Reads the file or makes one with a new key. It comes back locked where
+    /// this machine does not open it.
+    pub fn open(path: &Path) -> anyhow::Result<Keybox> {
+        Keybox::on(path, machine::ids(Path::new("/sys")))
+    }
+
+    /// The same on a machine that is known by these identifiers.
+    pub fn on(path: &Path, machine: Vec<String>) -> anyhow::Result<Keybox> {
+        clear_unfinished(path)?;
+        let file: Option<File> = match std::fs::read(path) {
+            Ok(text) => Some(serde_json::from_slice(&text).with_context(|| format!("{} is damaged", path.display()))?),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
+        };
+        let Some(file) = file else {
+            let keybox = Keybox::holding(random()?, Some(path.to_owned()), machine);
+            let first = keybox.inner().file.clone();
+            keybox.write(&first).with_context(|| format!("write {}", path.display()))?;
+            return Ok(keybox);
+        };
+        if file.version != VERSION {
+            bail!("{} was written by a newer version of CoinTriumph", path.display());
+        }
+        let key = file.key.or_else(|| {
+            let seal = file.machine.as_ref()?;
+            machine.iter().find_map(|id| seal.open("machine", id)).map(|(key, _)| key)
+        });
+        if key.is_some_and(|key| file.check != mac(&key, "check")) {
+            bail!("{} is damaged", path.display());
+        }
+        let keybox = Keybox { path: Some(path.to_owned()), machine, inner: Mutex::new(Inner { key, file }) };
+        // The key is open either way, and the next start tries again.
+        if key.is_some()
+            && let Err(e) = keybox.change(&mut keybox.inner(), |_| {})
+        {
+            tracing::warn!("seal the key to this machine: {}", e.code());
+        }
+        Ok(keybox)
+    }
+
+    pub fn in_memory() -> Keybox {
+        Keybox::holding([0; 32], None, vec![])
+    }
+
+    fn holding(key: Key, path: Option<PathBuf>, machine: Vec<String>) -> Keybox {
+        let check = mac(&key, "check");
+        let file = File { version: VERSION, key: Some(key), machine: None, sealed_to: None, passwords: BTreeMap::new(), codes: None, check };
+        Keybox { path, machine, inner: Mutex::new(Inner { key: Some(key), file }) }
+    }
+
+    fn inner(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The key for one purpose, or None while it is locked.
+    pub fn key(&self, purpose: &str) -> Option<Key> {
+        self.inner().key.map(|key| mac(&key, purpose))
+    }
+
+    pub fn state(&self) -> State {
+        let inner = self.inner();
+        State {
+            locked: inner.key.is_none(),
+            readable: inner.file.key.is_some(),
+            recoverable: !inner.file.passwords.is_empty(),
+            codes: inner.file.codes.as_ref().map_or(0, |c| c.boxes.len()),
+        }
+    }
+
+    /// Opens the key with a password or a recovery code, which is used up, and
+    /// seals it to this machine. False if the secret is neither.
+    pub fn unlock(&self, secret: &str) -> Result<bool> {
+        let mut inner = self.inner();
+        if inner.key.is_some() {
+            return Ok(true);
+        }
+        let by_password = inner.file.passwords.iter().find_map(|(person, seals)| seals.iter().find_map(|s| s.open(&password_of(*person), secret)));
+        let by_code = || inner.file.codes.as_ref()?.open("code", &plain_code(secret)?);
+        let (key, used) = match by_password {
+            Some((key, _)) => (key, None),
+            None => match by_code() {
+                Some((key, at)) => (key, Some(at)),
+                None => return Ok(false),
+            },
+        };
+        inner.key = Some(key);
+        let done = self.change(&mut inner, |file| {
+            if let Some((codes, at)) = file.codes.as_mut().zip(used) {
+                codes.boxes.remove(at);
+            }
+        });
+        // Open but not written down, it would be locked again after a restart.
+        if done.is_err() {
+            inner.key = None;
+        }
+        done.map(|()| true)
+    }
+
+    /// Lets a new password open the key beside the one so far, until
+    /// `set_password` tells which of them it is.
+    pub fn announce(&self, person: i64, password: &str) -> Result {
+        let mut inner = self.inner();
+        let seal = Seal::new(&inner.open_key()?, &password_of(person), &[password.to_owned()])?;
+        let mut next = inner.file.clone();
+        next.passwords.entry(person).or_default().push(seal);
+        self.write(&next)?;
+        inner.file = next;
+        Ok(())
+    }
+
+    /// Makes this the one password of the person that opens the key.
+    pub fn set_password(&self, person: i64, password: &str) -> Result {
+        let mut inner = self.inner();
+        let key = inner.open_key()?;
+        let what = password_of(person);
+        let known = inner.file.passwords.get(&person).and_then(|seals| seals.iter().find(|s| s.open(&what, password).is_some())).cloned();
+        let seal = match known {
+            Some(seal) => seal,
+            None => Seal::new(&key, &what, &[password.to_owned()])?,
+        };
+        self.change(&mut inner, |file| {
+            file.passwords.insert(person, vec![seal]);
+        })
+    }
+
+    /// Takes the passwords of everybody else away. The recovery codes go with
+    /// the last one.
+    pub fn keep_passwords_of(&self, people: &[i64]) -> Result {
+        self.change(&mut self.inner(), |file| {
+            file.passwords.retain(|person, _| people.contains(person));
+            if file.passwords.is_empty() {
+                file.codes = None;
+            }
+        })
+    }
+
+    /// Fresh recovery codes in place of the ones so far, kept nowhere else.
+    pub fn new_codes(&self) -> Result<Vec<String>> {
+        let mut inner = self.inner();
+        let key = inner.open_key()?;
+        if inner.file.passwords.is_empty() {
+            return Err(Error::Invalid("password_first"));
+        }
+        let codes = (0..CODES).map(|_| new_code()).collect::<Result<Vec<_>>>()?;
+        let seal = Seal::new(&key, "code", &codes)?;
+        self.change(&mut inner, |file| file.codes = Some(seal))?;
+        Ok(codes.iter().map(|code| grouped(code)).collect())
+    }
+
+    /// Writes the file with an edit, unless it stays as it is, and only then
+    /// goes by it.
+    fn change(&self, inner: &mut Inner, edit: impl FnOnce(&mut File)) -> Result {
+        let mut next = inner.file.clone();
+        edit(&mut next);
+        self.fit(&inner.open_key()?, &mut next)?;
+        if serde_json::to_vec(&next)? != serde_json::to_vec(&inner.file)? {
+            self.write(&next)?;
+            inner.file = next;
+        }
+        Ok(())
+    }
+
+    /// Seals the key to this machine as soon as a password opens it elsewhere.
+    fn fit(&self, key: &Key, file: &mut File) -> Result {
+        if self.machine.is_empty() || file.passwords.is_empty() {
+            (file.key, file.machine, file.sealed_to) = (Some(*key), None, None);
+            return Ok(());
+        }
+        file.key = None;
+        let here = mac(key, &format!("machine {}", self.machine.join("|")));
+        if file.sealed_to != Some(here) {
+            (file.machine, file.sealed_to) = (Some(Seal::new(key, "machine", &self.machine)?), Some(here));
+        }
+        Ok(())
+    }
+
+    /// A crash leaves either the old file or the new one.
+    fn write(&self, file: &File) -> anyhow::Result<()> {
+        let Some(path) = &self.path else { return Ok(()) };
+        let folder = path.parent().context("the key file has no folder")?;
+        // Only its owner can read what tempfile makes.
+        let mut new = Builder::new().prefix(UNFINISHED).tempfile_in(folder)?;
+        new.write_all(&serde_json::to_vec(file)?)?;
+        new.as_file().sync_all()?;
+        new.persist(path)?;
+        // Makes the new name last where a folder can be synced.
+        if let Ok(folder) = std::fs::File::open(folder) {
+            let _ = folder.sync_all();
+        }
+        Ok(())
+    }
+}
+
+/// Before a password is written into the database: lets it open the key beside
+/// the one so far, so that whatever breaks off in between, the password that
+/// counts still opens the key. The change must not go on without it.
+pub async fn password_coming(app: &App, person: i64, password: &str) -> Result {
+    let password = password.to_owned();
+    with(app, move |app| app.keybox.announce(person, &password)).await
+}
+
+/// After a password was written into the database, and after everyone who signs
+/// in with one: from then on it is the only one of this person that opens the
+/// key. The next sign-in makes up for a failure.
+pub async fn password_used(app: &App, person: i64, password: &str) {
+    let password = password.to_owned();
+    if let Err(e) = with(app, move |app| app.keybox.set_password(person, &password)).await {
+        tracing::error!("seal the key with a password: {e:?}");
+    }
+}
+
+/// After a password or a person was taken out of the database. The next start
+/// makes up for a failure.
+pub async fn password_gone(app: &App) {
+    if let Err(e) = with(app, |app| follow(&app.keybox, &app.db())).await {
+        tracing::error!("take a password off the key: {e:?}");
+    }
+}
+
+/// Leaves the key to the passwords that are in the database.
+pub fn follow(keybox: &Keybox, db: &Connection) -> Result {
+    let mut read = db.prepare("SELECT id FROM person WHERE password IS NOT NULL")?;
+    let people = read.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?;
+    keybox.keep_passwords_of(&people)
+}
+
+async fn with<T: Send + 'static>(app: &App, work: impl FnOnce(&App) -> Result<T> + Send + 'static) -> Result<T> {
+    let app = app.clone();
+    tokio::task::spawn_blocking(move || work(&app)).await?
+}
+
+pub async fn look(Shared(app): Shared<App>, Extension(who): Extension<Who>) -> Result<Json<Value>> {
+    who.must_own()?;
+    let state = with(&app, |app| Ok(app.keybox.state())).await?;
+    Ok(Json(json!({ "sealed": state.recoverable, "readable": state.readable, "codes": state.codes })))
+}
+
+/// Shows new recovery codes this one time.
+pub async fn renew_codes(Shared(app): Shared<App>, Extension(who): Extension<Who>, caller: Caller) -> Result<Response, Refusal> {
+    who.must_own()?;
+    auth::must_be_fresh(&app, &caller)?;
+    let codes = with(&app, |app| app.keybox.new_codes()).await?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(json!({ "codes": codes }))).into_response())
+}
+
+/// The key may lie readable in what a crash has left of a write.
+fn clear_unfinished(path: &Path) -> anyhow::Result<()> {
+    for entry in std::fs::read_dir(path.parent().context("the key file has no folder")?)? {
+        let entry = entry?;
+        if entry.file_name().to_string_lossy().starts_with(UNFINISHED) {
+            std::fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
+}
+
+fn mac(key: &Key, text: &str) -> Key {
+    let tag = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, key), format!("cointriumph {text}").as_bytes());
+    let mut out = [0; 32];
+    out.copy_from_slice(tag.as_ref());
+    out
+}
+
+fn new_code() -> Result<String> {
+    let mut code = String::new();
+    // Bytes past the last whole round would favour the first signs.
+    let whole = 256 - 256 % CODE_SIGNS.len();
+    while code.len() < CODE_LENGTH {
+        let at = usize::from(random::<1>()?[0]);
+        if at < whole {
+            code.push(char::from(CODE_SIGNS[at % CODE_SIGNS.len()]));
+        }
+    }
+    Ok(code)
+}
+
+fn grouped(code: &str) -> String {
+    let groups: Vec<_> = (0..code.len()).step_by(5).map(|at| &code[at..at + 5]).collect();
+    groups.join("-")
+}
+
+/// A code without what people put between its signs, or None for what cannot
+/// be one.
+fn plain_code(typed: &str) -> Option<String> {
+    let code = typed.replace([' ', '-'], "").to_lowercase();
+    (code.len() == CODE_LENGTH && code.bytes().all(|b| CODE_SIGNS.contains(&b))).then_some(code)
+}
+
+#[cfg(test)]
+mod tests {
+    use tempfile::TempDir;
+
+    use super::*;
+
+    const HOME: &str = "server-one";
+
+    struct Disk(TempDir);
+
+    impl Disk {
+        fn new() -> Disk {
+            Disk(TempDir::new().unwrap())
+        }
+
+        fn path(&self) -> PathBuf {
+            self.0.path().join("key")
+        }
+
+        fn on(&self, machine: &[&str]) -> Keybox {
+            Keybox::on(&self.path(), machine.iter().map(|id| id.to_string()).collect()).unwrap()
+        }
+
+        fn text(&self) -> String {
+            std::fs::read_to_string(self.path()).unwrap()
+        }
+    }
+
+    fn locked(keybox: &Keybox) -> bool {
+        keybox.state().locked
+    }
+
+    #[test]
+    fn the_same_machine_opens_the_key_by_itself() {
+        let disk = Disk::new();
+        let keybox = disk.on(&[HOME]);
+        let key = keybox.key("database");
+        keybox.set_password(1, "open sesame").unwrap();
+        assert!(!disk.text().contains(HOME));
+        assert!(serde_json::from_str::<File>(&disk.text()).unwrap().key.is_none());
+        let again = disk.on(&[HOME]);
+        assert_eq!(again.key("database"), key);
+        assert_eq!(again.state(), State { locked: false, readable: false, recoverable: true, codes: 0 });
+    }
+
+    #[test]
+    fn every_purpose_and_every_folder_has_a_key_of_its_own() {
+        let keybox = Disk::new().on(&[]);
+        assert_ne!(keybox.key("database"), keybox.key("vault"));
+        assert_ne!(keybox.key("database"), Disk::new().on(&[]).key("database"));
+    }
+
+    #[test]
+    fn another_machine_needs_a_password_once() {
+        let disk = Disk::new();
+        let keybox = disk.on(&[HOME]);
+        let key = keybox.key("database");
+        keybox.set_password(1, "open sesame").unwrap();
+        keybox.set_password(2, "correct horse").unwrap();
+
+        let moved = disk.on(&["server-two"]);
+        assert!(locked(&moved) && moved.key("database").is_none());
+        assert!(moved.set_password(1, "mine").is_err());
+        assert!(!moved.unlock("wrong").unwrap());
+        assert!(moved.unlock("correct horse").unwrap());
+        assert_eq!(moved.key("database"), key);
+        assert_eq!(disk.on(&["server-two"]).key("database"), key);
+        assert!(locked(&disk.on(&[HOME])));
+    }
+
+    #[test]
+    fn only_the_latest_password_opens_the_key() {
+        let disk = Disk::new();
+        let keybox = disk.on(&[HOME]);
+        for password in ["first", "second"] {
+            keybox.set_password(1, password).unwrap();
+        }
+        assert!(!disk.on(&["elsewhere"]).unlock("first").unwrap());
+        assert!(disk.on(&["elsewhere"]).unlock("second").unwrap());
+    }
+
+    #[test]
+    fn a_password_on_its_way_opens_the_key_beside_the_one_so_far() {
+        let disk = Disk::new();
+        let keybox = disk.on(&[HOME]);
+        keybox.set_password(1, "first").unwrap();
+        keybox.announce(1, "second").unwrap();
+        let crashed = disk.text();
+        for password in ["first", "second"] {
+            std::fs::write(disk.path(), &crashed).unwrap();
+            assert!(disk.on(&["elsewhere"]).unlock(password).unwrap(), "{password}");
+        }
+        // Whichever of them the next sign-in proves is the one that stays.
+        for (used, gone) in [("first", "second"), ("second", "first")] {
+            std::fs::write(disk.path(), &crashed).unwrap();
+            disk.on(&[HOME]).set_password(1, used).unwrap();
+            assert!(!disk.on(&["elsewhere"]).unlock(gone).unwrap(), "{gone}");
+            assert!(disk.on(&["elsewhere"]).unlock(used).unwrap(), "{used}");
+        }
+    }
+
+    #[test]
+    fn a_first_password_that_was_never_taken_leaves_the_key_readable() {
+        let disk = Disk::new();
+        let keybox = disk.on(&[HOME]);
+        let key = keybox.key("database");
+        keybox.announce(1, "never taken").unwrap();
+        assert!(keybox.state().readable);
+        assert_eq!(disk.on(&["elsewhere"]).key("database"), key);
+        let again = disk.on(&["elsewhere"]);
+        again.keep_passwords_of(&[]).unwrap();
+        assert!(again.state().readable);
+        assert_eq!(disk.on(&[HOME]).key("database"), key);
+    }
+
+    #[test]
+    fn a_known_password_leaves_the_file_alone() {
+        let disk = Disk::new();
+        disk.on(&["disk one", "disk two"]).set_password(1, "open sesame").unwrap();
+        let before = disk.text();
+        let keybox = disk.on(&["disk one", "disk two"]);
+        keybox.set_password(1, "open sesame").unwrap();
+        keybox.keep_passwords_of(&[1]).unwrap();
+        assert_eq!(disk.text(), before);
+    }
+
+    #[test]
+    fn a_recovery_code_opens_the_key_once() {
+        let disk = Disk::new();
+        let keybox = disk.on(&[HOME]);
+        keybox.set_password(1, "forgotten").unwrap();
+        let codes = keybox.new_codes().unwrap();
+        assert_eq!((codes.len(), keybox.state().codes), (5, 5));
+        for (used, code) in codes.iter().enumerate() {
+            let moved = disk.on(&[&format!("moved {used}")]);
+            assert!(moved.unlock(&format!(" {}", code.to_uppercase())).unwrap());
+            assert_eq!(moved.state().codes, 4 - used);
+            assert!(!disk.on(&["further"]).unlock(code).unwrap());
+        }
+        assert!(disk.on(&["further"]).unlock("forgotten").unwrap());
+    }
+
+    #[test]
+    fn new_codes_replace_the_old_ones() {
+        let disk = Disk::new();
+        let keybox = disk.on(&[HOME]);
+        assert_eq!(keybox.new_codes().unwrap_err().code(), "password_first");
+        keybox.set_password(1, "forgotten").unwrap();
+        let old = keybox.new_codes().unwrap();
+        let new = keybox.new_codes().unwrap();
+        assert!(!disk.on(&["elsewhere"]).unlock(&old[0]).unwrap());
+        assert!(disk.on(&["elsewhere"]).unlock(&new[0]).unwrap());
+    }
+
+    #[test]
+    fn the_codes_go_with_the_last_password() {
+        let disk = Disk::new();
+        let keybox = disk.on(&[HOME]);
+        keybox.set_password(1, "mine").unwrap();
+        keybox.set_password(2, "yours").unwrap();
+        keybox.new_codes().unwrap();
+        keybox.keep_passwords_of(&[1]).unwrap();
+        assert_eq!(keybox.state(), State { locked: false, readable: false, recoverable: true, codes: 5 });
+        assert!(!disk.on(&["elsewhere"]).unlock("yours").unwrap());
+        keybox.keep_passwords_of(&[]).unwrap();
+        assert_eq!(keybox.state(), State { locked: false, readable: true, recoverable: false, codes: 0 });
+        assert_eq!(disk.on(&["elsewhere"]).key("database"), keybox.key("database"));
+    }
+
+    #[test]
+    fn a_machine_nothing_tells_apart_keeps_the_key_readable() {
+        let disk = Disk::new();
+        let keybox = disk.on(&[]);
+        keybox.set_password(1, "open sesame").unwrap();
+        assert_eq!(keybox.state(), State { locked: false, readable: true, recoverable: true, codes: 0 });
+        assert!(!disk.on(&[HOME]).state().readable);
+        assert!(locked(&disk.on(&["elsewhere"])));
+    }
+
+    #[test]
+    fn the_seal_follows_the_disks_as_they_are_replaced() {
+        let disk = Disk::new();
+        let keybox = disk.on(&["disk one", "disk two"]);
+        keybox.set_password(1, "open sesame").unwrap();
+        for disks in [["disk two", "disk three"], ["disk three", "disk four"]] {
+            assert_eq!(disk.on(&disks).key("database"), keybox.key("database"), "{disks:?}");
+        }
+        for gone in ["disk one", "disk two"] {
+            assert!(locked(&disk.on(&[gone])), "{gone}");
+        }
+    }
+
+    #[test]
+    fn a_damaged_file_is_neither_opened_nor_replaced() {
+        let disk = Disk::new();
+        disk.on(&[HOME]);
+        let mut other: File = serde_json::from_str(&disk.text()).unwrap();
+        other.key.as_mut().unwrap()[0] ^= 1;
+        let newer = disk.text().replace("\"version\":1", "\"version\":2");
+        for text in ["", "{", "{}", &newer, &serde_json::to_string(&other).unwrap()] {
+            std::fs::write(disk.path(), text).unwrap();
+            assert!(Keybox::on(&disk.path(), vec![]).is_err(), "{text}");
+            assert_eq!(disk.text(), text);
+        }
+    }
+
+    #[test]
+    fn a_change_that_cannot_be_written_changes_nothing() {
+        let disk = Disk::new();
+        disk.on(&[HOME]).set_password(1, "open sesame").unwrap();
+        let before = disk.text();
+        let mut keybox = disk.on(&[HOME]);
+        keybox.path = Some(disk.0.path().join("gone/key"));
+        assert!(keybox.announce(1, "another").is_err());
+        assert!(keybox.set_password(1, "another").is_err());
+        assert!(keybox.new_codes().is_err());
+        assert_eq!(keybox.state(), State { locked: false, readable: false, recoverable: true, codes: 0 });
+        let mut moved = disk.on(&["elsewhere"]);
+        moved.path = keybox.path.clone();
+        assert!(moved.unlock("open sesame").is_err());
+        assert!(locked(&moved), "the next start would not know of it");
+        assert_eq!(disk.text(), before);
+    }
+
+    #[test]
+    fn what_a_crash_left_of_a_write_is_cleared_away() {
+        let disk = Disk::new();
+        let left = disk.0.path().join(".key-x1y2z3");
+        std::fs::write(&left, "a readable key").unwrap();
+        disk.on(&[HOME]);
+        assert!(!left.exists());
+        assert_eq!(std::fs::read_dir(disk.0.path()).unwrap().count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nobody_else_on_the_server_reads_the_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let disk = Disk::new();
+        disk.on(&[HOME]).set_password(1, "open sesame").unwrap();
+        assert_eq!(disk.path().metadata().unwrap().permissions().mode() & 0o777, 0o600);
+    }
+}

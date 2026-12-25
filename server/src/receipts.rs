@@ -1,4 +1,5 @@
-//! Photos and papers of a purchase, as files under names nobody can guess.
+//! Photos and papers of a purchase, as encrypted files under names nobody can
+//! guess.
 
 use std::collections::HashSet;
 
@@ -57,7 +58,7 @@ pub async fn put(
     {
         let _files = app.files.lock().await;
         bookings::must_see(&*app.read(&who)?, id)?;
-        tokio::fs::write(app.folder(FOLDER)?.join(&name), &file).await?;
+        tokio::fs::write(app.folder(FOLDER)?.join(&name), app.vault.seal_bytes(&file, name.as_bytes())?).await?;
         name_it(&app, &who, id, Some(&name))?;
     }
     tidy(&app).await?;
@@ -81,7 +82,7 @@ fn name_it(app: &App, who: &Who, id: Id, name: Option<&str>) -> Result {
 pub async fn show(State(app): State<App>, Extension(who): Extension<Who>, Path(id): Path<Id>) -> Result<Response> {
     let sql = "SELECT receipt FROM temp.seen_booking WHERE id = ? AND receipt IS NOT NULL";
     let name: String = app.read(&who)?.query_row(sql, [id], |r| r.get(0))?;
-    let bytes = tokio::fs::read(app.folder(FOLDER)?.join(&name)).await?;
+    let bytes = app.vault.unseal_bytes(&tokio::fs::read(app.folder(FOLDER)?.join(&name)).await?, name.as_bytes())?;
     let (_, kind) = KINDS.into_iter().find(|(e, _)| name.ends_with(e)).ok_or(Error::NotFound)?;
     let mut head = HeaderMap::new();
     head.insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));

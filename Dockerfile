@@ -8,6 +8,7 @@ RUN npm run build
 FROM rust:1-bookworm@sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d AS build
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
+COPY .cargo ./.cargo
 COPY server/Cargo.toml ./server/
 # The dependencies build on their own, so they stay cached while the server changes.
 RUN mkdir -p server/src && echo 'fn main() {}' > server/src/main.rs && touch server/src/lib.rs \

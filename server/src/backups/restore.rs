@@ -2,38 +2,48 @@ use std::fs::File;
 use std::io::{BufReader, Read, copy, sink};
 use std::path::Path;
 
+use anyhow::Context;
 use axum::Json;
-use axum::http::HeaderMap;
-use axum::response::{IntoResponse, Response};
+use axum::http::header::SET_COOKIE;
+use axum::response::{AppendHeaders, IntoResponse, Response};
 use flate2::read::GzDecoder;
 use rusqlite::backup::Backup;
 use rusqlite::{Connection, OptionalExtension, params};
 use tempfile::TempDir;
 
 use super::file::{self, BROKEN, Key};
-use super::pack::{DATABASE, KEY_FILE};
 use super::{KEY, LAST, OWN, SETTINGS, blocking, staging};
-use crate::app::App;
-use crate::auth;
+use crate::app::{App, DATABASE, KEY_FILE};
+use crate::auth::{self, Caller};
 use crate::error::{Error, Result};
 use crate::secrets::{Vault, reseal};
-use crate::{db, receipts};
+use crate::{db, keybox, receipts};
 
-/// Replaces everything with what is in a backup. The answer holds a new
-/// session where the backup brought a password with it.
-pub async fn run(app: App, file: File, password: Option<String>, headers: &HeaderMap) -> Result<Response> {
+/// Replaces everything with what is in a backup. The answer signs the owner in
+/// where the backup brought a password with it.
+pub async fn run(app: App, file: File, password: Option<String>, caller: &Caller) -> Result<Response> {
     let _turn = app.sign_in_turn.lock().await;
-    let session = auth::session(headers);
+    let session = caller.session();
     let inner = app.clone();
-    blocking(move || {
-        let unpacked = unpack(&inner, file, password)?;
+    let taken = blocking(move || {
+        let unpacked = unpack(&inner, file, password.as_deref())?;
+        // Without a password here the one of the backup comes along.
+        let taken = if unpacked.key.is_some() && !auth::password_set(&inner.db())? { password } else { None };
+        if let Some(password) = &taken {
+            inner.keybox.announce(1, password)?;
+        }
         let _files = inner.files.blocking_lock();
-        put_in_place(&inner, unpacked, session)
+        put_in_place(&inner, unpacked, session)?;
+        Ok(taken)
     })
     .await?;
+    if let Some(password) = &taken {
+        keybox::password_used(&app, 1, password).await;
+    }
+    keybox::password_gone(&app).await;
     receipts::tidy(&app).await?;
-    let db = app.db();
-    if auth::who(&app, &db, headers)?.is_some() { Ok(Json(serde_json::json!({})).into_response()) } else { auth::enter(&db, 1, "", headers) }
+    let cookies = if taken.is_some() { auth::enter(&app, &app.db(), 1, "password", caller)? } else { vec![] };
+    Ok((AppendHeaders(cookies.into_iter().map(|c| (SET_COOKIE, c))), Json(serde_json::json!({}))).into_response())
 }
 
 struct Unpacked {
@@ -45,7 +55,7 @@ struct Unpacked {
     folder: TempDir,
 }
 
-fn unpack(app: &App, file: File, password: Option<String>) -> Result<Unpacked> {
+fn unpack(app: &App, file: File, password: Option<&str>) -> Result<Unpacked> {
     // Far more than what a database of bookings can be pressed together.
     let largest = (64 << 20) + 50 * file.metadata()?.len();
     let mut file = BufReader::new(file);
@@ -58,45 +68,60 @@ fn unpack(app: &App, file: File, password: Option<String>) -> Result<Unpacked> {
                 own = true;
                 Some(key)
             }
-            None => Some(Key::of(&password.ok_or(Error::Invalid("backup_locked"))?, lock)?),
+            None => Some(Key::of(password.ok_or(Error::Invalid("backup_locked"))?, lock)?),
         },
     };
     let body = file::body(file, head.lock.as_ref().zip(key.as_ref()), start).map_err(|e| if own { BROKEN } else { e })?;
     let folder = staging(app)?;
-    extract(body, folder.path(), largest)?;
-    let vault = if head.access { Some(Vault::open(&folder.path().join(KEY_FILE))?) } else { None };
-    let db = checked(folder.path())?;
-    Ok(Unpacked { db, vault, key, folder })
+    let found = extract(body, largest, &app.vault, folder.path())?;
+    let vault = match (head.access, found.key) {
+        (true, Some(key)) => Some(Vault::with(key.try_into().map_err(|_| BROKEN)?)),
+        (true, None) => return Err(BROKEN),
+        (false, _) => None,
+    };
+    Ok(Unpacked { db: checked(&found.database, folder.path())?, vault, key, folder })
 }
 
-/// Writes out the files a backup has and no other, unless they come to more
-/// than `largest` bytes.
-fn extract(body: Box<dyn Read>, to: &Path, largest: u64) -> Result {
+/// What a backup has besides receipts. The database is readable and stays in
+/// memory.
+#[derive(Default)]
+struct Found {
+    database: Vec<u8>,
+    key: Option<Vec<u8>>,
+}
+
+/// Takes the files a backup has and no other, unless they come to more than
+/// `largest` bytes. Receipts are sealed for this server on their way into the
+/// folder.
+fn extract(body: Box<dyn Read>, largest: u64, seal: &Vault, to: &Path) -> Result<Found> {
     let mut body = GzDecoder::new(body).take(largest);
-    let done = write_out(&mut body, to);
+    let done = read_out(&mut body, seal, to);
     if body.limit() == 0 { Err(Error::Invalid("backup_too_large")) } else { done }
 }
 
-fn write_out(body: &mut impl Read, to: &Path) -> Result {
+fn read_out(body: &mut impl Read, seal: &Vault, to: &Path) -> Result<Found> {
     std::fs::create_dir(to.join(receipts::FOLDER))?;
+    let mut found = Found::default();
     let mut tar = tar::Archive::new(body);
     for entry in tar.entries().map_err(|_| BROKEN)? {
         let mut entry = entry.map_err(|_| BROKEN)?;
         let name = String::from_utf8(entry.path_bytes().into_owned()).map_err(|_| BROKEN)?;
-        let receipt = name.strip_prefix(receipts::FOLDER).and_then(|n| n.strip_prefix('/')).is_some_and(receipts::is_name);
-        if !receipt && name != DATABASE && name != KEY_FILE {
-            return Err(BROKEN);
+        let mut bytes = vec![];
+        entry.read_to_end(&mut bytes).map_err(|_| BROKEN)?;
+        match name.strip_prefix(receipts::FOLDER).and_then(|n| n.strip_prefix('/')) {
+            Some(receipt) if receipts::is_name(receipt) => std::fs::write(to.join(&name), seal.seal_bytes(&bytes, receipt.as_bytes())?)?,
+            None if name == DATABASE => found.database = bytes,
+            None if name == KEY_FILE => found.key = Some(bytes),
+            _ => return Err(BROKEN),
         }
-        copy(&mut entry, &mut File::create(to.join(name))?).map_err(|_| BROKEN)?;
     }
     // The checksum comes after what tar reads.
     copy(&mut tar.into_inner(), &mut sink()).map_err(|_| BROKEN)?;
-    Ok(())
+    Ok(found)
 }
 
-fn checked(folder: &Path) -> Result<Connection> {
-    let path = folder.join(DATABASE);
-    let db = if path.exists() { db::unpacked(&path).map_err(|_| BROKEN)? } else { return Err(BROKEN) };
+fn checked(database: &[u8], folder: &Path) -> Result<Connection> {
+    let db = db::unpacked(database).map_err(|_| BROKEN)?;
     let sound = |sql: &str| db.query_row(sql, [], |r| r.get::<_, String>(0)).optional().map_err(|_| BROKEN);
     let whole = sound("PRAGMA integrity_check")?.as_deref() == Some("ok") && sound("PRAGMA foreign_key_check")?.is_none();
     if !whole || plan_of(&db)? != plan_of(&db::in_memory()?)? {
@@ -126,15 +151,18 @@ fn plan_of(db: &Connection) -> Result<Vec<(String, Option<String>)>> {
 fn put_in_place(app: &App, unpacked: Unpacked, session: Option<Vec<u8>>) -> Result {
     let Unpacked { db: mut new, vault, key, folder } = unpacked;
     let mut live = app.db();
+    let row = "SELECT token_hash, person_id, via, created, seen, signed_at, address, agent FROM session WHERE token_hash = ? AND person_id = 1";
+    let session = live.query_row(row, [session], |r| cells(r, 8)).optional()?;
+    if session.is_none() && auth::password_set(&live)? {
+        // The owner signed out while the backup was being read.
+        return Err(Error::SignedOut);
+    }
     let tx = new.transaction()?;
     take_access(app, &live, &tx, vault.as_ref())?;
     keep_own(app, &live, &tx, key.as_ref())?;
     tx.execute_batch("DELETE FROM session; DELETE FROM invitation; DELETE FROM consent; DELETE FROM push;")?;
     if let Some(session) = session {
-        let row = "SELECT token_hash, person_id, device, seen FROM session WHERE token_hash = ? AND person_id = 1";
-        if let Some(row) = live.query_row(row, [session], |r| cells(r, 4)).optional()? {
-            tx.execute("INSERT INTO session (token_hash, person_id, device, seen) VALUES (?, ?, ?, ?)", rusqlite::params_from_iter(row))?;
-        }
+        tx.execute("INSERT INTO session VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rusqlite::params_from_iter(session))?;
     }
     let known: i64 = live.query_row("SELECT rev FROM clock", [], |r| r.get(0))?;
     let rev: i64 = tx.query_row("UPDATE clock SET rev = max(rev, ?) + 1 RETURNING rev", [known], |r| r.get(0))?;
@@ -146,6 +174,8 @@ fn put_in_place(app: &App, unpacked: Unpacked, session: Option<Vec<u8>>) -> Resu
         let entry = entry?;
         std::fs::rename(entry.path(), receipts.join(entry.file_name()))?;
     }
+    let key = app.keybox.key(keybox::DATABASE).context("the key is locked")?;
+    let new = db::encrypted(&mut new, &folder.path().join(DATABASE), &key)?;
     Backup::new(&new, &mut live)?.step(-1)?;
     // Lets go of the file, which Windows would not delete otherwise.
     drop(new);
@@ -195,8 +225,8 @@ fn setting(db: &Connection, name: &str) -> Result<Option<String>> {
     Ok(db.query_row("SELECT value FROM setting WHERE key = ?", [name], |r| r.get(0)).optional()?)
 }
 
-/// What belongs to this server and not to the data stays: the passwords, the
-/// plan for backups and the keys only this server uses.
+/// What belongs to this server and not to the data stays: the passwords and all
+/// that goes with them, the plan for backups and the keys only this server uses.
 fn keep_own(app: &App, live: &Connection, new: &Connection, key: Option<&Key>) -> Result {
     for name in OWN {
         new.execute("DELETE FROM secret WHERE key = ?", [name])?;
@@ -205,7 +235,7 @@ fn keep_own(app: &App, live: &Connection, new: &Connection, key: Option<&Key>) -
             new.execute("INSERT INTO secret VALUES (?, ?)", params![name, here])?;
         }
     }
-    for name in [SETTINGS, LAST] {
+    for name in [SETTINGS, LAST, auth::ASK] {
         new.execute("DELETE FROM setting WHERE key = ?", [name])?;
         if let Some(here) = setting(live, name)? {
             new.execute("INSERT INTO setting VALUES (?, ?)", params![name, here])?;
@@ -214,15 +244,35 @@ fn keep_own(app: &App, live: &Connection, new: &Connection, key: Option<&Key>) -
     let password: Option<String> = live.query_row("SELECT password FROM person WHERE owner", [], |r| r.get(0))?;
     match key {
         // The backup's own password, which its reader has just proven to know.
-        Some(key) if password.is_none() => app.vault.write(new, KEY, key),
+        Some(key) if password.is_none() => app.vault.write(new, KEY, key)?,
         _ => {
             new.execute("UPDATE person SET password = ? WHERE owner", [password])?;
             // Whoever has no access here any more gets none back.
             let guest: Option<String> = live.query_row("SELECT password FROM person WHERE NOT owner", [], |r| r.get(0)).optional()?.flatten();
             new.execute("UPDATE person SET password = NULL WHERE NOT owner AND password IS NOT ?", [guest])?;
-            Ok(())
         }
     }
+    keep_factors(live, new)
+}
+
+/// Second factors and passkeys stay with everybody whose password did.
+fn keep_factors(live: &Connection, new: &Connection) -> Result {
+    new.execute_batch("DELETE FROM second_factor; DELETE FROM recovery_code; DELETE FROM passkey;")?;
+    let mut people = live.prepare("SELECT id, password, handle FROM person WHERE password IS NOT NULL")?;
+    let mut people = people.query([])?;
+    while let Some(person) = people.next()? {
+        let kept = new.execute("UPDATE person SET handle = ?3 WHERE id = ?1 AND password = ?2", rusqlite::params_from_iter(cells(person, 3)?))? > 0;
+        for table in ["second_factor", "recovery_code", "passkey"].iter().filter(|_| kept) {
+            let mut read = live.prepare(&format!("SELECT * FROM {table} WHERE person_id = ?"))?;
+            let count = read.column_count();
+            let insert = format!("INSERT INTO {table} VALUES ({})", vec!["?"; count].join(", "));
+            let mut rows = read.query([person.get::<_, i64>(0)?])?;
+            while let Some(row) = rows.next()? {
+                new.execute(&insert, rusqlite::params_from_iter(cells(row, count)?))?;
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -230,12 +280,10 @@ mod tests {
     use super::*;
 
     fn holding(sql: &str) -> Result<Connection> {
-        let folder = TempDir::new()?;
-        let db = db::unpacked(&folder.path().join(DATABASE))?;
+        let mut db = db::in_memory()?;
         db.pragma_update(None, "ignore_check_constraints", true)?;
         db.execute_batch(sql)?;
-        drop(db);
-        checked(folder.path())
+        checked(&db.serialize("main")?, TempDir::new()?.path())
     }
 
     #[test]

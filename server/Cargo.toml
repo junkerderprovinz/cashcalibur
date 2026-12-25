@@ -18,19 +18,21 @@ bs58 = "0.5.1"
 calamine = "0.40.0"
 chacha20poly1305 = "0.11.0"
 csv = "1.4.0"
+data-encoding = "2.11.1"
 encoding_rs = "0.8.44"
 fints-client = { version = "=0.3.0", default-features = false, features = ["tooling"] }
 flate2 = "1.1.11"
 futures-util = "0.3.33"
 getrandom = "0.4.4"
 hex = "0.4.3"
+ipnet = "2.12.3"
 jiff = { version = "1.1.1", features = ["serde", "tzdb-bundle-always"] }
 k256 = { version = "0.14.0", default-features = false, features = ["arithmetic"] }
 mime_guess = "2.0.5"
 quick-xml = "0.43.0"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "form", "query", "multipart"] }
 ripemd = "0.2.0"
-rusqlite = { version = "0.44.0", features = ["backup", "bundled", "functions", "jiff", "serialize"] }
+rusqlite = { version = "0.44.0", features = ["backup", "bundled-sqlcipher", "functions", "jiff", "serialize"] }
 rust-embed = "8.14.0"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
@@ -40,12 +42,19 @@ tar = { version = "0.4.47", default-features = false }
 tempfile = "3.24.0"
 tokio = { version = "1.55.0", features = ["fs", "io-util", "rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 tokio-util = { version = "0.7.20", features = ["io"] }
+tower = { version = "0.5.3", features = ["util"] }
 tower-http = { version = "0.7.1", features = ["compression-full", "trace"] }
 tracing = "0.1.45"
 tracing-subscriber = "0.3.24"
+webauthn-rs-core = "0.6.3"
 
 [dev-dependencies]
+async-trait = "0.1.92"
 http-body-util = "0.1.5"
+passkey-authenticator = "0.6.1"
+passkey-client = "0.6.1"
+passkey-crypto = "0.1.2"
+passkey-types = { version = "0.6.1", features = ["serialize_bytes_as_base64_string"] }
+public-suffix = "0.2.0"
 rust_xlsxwriter = "0.107.0"
 tokio = { version = "1.55.0", features = ["test-util"] }
-tower = { version = "0.5.3", features = ["util"] }

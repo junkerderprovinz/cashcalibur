@@ -1,0 +1,257 @@
+mod common;
+
+use async_trait::async_trait;
+use common::{Client, Console};
+use passkey_authenticator::{Authenticator, UiHint, UserCheck, UserValidationMethod};
+use passkey_client::DefaultClientData;
+use passkey_types::Passkey;
+use passkey_types::ctap2::{Aaguid, Ctap2Error};
+use reqwest::Url;
+use serde_json::{Value, json};
+
+const OWNERS: &str = "correct horse battery";
+const HOST: &str = "money.example";
+
+/// Somebody who always touches the sensor.
+struct Finger;
+
+#[async_trait]
+impl UserValidationMethod for Finger {
+    type PasskeyItem = Passkey;
+
+    async fn check_user<'a>(&self, _: UiHint<'a, Passkey>, _: bool, _: bool) -> Result<UserCheck, Ctap2Error> {
+        Ok(UserCheck { presence: true, verification: true })
+    }
+
+    fn is_presence_enabled(&self) -> bool {
+        true
+    }
+
+    fn is_verification_enabled(&self) -> Option<bool> {
+        Some(true)
+    }
+}
+
+/// A phone that holds one passkey and answers as its browser would.
+type Phone = passkey_client::Client<Option<Passkey>, Finger, passkey_crypto::AvailableBackend, public_suffix::PublicSuffixList, ()>;
+
+fn phone() -> Phone {
+    passkey_client::Client::new(Authenticator::new(Aaguid::new_empty(), None, Finger, passkey_crypto::AvailableBackend))
+}
+
+/// Sends a request the way a browser at this address does.
+async fn at(address: &str, c: &Client, method: &str, path: &str, body: Value) -> (u16, Value) {
+    let (scheme, host) = address.split_once("://").unwrap();
+    let headers = [("content-type", "application/json"), ("host", host), ("x-forwarded-proto", scheme), ("origin", address)];
+    let (status, _, answer) = c.asking(method, &format!("/signin/v1/{path}"), &headers, body.to_string().into_bytes()).await;
+    (status.as_u16(), serde_json::from_slice(&answer).unwrap())
+}
+
+async fn https(c: &Client, method: &str, path: &str, body: Value) -> (u16, Value) {
+    at(&format!("https://{HOST}"), c, method, path, body).await
+}
+
+/// Runs a command at the https address.
+async fn act(c: &Client, command: Value) -> Value {
+    let headers = [("content-type", "application/json"), ("host", HOST), ("x-forwarded-proto", "https")];
+    let body = json!({ "since": 0, "command": command }).to_string().into_bytes();
+    let (status, _, answer) = c.asking("POST", "/do", &headers, body).await;
+    assert_eq!(status, 200);
+    serde_json::from_slice::<Value>(&answer).unwrap()["result"].clone()
+}
+
+fn no(status: u16, code: &str) -> (u16, Value) {
+    (status, json!({ "error": code }))
+}
+
+fn origin() -> Url {
+    Url::parse(&format!("https://{HOST}")).unwrap()
+}
+
+/// An owner signed in at the https address.
+async fn owner() -> Client {
+    let c = Client::new().await;
+    c.locked(OWNERS).await;
+    let owner = c.guest();
+    assert_eq!(https(&owner, "POST", "login", json!({ "password": OWNERS })).await.0, 200);
+    owner
+}
+
+/// Makes a passkey on the phone and returns the browser's answer.
+async fn made(phone: &mut Phone, options: Value) -> Value {
+    let made = phone.register(&origin(), serde_json::from_value(options).unwrap(), DefaultClientData).await.unwrap();
+    serde_json::to_value(made).unwrap()
+}
+
+async fn add(c: &Client, phone: &mut Phone, name: &str) -> String {
+    let (status, options) = https(c, "POST", "me/passkeys/options", json!({})).await;
+    assert_eq!(status, 200, "{options}");
+    let credential = made(phone, options).await;
+    let (status, answer) = https(c, "POST", "me/passkeys", json!({ "name": name, "credential": credential })).await;
+    assert_eq!(status, 200, "{answer}");
+    answer["id"].as_str().unwrap().to_owned()
+}
+
+/// Asks for a challenge and has the phone sign it.
+async fn signed(c: &Client, phone: &mut Phone) -> Value {
+    let (status, options) = https(c, "POST", "login/passkey/options", json!({})).await;
+    assert_eq!(status, 200, "{options}");
+    let answer = phone.authenticate(&origin(), serde_json::from_value(options).unwrap(), DefaultClientData).await.unwrap();
+    serde_json::to_value(answer).unwrap()
+}
+
+#[tokio::test]
+async fn a_passkey_signs_in_without_password_and_code() {
+    let owner = owner().await;
+    let mut phone = phone();
+    assert_eq!(https(&owner, "GET", "options", Value::Null).await.1["passkeys"], false);
+    let (_, options) = https(&owner, "POST", "me/passkeys/options", json!({})).await;
+    let wanted = &options["publicKey"];
+    assert_eq!((&wanted["rp"]["id"], &wanted["authenticatorSelection"]["userVerification"]), (&json!(HOST), &json!("required")));
+    assert_eq!((&wanted["authenticatorSelection"]["residentKey"], &wanted["authenticatorSelection"]["requireResidentKey"]), (&json!("required"), &json!(true)));
+    let id = add(&owner, &mut phone, "Telefon").await;
+    assert_eq!(https(&owner, "GET", "options", Value::Null).await.1["passkeys"], true);
+
+    let guest = owner.guest();
+    let answer = signed(&guest, &mut phone).await;
+    let (status, answer) = https(&guest, "POST", "login/passkey", answer).await;
+    assert_eq!((status, &answer["visitor"]), (200, &json!({ "account": "1", "role": "admin", "via": "passkey" })));
+    let (status, me) = https(&guest, "GET", "me", Value::Null).await;
+    assert_eq!((status, &me["via"], &me["fresh"]), (200, &json!("passkey"), &json!(true)));
+
+    let list = https(&owner, "GET", "me/passkeys", Value::Null).await.1["passkeys"].clone();
+    assert_eq!((&list[0]["id"], &list[0]["name"], &list[0]["rpID"], &list[0]["here"]), (&json!(id), &json!("Telefon"), &json!(HOST), &json!(true)));
+    assert!(list[0]["created"].is_string() && list[0]["used"].is_string() && list[0]["synced"].is_boolean(), "{list}");
+}
+
+#[tokio::test]
+async fn a_signed_challenge_counts_once_and_only_where_it_was_asked_for() {
+    let owner = owner().await;
+    let mut phone = phone();
+    add(&owner, &mut phone, "Telefon").await;
+    let guest = owner.guest();
+    let answer = signed(&guest, &mut phone).await;
+    assert_eq!(https(&owner.guest(), "POST", "login/passkey", answer.clone()).await, no(401, "passkeyRefused"));
+
+    let thief = guest.copy();
+    assert_eq!(https(&guest, "POST", "login/passkey", answer.clone()).await.0, 200);
+    assert_eq!(https(&thief, "POST", "login/passkey", answer.clone()).await, no(401, "passkeyRefused"));
+
+    let other = owner.guest();
+    https(&other, "POST", "login/passkey/options", json!({})).await;
+    assert_eq!(https(&other, "POST", "login/passkey", answer).await, no(401, "passkeyRefused"));
+}
+
+#[tokio::test]
+async fn a_forged_answer_is_refused() {
+    let owner = owner().await;
+    let mut phone = phone();
+    add(&owner, &mut phone, "Telefon").await;
+    let guest = owner.guest();
+    let mut answer = signed(&guest, &mut phone).await;
+    let signature = answer["response"]["signature"].as_str().unwrap().to_owned();
+    answer["response"]["signature"] = json!(signature.replacen(&signature[10..12], if &signature[10..12] == "AA" { "BB" } else { "AA" }, 1));
+    assert_eq!(https(&guest, "POST", "login/passkey", answer.clone()).await, no(401, "passkeyRefused"));
+    https(&guest, "POST", "login/passkey/options", json!({})).await;
+    assert_eq!(https(&guest, "POST", "login/passkey", json!({ "id": "x" })).await, no(401, "passkeyRefused"));
+
+    let mut answer = signed(&guest, &mut phone).await;
+    answer["response"]["userHandle"] = json!("c29tZWJvZHkgZWxzZQ");
+    assert_eq!(https(&guest, "POST", "login/passkey", answer).await, no(401, "passkeyUnknown"));
+}
+
+#[tokio::test]
+async fn passkeys_need_a_name_of_their_own_and_https() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    for address in ["http://money.example", "https://192.168.1.5:4480", "https://[fd00::1]:4480", "http://tower:4480"] {
+        let refused = no(409, "passkeysUnavailable");
+        assert_eq!(at(address, &owner.guest(), "POST", "login/passkey/options", json!({})).await, refused, "{address}");
+        let here = owner.guest();
+        assert_eq!(at(address, &here, "POST", "login", json!({ "password": OWNERS })).await.0, 200, "{address}");
+        assert_eq!(at(address, &here, "POST", "me/passkeys/options", json!({})).await, refused, "{address}");
+        assert_eq!(at(address, &here, "GET", "options", Value::Null).await.1["passkeys"], false, "{address}");
+    }
+    let here = owner.guest();
+    at("http://localhost:4480", &here, "POST", "login", json!({ "password": OWNERS })).await;
+    let (status, options) = at("http://localhost:4480", &here, "POST", "me/passkeys/options", json!({})).await;
+    assert_eq!((status, &options["publicKey"]["rp"]["id"]), (200, &json!("localhost")));
+}
+
+#[tokio::test]
+async fn a_new_passkey_wants_a_sign_in_from_moments_ago() {
+    let owner = owner().await;
+    let (_, options) = https(&owner, "POST", "me/passkeys/options", json!({})).await;
+    let credential = made(&mut phone(), options).await;
+    owner.app.db().execute("UPDATE session SET signed_at = '2026-01-01T00:00:00Z'", []).unwrap();
+    let again = (403, json!({ "error": "signInAgain", "askPassword": true }));
+    assert_eq!(https(&owner, "POST", "me/passkeys/options", json!({})).await, again);
+    assert_eq!(https(&owner, "POST", "me/passkeys", json!({ "name": "x", "credential": credential })).await, again);
+}
+
+#[tokio::test]
+async fn passkeys_belong_to_one_person() {
+    let owner = owner().await;
+    let code = act(&owner, json!({ "do": "invite", "name": "Mara", "sees": [] })).await;
+    owner.accept(&code, "mara mag meer").await;
+    let mara = owner.guest();
+    https(&mara, "POST", "login", json!({ "password": "mara mag meer" })).await;
+    let (mut mine, mut hers) = (phone(), phone());
+    let id = add(&owner, &mut mine, "Telefon").await;
+    add(&mara, &mut hers, "").await;
+
+    let list = https(&mara, "GET", "me/passkeys", Value::Null).await.1["passkeys"].clone();
+    assert_eq!((list.as_array().unwrap().len(), &list[0]["name"]), (1, &json!("Passkey")));
+    let path = format!("me/passkeys/{id}");
+    assert_eq!(https(&mara, "PATCH", &path, json!({ "name": "Meins" })).await, no(404, "notFound"));
+    assert_eq!(https(&mara, "DELETE", &path, json!({})).await, no(404, "notFound"));
+
+    // A challenge handed to one person makes no passkey for the other.
+    let (_, options) = https(&owner, "POST", "me/passkeys/options", json!({})).await;
+    let credential = made(&mut phone(), options).await;
+    assert_eq!(https(&mara, "POST", "me/passkeys", json!({ "name": "x", "credential": credential })).await, no(401, "passkeyRefused"));
+
+    let guest = owner.guest();
+    let answer = signed(&guest, &mut hers).await;
+    assert_eq!(https(&guest, "POST", "login/passkey", answer).await.1["visitor"]["name"], "Mara");
+    act(&owner, json!({ "do": "dropPartner" })).await;
+    let answer = signed(&guest, &mut hers).await;
+    assert_eq!(https(&guest, "POST", "login/passkey", answer).await, no(401, "passkeyUnknown"));
+}
+
+#[tokio::test]
+async fn a_passkey_gets_another_name_and_goes() {
+    let owner = owner().await;
+    let mut phone = phone();
+    let path = format!("me/passkeys/{}", add(&owner, &mut phone, "Telefon").await);
+    assert_eq!(https(&owner, "PATCH", &path, json!({ "name": " " })).await, no(400, "nameInvalid"));
+    assert_eq!(https(&owner, "PATCH", &path, json!({ "name": "a".repeat(65) })).await, no(400, "nameInvalid"));
+    https(&owner, "PATCH", &path, json!({ "name": " Altes Telefon " })).await;
+    assert_eq!(https(&owner, "GET", "me/passkeys", Value::Null).await.1["passkeys"][0]["name"], "Altes Telefon");
+    assert_eq!(https(&owner, "DELETE", &path, json!({})).await, (200, json!({})));
+    assert_eq!(https(&owner, "DELETE", &path, json!({})).await, no(404, "notFound"));
+    let guest = owner.guest();
+    let answer = signed(&guest, &mut phone).await;
+    assert_eq!(https(&guest, "POST", "login/passkey", answer).await, no(401, "passkeyUnknown"));
+}
+
+#[tokio::test]
+async fn a_reset_takes_the_owners_passkeys_and_leaves_the_partners() {
+    let console = Console::open();
+    let owner = owner().await;
+    let code = act(&owner, json!({ "do": "invite", "name": "Mara", "sees": [] })).await;
+    owner.accept(&code, "mara mag meer").await;
+    let mara = owner.guest();
+    https(&mara, "POST", "login", json!({ "password": "mara mag meer" })).await;
+    let (mut mine, mut hers) = (phone(), phone());
+    add(&owner, &mut mine, "Telefon").await;
+    add(&mara, &mut hers, "Ihres").await;
+
+    let guest = owner.guest();
+    https(&guest, "POST", "reset-code", json!({})).await;
+    let answer = https(&guest, "POST", "reset", json!({ "code": console.codes()[0], "password": "brand new words" })).await.1;
+    assert_eq!(answer["removed"]["passkeys"], 1);
+    let answer = signed(&guest, &mut mine).await;
+    assert_eq!(https(&guest, "POST", "login/passkey", answer).await, no(401, "passkeyUnknown"));
+    let answer = signed(&guest, &mut hers).await;
+    assert_eq!(https(&guest, "POST", "login/passkey", answer).await.0, 200);
+}

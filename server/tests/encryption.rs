@@ -1,0 +1,344 @@
+//! What somebody finds who gets hold of the data folder.
+
+mod common;
+
+use std::path::Path;
+use std::sync::Arc;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use cointriumph::app::App;
+use cointriumph::keybox::{self, Keybox};
+use cointriumph::locked;
+use common::{Client, Console};
+use futures_util::future::join_all;
+use http_body_util::BodyExt;
+use jiff::civil::date;
+use rusqlite::Connection;
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use tower::ServiceExt;
+
+const PHOTO: &[u8] = b"\xff\xd8\xff\xe0 a photo";
+const WORD: &str = "ein langes Wort";
+const NEW_WORD: &str = "ein neues Wort";
+const PARTNERS: &str = "ein anderes Wort";
+
+fn has(bytes: &[u8], text: &[u8]) -> bool {
+    bytes.windows(text.len()).any(|w| w == text)
+}
+
+fn on(folder: &Path, machine: &str) -> Arc<Keybox> {
+    Arc::new(Keybox::on(&folder.join("key"), vec![machine.to_owned()]).unwrap())
+}
+
+fn start(folder: &Path, keybox: Arc<Keybox>) -> App {
+    App::unlocked(folder, keybox, || date(2026, 12, 22)).unwrap()
+}
+
+/// Writes a password down the way the sign-in does.
+fn write_down(app: &App, hash: Option<&str>) {
+    app.db().execute("UPDATE person SET password = ? WHERE id = 1", [hash]).unwrap();
+}
+
+/// A data folder with a password, last used on this machine.
+async fn folder_of(machine: &str) -> TempDir {
+    let folder = TempDir::new().unwrap();
+    let app = start(folder.path(), on(folder.path(), machine));
+    keybox::password_coming(&app, 1, WORD).await.unwrap();
+    write_down(&app, Some("a hash"));
+    keybox::password_used(&app, 1, WORD).await;
+    folder
+}
+
+/// A server with a giro account whose key a password seals to this machine.
+async fn at_home() -> Client {
+    let folder = Arc::new(TempDir::new().unwrap());
+    let app = start(folder.path(), on(folder.path(), "server-one"));
+    Client::of(app, Some(folder)).begun().await
+}
+
+/// The data folder in the hands of somebody else.
+fn stolen(client: &Client) -> TempDir {
+    let copy = TempDir::new().unwrap();
+    for file in std::fs::read_dir(client.folder.as_ref().unwrap().path()).unwrap().map(Result::unwrap) {
+        if file.file_type().unwrap().is_file() {
+            std::fs::copy(file.path(), copy.path().join(file.file_name())).unwrap();
+        }
+    }
+    copy
+}
+
+/// Whether a stolen folder is locked and opens with this password.
+fn opens_with(client: &Client, password: &str) -> bool {
+    let copy = stolen(client);
+    let keybox = on(copy.path(), "server-two");
+    assert!(keybox.state().locked);
+    keybox.unlock(password).unwrap()
+}
+
+/// The server as it starts in a folder from another machine.
+fn moved(folder: &Path) -> Router {
+    let keybox = on(folder, "server-two");
+    assert!(keybox.state().locked);
+    let dir = folder.to_owned();
+    locked::router(keybox.clone(), move || Ok(start(&dir, keybox.clone()).router()))
+}
+
+async fn ask(router: &Router, method: &str, path: &str, origin: &str, body: Value) -> (StatusCode, Value) {
+    let request = Request::builder().method(method).uri(path).header("content-type", "application/json").header("host", "home").header("origin", origin);
+    let answer = router.clone().oneshot(request.body(Body::from(body.to_string())).unwrap()).await.unwrap();
+    let status = answer.status();
+    (status, serde_json::from_slice(&answer.into_body().collect().await.unwrap().to_bytes()).unwrap_or(Value::Null))
+}
+
+async fn open_with(router: &Router, secret: &str) -> (StatusCode, Value) {
+    ask(router, "POST", "/api/start-secret", "http://home", json!({ "secret": secret })).await
+}
+
+#[tokio::test]
+async fn a_copy_of_the_database_alone_opens_nothing() {
+    let client = Client::on_disk().begun().await;
+    let folder = client.folder.clone().unwrap();
+    client.app.db().query_row("PRAGMA wal_checkpoint", [], |_| Ok(())).unwrap();
+    client.act(json!({ "do": "addAccount", "name": "Sparschwein" })).await;
+    for (name, text) in [("cointriumph.db", "Giro"), ("cointriumph.db-wal", "Sparschwein")] {
+        let bytes = std::fs::read(folder.path().join(name)).unwrap();
+        assert!(bytes.len() > 4096 && !has(&bytes, text.as_bytes()) && !has(&bytes, b"CREATE TABLE"), "{name}");
+        assert!(!bytes.starts_with(b"SQLite format 3"));
+    }
+    let copy = TempDir::new().unwrap();
+    std::fs::copy(folder.path().join("cointriumph.db"), copy.path().join("cointriumph.db")).unwrap();
+    let plain = Connection::open(copy.path().join("cointriumph.db")).unwrap();
+    assert!(plain.query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get::<_, i64>(0)).is_err());
+    let temp_store: i64 = client.app.db().pragma_query_value(None, "temp_store", |r| r.get(0)).unwrap();
+    assert_eq!(temp_store, 2, "temporary files would lie readable on the disk");
+}
+
+#[tokio::test]
+async fn a_receipt_is_unreadable_on_the_disk() {
+    let client = Client::on_disk().begun().await;
+    let account = client.account("Giro").await["id"].clone();
+    let id = client.act(json!({ "do": "addBooking", "account": account, "name": "Kamera", "amount": -30000 })).await;
+    let path = format!("/bookings/{}/receipt", id.as_str().unwrap());
+    client.raw("PUT", &path, PHOTO.to_vec()).await;
+    let file = std::fs::read_dir(client.folder.as_ref().unwrap().path().join("receipts")).unwrap().next().unwrap().unwrap();
+    let bytes = std::fs::read(file.path()).unwrap();
+    assert!(!has(&bytes, b"a photo") && !bytes.starts_with(&PHOTO[..3]));
+    assert_eq!(client.raw("GET", &path, vec![]).await, (StatusCode::OK, PHOTO.to_vec()));
+}
+
+#[tokio::test]
+async fn a_missing_key_is_not_replaced_beside_a_database() {
+    let client = Client::on_disk().begun().await;
+    let folder = client.folder.clone().unwrap();
+    drop(client);
+    let (key, aside) = (folder.path().join("key"), folder.path().join("aside"));
+    std::fs::rename(&key, &aside).unwrap();
+    assert!(App::open(folder.path(), || date(2026, 12, 22)).is_err());
+    assert!(!key.exists());
+
+    Keybox::on(&key, vec![]).unwrap();
+    assert!(App::open(folder.path(), || date(2026, 12, 22)).is_err(), "the key of another folder");
+    std::fs::rename(&aside, &key).unwrap();
+    assert_eq!(Client::in_folder(folder).account("Giro").await["name"], "Giro");
+}
+
+#[tokio::test]
+async fn the_same_machine_starts_without_anyone_there() {
+    let folder = folder_of("server-one").await;
+    let keybox = on(folder.path(), "server-one");
+    assert!(!keybox.state().readable);
+    let app = start(folder.path(), keybox);
+    assert_eq!(app.db().query_row("SELECT password FROM person", [], |r| r.get::<_, String>(0)).unwrap(), "a hash");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_moved_folder_waits_for_the_password() {
+    let console = Console::open();
+    let folder = folder_of("server-one").await;
+    let router = moved(folder.path());
+    assert_eq!(ask(&router, "GET", "/health", "http://home", Value::Null).await.0, StatusCode::OK);
+    let session = json!({ "fresh": false, "locked": true, "signedIn": false, "waitsForKey": true });
+    assert_eq!(ask(&router, "GET", "/api/session", "http://home", Value::Null).await, (StatusCode::OK, session));
+    for (method, path) in [
+        ("GET", "/api/state"),
+        ("POST", "/api/do"),
+        ("POST", "/api/signin/v1/login"),
+        ("POST", "/api/signin/v1/reset-code"),
+        ("GET", "/api/start-secret"),
+        ("GET", "/api/backup"),
+    ] {
+        assert_eq!(ask(&router, method, path, "http://home", Value::Null).await, (StatusCode::LOCKED, json!({ "error": "start_locked" })), "{path}");
+    }
+
+    assert!(console.codes().is_empty());
+
+    assert_eq!(open_with(&router, "ein falsches Wort").await, (StatusCode::FORBIDDEN, json!({ "error": "start_secret" })));
+    let stranger = ask(&router, "POST", "/api/start-secret", "http://elsewhere", json!({ "secret": WORD })).await;
+    assert_eq!(stranger.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(open_with(&router, WORD).await, (StatusCode::OK, json!({})));
+
+    let session = ask(&router, "GET", "/api/session", "http://home", Value::Null).await.1;
+    assert_eq!((&session["waitsForKey"], &session["locked"], &session["signedIn"]), (&Value::Null, &json!(true), &json!(false)));
+    assert_eq!(ask(&router, "GET", "/api/state", "http://home", Value::Null).await.1["error"], "signed_out");
+    assert!(!on(folder.path(), "server-two").state().locked, "the next start needs nobody");
+}
+
+#[tokio::test(start_paused = true)]
+async fn too_many_tries_at_once_are_turned_away() {
+    let folder = folder_of("server-one").await;
+    let router = moved(folder.path());
+    let answers = join_all((0..8).map(|_| open_with(&router, "ein falsches Wort"))).await;
+    let count = |status| answers.iter().filter(|a| a.0 == status).count();
+    assert_eq!((count(StatusCode::FORBIDDEN), count(StatusCode::TOO_MANY_REQUESTS)), (6, 2));
+    assert!(answers.iter().any(|a| a.1["error"] == "start_busy"));
+    assert_eq!(open_with(&router, WORD).await.0, StatusCode::OK);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_recovery_code_stands_in_for_the_password() {
+    let folder = folder_of("server-one").await;
+    let code = on(folder.path(), "server-one").new_codes().unwrap().remove(0);
+    assert_eq!(open_with(&moved(folder.path()), &code).await.0, StatusCode::OK);
+    assert_eq!(on(folder.path(), "server-two").state().codes, 4);
+}
+
+#[tokio::test]
+async fn a_crash_while_a_password_changes_locks_nobody_out() {
+    let folder = folder_of("server-one").await;
+    let app = start(folder.path(), on(folder.path(), "server-one"));
+    keybox::password_coming(&app, 1, NEW_WORD).await.unwrap();
+    drop(app);
+    let halfway = std::fs::read(folder.path().join("key")).unwrap();
+    for (word, there) in [(WORD, "server-two"), (NEW_WORD, "server-three")] {
+        std::fs::write(folder.path().join("key"), &halfway).unwrap();
+        let keybox = on(folder.path(), there);
+        assert!(keybox.unlock(word).unwrap(), "{word}");
+        start(folder.path(), keybox);
+    }
+}
+
+#[tokio::test]
+async fn a_first_password_that_never_arrived_asks_for_nothing() {
+    let folder = TempDir::new().unwrap();
+    let app = start(folder.path(), on(folder.path(), "server-one"));
+    keybox::password_coming(&app, 1, WORD).await.unwrap();
+    drop(app);
+    start(folder.path(), on(folder.path(), "server-one"));
+    let state = on(folder.path(), "server-two").state();
+    assert!(state.readable && !state.recoverable);
+}
+
+#[tokio::test]
+async fn the_key_is_readable_again_without_a_password() {
+    let folder = folder_of("server-one").await;
+    let app = start(folder.path(), on(folder.path(), "server-one"));
+    write_down(&app, None);
+    keybox::password_gone(&app).await;
+    drop(app);
+    start(folder.path(), on(folder.path(), "server-two"));
+}
+
+#[tokio::test]
+async fn the_owner_sees_how_the_key_lies_and_gets_new_codes() {
+    let client = Client::on_disk();
+    assert_eq!(client.ok("GET", "/encryption", Value::Null).await, json!({ "sealed": false, "readable": true, "codes": 0 }));
+    assert_eq!(client.send("POST", "/encryption/codes", Value::Null).await, (StatusCode::UNPROCESSABLE_ENTITY, json!({ "error": "password_first" })));
+
+    client.app.keybox.set_password(1, WORD).unwrap();
+    let (status, head, answer) = client.full("POST", "/encryption/codes", "", vec![]).await;
+    assert_eq!((status, &head["cache-control"]), (StatusCode::OK, &"no-store".parse().unwrap()));
+    assert_eq!(serde_json::from_slice::<Value>(&answer).unwrap()["codes"].as_array().unwrap().len(), 5);
+    let seen = client.ok("GET", "/encryption", Value::Null).await;
+    assert_eq!((&seen["sealed"], &seen["codes"]), (&json!(true), &json!(5)));
+}
+
+#[tokio::test]
+async fn a_partner_learns_nothing_about_the_key() {
+    let client = Client::on_disk().begun().await.locked(WORD).await;
+    let code = client.act(json!({ "do": "invite", "name": "Kim", "sees": [] })).await;
+    let kim = client.accept(&code, PARTNERS).await;
+    for (method, path) in [("GET", "/encryption"), ("POST", "/encryption/codes")] {
+        assert_eq!(kim.raw(method, path, vec![]).await.0, StatusCode::FORBIDDEN);
+    }
+}
+
+#[tokio::test]
+async fn a_stolen_folder_opens_with_the_password_set_in_the_app_and_not_without() {
+    let client = at_home().await.locked(WORD).await;
+    let copy = stolen(&client);
+    let keybox = on(copy.path(), "server-two");
+    assert!(keybox.state().locked && !keybox.unlock("ein falsches Wort").unwrap());
+    assert!(App::unlocked(copy.path(), keybox.clone(), || date(2026, 12, 22)).is_err());
+    assert!(keybox.unlock(WORD).unwrap());
+    let elsewhere = Client::of(start(copy.path(), keybox), None);
+    assert_eq!(elsewhere.sign_in(WORD).await.account("Giro").await["name"], "Giro");
+}
+
+#[tokio::test]
+async fn a_changed_password_opens_the_key_in_place_of_the_old_one() {
+    let client = at_home().await.locked(WORD).await;
+    client.change_password(WORD, NEW_WORD).await;
+    assert!(opens_with(&client, NEW_WORD) && !opens_with(&client, WORD));
+}
+
+#[tokio::test]
+async fn a_reset_password_opens_the_key_in_place_of_the_forgotten_one() {
+    let console = Console::open();
+    let client = at_home().await.locked(WORD).await;
+    let guest = client.guest();
+    guest.signin("POST", "reset-code", json!({})).await;
+    guest.signin("POST", "reset", json!({ "code": console.codes()[0], "password": NEW_WORD })).await;
+    assert!(opens_with(&client, NEW_WORD) && !opens_with(&client, WORD));
+}
+
+#[tokio::test]
+async fn a_partner_opens_the_key_from_the_invitation_until_the_owner_drops_them() {
+    let client = at_home().await.locked(WORD).await;
+    let code = client.act(json!({ "do": "invite", "name": "Kim", "sees": [] })).await;
+    client.accept(&code, PARTNERS).await;
+    assert!(opens_with(&client, PARTNERS));
+    client.act(json!({ "do": "all", "commands": [{ "do": "dropPartner" }] })).await;
+    assert!(!opens_with(&client, PARTNERS) && opens_with(&client, WORD));
+}
+
+#[tokio::test]
+async fn without_the_password_the_key_is_readable_again() {
+    let client = at_home().await.locked(WORD).await;
+    assert!(!client.app.keybox.state().readable);
+    client.remove_password(WORD).await;
+    let copy = stolen(&client);
+    start(copy.path(), on(copy.path(), "server-two"));
+}
+
+#[tokio::test]
+async fn signing_in_settles_which_password_opens_the_key() {
+    let client = at_home().await.locked(WORD).await;
+    keybox::password_coming(&client.app, 1, NEW_WORD).await.unwrap();
+    assert!(opens_with(&client, NEW_WORD));
+    client.sign_in(WORD).await;
+    assert!(!opens_with(&client, NEW_WORD) && opens_with(&client, WORD));
+}
+
+#[tokio::test]
+async fn the_password_stays_when_the_key_cannot_follow() {
+    let client = at_home().await.locked(WORD).await;
+    let key = client.folder.as_ref().unwrap().path().join("key");
+    std::fs::remove_file(&key).unwrap();
+    std::fs::create_dir_all(key.join("in the way")).unwrap();
+    assert_eq!(client.barred("PUT", "me/password", json!({ "current": WORD, "next": NEW_WORD })).await, (500, "internal".into()));
+    client.sign_in(WORD).await;
+    assert_eq!(client.guest().barred("POST", "login", json!({ "password": NEW_WORD })).await, (401, "wrongPassword".into()));
+}
+
+#[tokio::test]
+async fn new_codes_want_a_sign_in_from_moments_ago() {
+    let client = at_home().await.locked(WORD).await;
+    client.app.db().execute("UPDATE session SET signed_at = '2026-01-01T00:00:00Z'", []).unwrap();
+    let again = json!({ "error": "signInAgain", "askPassword": true });
+    assert_eq!(client.send("POST", "/encryption/codes", Value::Null).await, (StatusCode::FORBIDDEN, again));
+    client.signin("POST", "me/confirm", json!({ "password": WORD })).await;
+    assert_eq!(client.ok("POST", "/encryption/codes", Value::Null).await["codes"].as_array().unwrap().len(), 5);
+}

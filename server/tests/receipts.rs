@@ -84,16 +84,15 @@ async fn a_receipt_on_a_part_stays_when_the_booking_is_whole_again() {
 
 #[tokio::test]
 async fn only_who_sees_the_account_sees_the_receipt() {
-    let mut client = Client::on_disk().begun().await;
-    let id = bought(&client, "Geschenk").await;
-    put(&client, &id, PHOTO).await;
-    client.token = client.ok("PUT", "/password", json!({ "next": "ein langes Wort" })).await["token"].as_str().unwrap().to_owned();
+    let open = Client::on_disk().begun().await;
+    let id = bought(&open, "Geschenk").await;
+    put(&open, &id, PHOTO).await;
+    let client = open.locked("ein langes Wort").await;
     let code = client.act(json!({ "do": "invite", "name": "Kim", "sees": [] })).await;
-    let token = client.ok("POST", "/invitation", json!({ "code": code, "password": "ein anderes Wort" })).await["token"].clone();
-    let partner = client.device(token.as_str().unwrap());
+    let partner = client.accept(&code, "ein anderes Wort").await;
 
     let path = format!("/bookings/{id}/receipt");
-    assert_eq!(client.device("").raw("GET", &path, vec![]).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(client.guest().raw("GET", &path, vec![]).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(partner.raw("GET", &path, vec![]).await.0, StatusCode::NOT_FOUND);
     assert_eq!(partner.raw("DELETE", &path, vec![]).await.0, StatusCode::NOT_FOUND);
     assert_eq!(put(&partner, &id, PAPER).await.0, StatusCode::NOT_FOUND);

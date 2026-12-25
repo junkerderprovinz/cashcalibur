@@ -4,7 +4,6 @@
 use std::io::{self, Read, Write};
 
 use aead_stream::{DecryptorBE32, EncryptorBE32};
-use argon2::{Algorithm, Argon2, Params, Version};
 use chacha20poly1305::XChaCha20Poly1305;
 use chacha20poly1305::aead::Payload;
 use jiff::Timestamp;
@@ -12,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::db;
 use crate::error::{Error, Result};
-use crate::secrets::random;
+use crate::secrets::{Stretch, random};
 
 const MAGIC: &[u8] = b"CoinTriumph backup\n";
 const FORMAT: u32 = 1;
@@ -40,15 +39,6 @@ pub struct Lock {
     nonce: [u8; 19],
 }
 
-/// How a password becomes a key.
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
-struct Stretch {
-    salt: [u8; 16],
-    memory: u32,
-    passes: u32,
-    lanes: u32,
-}
-
 /// Opens and seals backups in place of the password it was made from.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Key {
@@ -58,7 +48,7 @@ pub struct Key {
 
 impl Key {
     pub fn new(password: &str) -> Result<Key> {
-        Key::stretch(password, Stretch { salt: random()?, memory: 64 << 10, passes: 3, lanes: 4 })
+        Key::stretch(password, Stretch::new()?)
     }
 
     pub fn of(password: &str, lock: &Lock) -> Result<Key> {
@@ -70,14 +60,7 @@ impl Key {
     }
 
     fn stretch(password: &str, stretch: Stretch) -> Result<Key> {
-        // The numbers come from a file, which could ask for more than there is.
-        if stretch.memory > 256 << 10 || stretch.passes > 10 || stretch.lanes > 16 {
-            return Err(BROKEN);
-        }
-        let params = Params::new(stretch.memory, stretch.passes, stretch.lanes, Some(32)).map_err(|_| BROKEN)?;
-        let mut key = [0; 32];
-        let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
-        argon.hash_password_into(password.as_bytes(), &stretch.salt, &mut key).map_err(|_| BROKEN)?;
+        let key = stretch.key(password).ok_or(BROKEN)?;
         Ok(Key { stretch, key })
     }
 }
