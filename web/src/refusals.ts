@@ -78,6 +78,7 @@ const SENTENCES: Record<string, string> = {
   file_mixed: "In der Datei stecken mehrere Konten. Speicher bitte jedes in eine eigene Datei.",
   accounts_too_many: "In der Datei stecken zu viele verschiedene Konten.",
   file_too_large: "Die Datei ist zu groß.",
+  account_unfit: "Auf einem Konto mit Coins haben die Buchungen keinen Platz.",
   form_unclear: "Die Datei kam nicht vollständig an. Versuch es bitte noch einmal.",
   app_unknown: "Aus dieser App kann ich nichts übernehmen.",
   backup_unknown: "Das ist keine Sicherung von CoinRealm.",

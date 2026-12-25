@@ -150,7 +150,10 @@ pub async fn look(State(app): State<App>, Extension(who): Extension<Who>, Query(
     let tx = db.transaction()?;
     let categories = suggest(&tx, &found, &choices)?;
     let accounts = accounts_of(&tx, &from.from, &found, &choices)?;
-    let known = run(&tx, &who, &from.from, &found, &choices)?.known;
+    // Somebody invited has no account of their own to begin with, so they say
+    // first where the bookings go.
+    let unsaid = !who.owner && accounts.iter().all(|a| a.name.is_empty() && a.account.is_none());
+    let known = if unsaid { 0 } else { run(&tx, &who, &from.from, &found, &choices)?.known };
     let days = || found.rows.iter().map(|r| r.entry.day);
     Ok(Json(json!(Look { count: found.rows.len(), known, from: days().min(), to: days().max(), undated: found.undated, accounts, categories })))
 }
@@ -187,7 +190,9 @@ fn accounts_of(db: &Connection, from: &str, found: &Found, choices: &Choices) ->
             continue;
         }
         let account = match choices.accounts.iter().find(|c| c.name == *name) {
-            Some(AccountChoice { to: Some(id), .. }) => Some(*id),
+            Some(AccountChoice { to: Some(id), .. }) => Some(taker(db, *id)?),
+            // Without a name nothing tells that the one from before is meant.
+            Some(_) if name.is_empty() => None,
             // Asking for a new account a second time means the one from before.
             Some(_) => went_to(db, from, name)?,
             None if name.is_empty() => recognised(db, from, found)?,
@@ -196,6 +201,13 @@ fn accounts_of(db: &Connection, from: &str, found: &Found, choices: &Choices) ->
         list.push(LookAccount { name: name.clone(), account, count });
     }
     Ok(list)
+}
+
+/// An account the user has chosen, which has to be one for money.
+fn taker(db: &Connection, id: Id) -> Result<Id> {
+    accounts::must_see(db, id)?;
+    let coins = "SELECT coalesce(kind = 'krypto', EXISTS (SELECT 1 FROM coin WHERE account_id = account.id)) FROM account WHERE id = ?";
+    if db.query_row(coins, [id], |r| r.get(0))? { Err(Error::Invalid("account_unfit")) } else { Ok(id) }
 }
 
 /// The account that has most of what the file holds from the same time, for a
