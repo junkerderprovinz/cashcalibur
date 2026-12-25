@@ -76,8 +76,12 @@ export interface Papers { customer?: string; number?: string; company?: string; 
 export interface Me { name: string; street: string; town: string }
 /** `less` keeps the end and lowers the rate, `sooner` keeps the rate and ends earlier. */
 export interface Extra { day: string; amount: number; mode: "less" | "sooner" }
+/** What a payee takes every month, last on `day`. */
+export interface Debit { name: string; amount: number; day: string; category?: string; sub?: string }
 /** `rate` is the interest of a year in percent, `pay` the first monthly payment, `from` its month. What is left follows from these. */
-export interface Loan { id: string; name: string; art: Art; sum: number; rate: number; pay: number; from: string; extras: Extra[] }
+export interface Loan { id: string; name: string; art: Art; sum: number; rate: number; pay: number; from: string; extras: Extra[];
+  /** What it can be tied to, for as long as none of its debits is known. */
+  debits?: Debit[] }
 /** Bookings of any category that belong together, such as those of one holiday. */
 export interface Project { id: string; name: string; art: Art; from: string; to: string; budget: number | null;
   /** Bookings with one of these words come in by themselves, `early` also those from before its first day. */

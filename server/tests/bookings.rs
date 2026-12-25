@@ -247,6 +247,26 @@ async fn correcting_the_balance_leaves_a_booking_that_is_no_spending() {
 }
 
 #[tokio::test]
+async fn what_is_no_spending_by_its_category_cannot_be_set_to_be() {
+    let c = Client::new().await;
+    c.import("Giro", &["01.12.2026;Markt;-20,00"]).await;
+    let id = c.booking("Markt").await["id"].clone();
+    let salary = json!({ "category": "Einkommen", "sub": "Gehalt" });
+    let top = |name: &str| json!({ "category": name });
+    for (place, refused) in [(salary, true), (top("Ersparnisse"), true), (top("Umbuchung"), true), (top("Freizeit"), false)] {
+        c.act(json!({ "do": "sort", "id": id, "place": place, "always": false })).await;
+        for aside in [true, false] {
+            let patch = json!({ "do": "patchBooking", "id": id, "aside": aside });
+            if refused {
+                assert_eq!(c.refused(patch).await, "no_spending", "{place}");
+            } else {
+                c.act(patch).await;
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_corrected_balance_is_that_of_today() {
     let c = Client::new().await;
     let giro = c.account("Giro").await["id"].clone();

@@ -3,7 +3,6 @@ import { Select } from "@glimstone/solid/Select";
 import { dropAsk, dropSaid, sortedSaid } from "./booking-words.ts";
 import { useBusy } from "./busy.ts";
 import { history, thisMonth, today } from "./calendar.ts";
-import type { Kind } from "./catalog.ts";
 import { ArtGrid, CategoryPick, count } from "./categories.tsx";
 import { INCOME, type Art, type Booking, type Rhythm } from "./data.ts";
 import { AmountInput, Field, SymbolButton } from "./fields.tsx";
@@ -28,8 +27,6 @@ import { ask, fromCents } from "./wire.ts";
 
 /** A day without its weekday. */
 const plainDay = (iso: string) => longDay(iso).replace(/^\S+ /, "");
-/** What a kind of category never is, whatever somebody sets. */
-const NO_SPENDING: Record<Kind, string> = { in: "Einnahmen zählen nie als Ausgabe.", save: "Was du zurücklegst, zählt nie als Ausgabe.", move: "Umbuchungen zählen nie als Ausgabe." };
 
 type Frame = (p: Accessor<FrameParts>) => JSX.Element;
 export function BookingBody(props: { id: string; frame: Frame }) {
@@ -53,11 +50,12 @@ function BookingSteps(props: { b: Accessor<Booking>; frame: Frame }) {
     if (now === "split") return split.at();
     if (now === "receipt") return receipt.at();
     if (now && (now !== "goal" || steady())) return now;
-    return b().fix ? "fix" : b().category ? "main" : "open";
+    return b().fix ? "fix" : b().category || b().refundOf ? "main" : "open";
   });
   const project = () => state.projects.find((p) => p.id === b().project);
   const category = () => state.categories.find((c) => c.name === b().category);
   const kind = () => category()?.kind;
+  const bought = () => bookingOf(b().refundOf ?? "");
   const art = () => pictureOf(b()) ?? category()?.subs.find((s) => s.name === b().sub)?.art ?? category()?.art ?? "z-fragezeichen";
   const fed = () => (steady() ? fedBy(steady()!.key).map((g) => g.name) : []);
   const alike = createMemo(() => alikeOf(b()));
@@ -72,10 +70,11 @@ function BookingSteps(props: { b: Accessor<Booking>; frame: Frame }) {
   };
   const paint = async (picture: Art | null) => { if (await patchBooking(b().id, { art: picture })) home(); };
   const ties = () => <Ties b={b()} onSplit={() => setStep("split")} onLink={() => setStep("link")} />;
+  const dropping = () => <Action label="Löschen" ask={dropAsk(b())} glyph="IconTrash" disabled={busy()} onClick={drop} />;
   const byHand = () => (
     <Show when={b().own}>
       <div class="acts at-own">
-        <Action label="Löschen" ask={dropAsk(b())} glyph="IconTrash" disabled={busy()} onClick={drop} />
+        {dropping()}
         <Action label="Bearbeiten" glyph="IconPencil" onClick={() => { edit.fill(); setStep("edit"); }} />
       </div>
     </Show>
@@ -98,11 +97,13 @@ function BookingSteps(props: { b: Accessor<Booking>; frame: Frame }) {
     <div class="stack">
       <Show when={!b().route}><SymbolButton art={art()} onClick={() => setStep("art")} /></Show>
       <Amount b={b()} />
-      <Show when={b().amount > 0 && !kind()}><p class="note">Geld zurück. Der Betrag wird bei {b().category} abgezogen.</p></Show>
+      <Show when={b().amount > 0 && b().category && !kind()}><p class="note">Geld zurück. Der Betrag wird bei {b().category} abgezogen.</p></Show>
       <div class="rows">
-        <Row class="at-place" name={b().sub ?? b().category} sub={b().sub ? b().category : "Kategorie"} tile={<CategoryTile name={b().category} sub={b().sub} />} onClick={() => setStep("choose")} />
+        <Show when={b().refundOf} fallback={<Row class="at-place" name={b().sub ?? b().category} sub={b().sub ? b().category : "Kategorie"} tile={<CategoryTile name={b().category} sub={b().sub} />} onClick={() => setStep("choose")} />}>
+          <Row class="at-place" name={b().sub ?? b().category ?? "Ohne Kategorie"} sub="Wie beim Einkauf" tile={<CategoryTile name={b().category} sub={b().sub} />} onClick={bought() && (() => open({ kind: "booking", id: b().refundOf! }))} />
+        </Show>
         <Show when={b().contract}>{(name) => <Row name="Zum Vertrag" tile={<Tile art="y-vertrag" />} onClick={() => open({ kind: "contract", id: name() })} />}</Show>
-        <Switch label="Zählt als Ausgabe" art="b-kasse" checked={!b().aside && !kind()} onChange={(on) => (kind() ? say(NO_SPENDING[kind()!]) : patchBooking(b().id, { aside: !on }))} />
+        <Show when={!kind() && !b().refundOf}><Switch label="Zählt als Ausgabe" art="b-kasse" checked={!b().aside} onChange={(on) => patchBooking(b().id, { aside: !on })} /></Show>
       </div>
       {ties()}
       <Show when={b().amount < 0 && !b().route}>
@@ -143,8 +144,9 @@ function BookingSteps(props: { b: Accessor<Booking>; frame: Frame }) {
         <div class="stack">
           <Amount b={b()} />
           <p class="note">Damit stimmt der Stand wieder mit dem überein, was wirklich da war.</p>
-          <Show when={b().amount < 0}><div class="rows"><Switch label="Zählt als Ausgabe" art="b-kasse" checked={false} onChange={() => patchBooking(b().id, { aside: false, fix: false })} /></div></Show>
+          <Show when={b().amount < 0 && !kind()}><div class="rows"><Switch label="Zählt als Ausgabe" art="b-kasse" checked={false} onChange={() => patchBooking(b().id, { aside: false, fix: false })} /></div></Show>
           <NoteField b={b()} />
+          <div class="acts at-own">{dropping()}</div>
         </div>
       ) };
       case "choose": return choosing(false);

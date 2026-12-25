@@ -56,15 +56,16 @@ export function Options(props: { label: string; items: Option[]; value: string; 
 
 const FIRST = 2005;
 const TWELVE = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, "0"));
-export function MonthPick(props: { value: string; onPick: (month: string) => void; last?: string }) {
+export function MonthPick(props: { value: string; onPick: (month: string) => void; first?: string; last?: string }) {
   const [y, setY] = createSignal(Number(props.value.slice(0, 4)));
+  const first = () => props.first ?? `${FIRST}-01`;
   const last = () => props.last ?? thisMonth();
   const turn = (by: number, name: string, glyph: string, off: () => boolean) => <button type="button" class="icon" aria-label={name} title={name} disabled={off()} onClick={() => setY(y() + by)}><Glyph name={glyph} size={18} /></button>;
   return (
     <section class="labelled">
-      <div class="monthstep">{turn(-1, "Voriges Jahr", "IconBack", () => y() <= FIRST)}<b aria-live="polite">{y()}</b>{turn(1, "Nächstes Jahr", "IconForward", () => y() >= Number(last().slice(0, 4)))}</div>
+      <div class="monthstep">{turn(-1, "Voriges Jahr", "IconBack", () => y() <= Number(first().slice(0, 4)))}<b aria-live="polite">{y()}</b>{turn(1, "Nächstes Jahr", "IconForward", () => y() >= Number(last().slice(0, 4)))}</div>
       <div class="monthpick">
-        <For each={TWELVE}>{(m) => <button type="button" aria-label={`${monthName(`${thisMonth().slice(0, 4)}-${m}`)} ${y()}`} aria-pressed={props.value === `${y()}-${m}`} disabled={`${y()}-${m}` > last()} onClick={() => props.onPick(`${y()}-${m}`)}>{monthShort(`${y()}-${m}`)}</button>}</For>
+        <For each={TWELVE}>{(m) => <button type="button" aria-label={`${monthName(`${thisMonth().slice(0, 4)}-${m}`)} ${y()}`} aria-pressed={props.value === `${y()}-${m}`} disabled={`${y()}-${m}` < first() || `${y()}-${m}` > last()} onClick={() => props.onPick(`${y()}-${m}`)}>{monthShort(`${y()}-${m}`)}</button>}</For>
       </div>
     </section>
   );

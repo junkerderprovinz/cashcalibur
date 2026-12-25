@@ -136,9 +136,9 @@ pub fn change(db: &Connection, who: &Who, new: Change) -> Result {
     Ok(())
 }
 
-/// `contracts` takes those along that only this account was debited for. That of
-/// a loan stays with it.
-pub fn remove(db: &Connection, who: &Who, id: Id, contracts: bool) -> Result {
+/// `contracts` takes those along that only this account was debited for, except
+/// that of a loan and those that have ended, which count nowhere.
+pub fn remove(db: &Connection, who: &Who, id: Id, contracts: bool, today: Date) -> Result {
     who.must_own()?;
     let bank: Option<Id> = db.query_row("SELECT bank_id FROM account WHERE id = ?", [id], |r| r.get(0))?;
     if let Some(bank) = bank {
@@ -153,10 +153,10 @@ pub fn remove(db: &Connection, who: &Who, id: Id, contracts: bool) -> Result {
     }
     if contracts {
         db.execute(
-            "DELETE FROM contract WHERE id IN (SELECT contract_id FROM booking WHERE account_id = ?1)
+            "DELETE FROM contract WHERE id IN (SELECT contract_id FROM booking WHERE account_id = ?1) AND (until IS NULL OR until >= ?2)
                AND NOT EXISTS (SELECT 1 FROM booking WHERE contract_id = contract.id AND account_id <> ?1)
                AND NOT EXISTS (SELECT 1 FROM loan WHERE contract_id = contract.id)",
-            [id],
+            params![id, month(today)],
         )?;
     }
     db.execute("DELETE FROM account WHERE id = ?", [id])?;
@@ -296,10 +296,27 @@ pub fn correct(db: &Connection, id: Id, balance: i64, today: Date) -> Result {
     // What is there already is in the balance, so a change of it is for the correction.
     db.execute("UPDATE booking SET settled = 2 WHERE account_id = ? AND day <= ? AND own AND NOT settled", params![id, today])?;
     if off != 0 {
-        let sql = "INSERT INTO booking (account_id, day, name, payee_key, amount, own, fix, aside) VALUES (?, ?, '', '', ?, 1, 1, 1)";
-        db.execute(sql, params![id, today, off])?;
+        let sql = "INSERT INTO booking (account_id, day, name, payee_key, amount, own, fix, aside, was_stated_day, was_stated_after)
+                   SELECT id, ?, '', '', ?, 1, 1, 1, stated_day, stated_after FROM account WHERE id = ?";
+        db.execute(sql, params![today, off, id])?;
     }
     db.execute("UPDATE account SET stated_day = ?, stated_after = (SELECT coalesce(max(id), 0) FROM booking) WHERE id = ?", params![today, id])?;
+    Ok(())
+}
+
+/// Goes back to the balance that was stated before a correction that is about
+/// to go, or lets the correction after it do so later. What only this one had
+/// taken in changes the balance again.
+pub fn take_back_correction(db: &Connection, id: Id) -> Result {
+    let sql = "UPDATE booking AS b SET (was_stated_day, was_stated_after) = (f.was_stated_day, f.was_stated_after) FROM booking f
+               WHERE f.id = ?1 AND f.fix AND f.settled = 2 AND b.account_id = f.account_id AND b.was_stated_after = f.id";
+    db.execute(sql, [id])?;
+    let sql = "UPDATE account AS a SET (stated_day, stated_after) = (f.was_stated_day, f.was_stated_after) FROM booking f
+               WHERE f.id = ?1 AND NOT f.settled AND a.id = f.account_id AND a.stated_after = f.id AND a.stated_day = f.day RETURNING id";
+    let account: Option<Id> = db.query_row(sql, [id], |r| r.get(0)).optional()?;
+    let sql = "UPDATE booking AS b SET settled = 0 FROM account a
+               WHERE a.id = ?1 AND b.account_id = a.id AND b.settled = 2 AND (a.stated_day IS NULL OR b.day > a.stated_day OR b.id > a.stated_after)";
+    db.execute(sql, [account])?;
     Ok(())
 }
 

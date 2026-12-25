@@ -291,7 +291,7 @@ pub fn decline(db: &Connection, name: &str, today: Date) -> Result {
 }
 
 /// Whether what a booking took is near enough to the price of a contract.
-const FITS: &str = "abs(coalesce(b.split_sum, b.amount) + c.amount) * 100 <= c.amount * 40";
+pub const FITS: &str = "abs(coalesce(b.split_sum, b.amount) + c.amount) * 100 <= c.amount * 40";
 
 /// What the latest payment took, or what somebody has typed since.
 const PRICE: &str = "coalesce((SELECT -coalesce(b.split_sum, b.amount) FROM booking b

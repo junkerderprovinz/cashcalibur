@@ -59,6 +59,16 @@ test.each([[0, 1], [1, 0]])("several loans are followed from next month to the l
   expect(all.ahead).toHaveLength(35);
 });
 
+test("a debit that is picked goes along with the loan in cents", async () => {
+  const fetch = vi.fn(async () => Response.json({ ...answer(), state: answer(), result: "1" }));
+  vi.stubGlobal("fetch", fetch);
+  await state.sync();
+  fetch.mockClear();
+  await loans.putLoan(car(), { name: "Nordkredit Bank", amount: 101.5, day: "2026-12-15" });
+  const [, sent] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+  expect(JSON.parse(String(sent.body)).command).toMatchObject({ do: "putLoan", loan: { id: "1", pay: 10000 }, now: { pay: 10000 }, debit: { name: "Nordkredit Bank", amount: 10150 } });
+});
+
 describe("a loan whose contract still waits for a debit", () => {
   /** The loan with a contract that is next debited on this day. */
   async function paidBy(l: Loan, next: string | undefined, more: Partial<Contract> = {}) {

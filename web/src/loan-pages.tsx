@@ -4,7 +4,7 @@ import { useBusy } from "./busy.ts";
 import { thisMonth, today } from "./calendar.ts";
 import { ArtGrid, guess } from "./categories.tsx";
 import { OPTIONAL } from "./catalog.ts";
-import { fromEntry, type Extra, type Loan } from "./data.ts";
+import { fromEntry, type Debit, type Extra, type Loan } from "./data.ts";
 import { AmountInput, Field, MonthPick, Options, SymbolButton, amountOnly, type Option } from "./fields.tsx";
 import { currencySign, euros, farMonth, money, plainAmount, shortDay, toNumber, toRate } from "./format.ts";
 import { covers, debts, loanNow, putLoan, withExtra, type LoanNow } from "./loans.ts";
@@ -13,7 +13,7 @@ import { nextDebit } from "./rhythm.ts";
 import { state } from "./state.ts";
 import { attempt, close, closeWithout, open, say, tell, useSent } from "./store.ts";
 import { Portrait, ThingRow } from "./things.tsx";
-import { Action, Bar, Curve, Facts, Hero, Row, SheetFrame, Tile, saveFoot, steps, type FrameParts } from "./ui.tsx";
+import { Action, Bar, CategoryTile, Curve, Facts, Hero, Limited, Row, SheetFrame, Tile, saveFoot, steps, type FrameParts } from "./ui.tsx";
 
 const percent = (n: number) => `${n.toLocaleString("de-DE", { maximumFractionDigits: 2 })} %`;
 export function LoanRow(props: { l: Loan }) {
@@ -67,7 +67,7 @@ function LoanSteps(props: { old?: Accessor<Loan> }) {
   const loan = untrack(() => props.old);
   const start = untrack(() => loan?.());
   const { busy, run } = useBusy();
-  const [step, setStep] = createSignal<"view" | "form" | "art" | "month" | "extra">(start ? "view" : "form");
+  const [step, setStep] = createSignal<"view" | "form" | "art" | "month" | "extra" | "debit">(start ? "view" : "form");
   const { sent, send } = useSent();
   const own = () => start?.id ?? state.loans.find((x) => x.name === sent())?.id;
   const [name, setName] = createSignal("");
@@ -128,19 +128,22 @@ function LoanSteps(props: { old?: Accessor<Loan> }) {
       <Show when={start}><Action label="Kredit löschen" ask="Wirklich löschen?" glyph="IconTrash" wide disabled={busy()} onClick={drop} /></Show>
     </div>
   );
-  const parts = steps(step, (at): FrameParts => {
-    switch (at) {
+  // The debit can be found meanwhile, on another device for one.
+  const at = createMemo(() => (step() === "debit" && !loan!().debits ? "view" : step()));
+  const parts = steps(at, (now): FrameParts => {
+    switch (now) {
       case "art": return { title: "Bild wählen", back: form, body: <ArtGrid value={shown()} onPick={(a) => { setArt(a); form(); }} hint="Zum Beispiel Auto oder Haus" /> };
       case "month": return { title: "Wann war die erste Rate?", back: form, foot: <Action label="Zurück" glyph="IconBack" onClick={form} />, body: <MonthPick value={from()} last={`${Number(thisMonth().slice(0, 4)) + 1}-12`} onPick={(m) => { setFrom(m); form(); }} /> };
       case "form": return { title: start ? "Kredit bearbeiten" : "Kredit eintragen", back: start && view, body: formBody(), foot: saveFoot(start ? "Speichern" : "Eintragen", save, () => !typed().l.name || !typed().now || twice() || busy(), start ? "IconSave" : "IconCheck") };
       case "extra": return extraStep(loan!, view);
-      case "view": return { get title() { return loan!().name; }, body: <LoanView l={loan!()} onExtra={() => setStep("extra")} />, foot: <><Action label="Schließen" glyph="IconClose" onClick={close} /><Action label="Bearbeiten" glyph="IconPencil" onClick={edit} /></> };
+      case "debit": return debitStep(loan!, view);
+      case "view": return { get title() { return loan!().name; }, body: <LoanView l={loan!()} onExtra={() => setStep("extra")} onDebit={() => setStep("debit")} />, foot: <><Action label="Schließen" glyph="IconClose" onClick={close} /><Action label="Bearbeiten" glyph="IconPencil" onClick={edit} /></> };
     }
   });
-  return <SheetFrame steady title={parts().title!} at={step()} back={parts().back} foot={parts().foot}>{parts().body}</SheetFrame>;
+  return <SheetFrame steady title={parts().title!} at={at()} back={parts().back} foot={parts().foot}>{parts().body}</SheetFrame>;
 }
 
-function LoanView(props: { l: Loan; onExtra: () => void }) {
+function LoanView(props: { l: Loan; onExtra: () => void; onDebit: () => void }) {
   const { busy, run } = useBusy();
   const [at, setAt] = createSignal(0);
   const n = createMemo(() => loanNow(props.l));
@@ -166,6 +169,7 @@ function LoanView(props: { l: Loan; onExtra: () => void }) {
       <Show when={n().left > 0} fallback={<p class="note ok">Geschafft! Dieser Kredit ist abbezahlt.</p>}>
         <Ahead left={n().left} ahead={n().ahead} at={at()} onPick={setAt} />
         <Facts list={facts()} />
+        <Show when={props.l.debits}><div class="rows"><Row class="at-debit" name="Abbuchung" sub="Noch keine gefunden" tile={<Tile art="z-rechnung" />} onClick={() => props.onDebit()} /></div></Show>
         <Action class="at-extra" label="Einmalzahlung eintragen" glyph="IconCoins" main wide onClick={() => props.onExtra()} />
       </Show>
       <Show when={props.l.extras.length}>
@@ -175,6 +179,27 @@ function LoanView(props: { l: Loan; onExtra: () => void }) {
       </Show>
     </div>
   );
+}
+
+/** The regular bookings of which one can be the rate. */
+function debitStep(loan: Accessor<Loan>, back: () => void): FrameParts {
+  const { busy, run } = useBusy();
+  const tie = (d: Debit) => run(async () => {
+    if (!(await attempt(putLoan(loan(), d)))) return;
+    back();
+    say(`${d.name} gehört jetzt zu ${loan().name}.`);
+  });
+  return {
+    title: "Welche Buchung ist die Rate?", back, foot: <Action label="Zurück" glyph="IconBack" onClick={back} />,
+    body: (
+      <Show when={loan().debits?.length} fallback={<p class="nothing">Gerade passt keine regelmäßige Buchung. Dafür muss die Rate schon dreimal abgebucht worden sein.</p>}>
+        <div class="stack">
+          <p class="said">Tipp die Buchung an, mit der du {loan().name} abzahlst. So zählt die Rate nur einmal.</p>
+          <Limited items={loan().debits!} all="Alle anzeigen" render={(d) => <Row name={d.name} sub={`Jeden Monat, zuletzt am ${shortDay(d.day)}`} tile={<CategoryTile name={d.category ?? null} sub={d.sub} />} value={money(d.amount)} onClick={() => { if (!busy()) void tie(d); }} />} />
+        </div>
+      </Show>
+    ),
+  };
 }
 
 /** One extra payment and what it changes, either way. */

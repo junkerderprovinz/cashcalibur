@@ -322,6 +322,41 @@ async fn a_name_that_a_hidden_contract_has_is_free_for_the_partner() {
 }
 
 #[tokio::test]
+async fn a_loan_of_the_partner_is_only_tied_to_what_they_see() {
+    let (owner, mara) = couple().await;
+    let rates = |payee: &str| ["15.10.2026", "16.11.2026", "15.12.2026"].map(|day| format!("{day};{payee};-172,10"));
+    for (account, payee) in [("Giro", "Nordkredit Bank"), ("Geheim", "Goldkredit")] {
+        let lines = rates(payee);
+        owner.import(account, &lines.iter().map(String::as_str).collect::<Vec<_>>()).await;
+    }
+    let loan = json!({ "name": "Autokredit", "art": "auto", "sum": 900000, "rate": 4.9, "pay": 16943, "from": "2024-03", "extras": [] });
+    let now = json!({ "pay": 16943, "end": "2029-02" });
+    mara.act(json!({ "do": "putLoan", "loan": loan, "now": now })).await;
+    for who in [&owner, &mara] {
+        let debits = who.state().await["loans"][0]["debits"].clone();
+        assert_eq!((debits.as_array().unwrap().len(), &debits[0]["name"]), (1, &json!("Nordkredit Bank")));
+    }
+    let loan = owner.state().await["loans"][0].clone();
+    let hidden = json!({ "do": "putLoan", "loan": loan, "now": now, "debit": { "name": "Goldkredit", "amount": 17210 } });
+    assert_eq!(owner.refused(hidden).await, "not_found");
+}
+
+#[tokio::test]
+async fn a_correction_is_deleted_by_who_sees_the_account() {
+    let (owner, mara) = couple().await;
+    let mut ids = vec![];
+    for name in ["Giro", "Geheim"] {
+        owner.act(json!({ "do": "balance", "account": owner.account(name).await["id"], "balance": 100 })).await;
+        let all = owner.bookings().await;
+        ids.push(all.iter().find(|b| b["fix"] == true && !ids.contains(&b["id"])).unwrap()["id"].clone());
+    }
+    let delete = |id: &Value| json!({ "do": "deleteBooking", "id": id });
+    mara.act(delete(&ids[0])).await;
+    assert_eq!(mara.account("Giro").await["balance"], 100000);
+    assert_eq!(mara.refused(delete(&ids[1])).await, "not_found");
+}
+
+#[tokio::test]
 async fn a_loan_of_the_partner_may_have_the_name_of_a_hidden_contract() {
     let (owner, mara) = couple().await;
     owner.act(json!({ "do": "putContract", "contract": { "name": "Autokredit", "amount": 9000, "day": 3, "from": "2026-11" } })).await;

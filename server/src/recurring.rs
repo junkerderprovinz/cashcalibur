@@ -5,11 +5,11 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashSet};
 
 use jiff::civil::Date;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, Params, params};
 use serde::Serialize;
 
 use crate::calendar::{days_between, days_later, month, next_due};
-use crate::contracts::Contract;
+use crate::contracts::{Contract, FITS};
 use crate::error::Result;
 use crate::ids::Id;
 use crate::places::Place;
@@ -22,7 +22,9 @@ pub struct Candidate {
     pub every: i32,
     pub since: Date,
     pub category: Option<i64>,
-    account: Id,
+    /// The day and the account of the latest.
+    pub last: Date,
+    pub account: Id,
 }
 
 impl Candidate {
@@ -95,8 +97,23 @@ pub fn regular(db: &Connection, today: Date) -> Result<Vec<Candidate>> {
          WHERE amount < 0 AND contract_id IS NULL AND day >= ? AND account_id IN temp.visible
            AND payee_key NOT IN (SELECT payee_key FROM contract)
          ORDER BY day",
-        days_later(today, -400),
+        [days_later(today, -400)],
     )?;
+    Ok(steady(groups, today))
+}
+
+/// Every regular payment that belongs to no contract and fits a price, even if
+/// its payee takes other amounts besides.
+pub fn near(db: &Connection, price: i64, today: Date) -> Result<Vec<Candidate>> {
+    let sql = format!(
+        "SELECT b.payee_key, b.name, b.day, coalesce(b.split_sum, b.amount), b.category_id, b.account_id FROM spending b, (SELECT ?1 AS amount) c
+         WHERE {FITS} AND b.contract_id IS NULL AND b.day >= ?2 AND b.account_id IN temp.visible AND b.route_from IS NULL AND coalesce(b.split_of, b.id) = b.id
+         ORDER BY b.day"
+    );
+    Ok(steady(groups(db, &sql, params![price, days_later(today, -400)])?, today))
+}
+
+fn steady(groups: BTreeMap<String, Vec<Seen>>, today: Date) -> Vec<Candidate> {
     let mut regular: Vec<_> = groups
         .into_iter()
         .filter_map(|(key, seen)| {
@@ -113,12 +130,13 @@ pub fn regular(db: &Connection, today: Date) -> Result<Vec<Candidate>> {
                 every,
                 since: seen[0].day,
                 category: last.category,
+                last: last.day,
                 account: last.account,
             })
         })
         .collect();
     regular.sort_by_key(|c: &Candidate| Reverse(c.amount / i64::from(c.every)));
-    Ok(regular)
+    regular
 }
 
 /// The most days between two salaries, after one that came half a month early.
@@ -131,7 +149,7 @@ fn salary(db: &Connection, today: Date) -> Result<Option<Expected>> {
         "SELECT b.payee_key, b.name, b.day, b.amount, b.category_id, b.account_id
          FROM booking b JOIN category c ON c.id = b.category_id
          WHERE c.kind = 'in' AND b.amount > 0 AND b.day >= ? AND b.account_id IN temp.visible ORDER BY b.day",
-        days_later(today, -200),
+        [days_later(today, -200)],
     )?;
     let regular = groups.into_values().filter_map(monthly).filter(|(last, _)| days_between(last.day, today) <= LONGEST);
     let Some((last, day)) = regular.max_by_key(|(last, _)| last.amount) else { return Ok(None) };
@@ -206,10 +224,10 @@ pub fn upcoming(db: &Connection, contracts: &[Contract], today: Date) -> Result<
     Ok(list)
 }
 
-fn groups(db: &Connection, sql: &str, from: Date) -> Result<BTreeMap<String, Vec<Seen>>> {
+fn groups(db: &Connection, sql: &str, with: impl Params) -> Result<BTreeMap<String, Vec<Seen>>> {
     let mut groups: BTreeMap<String, Vec<Seen>> = BTreeMap::new();
     let mut read = db.prepare(sql)?;
-    let mut rows = read.query(params![from])?;
+    let mut rows = read.query(with)?;
     while let Some(r) = rows.next()? {
         let seen = Seen { name: r.get(1)?, day: r.get(2)?, amount: r.get(3)?, category: r.get(4)?, account: r.get(5)? };
         groups.entry(r.get(0)?).or_default().push(seen);

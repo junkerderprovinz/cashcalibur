@@ -349,6 +349,9 @@ CREATE TABLE booking (
     -- Entered by hand before a balance was stated, which holds it: 1 for that
     -- of a statement, 2 for a correction.
     settled          INTEGER NOT NULL DEFAULT 0,
+    -- What stated_day and stated_after of the account were before this correction.
+    was_stated_day   TEXT,
+    was_stated_after INTEGER,
     -- The app it was moved in from, until the bank has it too.
     source           TEXT,
     route_from       INTEGER,

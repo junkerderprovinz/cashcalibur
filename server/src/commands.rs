@@ -141,6 +141,8 @@ enum Command {
     PutLoan {
         loan: loans::Loan,
         now: Option<loans::Now>,
+        /// One of the debits that were offered for it.
+        debit: Option<loans::Pick>,
     },
     DeleteLoan {
         id: Id,
@@ -245,7 +247,7 @@ fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Valu
 
         Command::AddAccount(new) => json!(accounts::create(db, who, new, today)?),
         Command::PatchAccount(change) => nothing(accounts::change(db, who, change)?),
-        Command::DeleteAccount { id, contracts } => nothing(accounts::remove(db, who, id, contracts)?),
+        Command::DeleteAccount { id, contracts } => nothing(accounts::remove(db, who, id, contracts, today)?),
         Command::JoinAccount { id, with } => nothing(accounts::join(db, who, id, with)?),
         Command::Balance { account, balance } => nothing(accounts::correct(db, account, balance, today)?),
         Command::DropBank { name } => nothing(ways::drop_bank(db, who, &name)?),
@@ -270,7 +272,7 @@ fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Valu
         Command::TakeCandidate { name } => nothing(contracts::take(db, &name, today)?),
         Command::DeclineCandidate { name } => nothing(contracts::decline(db, &name, today)?),
 
-        Command::PutLoan { loan, now } => json!(loans::put(db, loan, now)?),
+        Command::PutLoan { loan, now, debit } => json!(loans::put(db, loan, now, debit)?),
         Command::DeleteLoan { id } => nothing(loans::remove(db, id)?),
         Command::PutGoal { goal } => json!(goals::put(db, goal)?),
         Command::PayIn { id, amount } => nothing(goals::pay_in(db, id, amount)?),

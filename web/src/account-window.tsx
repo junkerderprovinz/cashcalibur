@@ -6,10 +6,10 @@ import { total, type Account, type Art } from "./data.ts";
 import { Field, SymbolButton, euroInput } from "./fields.tsx";
 import { balanceToday } from "./forecast.ts";
 import { currencyName, currencySign, money, plainAmount, toNumber } from "./format.ts";
-import { whatGoes, whatStays } from "./leaving.ts";
+import { onlyHere, whatGoes, whatStays } from "./leaving.ts";
 import { actAll, set, state } from "./state.ts";
 import { accountsAt, attempt, close, closeWithout, say, synced, tell, worthOf } from "./store.ts";
-import { Action, Row, SheetFrame, Tile, nav, saveFoot, steps } from "./ui.tsx";
+import { Action, Row, SheetFrame, Switch, Tile, nav, saveFoot, steps } from "./ui.tsx";
 
 /** A bank without an account in use has nothing left to fetch, so its connection goes with the last one. */
 const cutBy = (a: Account) => (!a.archived && synced(a) && accountsAt(a.bank!).length === 1 ? a.bank : null);
@@ -35,10 +35,11 @@ async function archive(a: Account) {
   const cut = cutBy(a);
   if (await leave(a, { do: "patchAccount", id: a.id, archived: true })) say(`${a.name} liegt im Archiv${cut ? `, ${cut} ist getrennt` : ""}.`);
 }
-async function drop(a: Account) {
+async function drop(a: Account, contracts: boolean) {
   const cut = cutBy(a);
   const gone = state.bookings.filter((b) => b.account === a.id).length;
-  if (await leave(a, { do: "deleteAccount", id: a.id })) say(`${a.name} ist gelöscht${gone ? `, mit ${count(gone)}` : ""}${cut ? `. ${cut} ist getrennt` : ""}.`);
+  const along = contracts ? onlyHere(a).free : 0;
+  if (await leave(a, { do: "deleteAccount", id: a.id, contracts })) say(`${a.name} ist gelöscht${gone ? `, mit ${count(gone)}` : ""}${along ? ` und ${along === 1 ? "einem Vertrag" : `${along} Verträgen`}` : ""}${cut ? `. ${cut} ist getrennt` : ""}.`);
 }
 export async function bringBack(a: Account) {
   if (await tell({ do: "patchAccount", id: a.id, archived: false })) say(`${a.name} ist wieder da.`);
@@ -59,6 +60,7 @@ function AccountForm(props: { a: Account }) {
   const [art, setArt] = createSignal<Art>(untrack(() => props.a.art) ?? "boerse");
   const [start, setStart] = createSignal(untrack(() => plainAmount(first())));
   const [step, setStep] = createSignal<"form" | "art" | "drop">("form");
+  const [along, setAlong] = createSignal(false);
   const { busy, run } = useBusy();
   const cut = () => cutBy(props.a);
   const amount = () => toNumber(start());
@@ -76,11 +78,12 @@ function AccountForm(props: { a: Account }) {
         title: `${props.a.name} löschen?`, back: toForm,
         body: (
           <div class="stack">
-            <p class="said">{whatGoes(props.a, cut())}</p>
+            <p class="said">{whatGoes(props.a, cut(), along())}</p>
+            <Show when={onlyHere(props.a).free}><div class="rows"><Switch label="Diese Verträge auch löschen" art="y-vertrag" checked={along()} onChange={setAlong} /></div></Show>
             <Show when={!props.a.archived && whatStays(props.a)}>{(kept) => <div class="rows"><Row name="Lieber archivieren" sub={kept()} tile={<Tile art="z-kiste" />} onClick={() => { if (!busy()) void run(() => archive(props.a)); }} /></div>}</Show>
           </div>
         ),
-        foot: <><Action label="Abbrechen" glyph="IconClose" onClick={close} /><Action label="Löschen" ask="Wirklich löschen?" glyph="IconTrash" disabled={busy()} onClick={() => void run(() => drop(props.a))} /></>,
+        foot: <><Action label="Abbrechen" glyph="IconClose" onClick={close} /><Action label="Löschen" ask="Wirklich löschen?" glyph="IconTrash" disabled={busy()} onClick={() => void run(() => drop(props.a, along()))} /></>,
       };
     return {
       title: "Konto bearbeiten",
