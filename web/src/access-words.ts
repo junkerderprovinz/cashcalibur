@@ -83,7 +83,7 @@ export const TILE: SignInTileText = {
   askPassword: {
     title: "Nachfrage bei Änderungen", label: "Bei Änderungen nach dem Passwort fragen",
     hint: "Vor heiklen Änderungen fragt CoinTriumph nach deinem Passwort.",
-    when: "Für einen neuen Passkey, die Zwei-Faktor-Authentifizierung und neue Wiederherstellungscodes darf deine Anmeldung höchstens zehn Minuten alt sein. Ist sie älter, reicht hier dein Passwort. Schaltest du das aus, musst du dich dafür ab- und wieder anmelden.",
+    when: "Für einen neuen Passkey, die Zwei-Faktor-Authentifizierung, neue Wiederherstellungscodes und das Teilen deiner Konten darf deine Anmeldung höchstens zehn Minuten alt sein. Ist sie älter, reicht hier dein Passwort. Schaltest du das aus, musst du dich dafür ab- und wieder anmelden.",
     on: "CoinTriumph fragt vor heiklen Änderungen nach deinem Passwort.",
     off: "CoinTriumph fragt nicht mehr. Für heikle Änderungen musst du dich dann neu anmelden.",
   },
