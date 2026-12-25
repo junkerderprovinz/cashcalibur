@@ -278,6 +278,8 @@ struct Plan {
 
 struct Known {
     since: Option<Date>,
+    /// When a backup was last put in place, for `arrive`.
+    restored: i64,
     /// The state from the last time, for the method and the device.
     state: Option<SessionState>,
 }
@@ -286,9 +288,9 @@ impl Plan {
     fn new(app: &App, start: Start) -> Result<Plan> {
         let fields = &start.fields;
         if let Some(name) = start.again {
-            let sql = "SELECT access, trouble, synced_at FROM bank WHERE name = ? AND way = 'fints'";
-            let (sealed, trouble, synced): (Option<Vec<u8>>, Option<String>, Option<Timestamp>) =
-                app.db().query_row(sql, [&name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            let sql = "SELECT access, trouble, synced_at, (SELECT fresh_from FROM person WHERE owner) FROM bank WHERE name = ? AND way = 'fints'";
+            let (sealed, trouble, synced, restored): (Option<Vec<u8>>, Option<String>, Option<Timestamp>, i64) =
+                app.db().query_row(sql, [&name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
             let mut access: Access = app.vault.unseal(&sealed.ok_or(Error::Upstream("access_missing"))?)?;
             match (typed(fields, "pin"), trouble.as_deref()) {
                 (Ok(pin), _) => access.pin = pin.to_owned(),
@@ -300,7 +302,7 @@ impl Plan {
                 access.address = outside::public(address)?.into();
             }
             let state = access.state.take().filter(|_| !start.choose).and_then(|s| SessionState::from_json(&s).ok());
-            return Ok(Plan { access, name, known: Some(Known { since: reach(synced), state }) });
+            return Ok(Plan { access, name, known: Some(Known { since: reach(synced), restored, state }) });
         }
         let bank = Banks::read(app.dir.as_deref())?.pick(typed(fields, "bank")?).ok_or(Error::Invalid("bank_unknown"))?;
         let (login, pin) = (typed(fields, "login")?.to_owned(), typed(fields, "pin")?.to_owned());
@@ -319,7 +321,7 @@ impl Plan {
             let access = delivery.access.take().unwrap_or_default();
             return keep(app, who, "fints", &self.name, access, delivery).await;
         };
-        let done = async { arrive(app, &self.name, sign_in(app, self.access, known.state, known.since, user).await?).await };
+        let done = async { arrive(app, &self.name, known.restored, sign_in(app, self.access, known.state, known.since, user).await?).await };
         if let Err(e) = done.await {
             // Anything else leaves the stored PIN as good or bad as it was.
             if needs_user(e.code()).is_some() {
