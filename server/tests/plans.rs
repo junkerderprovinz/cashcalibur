@@ -184,3 +184,19 @@ async fn a_goal_takes_no_amounts_below_zero() {
     assert_eq!(c.state().await["goals"], json!([]));
     c.act(goal(100000, 0)).await;
 }
+
+#[tokio::test]
+async fn a_divided_debit_leaves_the_price_of_its_contract_alone() {
+    let c = Client::new().await;
+    c.import("Giro", &["28.10.2026;Internet Nord;-39,95", "28.11.2026;Internet Nord;-39,95"]).await;
+    c.act(json!({ "do": "putContract", "contract": { "name": "Internet Nord", "amount": 3995, "day": 28, "from": "2026-10" } })).await;
+    let contract = async || {
+        let k = named(&c.state().await["contracts"], "Internet Nord");
+        (k["amount"].clone(), k["before"].clone())
+    };
+    c.act(json!({ "do": "split", "id": c.booking("Internet Nord").await["id"], "parts": [{ "category": "Freizeit", "amount": 1000 }] })).await;
+    assert_eq!(contract().await, (json!(3995), Value::Null));
+    c.import("Giro", &["01.12.2026;Kiosk;-1,00"]).await;
+    assert_eq!(contract().await, (json!(3995), Value::Null));
+    assert_eq!(c.bookings().await.iter().filter(|b| b["contract"] == "Internet Nord").count(), 2);
+}

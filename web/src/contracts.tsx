@@ -124,7 +124,7 @@ function Body(props: { c: Contract }) {
       <Facts list={facts()} />
       <Show when={loan()}>{(l) => <div class="rows"><Row name="Zum Kredit" sub="Restschuld, Zinsen und Einmalzahlung" tile={<Tile art={l().art} />} onClick={() => open({ kind: "loan", id: l().id })} /></div>}</Show>
       <Show when={!loan() && props.c.until}>{(until) => <p class="note ok" role="status">{over(props.c) ? `Gekündigt. Der Vertrag endete im ${farMonth(until())}.` : `Gekündigt. Der Vertrag endet im ${farMonth(until())}.`}</p>}</Show>
-      <Show when={!monthly(props.c) && bookings().length > 0}><h3 class="cap">Bisher abgebucht</h3><Facts list={bookings().slice(0, 4).map((b) => [longDay(b.day).replace(/^\S+ /, ""), money(-b.amount)])} /></Show>
+      <Show when={!monthly(props.c) && bookings().length > 0}><h3 class="cap">Bisher abgebucht</h3><Facts list={bookings().slice(0, 4).map((b) => [longDay(b.day).replace(/^\S+ /, ""), money(-(b.split?.sum ?? b.amount))])} /></Show>
       <Show when={!loan()}>
         <div class="labelled rhythm"><span class="cap">Rhythmus</span>
           <Select label="Rhythmus" hideLabel width="fill" options={RHYTHMS.map(([n, label]) => ({ value: String(n), label, glyph: () => <Glyph name="IconCalendar" size={16} /> }))} value={String(props.c.every ?? 1)} onChange={(v) => change({ every: Number(v) as Rhythm })} />

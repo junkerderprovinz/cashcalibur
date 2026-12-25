@@ -91,8 +91,9 @@ fn limits(db: &Connection, today: Date) -> Result<Vec<News>> {
 fn prices(db: &Connection, today: Date) -> Result<Vec<News>> {
     let mut read = db.prepare(
         "SELECT id, name, now, before FROM (
-             SELECT b.id, c.name, b.day, -b.amount AS now, -lead(b.amount) OVER last AS before, row_number() OVER last AS nth
-             FROM temp.seen_booking b JOIN contract c ON c.id = b.contract_id WINDOW last AS (PARTITION BY c.id ORDER BY b.day DESC, b.id DESC))
+             SELECT b.id, c.name, b.day, -b.paid AS now, -lead(b.paid) OVER last AS before, row_number() OVER last AS nth
+             FROM (SELECT *, coalesce(split_sum, amount) AS paid FROM temp.seen_booking) b JOIN contract c ON c.id = b.contract_id
+             WINDOW last AS (PARTITION BY c.id ORDER BY b.day DESC, b.id DESC))
          WHERE nth = 1 AND now > before AND day >= ? ORDER BY name",
     )?;
     let currency = rates::main(db)?;

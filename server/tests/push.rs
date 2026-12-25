@@ -142,6 +142,22 @@ async fn a_higher_price_and_scarce_money() {
 }
 
 #[tokio::test]
+async fn a_debit_after_a_divided_one_is_no_higher_price() {
+    let fake = Fake::start().await;
+    fake.answer("POST /send/phone", json!({}));
+    let client = Client::with(&fake).begun().await;
+    let phone = Browser::on(&client, "phone").await;
+    silence(&client, "price").await;
+    client.import("Giro", &["15.11.2026;Netzwerk Nord;-39,95"]).await;
+    let contract = json!({ "name": "Netzwerk Nord", "amount": 3995, "day": 15, "category": "Wohnen", "from": "2026-11" });
+    client.act(json!({ "do": "putContract", "contract": contract })).await;
+    client.act(json!({ "do": "split", "id": client.booking("Netzwerk Nord").await["id"], "parts": [{ "category": "Freizeit", "amount": 1000 }] })).await;
+    client.import("Giro", &["15.12.2026;Netzwerk Nord;-39,95"]).await;
+    tell(&client).await;
+    assert_eq!(phone.got(&fake), Vec::<Value>::new());
+}
+
+#[tokio::test]
 async fn a_yearly_contract_that_is_due_is_not_put_aside_as_well() {
     let fake = Fake::start().await;
     fake.answer("POST /send/phone", json!({}));
