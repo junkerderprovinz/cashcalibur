@@ -32,9 +32,12 @@ export function readReply(raw: Reply): Reply {
 /** What the server refused, or `offline` when it was not there at all. */
 export class Refused extends Error {
   readonly code: string;
-  constructor(code: string) {
+  /** The password is enough to go on with a sign-in that is too old. */
+  readonly askPassword: boolean;
+  constructor(code: string, askPassword = false) {
     super(code);
     this.code = code;
+    this.askPassword = askPassword;
   }
 }
 
@@ -60,6 +63,6 @@ export async function ask<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: st
     if (typeof said?.error === "string") throw new Refused(said.error);
     return said;
   }
-  const code = await answer.json().then((e: { error?: string }) => e.error, () => undefined);
-  throw new Refused(code ?? (answer.status >= 502 ? "offline" : "internal"));
+  const { error, askPassword }: { error?: string; askPassword?: boolean } = await answer.json().catch(() => ({}));
+  throw new Refused(error ?? (answer.status >= 502 ? "offline" : "internal"), askPassword);
 }

@@ -10,7 +10,7 @@ const close = "Schließen";
 const shortHint = "Unter {min} Zeichen. Das geht, ein längeres Passwort ist aber schwerer zu erraten.";
 const newPassword = "Neues Passwort";
 const setPassword = "Passwort setzen";
-const signInAgain = "Dafür muss deine Anmeldung frisch sein. Melde dich ab und wieder an, dann klappt es.";
+const signInAgain = sentence("signInAgain");
 
 const errors: Record<string, string> = {
   offline: sentence("offline"),
@@ -21,7 +21,8 @@ const errors: Record<string, string> = {
   wrongPassword: sentence("wrong_password"),
   passwordTaken: sentence("password_taken"),
   passwordNeeded: "Solange ihr zu zweit seid, braucht jeder ein Passwort.",
-  passwordLong: "Das Passwort ist zu lang.",
+  passwordMissing: sentence("password_missing"),
+  passwordLong: sentence("password_too_long"),
   nameInvalid: "Der Name ist zu lang.",
   setPasswordFirst: "Setz dafür zuerst ein Passwort.",
   throttled: "Zu viele Versuche. In {retry} Sekunden geht es weiter.",

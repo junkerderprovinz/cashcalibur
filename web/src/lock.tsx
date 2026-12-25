@@ -1,11 +1,11 @@
-import { signInErrorText, type EncryptionKey, type SignInTileCard } from "@glimstone/core";
-import { Card, EncryptionCard, SignInReauthWindow, SignInTile } from "@glimstone/solid";
-import { For, Show, createResource, onCleanup } from "solid-js";
-import { KEY, REAUTH, REFUSED, TILE } from "./access-words.ts";
-import { keyCodes, signIn } from "./access.ts";
+import type { EncryptionKey, SignInTileCard } from "@glimstone/core";
+import { Card, EncryptionCard, SignInTile } from "@glimstone/solid";
+import { Show, createResource, onCleanup } from "solid-js";
+import { KEY, TILE } from "./access-words.ts";
+import { confirmed, signIn } from "./access.ts";
 import { canAsk, remember } from "./curtain.ts";
 import { setOnDevice, state, sync } from "./state.ts";
-import { say } from "./store.ts";
+import { attempt, say } from "./store.ts";
 import { Switch } from "./ui.tsx";
 import { ask } from "./wire.ts";
 
@@ -14,13 +14,12 @@ const NO_SERVICES = { groups: [], entries: [] };
 
 function Encryption(props: { hueIndex: number }) {
   const [key, { refetch }] = createResource<EncryptionKey | undefined>((_, { value }) => ask<EncryptionKey>("GET", "encryption").catch(() => value));
-  for (const api of [signIn, keyCodes]) onCleanup(api.subscribe(() => void refetch()));
+  onCleanup(signIn.subscribe(() => void refetch()));
   const make = async () => {
-    const made = await keyCodes.newRecoveryCodes();
-    if (made.ok) return made.value.codes;
-    // Whoever closed the question for the password knows why there are no codes.
-    if (!made.askPassword) say(signInErrorText(REFUSED, made));
-    return null;
+    const made = await attempt(confirmed(() => ask<{ codes: string[] }>("POST", "encryption/codes")));
+    if (!made) return null;
+    void refetch();
+    return made.codes;
   };
   return <Show when={key.latest}>{(k) => <EncryptionCard encryption={k()} passwordSet={state.locked} onNewCodes={make} notify={say} text={KEY} app="CoinTriumph" hueIndex={props.hueIndex} />}</Show>;
 }
@@ -45,7 +44,6 @@ export function Lock() {
         </div>
       </Card>
       <SignInTile api={signIn} text={TILE} lang="de" providers={NO_SERVICES} cards={CARDS} notify={say} hueStart={5} belowSignIn={<Show when={state.person.owner}><Encryption hueIndex={6} /></Show>} />
-      <For each={[signIn, keyCodes]}>{(api) => <SignInReauthWindow api={api} text={REAUTH} />}</For>
     </div>
   );
 }

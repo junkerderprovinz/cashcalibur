@@ -1,7 +1,7 @@
 import { createSignInApi } from "@glimstone/core";
 import { sentence } from "./refusals.ts";
 import { forget, set, state, sync } from "./state.ts";
-import { ask, reach, type Refused } from "./wire.ts";
+import { Refused, ask, reach } from "./wire.ts";
 
 const LONG = 90;
 /** Sends a request and follows what its refusal says about the whole page. */
@@ -17,8 +17,25 @@ async function send(input: RequestInfo | URL, init?: RequestInit) {
   return Response.json(wait, { status: answer.status });
 }
 export const signIn = createSignInApi({ fetch: send });
-/** The codes that open the encrypted data are asked for like those of the second factor, only elsewhere, so the question for the password comes along. */
-export const keyCodes = createSignInApi({ fetch: (input, init) => send(String(input).endsWith("/me/totp/codes") ? "/api/encryption/codes" : input, init) });
+/** The question for the password on behalf of requests outside the sign-in. It opens by itself on a refusal, so an old sign-in has to look like one. */
+export const question = createSignInApi({
+  fetch: async (input, init) => {
+    const answer = await send(input, init);
+    const { fresh } = await answer.clone().json().catch(() => ({}));
+    return fresh === false ? Response.json({ error: "signInAgain", askPassword: true }, { status: 403 }) : answer;
+  },
+});
+/** Runs a request that needs a fresh sign-in, and once more after the question for the password. Resolves to nothing when somebody closes it. */
+export async function confirmed<T>(run: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await run();
+  } catch (e) {
+    if (!(e as Refused).askPassword) throw e;
+  }
+  const said = await question.me();
+  if (said.ok) return run();
+  if (!said.askPassword) throw new Refused(said.error);
+}
 
 /** Signs this device out. Resolves to whether the server knows about it. */
 export async function signOut() {

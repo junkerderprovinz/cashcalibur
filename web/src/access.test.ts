@@ -3,8 +3,10 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { REFUSED } from "./access-words.ts";
 
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
-const { keyCodes, signIn, signOut, unlock } = await import("./access.ts");
+const { confirmed, question, signIn, signOut, unlock } = await import("./access.ts");
 const { set, state, sync } = await import("./state.ts");
+const { sentence } = await import("./refusals.ts");
+const { ask } = await import("./wire.ts");
 
 type Said = [status: number, body: object];
 let asked: string[];
@@ -93,14 +95,47 @@ test("a moved server says what was wrong with the password", async () => {
   expect(asked).toEqual(["POST /api/start-secret"]);
 });
 
-test("new codes for the encryption ask for the password when the sign-in is old", async () => {
-  server([403, { error: "signInAgain", askPassword: true }], [200, {}], [200, { codes: ["A-B"] }]);
-  const stop = keyCodes.reauth.subscribe(() => {});
-  const made = keyCodes.newRecoveryCodes();
-  await vi.waitFor(() => expect(keyCodes.reauth.state().asking).toBe(true));
-  keyCodes.reauth.set("geheim");
-  await keyCodes.reauth.submit();
-  expect(await made).toEqual({ ok: true, value: { codes: ["A-B"] } });
-  expect(asked).toEqual(["POST /api/encryption/codes", "POST /api/signin/v1/me/confirm", "POST /api/encryption/codes"]);
+const again = (askPassword: boolean): Said => [403, { error: "signInAgain", askPassword }];
+const share = () => confirmed(() => ask<{ result: string }>("POST", "do", { command: { do: "inviteAgain" } }));
+/** Opens the question the way a page does that shows it. */
+async function asking() {
+  const stop = question.reauth.subscribe(() => {});
+  const shared = share();
+  await vi.waitFor(() => expect(question.reauth.state().asking).toBe(true));
+  return { shared, stop };
+}
+
+test("a change that an old sign-in may not make waits for the password and goes out again", async () => {
+  server(again(true), [200, { fresh: false }], [200, {}], [200, { fresh: true }], [200, { result: "code" }]);
+  const { shared, stop } = await asking();
+  question.reauth.set("geheim");
+  await question.reauth.submit();
+  expect(await shared).toEqual({ result: "code" });
+  expect(asked).toEqual(["POST /api/do", "GET /api/signin/v1/me", "POST /api/signin/v1/me/confirm", "GET /api/signin/v1/me", "POST /api/do"]);
   stop();
+});
+
+test("nothing is sent again once the question is closed", async () => {
+  server(again(true), [200, { fresh: false }]);
+  const { shared, stop } = await asking();
+  question.reauth.cancel();
+  expect(await shared).toBeUndefined();
+  expect(asked).toHaveLength(2);
+  stop();
+});
+
+test("where the password is not asked for, the way to a fresh sign-in is told", async () => {
+  server(again(false));
+  const code = await share().then(() => "", (e) => e.code);
+  expect(sentence(code)).toMatch(/Melde dich ab und wieder an/);
+  expect(asked).toHaveLength(1);
+});
+
+test("a server that fails behind the question is told", async () => {
+  server(again(true), [502, {}]);
+  await expect(share()).rejects.toMatchObject({ code: "internal" });
+});
+
+test.each(["password_missing", "password_too_long"])("an invitation refused with %s says why", (code) => {
+  expect(sentence(code)).toMatch(/Passwort/);
 });

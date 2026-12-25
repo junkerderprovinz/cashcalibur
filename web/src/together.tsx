@@ -1,5 +1,6 @@
 import { For, Show, createSignal, untrack } from "solid-js";
 import { Card } from "@glimstone/solid";
+import { confirmed } from "./access.ts";
 import { AccountTile } from "./bank-tile.tsx";
 import { useBusy } from "./busy.ts";
 import { Field } from "./fields.tsx";
@@ -11,6 +12,8 @@ import { Action, Row, SheetFrame, saveFoot, steps, type FrameParts } from "./ui.
 
 const linkOf = (code: string) => `${location.origin}${location.pathname}#/einladung/${code}`;
 const copy = (link: string) => toClipboard(link, "Der Link ist kopiert.");
+/** Lets somebody else see something, which an old sign-in may only do after the password. */
+const share = <T = null,>(command: Parameters<typeof act>[0]) => attempt(confirmed(() => act<T>(command)));
 
 function Sees(props: { value: string[]; onTurn: (id: string) => void }) {
   return (
@@ -44,9 +47,9 @@ export function Together() {
       <Action label="Jemanden einladen" glyph="IconAdd" main wide onClick={() => open({ kind: "invite" })} />
     </div>
   );
-  const turn = (id: string) => inTurn(async () => state.partner && tell({ do: "sees", sees: turned(state.partner.sees, id) }));
+  const turn = (id: string) => inTurn(async () => state.partner && share({ do: "sees", sees: turned(state.partner.sees, id) }));
   // Only the newest link is valid, and the server keeps none that it could show again.
-  const again = () => run(async () => { const code = await attempt(act<string>({ do: "inviteAgain" })); if (code) await copy(linkOf(code)); });
+  const again = () => run(async () => { const code = await share<string>({ do: "inviteAgain" }); if (code) await copy(linkOf(code)); });
   const drop = (name: string) => run(async () => { if (await tell({ do: "dropPartner" })) say(`${name} sieht deine Konten nicht mehr.`); });
   return (
     <Show when={state.person.owner} fallback={invited()}>
@@ -73,7 +76,7 @@ export function InviteWindow() {
   const [sees, setSees] = createSignal(untrack(() => active().filter((a) => typeOf(a) === "giro").slice(0, 1).map((a) => a.id)));
   const [link, setLink] = createSignal<string>();
   const invite = () => run(async () => {
-    const code = await attempt(act<string>({ do: "invite", name: name().trim(), sees: sees() }));
+    const code = await share<string>({ do: "invite", name: name().trim(), sees: sees() });
     if (code) setLink(linkOf(code));
   });
   const parts = steps(link, (link): FrameParts => {

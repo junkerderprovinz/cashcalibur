@@ -1,9 +1,9 @@
 import { signInCardHandlers, type SignInAnswer, type SignInRemoved } from "@glimstone/core";
-import { Button, SignInCard } from "@glimstone/solid";
-import { Show, createResource, createSignal, onCleanup, onMount, type JSX } from "solid-js";
+import { Button, SignInCard, SignInReauthWindow } from "@glimstone/solid";
+import { For, Show, createResource, createSignal, onCleanup, onMount, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
-import { CARD, REFUSED, SHORT, afterReset } from "./access-words.ts";
-import { signIn, signOut, unlock } from "./access.ts";
+import { CARD, REAUTH, REFUSED, SHORT, afterReset } from "./access-words.ts";
+import { question, signIn, signOut, unlock } from "./access.ts";
 import { recognise } from "./curtain.ts";
 import { Glyph } from "./glyph.tsx";
 import { sentence } from "./refusals.ts";
@@ -85,6 +85,15 @@ export const Stranger = () => (
     said={`Öffne CoinTriumph einmal über die Adresse in deinem Heimnetz, zum Beispiel über die IP des Servers, und setz unter Einstellungen > Sperre ein Passwort. Danach geht es auch unter ${location.hostname}.`}
   ><Again /></Start>
 );
+
+/** Asks for the password before a sensitive change, on any page and above any window. */
+export function Reauth() {
+  const asked = [signIn, question];
+  const drop = () => { for (const api of asked) api.reauth.cancel(); };
+  onMount(() => addEventListener("hashchange", drop));
+  onCleanup(() => { removeEventListener("hashchange", drop); drop(); });
+  return <For each={asked}>{(api) => <SignInReauthWindow api={api} text={REAUTH} />}</For>;
+}
 
 const AWAY = 60_000;
 /** Lies over the app until the finger or the face was recognised, also after it was away for a while. */

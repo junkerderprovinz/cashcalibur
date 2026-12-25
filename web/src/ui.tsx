@@ -226,6 +226,8 @@ export function SheetFrame(props: { title: string; children: JSX.Element; foot?:
     const before = document.activeElement as HTMLElement | null;
     if (!box.contains(before)) box.focus({ preventScroll: true });
     const key = (e: KeyboardEvent) => {
+      // A window above this one has used the key already.
+      if (e.defaultPrevented) return;
       if (e.key === "Escape") close();
       if (e.key !== "Tab") return;
       const list = [...box.querySelectorAll<HTMLElement>("button:not(:disabled), input, [tabindex='0']")];
