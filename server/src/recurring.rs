@@ -30,6 +30,7 @@ impl Candidate {
         let place = self.category.map(|c| Place::of(db, c)).transpose()?;
         let (category, sub) = place.map_or((None, None), |p| (Some(p.category), p.sub));
         Ok(Contract {
+            id: None,
             name: self.name,
             amount: self.amount,
             before: None,

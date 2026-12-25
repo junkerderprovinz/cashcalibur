@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::{Error, Result};
+use crate::ids::Id;
 use crate::intake;
 use crate::ki::look;
 use crate::places::{self, Place};
@@ -15,6 +16,8 @@ const BEHIND: i64 = 1000;
 
 #[derive(Serialize, Deserialize)]
 pub struct Category {
+    #[serde(skip_deserializing)]
+    id: Option<Id>,
     name: String,
     art: Option<String>,
     /// A place in the palette or a colour as a hex.
@@ -43,6 +46,7 @@ pub fn list(db: &Connection) -> Result<Vec<Category>> {
         let subs = subs.query_map([r.get::<_, i64>(0)?], |s| Ok(Sub { name: s.get(0)?, art: s.get(1)?, was: None }))?;
         let hue: String = r.get(3)?;
         Ok(Category {
+            id: r.get(0)?,
             name: r.get(1)?,
             art: r.get(2)?,
             hue: hue.parse::<i64>().map_or(Value::String(hue), Value::from),

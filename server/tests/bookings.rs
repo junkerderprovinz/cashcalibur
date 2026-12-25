@@ -145,7 +145,7 @@ async fn sorting_all_of_a_name_leaves_a_rule_behind() {
     let all = c.bookings().await;
     assert_eq!(all.iter().map(place).collect::<Vec<_>>(), vec![(Some("Freizeit"), Some("Kino")); 3]);
     let rules = c.state().await["rules"].clone();
-    assert_eq!(rules, json!([{ "name": "Peters", "category": "Freizeit", "sub": "Kino", "by": "du" }]));
+    assert_eq!(rules, json!([{ "id": "1", "name": "Peters", "category": "Freizeit", "sub": "Kino", "by": "du" }]));
 }
 
 #[tokio::test]
