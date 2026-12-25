@@ -60,6 +60,8 @@ pub struct Desk {
     pub accounts: Vec<&'static str>,
     pub pages: Vec<&'static str>,
     pub camt: bool,
+    /// How far back it tells bookings.
+    pub days: u16,
     pub holdings: Option<String>,
     pub devices: Vec<(u8, &'static str)>,
     pub seen: Vec<Seen>,
@@ -92,6 +94,7 @@ impl Bank {
             accounts: vec![GIRO],
             pages: vec![DECEMBER],
             camt: false,
+            days: 90,
             holdings: None,
             devices: vec![],
             seen: vec![],
@@ -233,7 +236,7 @@ impl Desk {
         if find(message, "HKVVB").unwrap().deg(1).get_str(0) == "0" {
             out.push("HIBPA:6:3:4+7+280:12030000+Beispielbank+1+1+300+0".into());
             out.push("HISALS:7:6:4+1+1+0".into());
-            out.push("HIKAZS:8:6:4+1+1+0+90:N:N".into());
+            out.push(format!("HIKAZS:8:6:4+1+1+0+{}:N:N", self.days));
             if self.camt {
                 out.push("HICAZS:8:1:4+1+1+0+90:N:N:urn?:iso?:std?:iso?:20022?:tech?:xsd?:camt.052.001.08".into());
             }

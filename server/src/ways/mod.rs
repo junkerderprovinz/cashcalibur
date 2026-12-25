@@ -347,13 +347,13 @@ fn belong(db: &Connection, bank: Id, accounts: &[Delivered]) -> Result<bool> {
 }
 
 /// The account here that a bank calls by a reference. Several logins at one bank
-/// use the same one for an account they share. Only exchanges call theirs the
+/// use the same one for an account they share, only exchanges call theirs the
 /// same for everybody.
 fn find(db: &Connection, bank: Id, reference: &str, iban: Option<&str>) -> Result<Option<Id>> {
     let sql = format!(
         "SELECT a.id FROM account a JOIN bank k ON k.id = ?1 LEFT JOIN bank o ON o.id = a.bank_id
-         WHERE a.iban = ?3 OR a.bank_ref = ?2 AND (a.bank_id = k.id OR rtrim(a.bank_name, {NUMBER}) = rtrim(k.name, {NUMBER})
-               AND (a.bank_id IS NULL OR o.way = k.way AND a.bank_ref NOT IN ('coins', 'shares')))
+         WHERE a.iban = ?3 OR a.bank_ref = ?2 AND (a.bank_id = k.id OR a.bank_id IS NULL AND a.bank_name = k.name
+               OR a.bank_ref NOT IN ('coins', 'shares') AND rtrim(a.bank_name, {NUMBER}) = rtrim(k.name, {NUMBER}) AND (a.bank_id IS NULL OR o.way = k.way))
          ORDER BY a.bank_id IS k.id DESC, a.bank_ref IS ?2 DESC, a.bank_name IS k.name DESC LIMIT 1"
     );
     Ok(db.query_row(&sql, params![bank, reference, iban], |r| r.get(0)).optional()?)
@@ -454,7 +454,9 @@ fn currencies(accounts: &[Delivered]) -> impl Iterator<Item = &str> {
 }
 
 fn deliver(app: &App, db: &Connection, bank: Id, delivery: Delivery) -> Result {
-    rates::settle(db, currencies(&delivery.accounts))?;
+    // What else lies in an account only has a say if it is euros.
+    let euros = currencies(&delivery.accounts).filter(|c| *c == "EUR");
+    rates::settle(db, delivery.accounts.iter().map(|a| a.currency.as_str()).filter(|c| !c.is_empty()).chain(euros))?;
     let mut trouble = delivery.trouble;
     for account in delivery.accounts {
         if !unwanted(db, bank, &account.reference)? {
@@ -611,8 +613,10 @@ fn hold(db: &Connection, account: Id, holdings: Vec<Holding>, today: Date) -> Re
     );
     let mut hold = db.prepare(&sql)?;
     for h in holdings {
-        let price = hold.query_row(params![account, h.isin, h.name, h.pieces, h.price, h.paid, Timestamp::now()], |r| r.get(0))?;
-        prices::note(db, &h.isin, today, price)?;
+        let price: f64 = hold.query_row(params![account, h.isin, h.name, h.pieces, h.price, h.paid, Timestamp::now()], |r| r.get(0))?;
+        if price > 0.0 {
+            prices::note(db, &h.isin, today, price)?;
+        }
     }
     tie_payouts(db)
 }

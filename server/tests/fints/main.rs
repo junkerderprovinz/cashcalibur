@@ -320,6 +320,25 @@ async fn an_account_whose_bookings_a_bank_never_tells_is_no_trouble() {
 }
 
 #[tokio::test]
+async fn an_account_that_shows_up_while_nobody_can_confirm_brings_the_rest_with_the_next_sign_in() {
+    let bank = Bank::start().await;
+    bank.desk().days = 400;
+    let c = connected(&bank).await;
+    bank.desk().accounts = vec![bank::GIRO, bank::SAVINGS];
+    let ago = |days: i64| (jiff::Timestamp::now() - jiff::SignedDuration::from_hours(days * 24)).strftime("%Y%m%d").to_string();
+    let last = || bank.desk().seen.iter().rfind(|s| !s.from.is_empty()).unwrap().from.clone();
+    background(&c).await;
+    assert_eq!((trouble(&c).await, last()), (Value::Null, "20260924".into()), "what no bank wants a confirmation for");
+    assert_eq!(c.account("Sparbuch").await["bank"], "Hausbank");
+
+    let step = start(&c, json!({ "again": "Hausbank", "fields": {} })).await;
+    assert_eq!(step["step"], "done", "{step}");
+    assert!(last() < ago(300), "{}", last());
+    background(&c).await;
+    assert_eq!(last(), ago(14));
+}
+
+#[tokio::test]
 async fn a_bank_that_refuses_without_a_reason_is_asked_again_a_few_times() {
     let bank = Bank::start().await;
     let c = connected(&bank).await;

@@ -164,12 +164,15 @@ impl Talk<'_> {
             balance = self.allowed(step).await?;
         }
         let mut bookings = None;
+        // Most banks want older bookings confirmed. Where nobody can, they come
+        // with the next sign-in.
+        let shortened = since.is_none() && self.user.is_none();
         if info.allows(JobKind::Transactions) {
             // The library goes back no further than the bank says it can.
-            let from = since.unwrap_or_else(|| today.saturating_sub(10.years()));
+            let from = since.unwrap_or_else(|| today.saturating_sub(if shortened { SHORT.days() } else { 10.years() }));
             let step = jobs::transactions(&mut self.dialog, &account, Range::new(from, today), Format::Auto).await;
             bookings = self.allowed(step).await?;
-            if bookings.is_none() && since.is_none() {
+            if bookings.is_none() && since.is_none() && !shortened {
                 let from = today.saturating_sub(SHORT.days());
                 let step = jobs::transactions(&mut self.dialog, &account, Range::new(from, today), Format::Auto).await;
                 bookings = self.allowed(step).await?;
@@ -180,7 +183,7 @@ impl Talk<'_> {
         }
         let balance = balance.and_then(|b| b.value);
         let currency = balance.as_ref().map(|b| &b.currency).or(info.currency.as_ref()).map_or("EUR", |c| c.as_str());
-        let gaps = bookings.is_none() && info.allows(JobKind::Transactions);
+        let gaps = (bookings.is_none() || shortened) && info.allows(JobKind::Transactions);
         let entries = bookings.map(|b| b.value.booked).unwrap_or_default();
         Ok(Some(Delivered {
             iban: info.iban.as_ref().map(|i| i.as_str().to_owned()),

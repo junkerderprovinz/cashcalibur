@@ -123,6 +123,19 @@ async fn a_fetch_leaves_the_price_of_a_later_trade_alone() {
 }
 
 #[tokio::test]
+async fn a_depot_of_an_ended_login_is_not_taken_for_that_of_another() {
+    let fake = Fake::start().await;
+    wallet(&fake);
+    let c = Client::with(&fake);
+    connect(&c).await;
+    let before = c.state().await["accounts"].as_array().unwrap().len();
+    c.app.db().execute("UPDATE account SET bank_id = NULL, bank_name = 'Bitpanda 2' WHERE bank_ref = 'shares'", []).unwrap();
+    c.ok("POST", "/banks/Bitpanda/fetch", json!({ "since": 0 })).await;
+    let accounts = c.state().await["accounts"].as_array().unwrap().clone();
+    assert_eq!((accounts.len(), accounts.iter().filter(|a| a["bank"] == "Bitpanda 2").count()), (before + 1, 1));
+}
+
+#[tokio::test]
 async fn a_price_that_cannot_be_the_same_piece_is_left_out() {
     let fake = Fake::start().await;
     wallet(&fake);

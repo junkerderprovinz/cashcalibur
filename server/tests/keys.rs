@@ -551,6 +551,35 @@ fn depot(fake: &Fake, shares: Value) {
 }
 
 #[tokio::test]
+async fn shares_in_other_currencies_do_not_decide_the_main_one() {
+    let fake = outside().await;
+    let rates = "<Envelope><Cube><Cube time='2026-12-22'><Cube currency='USD' rate='1.25'/><Cube currency='GBP' rate='0.8'/></Cube></Cube></Envelope>";
+    fake.answer_text("GET /stats/eurofxref/eurofxref-daily.xml", rates);
+    depot(&fake, json!([share("VOD", "10", json!("80"), "GBX")]));
+    let net = json!({ "amount": 900, "currency": "USD" });
+    fake.answer(
+        "GET /accounts/all",
+        json!({ "results": [{ "kind": "investment", "id": "a1", "connection_id": "c1", "display_name": "Depot", "net_value": net }] }),
+    );
+    fake.answer("GET /accounts/a1/balances/v2", json!({ "cash": [{ "currency": "USD", "amount": "100" }] }));
+    fake.answer("GET /accounts/a1/transactions", json!({ "data": [], "pagination": { "total": 0 } }));
+    let c = connect(&fake, "snaptrade", json!({ "client": "PERS-1", "key": "secret" })).await;
+    let state = c.state().await;
+    assert_eq!((&state["currency"], &state["positions"][0]["price"]), (&json!("USD"), &json!(1.25)));
+    assert_eq!((&state["accounts"][0]["balance"], &state["banks"][0]["trouble"]), (&json!(10000), &Value::Null));
+}
+
+#[tokio::test]
+async fn a_new_share_without_a_price_has_no_course_yet() {
+    let fake = outside().await;
+    depot(&fake, json!([share("SAP", "10", Value::Null, "EUR")]));
+    let c = connect(&fake, "snaptrade", json!({ "client": "PERS-1", "key": "secret" })).await;
+    assert_eq!(c.state().await["positions"][0]["price"], 0.0);
+    let days: i64 = c.app.db().query_row("SELECT count(*) FROM course", [], |r| r.get(0)).unwrap();
+    assert_eq!(days, 0);
+}
+
+#[tokio::test]
 async fn a_share_the_bank_has_no_price_for_at_the_moment_keeps_the_last_one() {
     let fake = outside().await;
     depot(&fake, json!([share("SAP", "10", json!("150"), "EUR")]));

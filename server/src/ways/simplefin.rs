@@ -20,9 +20,9 @@ use crate::outside::{self, Outside};
 /// The longest time the service answers for at once.
 const WINDOW: i32 = 89;
 
-/// How many of them to go back for an account that is new here. The service
-/// takes no more than 24 questions a day.
-const WINDOWS: usize = 8;
+/// How many of them to ask for in one fetch. The service takes no more than 24
+/// questions a day, and there are four fetches.
+const WINDOWS: usize = 6;
 
 /// How long an access waits to be written down.
 const LIFE: SignedDuration = SignedDuration::from_hours(1);
