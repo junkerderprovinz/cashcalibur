@@ -161,7 +161,7 @@ fn unescaped(cell: &str) -> &str {
 }
 
 fn bare(text: &str) -> String {
-    text.chars().filter(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '-')).collect()
+    text.replace('\u{2212}', "-").chars().filter(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '-')).collect()
 }
 
 /// The last mark of a number, unless it may also stand before thousands.
@@ -276,8 +276,15 @@ mod tests {
 
     #[test]
     fn decimals_of_any_length() {
-        for (text, expected) in [("-12.340000000000", -1234), ("12.5", 1250), ("-1.234,56 €", -123456), ("€1,234.56", 123456), ("7", 700), ("1234.0", 123400)]
-        {
+        for (text, expected) in [
+            ("-12.340000000000", -1234),
+            ("\u{2212}12,50", -1250),
+            ("12.5", 1250),
+            ("-1.234,56 €", -123456),
+            ("€1,234.56", 123456),
+            ("7", 700),
+            ("1234.0", 123400),
+        ] {
             assert_eq!(amount(text, ""), Some(expected), "{text}");
         }
         assert_eq!(amount("", ""), None);

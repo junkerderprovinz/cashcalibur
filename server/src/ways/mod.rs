@@ -380,7 +380,7 @@ fn take(app: &App, db: &Connection, bank: Id, mut new: Delivered) -> Result {
         params![bank, new.reference, new.iban, new.address, id],
     )?;
     show_accounts(db)?;
-    intake::take(db, id, &statement, &Origin::Bank, app.today())?;
+    intake::take(db, id, &statement, &Origin::Bank)?;
     if let Some(holdings) = holdings {
         hold(db, id, holdings, app.today())?;
     }

@@ -135,7 +135,9 @@ CREATE TABLE account (
     address   TEXT,
     currency  TEXT NOT NULL DEFAULT 'EUR',
     opening   INTEGER NOT NULL DEFAULT 0 CONSTRAINT amount_too_large CHECK (opening BETWEEN -10000000000000 AND 10000000000000),
-    -- The day of the last balance a statement gave.
+    -- The day somebody typed what was on it when the account was made.
+    typed_day TEXT,
+    -- The day of the last balance that a statement or a correction gave.
     stated_day TEXT,
     archived  INTEGER NOT NULL DEFAULT 0
 ) STRICT;

@@ -137,7 +137,7 @@ pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, Query(
             if known.is_none() && who.owner {
                 db.execute("UPDATE account SET iban = coalesce(iban, ?) WHERE id = ?", (&statement.iban, account))?;
             }
-            let taken = intake::take(db, account, statement, &Origin::File, app.today())?;
+            let taken = intake::take(db, account, statement, &Origin::File)?;
             let done = done.get_or_insert(Done { account, taken: Taken::default() });
             done.taken.added += taken.added;
             done.taken.known += taken.known;
@@ -150,10 +150,10 @@ fn owner(db: &Connection, iban: &str) -> Result<Option<Id>> {
     Ok(db.query_row("SELECT id FROM account WHERE iban = ? AND id IN temp.visible", [iban], |r| r.get(0)).optional()?)
 }
 
-/// Some formats only have the last part of an IBAN.
+/// Some formats only have the national number, which is a part of the IBAN.
 fn same_account(a: &str, b: &str) -> bool {
-    let ends = |long: &str, short: &str| long.ends_with(short.trim_start_matches('0'));
-    ends(a, b) || ends(b, a)
+    let holds = |long: &str, short: &str| long.contains(short.trim_start_matches('0'));
+    holds(a, b) || holds(b, a)
 }
 
 /// Reads an amount in German or English notation as cents.

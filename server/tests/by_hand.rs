@@ -174,6 +174,18 @@ async fn a_correction_goes_when_the_statement_brings_what_was_missing() {
 }
 
 #[tokio::test]
+async fn a_corrected_balance_outlasts_statements_from_before_it() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    c.act(json!({ "do": "balance", "account": giro, "balance": 70000 })).await;
+    for line in ["10.10.2026;Werkstatt;-300,00;", "10.11.2026;Kiosk;-5,00;", "20.12.2026;Kiosk;-7,00;900,00"] {
+        read(&c, "Giro", &[line]).await;
+        assert_eq!(balance(&c).await, 70000, "{line}");
+    }
+    assert!(c.bookings().await.iter().all(|b| b["fix"].is_null()));
+}
+
+#[tokio::test]
 async fn a_correction_stays_as_far_as_nothing_explains_it() {
     let c = Client::new().await;
     let giro = c.account("Giro").await["id"].clone();

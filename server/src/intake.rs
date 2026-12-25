@@ -17,8 +17,8 @@ use crate::{contracts, goals, places, projects};
 /// Days between a payment and the bank having it.
 const LATE: i32 = 4;
 
-/// How old a closing balance may be and still beat the one somebody typed for
-/// today, which is often a round figure.
+/// How many days before a new account was typed in a closing balance may be and
+/// still count more, since people often type a round figure.
 const FRESH: i32 = 14;
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -67,9 +67,9 @@ pub struct Fresh {
 
 /// Adds what is new. Two statements may overlap and a file may repeat what the
 /// bank has sent.
-pub fn take(db: &Connection, account: Id, statement: &Statement, origin: &Origin, today: Date) -> Result<Taken> {
+pub fn take(db: &Connection, account: Id, statement: &Statement, origin: &Origin) -> Result<Taken> {
     let sorter = Sorter::new(db)?;
-    let standing = Standing::of(db, account, today)?;
+    let standing = Standing::of(db, account)?;
     let payees: Vec<Payee> = statement.entries.iter().map(|e| Payee::of(&e.payee, &e.purpose)).collect();
     let source = if let Origin::App(name) = origin { Some(name) } else { None };
     let mut taken = Taken::default();
@@ -185,16 +185,15 @@ struct Standing {
 }
 
 impl Standing {
-    fn of(db: &Connection, account: Id, today: Date) -> Result<Standing> {
-        let sql = "SELECT stated_day, opening <> 0, (SELECT max(day) FROM booking WHERE account_id = a.id AND NOT own),
-                          (SELECT max(day) FROM booking WHERE account_id = a.id AND fix), (SELECT max(day) FROM booking WHERE account_id = a.id)
+    fn of(db: &Connection, account: Id) -> Result<Standing> {
+        let sql = "SELECT typed_day, stated_day, (SELECT max(day) FROM booking WHERE account_id = a.id AND NOT own),
+                          (SELECT max(day) FROM booking WHERE account_id = a.id)
                    FROM account a WHERE id = ?";
-        type Days = (Option<Date>, bool, Option<Date>, Option<Date>, Option<Date>);
-        let (stated, typed, booked, corrected, newest): Days = db.query_row(sql, [account], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
-        Ok(match stated.max(booked) {
+        let [typed, stated, booked, newest]: [Option<Date>; 4] = db.query_row(sql, [account], |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?]))?;
+        Ok(Standing {
+            closed: stated.or(typed.map(|day| days_later(day, -FRESH))).max(booked).or(newest),
             // The last day of a statement may go on after it was saved.
-            Some(bank) => Standing { closed: Some(bank), counted: stated.max(corrected).max(booked.map(|day| days_later(day, -1))) },
-            None => Standing { closed: newest.or(typed.then(|| days_later(today, -FRESH))), counted: newest.or(typed.then_some(today)) },
+            counted: stated.or(typed).max(booked.map(|day| days_later(day, -1))).or(newest),
         })
     }
 }

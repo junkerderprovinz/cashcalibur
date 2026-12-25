@@ -99,7 +99,7 @@ async fn the_past_of_an_account_leaves_its_balance_alone() {
     // The bank's name for the shop differs, day and amount do not.
     assert_eq!((&done["added"], &done["known"]), (&json!(1), &json!(1)));
     assert_eq!(client.account("Giro").await["balance"], before);
-    take(&client, "tabelle", json!({}), "Tag;Name;Betrag;Konto\n05.12.2026;Kino;-10,00;Giro\n".as_bytes()).await;
+    take(&client, "tabelle", json!({}), "Tag;Name;Betrag;Konto\n23.12.2026;Kino;-10,00;Giro\n".as_bytes()).await;
     assert_eq!(client.account("Giro").await["balance"], before.as_i64().unwrap() - 1000);
 }
 
@@ -438,6 +438,12 @@ async fn days_are_read_one_by_one() {
     assert_eq!(days(&["03.11.26", "05.12.2026", "2026-12-04"]).await, ["2026-11-03", "2026-12-04", "2026-12-05"]);
     assert_eq!(days(&["03/11/2026", "04/12/2026", "31/11/2026"]).await, ["2026-11-03", "2026-12-04"]);
     assert_eq!(days(&["11/03/2026", "11/14/26"]).await, ["2026-11-03", "2026-11-14"]);
+}
+
+#[tokio::test]
+async fn a_table_without_a_single_readable_day_is_turned_down() {
+    let file = "Datum;Name;Betrag\nHeiligabend;Kiosk;-5,00\n";
+    assert_eq!(refused(&Client::new().await, "tabelle", file.as_bytes()).await, "days_unclear");
 }
 
 #[tokio::test]

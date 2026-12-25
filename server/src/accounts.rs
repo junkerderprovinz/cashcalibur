@@ -64,10 +64,14 @@ pub struct New {
     art: Option<String>,
 }
 
-pub fn create(db: &Connection, who: &Who, new: New) -> Result<Id> {
+pub fn create(db: &Connection, who: &Who, new: New, today: Date) -> Result<Id> {
     who.must_own()?;
     let id = add(db, &new.name, None)?;
-    db.execute("UPDATE account SET opening = ?, bank_name = ?, kind = ?, art = ? WHERE id = ?", params![new.balance, new.bank, new.kind, new.art, id])?;
+    let typed = (new.balance != 0).then_some(today);
+    db.execute(
+        "UPDATE account SET opening = ?, typed_day = ?, bank_name = ?, kind = ?, art = ? WHERE id = ?",
+        params![new.balance, typed, new.bank, new.kind, new.art, id],
+    )?;
     Ok(id)
 }
 
@@ -140,6 +144,7 @@ pub fn correct(db: &Connection, id: Id, balance: i64, today: Date) -> Result {
         let sql = "INSERT INTO booking (account_id, day, name, payee_key, amount, own, fix, aside) VALUES (?, ?, '', '', ?, 1, 1, 1)";
         db.execute(sql, params![id, today, off])?;
     }
+    db.execute("UPDATE account SET stated_day = ? WHERE id = ?", params![today, id])?;
     Ok(())
 }
 

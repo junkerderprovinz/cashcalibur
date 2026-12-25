@@ -118,7 +118,7 @@ async fn open(app: &App, from: &str, file: Vec<u8>, choices: &Choices) -> Result
         *currency = rates::code(currency).ok_or(Error::Invalid("currency_unknown"))?;
     }
     if found.rows.is_empty() && found.openings.is_empty() {
-        return Err(Error::Invalid("file_empty"));
+        return Err(Error::Invalid(if found.undated > 0 { "days_unclear" } else { "file_empty" }));
     }
     if found.rows.iter().map(|r| &r.account).chain(found.openings.keys()).collect::<HashSet<_>>().len() > accounts::TOO_MANY {
         return Err(Error::Invalid("accounts_too_many"));
@@ -150,7 +150,7 @@ pub async fn look(State(app): State<App>, Extension(who): Extension<Who>, Query(
     let tx = db.transaction()?;
     let categories = suggest(&tx, &found, &choices)?;
     let accounts = accounts_of(&tx, &from.from, &found, &choices)?;
-    let known = run(&tx, &who, &from.from, &found, &choices, app.today())?.known;
+    let known = run(&tx, &who, &from.from, &found, &choices)?.known;
     let days = || found.rows.iter().map(|r| r.entry.day);
     Ok(Json(json!(Look { count: found.rows.len(), known, from: days().min(), to: days().max(), undated: found.undated, accounts, categories })))
 }
@@ -165,7 +165,7 @@ struct Done {
 pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, Query(from): Query<From>, multipart: Multipart) -> Result<Json<Answer>> {
     let (choices, file) = form(multipart).await?;
     let Read::Found(found) = open(&app, &from.from, file, &choices).await? else { return Err(Error::Invalid("columns_unknown")) };
-    let done = app.write(&who, |db| run(db, &who, &from.from, &found, &choices, app.today()))?;
+    let done = app.write(&who, |db| run(db, &who, &from.from, &found, &choices))?;
     Answer::new(&app, &who, from.since, json!(done))
 }
 
@@ -292,7 +292,7 @@ fn guess(db: &Connection, sorter: &Sorter, label: &Label, sum: i64) -> Result<Op
     Ok(sorter.by_words(&label.name).or_else(|| sorter.by_words(&label.group)))
 }
 
-fn run(db: &Connection, who: &Who, from: &str, found: &Found, choices: &Choices, today: Date) -> Result<Done> {
+fn run(db: &Connection, who: &Who, from: &str, found: &Found, choices: &Choices) -> Result<Done> {
     let places: HashMap<(String, String), Option<i64>> =
         suggest(db, found, choices)?.into_iter().map(|c| Ok(((c.group, c.name), c.place.map(|p| p.id(db)).transpose()?))).collect::<Result<_>>()?;
     let mut done = Done::default();
@@ -320,7 +320,7 @@ fn run(db: &Connection, who: &Who, from: &str, found: &Found, choices: &Choices,
         let balance = if by_hand(db, id)? { found.balances.get(&account.name).copied() } else { None };
         let factor = rates::factor(db, &currency)?;
         let statement = converted(Statement { entries: entries.collect(), balance, ..Statement::default() }, factor);
-        let taken = intake::take(db, id, &statement, &Origin::App(from.to_owned()), today)?;
+        let taken = intake::take(db, id, &statement, &Origin::App(from.to_owned()))?;
         done.added += taken.added;
         done.known += taken.known;
         if let (None, Some(opening)) = (account.account, opening) {

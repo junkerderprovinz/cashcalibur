@@ -109,6 +109,29 @@ async fn an_old_closing_balance_does_not_replace_what_somebody_typed() {
 }
 
 #[tokio::test]
+async fn statements_of_the_past_in_their_order_leave_what_somebody_typed() {
+    let months = ["31.10.2026;Kiosk;-10,00;800,00", "30.11.2026;Kiosk;-20,00;780,00", "21.12.2026;Kiosk;-30,00;750,00"];
+    let without = |line: &str| csv("", &[line.rsplit_once(';').unwrap().0]);
+
+    let c = Client::new().await;
+    let giro = format!("account={}", c.account("Giro").await["id"].as_str().unwrap());
+    for month in months {
+        c.file(&giro, &without(month)).await;
+        assert_eq!(balances(&c).await, [("Giro".to_owned(), 100000)], "{month}");
+    }
+
+    let c = Client::new().await;
+    let giro = format!("account={}", c.account("Giro").await["id"].as_str().unwrap());
+    c.file(&giro, &without(months[0])).await;
+    for (month, expected) in [(months[1], 100000), (months[2], 75000)] {
+        c.file(&giro, &csv(";Saldo", &[month])).await;
+        assert_eq!(balances(&c).await, [("Giro".to_owned(), expected)], "{month}");
+    }
+    c.file(&giro, &csv("", &["22.12.2026;Kiosk;-5,00"])).await;
+    assert_eq!(balances(&c).await, [("Giro".to_owned(), 74500)]);
+}
+
+#[tokio::test]
 async fn a_newer_statement_moves_the_balance_on() {
     let c = Client::stranger();
     c.file("name=Giro", &csv("", &["01.12.2026;Lohn;100,00", "03.12.2026;Kiosk;-5,00"])).await;
@@ -132,6 +155,12 @@ async fn another_account_number_never_ends_up_in_the_chosen_account() {
 
     // An OFX file has the same account under its short number.
     let done = c.file(&format!("account={id}"), ofx(&[("0000202051", BAKER)]).as_bytes()).await;
+    assert_eq!(done["account"], json!(id));
+
+    // In France two more digits follow the number.
+    c.file("name=Seinebank", &file("FR1420041010050500013M02606", "Kiosk")).await;
+    let id = c.account("Seinebank").await["id"].as_str().unwrap().to_owned();
+    let done = c.file(&format!("account={id}"), ofx(&[("0500013M026", BAKER)]).as_bytes()).await;
     assert_eq!(done["account"], json!(id));
 }
 
