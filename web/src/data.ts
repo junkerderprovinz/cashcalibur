@@ -90,7 +90,8 @@ export interface Loan { id: string; name: string; art: Art; sum: number; rate: n
 export interface Project { id: string; name: string; art: Art; from: string; to: string; budget: number | null;
   /** Bookings with one of these words come in by themselves, `early` also those from before its first day. */
   words?: string[]; early?: boolean }
-export type Rhythm = 1 | 2 | 3 | 6 | 12 | 24;
+/** The months from one debit to the next. */
+export type Rhythm = number;
 /** One that is only offered has no `id`. `remindIn` says how long before the deadline the reminder comes. Without a deadline it counts from the day in `remindFrom`.
  *  `amount` is what one debit takes, `every` how many months lie between two, `from` the month of the first. `reserve` puts a yearly one aside month by month,
  *  and `saved` is what that has come to. `start` is the day it began, `term` how many months it runs at least from there. `next` is the regular day of the next debit, which is missing after the last one. */

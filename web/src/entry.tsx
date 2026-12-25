@@ -1,4 +1,5 @@
 import { For, Show, createMemo, createSignal, untrack, type Accessor, type JSX } from "solid-js";
+import { NumberField } from "@glimstone/solid";
 import { AccountTile } from "./bank-tile.tsx";
 import { categoryWord, dayWord, editing } from "./booking-words.ts";
 import { useBusy } from "./busy.ts";
@@ -12,7 +13,7 @@ import { Amount } from "./parts.tsx";
 import { longAgo } from "./periods.ts";
 import { heldBy } from "./persons.ts";
 import { attachReceipt, pickReceipt, readReceipt, smaller } from "./receipt.tsx";
-import { RHYTHMS } from "./rhythm.ts";
+import { RHYTHMS, rhythmFor } from "./rhythm.ts";
 import { act, actAll, state, type Place } from "./state.ts";
 import { accountsAt, active, attempt, close, isMine, ruleFor, say, synced, worthOf } from "./store.ts";
 import { Action, Row, Seg, SheetFrame, Tile, Typing, accountName, go, steps, type FrameParts } from "./ui.tsx";
@@ -167,7 +168,7 @@ export function AddSheet(props: { monthly?: boolean; account?: string }) {
     close();
     if (whole) say(`${title} ist mit ${sum} bei ${accountName(id)} eingetragen.`);
   });
-  const rhythms = (): [Rhythm | 0, string][] => [...(props.monthly ? [] : [[0, "Einmal"] as [0, string]]), ...RHYTHMS.map(([n, label]): [Rhythm, string] => [n, label])];
+  const rhythms = (): [Rhythm, string][] => [...(props.monthly ? [] : [[0, "Einmal"] as [Rhythm, string]]), ...RHYTHMS.map(([n, label]): [Rhythm, string] => [n, label])];
   const receipt = () => (reading.busy() ? "Wird gelesen" : paper() ? "Angehängt" : "Fotografieren");
   const foot = (): JSX.Element => (
     <Show when={voice.heard() === null} fallback={<Hearing heard={voice.heard()!} onStop={voice.stop} />}>
@@ -188,7 +189,7 @@ export function AddSheet(props: { monthly?: boolean; account?: string }) {
         <PickRow name="Kategorie" glyph="IconPie" value={categoryWord(place(), out())} under={auto() ? "aus deinen Regeln" : undefined} onClick={() => setStep("category")} />
         <PickRow name="Konto" glyph="IconWallet" value={account() ? accountName(account()!) : undefined} onClick={() => setStep("account")} />
         <PickRow name="Tag" glyph="IconCalendar" value={dayWord(day())} onClick={() => setStep("day")} />
-        <Show when={out()}><PickRow name="Wie oft" glyph="IconSync" value={rhythms().find(([n]) => n === each())![1]} onClick={() => setStep("often")} /></Show>
+        <Show when={out()}><PickRow name="Wie oft" glyph="IconSync" value={each() ? rhythmFor(each())[1] : "Einmal"} onClick={() => setStep("often")} /></Show>
         <Show when={!props.monthly && out() && state.ki.on && state.ki.receipts}>
           <Row class="at-receipt" name="Kassenzettel" tile={<Tile glyph="IconReceipt" />} value={<span role="status">{receipt()}</span>} under={paper() === "read" && !reading.busy() ? "und gelesen" : undefined} onClick={() => { if (!reading.busy()) void pickReceipt("camera", shoot); }} />
         </Show>
@@ -201,7 +202,14 @@ export function AddSheet(props: { monthly?: boolean; account?: string }) {
       case "category": return categoryStep(place(), home, (p) => { setPlace(p); setAuto(false); }, { only: out() ? undefined : INCOME });
       case "account": return accountStep(account(), home, setAccount);
       case "day": return dayStep(day, home, setDay);
-      case "often": return { title: "Wie oft?", back: home, foot: back(home), body: <div class="rows"><For each={rhythms()}>{([n, label]) => <Row name={label} plain picked={n === each()} onClick={() => { setEach(n); home(); }} />}</For></div> };
+      case "often": return { title: "Wie oft?", back: home, foot: back(home), body: (
+        <div class="stack">
+          <div class="rows"><For each={rhythms()}>{([n, label]) => <Row name={label} plain picked={n === each()} onClick={() => { setEach(n); home(); }} />}</For></div>
+          <div class="labelled"><span class="cap">Eigener Abstand</span>
+            <div class="ownpick"><NumberField aria-label="Eigener Abstand in Monaten" min={1} max={60} inputMode="numeric" unit="Monate" value={each() || ""} onChange={(e) => { const n = Math.min(60, Math.floor(Number(e.currentTarget.value))); if (n > 0) setEach(n); }} /></div>
+          </div>
+        </div>
+      ) };
       default: return form();
     }
   });

@@ -8,8 +8,9 @@ import { Field, MonthPick } from "./fields.tsx";
 import { saveFile, toClipboard } from "./files.ts";
 import { daysBetween, farDay, farMonth } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
-import { deadlines, lastMonth, readNotice, reminderOf, spellMonths, spellNotice, wayOut, type Way } from "./notice.ts";
+import { deadlines, lastMonth, readNotice, reminderOf, spellNotice, spellPeriod, wayOut, type Way } from "./notice.ts";
 import { longAgo } from "./periods.ts";
+import { PeriodPick } from "./period-pick.tsx";
 import { dayIn } from "./rhythm.ts";
 import { state } from "./state.ts";
 import { close, closeWithout, held, open, patchContract, prefer, say } from "./store.ts";
@@ -56,21 +57,27 @@ const BEFORE: Record<string, string> = { 7: "1 Woche vorher", 14: "2 Wochen vorh
 const AFTER: Record<string, string> = { "1m": "In 1 Monat", "3m": "In 3 Monaten", "6m": "In 6 Monaten", "12m": "In 12 Monaten" };
 export function Reminder(props: { c: Contract; onChange: (patch: Partial<Contract>) => void }) {
   const r = () => reminderOf(props.c);
-  const list = () => r().choices.map((value) => ({ value, label: (r().by ? BEFORE : AFTER)[value], glyph: () => <Glyph name="IconNotifications" size={16} /> }));
+  const sign = () => (r().by ? "-" : "+");
   const when = () => (r().sent ? `Die Erinnerung war am ${farDay(r().day)} dran.` : r().day <= today() ? "Die Mitteilung kommt gleich aufs Handy." : `Am ${farDay(r().day)} kommt eine Mitteilung aufs Handy.`);
   const last = () => (r().by ? `Kündigen kannst du bis ${farDay(r().by!)}.` : wayOut(props.c)?.often ? "Kündigen kannst du jederzeit." : "");
   return (
     <div class="labelled remind">
-      <Select label="Wann die Erinnerung kommt" hideLabel width="fill" options={list()} value={r().at} onChange={(remindIn) => props.onChange({ remindIn, remindFrom: today() })} />
+      <Show when={sign()} keyed>
+        <PeriodPick
+          label={r().by ? "Wie lange vorher die Erinnerung kommt" : "In welcher Zeit die Erinnerung kommt"} glyph="IconNotifications" units={["w", "d", "m"]} later
+          list={r().choices.map((id): [string, string] => [id, (r().by ? BEFORE : AFTER)[id]])} value={r().at.replace(sign(), "")}
+          onChange={(period, own) => props.onChange({ remindIn: own ? `${sign()}${period}` : period, remindFrom: today() })}
+        />
+      </Show>
       <p class="from" role="status">{when()} {last()}</p>
     </div>
   );
 }
 
-const TERMS = [0, 1, 3, 6, 12, 18, 24, 36];
-const MONTHS_AHEAD = [0, 1, 2, 3, 6, 12];
-/** Lengths to pick from, along with one that is stored and not among them. */
-const lengths = (list: number[], stored: number, none: string) => (list.includes(stored) ? list : [...list, stored].sort((a, b) => a - b)).map((n) => ({ value: String(n), label: n ? spellMonths(n) : none, glyph: () => <Glyph name="IconCalendar" size={16} /> }));
+const NONE = "0m";
+const TERMS = ["1m", "3m", "6m", "12m", "18m", "24m", "36m"];
+const AHEAD = ["2w", "4w", "1m", "2m", "3m", "6m", "12m"];
+const periods = (none: string, list: string[]): [string, string][] => [[NONE, none], ...list.map((id): [string, string] => [id, spellPeriod(id)])];
 const ENDS: [id: string, label: string][] = [["any", "Jederzeit"], ["month", "Am Monatsende"], ["year", "Am Jahresende"], ["day", "An einem festen Tag"]];
 /** The day of the first debit that is known here, which the beginning of a contract is guessed from. */
 function firstDebit(c: Contract) {
@@ -93,11 +100,10 @@ export function NoticeWindow(props: { name: string }) {
   const [start, setStart] = createSignal(stored ?? untrack(() => (contract() ? firstDebit(contract()!) : today())));
   const [guessed, setGuessed] = createSignal(!stored);
   const [first, last] = untrack(() => [[longAgo(), start()].sort()[0], [`${Number(today().slice(0, 4)) + 2}-12-31`, start()].sort()[1]]);
-  const usual = known?.months ?? 1;
-  const [months, setMonths] = createSignal(usual);
+  const [ahead, setAhead] = createSignal(known?.ahead ?? "1m");
   const [end, setEnd] = createSignal(fixed ? "day" : (known?.end ?? "any"));
   const [day, setDay] = createSignal(fixed ?? "12-31");
-  const terms = () => ({ notice: spellNotice({ months: months(), end: end() === "day" ? day() : end() }), term: term() || undefined, ...(!!term() && { start: start() }) });
+  const terms = () => ({ notice: spellNotice({ ahead: ahead(), end: end() === "day" ? day() : end() }), term: term() || undefined, ...(!!term() && { start: start() }) });
   const leave = () => (width() === "phone" ? open({ kind: "contract", id: contract()!.name }) : close());
   const save = () => run(async () => { if (await patchContract(contract()!.id!, terms)) leave(); });
   const leaves = () => (term() ? "Wann er danach enden kann" : "Wann er enden kann");
@@ -112,7 +118,7 @@ export function NoticeWindow(props: { name: string }) {
       <div class="stack">
         <Show when={text && !known}><p class="from">Bisher steht hier: {text}</p></Show>
         <div class="labelled"><span class="cap">Mindestlaufzeit</span>
-          <Select label="Mindestlaufzeit" hideLabel width="fill" options={lengths(TERMS, least, "Keine")} value={String(term())} onChange={(n) => setTerm(Number(n))} />
+          <PeriodPick label="Mindestlaufzeit" list={periods("Keine", TERMS)} units={["m"]} value={`${term()}m`} onChange={(period) => setTerm(parseInt(period))} />
         </div>
         <Show when={term()}>
           <div class="labelled">
@@ -121,7 +127,7 @@ export function NoticeWindow(props: { name: string }) {
           </div>
         </Show>
         <div class="labelled"><span class="cap">Kündigungsfrist</span>
-          <Select label="Kündigungsfrist" hideLabel width="fill" options={lengths(MONTHS_AHEAD, usual, "Keine Frist")} value={String(months())} onChange={(n) => setMonths(Number(n))} />
+          <PeriodPick label="Kündigungsfrist" list={periods("Keine Frist", AHEAD)} units={["m", "w", "d"]} value={ahead()} onChange={setAhead} />
         </div>
         <div class="labelled"><span class="cap">{leaves()}</span>
           <Select label={leaves()} hideLabel width="fill" options={ENDS.map(([value, label]) => ({ value, label, glyph: () => <Glyph name="IconCalendar" size={16} /> }))} value={end()} onChange={setEnd} />

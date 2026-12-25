@@ -203,7 +203,7 @@ pub fn put(db: &Connection, was: Option<&str>, new: Contract, today: Date) -> Re
                 notice = ?, remind = ?, remind_in = ?, remind_from = ?, papers = ?, start = ?, term = ? WHERE id = ?",
         params![
             new.day.clamp(1, 31),
-            new.every.clamp(1, 24),
+            new.every.clamp(1, 60),
             new.from,
             new.until,
             category,

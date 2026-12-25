@@ -252,6 +252,9 @@ async fn reminders_come_before_the_last_day_to_cancel() {
     client.act(contract("Umgestellt und fällig", json!({ "notice": "Jederzeit", "remindIn": "2m", "remindFrom": "2026-09-22" }))).await;
     client.act(contract("Knapp", json!({ "notice": "1 Monat zum 20. Januar", "remindIn": "14" }))).await;
     client.act(contract("Fester Tag", json!({ "notice": "Zum 5. Januar", "remindIn": "14" }))).await;
+    client.act(contract("Eigene Wochen", json!({ "notice": "Zum 12. Januar", "remindIn": "-3w" }))).await;
+    client.act(contract("Eigene Tage", json!({ "notice": "Jederzeit", "remindIn": "+40d", "remindFrom": "2026-11-12" }))).await;
+    client.act(contract("Eigene Tage noch nicht", json!({ "notice": "Jederzeit", "remindIn": "+41d", "remindFrom": "2026-11-12" }))).await;
     client.act(contract("Still", json!({ "notice": "Zum Jahresende", "remind": false }))).await;
     tell(&client).await;
     let got = phone.got(&fake);
@@ -262,7 +265,9 @@ async fn reminders_come_before_the_last_day_to_cancel() {
             &json!({ "contract": "Heute", "by": "2026-12-31" }),
             &json!({ "contract": "Jederzeit", "by": null }),
             &json!({ "contract": "Umgestellt und fällig", "by": null }),
-            &json!({ "contract": "Fester Tag", "by": "2027-01-05" })
+            &json!({ "contract": "Fester Tag", "by": "2027-01-05" }),
+            &json!({ "contract": "Eigene Wochen", "by": "2027-01-12" }),
+            &json!({ "contract": "Eigene Tage", "by": null })
         ]
     );
 }

@@ -15,6 +15,19 @@ pub fn days_later(day: Date, days: i32) -> Date {
     day.saturating_add(days.clamp(-30 * FAR, 30 * FAR).days())
 }
 
+/// Moves a day by days or, as in `2w` and `3m`, by weeks or months. None for
+/// anything that is no such period.
+pub fn moved(day: Date, period: &str, sign: i32) -> Option<Date> {
+    let digits = period.trim_end_matches(['d', 'w', 'm']);
+    let n = sign * i32::from(digits.parse::<u8>().ok()?);
+    match &period[digits.len()..] {
+        "" | "d" => Some(days_later(day, n)),
+        "w" => Some(days_later(day, 7 * n)),
+        "m" => Some(months_later(day, n)),
+        _ => None,
+    }
+}
+
 pub fn days_between(from: Date, to: Date) -> i32 {
     from.duration_until(to).as_hours() as i32 / 24
 }

@@ -39,11 +39,12 @@ test.each([
 });
 
 test.each([
-  [0, "any", "Jederzeit"], [2, "any", "2 Monate, jederzeit"], [1, "month", "1 Monat zum Monatsende"], [0, "month", "Zum Monatsende"],
-  [3, "year", "3 Monate zum Jahresende"], [1, "03-15", "1 Monat zum 15. März"], [0, "12-01", "Zum 1. Dezember"],
-])("a period of %i months to %j is written down and read again", (months, end, text) => {
-  expect(notice.spellNotice({ months, end })).toBe(text);
-  expect(notice.readNotice(text)).toEqual({ months, end });
+  ["0m", "any", "Jederzeit"], ["2m", "any", "2 Monate, jederzeit"], ["1m", "month", "1 Monat zum Monatsende"], ["0m", "month", "Zum Monatsende"],
+  ["3m", "year", "3 Monate zum Jahresende"], ["1m", "03-15", "1 Monat zum 15. März"], ["0m", "12-01", "Zum 1. Dezember"],
+  ["6w", "year", "6 Wochen zum Jahresende"], ["1w", "any", "1 Woche, jederzeit"], ["14d", "03-15", "14 Tage zum 15. März"], ["1d", "month", "1 Tag zum Monatsende"],
+])("a period of %j to %j is written down and read again", (ahead, end, text) => {
+  expect(notice.spellNotice({ ahead, end })).toBe(text);
+  expect(notice.readNotice(text)).toEqual({ ahead, end });
 });
 
 test("a notice of another kind is left to the user", () => {
@@ -55,6 +56,8 @@ test("a day moved by months stays inside a shorter month", () => {
   expect(notice.shift("2027-03-31", "1m", -1)).toBe("2027-02-28");
   expect(notice.shift("2026-12-31", "2m", 1)).toBe("2027-02-28");
   expect(notice.shift("2027-01-05", "7", -1)).toBe("2026-12-29");
+  expect(notice.shift("2027-01-05", "2w", -1)).toBe("2026-12-22");
+  expect(notice.shift("2026-12-30", "3d", 1)).toBe("2027-01-02");
 });
 
 test.each(cases as (Partial<Contract> & { case: string; today: string; notice: string; by?: string; end?: string })[])("$case", async (c) => {
@@ -115,6 +118,21 @@ test("a reminder has gone out once its day is over", () => {
   expect(reminder({ notice: "1 Monat zum 10. Februar", remindIn: "1m", remindFrom: "2026-12-22" })).toMatchObject({ day: "2026-12-10", sent: false });
   expect(reminder({ notice: "Jederzeit", remindIn: "3m", remindFrom: "2026-09-22" })).toMatchObject({ day: "2026-12-22", sent: false });
   expect(reminder({ notice: "Jederzeit", remindIn: "3m", remindFrom: "2026-01-01" })).toMatchObject({ day: "2026-04-01", sent: true });
+});
+
+test("a reminder comes after a time of the user's own", () => {
+  expect(notice.reminderOf(contract({ notice: "1 Monat zum 10. Februar", remindIn: "-3w", remindFrom: "2026-12-01" }))).toMatchObject({ at: "-3w", day: "2026-12-20" });
+  expect(notice.reminderOf(contract({ notice: "Jederzeit", remindIn: "+5m", remindFrom: "2026-12-01" }))).toMatchObject({ at: "+5m", day: "2027-05-01" });
+});
+test("a time of the user's own for a deadline does not count once there is none", () => {
+  expect(notice.reminderOf(contract({ notice: "Jederzeit", remindIn: "-3w", remindFrom: "2026-12-01" }))).toMatchObject({ at: "3m", day: "2027-03-01" });
+  expect(notice.reminderOf(contract({ notice: "1 Monat zum 10. Februar", remindIn: "+5m", remindFrom: "2026-12-01" }))).toMatchObject({ at: "1m", day: "2026-12-10" });
+});
+
+test("a debit can come after any number of months", () => {
+  expect(rhythm.rhythmOf(contract({ every: 4 }))).toEqual([4, "Alle 4 Monate", "alle 4 Monate"]);
+  expect(rhythm.rhythmOf(contract({ every: 36 }))).toEqual([36, "Alle 3 Jahre", "alle 3 Jahre"]);
+  expect(rhythm.rhythmOf(contract({}))[1]).toBe("Jeden Monat");
 });
 
 test("a reminder picked for a deadline comes after three months once there is none", () => {

@@ -5,7 +5,7 @@ use rusqlite::{Connection, params};
 use serde_json::{Map, Value, json};
 
 use crate::auth::Who;
-use crate::calendar::{days_later, month, months_later};
+use crate::calendar::{days_later, month, months_later, moved};
 use crate::error::Result;
 use crate::free::Free;
 use crate::ids::Id;
@@ -130,7 +130,8 @@ fn common(db: &Connection, today: Date) -> Result<Vec<News>> {
 }
 
 /// Contracts the user wants to be reminded of, before the last day to cancel
-/// or some time after they asked.
+/// or some time after they asked. The client marks a time of the user's own as
+/// `-3w` before a deadline and as `+5m` without one.
 fn reminders(db: &Connection, today: Date) -> Result<Vec<News>> {
     let mut read = db.prepare(
         "SELECT id, shown, notice, coalesce(remind_in, ''), remind_from, start, term FROM temp.seen_contract WHERE remind AND until IS NULL ORDER BY id",
@@ -142,11 +143,10 @@ fn reminders(db: &Connection, today: Date) -> Result<Vec<News>> {
         let term = term_end(r.get(5)?, r.get(6)?);
         let by = deadline(&notice, term, today);
         let day = match by {
-            Some(by) => match after.as_str() {
-                "7" | "14" => days_later(by, if after == "7" { -7 } else { -14 }),
-                "2m" => months_later(by, -2),
-                _ => months_later(by, -1),
-            },
+            Some(by) => {
+                let picked = after.strip_prefix('-').or(["7", "14", "2m"].into_iter().find(|id| *id == after));
+                picked.and_then(|period| moved(by, period, -1)).unwrap_or_else(|| months_later(by, -1))
+            }
             None => {
                 let Some(from) = r.get::<_, Option<String>>(4)?.and_then(|d| d.parse().ok()) else { continue };
                 // One that was asked for in time for the end of the term does not come again after it.
@@ -154,13 +154,8 @@ fn reminders(db: &Connection, today: Date) -> Result<Vec<News>> {
                     continue;
                 }
                 // Anything else was picked for a deadline this contract does not have.
-                let months = match after.as_str() {
-                    "1m" => 1,
-                    "6m" => 6,
-                    "12m" => 12,
-                    _ => 3,
-                };
-                months_later(from, months)
+                let picked = after.strip_prefix('+').or(["1m", "6m", "12m"].into_iter().find(|id| *id == after));
+                picked.and_then(|period| moved(from, period, 1)).unwrap_or_else(|| months_later(from, 3))
             }
         };
         if day <= today {

@@ -1,14 +1,13 @@
 import { For, Show, untrack } from "solid-js";
 import { Card, EmptyState } from "@glimstone/solid";
-import { Select } from "@glimstone/solid/Select";
 import { useBusy } from "./busy.ts";
 import { months, thisMonth, today } from "./calendar.ts";
 import { PapersFields, Reminder, wayOut } from "./cancel.tsx";
-import { between, perMonth, priceIn, type Contract, type Rhythm } from "./data.ts";
+import { between, perMonth, priceIn, type Contract } from "./data.ts";
 import { daysBetween, euros, farDay, farMonth, longDay, money, monthName, monthShort, shortDay } from "./format.ts";
-import { Glyph } from "./glyph.tsx";
 import { noticeOf, spellMonths, termEnd } from "./notice.ts";
 import { usePane } from "./pane.ts";
+import { PeriodPick } from "./period-pick.tsx";
 import { ContractPotRow } from "./pot.tsx";
 import { hearNews } from "./push.ts";
 import { RHYTHMS, dayOpen, foundRhythm, monthAfter, nextDebit, over, rhythmOf } from "./rhythm.ts";
@@ -154,7 +153,7 @@ function Body(props: { c: Contract }) {
       <Show when={!monthly(props.c) && bookings().length > 0}><h3 class="cap">Bisher abgebucht</h3><Facts list={bookings().slice(0, 4).map((b) => [longDay(b.day).replace(/^\S+ /, ""), money(-(b.split?.sum ?? b.amount))])} /></Show>
       <Show when={!loan()}>
         <div class="labelled rhythm"><span class="cap">Rhythmus</span>
-          <Select label="Rhythmus" hideLabel width="fill" options={RHYTHMS.map(([n, label]) => ({ value: String(n), label, glyph: () => <Glyph name="IconCalendar" size={16} /> }))} value={String(props.c.every ?? 1)} onChange={(v) => change({ every: Number(v) as Rhythm })} />
+          <PeriodPick label="Rhythmus" list={RHYTHMS.map(([n, label]) => [`${n}m`, label])} units={["m"]} value={`${props.c.every ?? 1}m`} later onChange={(period) => change({ every: parseInt(period) })} />
           <p class="from">{why()}</p>
         </div>
         <div class="rows">

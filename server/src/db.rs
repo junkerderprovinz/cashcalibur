@@ -16,6 +16,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0004.sql"),
     include_str!("../migrations/0005.sql"),
     include_str!("../migrations/0006.sql"),
+    include_str!("../migrations/0008.sql"),
 ];
 
 /// Who is asking and what they may see, filled anew for every request. People
@@ -183,11 +184,14 @@ mod tests {
         let mut old = Connection::open_in_memory().unwrap();
         old.execute_batch(MIGRATIONS[0]).unwrap();
         old.pragma_update(None, "user_version", 1).unwrap();
-        old.execute("INSERT INTO contract (name, payee_key, amount, day, since, notice) VALUES ('Strom', 'strom', 8400, 23, '2025-01', 'Jederzeit')", [])
-            .unwrap();
+        old.execute(
+            "INSERT INTO contract (name, payee_key, amount, day, every, since, notice) VALUES ('Strom', 'strom', 8400, 23, 24, '2025-01', 'Jederzeit')",
+            [],
+        )
+        .unwrap();
         let new = unpacked(&readable(&mut old).unwrap()).unwrap();
-        let kept = new.query_row("SELECT name, notice, start, term FROM contract", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)));
-        assert_eq!(kept.unwrap(), ("Strom".to_owned(), "Jederzeit".to_owned(), None::<String>, None::<i32>));
+        let kept = new.query_row("SELECT name, notice, every, start, term FROM contract", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)));
+        assert_eq!(kept.unwrap(), ("Strom".to_owned(), "Jederzeit".to_owned(), 24, None::<String>, None::<i32>));
     }
 
     #[test]

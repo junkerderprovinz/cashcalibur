@@ -83,6 +83,14 @@ async fn a_contract_entered_by_hand_can_be_changed_and_ended() {
 }
 
 #[tokio::test]
+async fn a_debit_can_come_every_three_years() {
+    let c = Client::new().await;
+    c.act(json!({ "do": "putContract", "contract": { "name": "Domain", "amount": 4500, "day": 4, "from": "2024-02", "every": 36 } })).await;
+    let contract = named(&c.state().await["contracts"], "Domain");
+    assert_eq!((&contract["every"], &contract["next"]), (&json!(36), &json!("2027-02-04")));
+}
+
+#[tokio::test]
 async fn a_contract_keeps_its_beginning_and_its_minimum_term() {
     let c = Client::new().await;
     c.act(json!({ "do": "putContract", "contract": { "name": "Handy", "amount": 1500, "day": 4, "from": "2026-12" } })).await;

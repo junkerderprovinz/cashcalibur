@@ -7,7 +7,12 @@ import { state } from "./state.ts";
 export const RHYTHMS: [Rhythm, string, string][] = [
   [1, "Jeden Monat", "im Monat"], [2, "Alle 2 Monate", "alle 2 Monate"], [3, "Vierteljährlich", "im Vierteljahr"], [6, "Halbjährlich", "im halben Jahr"], [12, "Jährlich", "im Jahr"], [24, "Alle 2 Jahre", "alle 2 Jahre"],
 ];
-export const rhythmOf = (c: Contract) => RHYTHMS.find(([n]) => n === (c.every ?? 1))!;
+/** Any other number of months reads like those to pick from. */
+export function rhythmFor(every: number): [Rhythm, string, string] {
+  const said = every % 12 ? `alle ${every} Monate` : `alle ${every / 12} Jahre`;
+  return RHYTHMS.find(([n]) => n === every) ?? [every, `A${said.slice(1)}`, said];
+}
+export const rhythmOf = (c: Contract) => rhythmFor(c.every ?? 1);
 /** The rhythm that fits the distance between the last debits, newest first, once there are two. Those less than half a month apart belong together. */
 export function foundRhythm(days: string[]) {
   const before = days.find((d) => daysBetween(d, days[0]) > 15);

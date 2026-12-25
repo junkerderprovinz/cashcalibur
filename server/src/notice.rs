@@ -3,7 +3,7 @@
 
 use jiff::civil::Date;
 
-use crate::calendar::{days_later, months_later};
+use crate::calendar::{days_later, months_later, moved};
 
 const MONTHS: [&str; 12] = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 
@@ -23,7 +23,7 @@ pub fn term_deadline(notice: &str, end: Date) -> Option<Date> {
 
 /// The last day to cancel a contract at the end of its minimum term `term`, or
 /// afterwards if it ends once a year. The client writes a notice as in
-/// `3 Monate zum Jahresende` or `1 Monat zum 15. März`.
+/// `3 Monate zum Jahresende` or `6 Wochen zum 15. März`.
 pub fn deadline(notice: &str, term: Option<Date>, today: Date) -> Option<Date> {
     if let Some(by) = term.and_then(|end| term_deadline(notice, end)).filter(|by| *by >= today) {
         return Some(by);
@@ -44,9 +44,11 @@ fn yearly(notice: &str, year: i16) -> Option<Date> {
 
 fn ahead(notice: &str, end: Date) -> Date {
     let words = words(notice);
-    let months = words.windows(2).find(|w| w[1].starts_with("Monat")).and_then(|w| w[0].parse::<u8>().ok()).map_or(0, i32::from);
-    let day = months_later(end, -months);
-    if end == end.last_of_month() { day.last_of_month() } else { day }
+    let units = [("Tag", "d"), ("Woche", "w"), ("Monat", "m")];
+    let period = words.windows(2).find_map(|w| units.iter().find(|(word, _)| w[1].starts_with(word)).map(|(_, unit)| format!("{}{unit}", w[0])));
+    let period = period.unwrap_or_default();
+    let day = moved(end, &period, -1).unwrap_or(end);
+    if period.ends_with('m') && end == end.last_of_month() { day.last_of_month() } else { day }
 }
 
 fn words(notice: &str) -> Vec<&str> {
