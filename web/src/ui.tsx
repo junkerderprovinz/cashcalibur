@@ -124,16 +124,17 @@ export function BookingRow(props: { b: Booking; day?: string; onOpen?: () => voi
   );
 }
 
+const part = (share: number) => Math.min(1, Math.max(0, share));
 export function Bar(props: { share: number; tint?: Tint; mark?: number; over?: boolean }) {
   return (
     <span class={`bar${props.tint === undefined ? "" : " glim-hue-own"}${props.over ? " over" : ""}`} style={hue(props.tint)} aria-hidden="true">
-      <i style={{ width: `${Math.min(1, props.share) * 100}%` }} />
+      <i style={{ width: `${part(props.share) * 100}%` }} />
       <Show when={props.mark}><b style={{ "inset-inline-start": `${props.mark! * 100}%` }} /></Show>
     </span>
   );
 }
 
-const dash = (r: number, share: number) => `${Math.min(1, share) * 2 * Math.PI * r} ${2 * Math.PI * r}`;
+const dash = (r: number, share: number) => `${part(share) * 2 * Math.PI * r} ${2 * Math.PI * r}`;
 export function Ring(props: { share: number; tint: Tint; name: string; over: boolean }) {
   return (
     <span class={props.over ? "ring glim-hue-own over" : "ring glim-hue-own"} style={hue(props.tint)} aria-hidden="true">
