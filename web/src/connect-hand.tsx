@@ -1,7 +1,7 @@
 import { Select } from "@glimstone/solid/Select";
 import { Show, createSignal } from "solid-js";
 import { confirmed } from "./access.ts";
-import { ACCOUNT_PICTURES, guessAccount } from "./bank-tile.tsx";
+import { ACCOUNT_PICTURES, AccountTile, guessAccount, isPictured } from "./bank-tile.tsx";
 import { useBusy } from "./busy.ts";
 import { ArtGrid } from "./categories.tsx";
 import { AMOUNT, DAY, NAME, PURPOSE, askColumns, type Columns, type Table } from "./columns.tsx";
@@ -32,6 +32,7 @@ export function byHand(way: Way) {
   const { busy, run } = useBusy();
   const sort = () => said() ?? guessSort(name()) ?? "bargeld";
   const shown = () => art() ?? (said() ? undefined : guessAccount(name())) ?? SORTS[sort()].art;
+  const account = () => ({ name: name().trim(), bank: null, kind: "giro" as const, sort: sort(), art: shown() });
   const amount = () => toNumber(balance());
   const toForm = () => setStep("form");
   const go = () => run(async () => { if (await attempt(confirmed(() => act({ do: "addAccount", name: name().trim(), balance: amount(), sort: sort(), art: shown(), shared: shared() })))) way.done(name().trim()); });
@@ -44,7 +45,7 @@ export function byHand(way: Way) {
       title: "Konto von Hand", back: way.back,
       body: (
         <div class="stack">
-          <SymbolButton art={shown()} onClick={() => setStep("art")} />
+          <SymbolButton art={shown()} tile={isPictured(account()) ? undefined : <AccountTile a={account()} />} onClick={() => setStep("art")} />
           <Field label="Name" hint="Name, etwa Bargeld oder Sparbuch" value={name()} onChange={setName} />
           <SortPick value={sort()} onChange={setSaid} />
           <Field label="Was jetzt drauf ist" hint={`Was jetzt drauf ist, in ${currencySign()}`} value={balance()} onChange={setBalance} clean={euroInput} number />

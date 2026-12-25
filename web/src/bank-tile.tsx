@@ -87,7 +87,9 @@ export const guessAccount = (name: string): Art | undefined => {
 const EVERY = [...RESERVE.flatMap(([, l]) => l), ...PICTURES];
 export const ACCOUNT_PICTURES: typeof ARTS = [...ACCOUNT_ARTS.map(([art, words]): (typeof ARTS)[number] => { const [, name, more] = EVERY.find((p) => p[0] === art)!; return [art, name, `${more} ${words}`]; }), ...PICTURES.filter((p) => !ACCOUNT_ARTS.some(([a]) => a === p[0]))];
 
-export const accountArt = (a: Account): Art => a.art ?? SORTS[sortOf(a)]?.art ?? "boerse";
+/** What the look of an account depends on, which is known before there is one. */
+type Seen = Pick<Account, "name" | "bank" | "kind" | "sort" | "art">;
+export const accountArt = (a: Seen): Art => a.art ?? SORTS[sortOf(a)]?.art ?? "boerse";
 const UNDER = new Map(GROUNDS.flatMap(([ground, ink, arts]) => arts.split(" ").map((art): [Art, Look] => [art, { ground, ink }])));
 const startsWith = (text: string, name: string) => text.toLowerCase().startsWith(name.toLowerCase()) && !/\p{L}/u.test(text.charAt(name.length));
 /** The brand a name bears as a word of its own, at its start or behind others as in „Mein PayPal“. */
@@ -99,17 +101,17 @@ const brandIn = (name: string) => {
   }
 };
 /** Whether the picture is one the name or the sort brought along, so that nobody chose it. */
-const isGuessed = (a: Account) => !a.art || [guessAccount(a.name), SORTS[guessSort(a.name) ?? sortOf(a)]?.art, SORTS[sortOf(a)]?.art].includes(a.art);
-const brandLook = (a: Account): Look | undefined => {
+const isGuessed = (a: Seen) => !a.art || [guessAccount(a.name), SORTS[guessSort(a.name) ?? sortOf(a)]?.art, SORTS[sortOf(a)]?.art].includes(a.art);
+const brandLook = (a: Seen): Look | undefined => {
   const brand = isGuessed(a) ? brandIn(a.name) : undefined;
   return brand ? { ...LOOKS[brand], word: a.name === brand ? LOOKS[brand].word : undefined } : undefined;
 };
 /** The colours and the mark of an account: those of its bank, of the brand it is named after, or what suits its picture. */
-export const accountLook = (a: Account): Look => (a.bank === null ? (brandLook(a) ?? UNDER.get(accountArt(a)) ?? OTHER) : lookOf(a.bank));
+export const accountLook = (a: Seen): Look => (a.bank === null ? (brandLook(a) ?? UNDER.get(accountArt(a)) ?? OTHER) : lookOf(a.bank));
 /** Whether an account shows a picture of ours instead of a mark. */
-export const isPictured = (a: Account) => a.bank === null && !accountLook(a).mark;
+export const isPictured = (a: Seen) => a.bank === null && !accountLook(a).mark;
 
-export const AccountTile = (props: { a: Account }) => <Show when={isPictured(props.a)} fallback={<LookTile look={accountLook(props.a)} />}><Tile art={accountArt(props.a)} /></Show>;
+export const AccountTile = (props: { a: Seen }) => <Show when={isPictured(props.a)} fallback={<LookTile look={accountLook(props.a)} />}><Tile art={accountArt(props.a)} /></Show>;
 export const BankTile = (props: { bank: string }) => <LookTile look={lookOf(props.bank)} />;
 const LookTile = (props: { look: Look }) => (
   <span class="tile bank" style={paint(props.look)} aria-hidden="true">

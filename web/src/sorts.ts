@@ -38,7 +38,7 @@ export const RUNS: [heading: string, sorts: Sort[]][] = [
 
 const PLAIN: Record<Exclude<AccountKind, "krypto">, Sort> = { giro: "giro", sparen: "sparkonto", depot: "depot", bar: "bargeld" };
 /** The sort to show for an account without coins. Where nothing tells, it is the plain one of its kind. */
-export const sortOf = (a: Account): Sort => a.sort ?? PLAIN[a.kind as keyof typeof PLAIN];
+export const sortOf = (a: Pick<Account, "sort" | "kind">): Sort => a.sort ?? PLAIN[a.kind as keyof typeof PLAIN];
 export const shareOf = (a: Account): Share => (a.kind === "krypto" ? "krypto" : SORTS[sortOf(a)].share);
 
 const WORDS: [Sort, RegExp][] = [
