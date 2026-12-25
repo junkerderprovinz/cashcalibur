@@ -64,7 +64,8 @@ p, h1, h2, h3, dl, dd { margin: 0; }
 .app:not([data-w="phone"]) .home > .hero { grid-column: 1 / -1; }
 .app:not([data-w="phone"]) .two > .glim-panel, .app:not([data-w="phone"]) .two > .stack:last-child { margin-top: 12px; }
 .panes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
-.pane { position: sticky; top: 12px; margin-top: 12px; padding: 24px 20px; border-radius: var(--radius-card); background: var(--stone-surface); box-shadow: var(--elevation-raised); }
+/* As high as the window from below the head of the page to above the round button, so its last buttons are never out of reach. */
+.pane { position: sticky; top: 12px; max-height: calc(100dvh - 188px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; margin-top: 12px; padding: 24px 20px; border-radius: var(--radius-card); background: var(--stone-surface); box-shadow: var(--elevation-raised); }
 
 /* The heading sits on the edge, out of flow, so a gap after it would only push the content down. */
 .app .glim-panel { gap: 0; padding: 18px 20px 16px; }
@@ -173,7 +174,7 @@ p, h1, h2, h3, dl, dd { margin: 0; }
 /* Text blocks */
 .said { font-size: 0.9375rem; line-height: 1.4375rem; text-wrap: pretty; }
 .from { color: var(--stone-text-muted); font-size: 0.8125rem; line-height: 1.125rem; }
-.note { padding: 12px 14px; border-radius: var(--radius-control); background: var(--stone-surface2); line-height: 1.3125rem; text-wrap: pretty; }
+.note { padding: 12px 14px; border-radius: var(--radius-control); background: var(--stone-surface2); line-height: 1.3125rem; overflow-wrap: anywhere; text-wrap: pretty; }
 .note.ok { background: var(--status-ok-bg); }
 .note.warn { background: var(--status-warn-bg); }
 .nothing { padding: 32px 12px; color: var(--stone-text-sub); text-align: center; text-wrap: balance; }
@@ -251,7 +252,7 @@ section > .rows { padding-inline: 8px; }
 .sheet.steady { height: min(92%, 42rem); }
 .sheet-head { flex: none; position: relative; display: flex; align-items: center; min-height: 40px; padding: 22px 20px 8px; touch-action: none; cursor: grab; }
 .sheet-head > .icon { margin: -4px 0 -4px -14px; }
-.sheet-head h2 { font-size: 1.125rem; line-height: 1.5rem; font-weight: 600; }
+.sheet-head h2 { min-width: 0; overflow-wrap: anywhere; font-size: 1.125rem; line-height: 1.5rem; font-weight: 600; }
 .handle { position: absolute; top: 8px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--stone-text-muted); opacity: 0.6; }
 .sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding: 8px 20px 12px; }
 .sheet-foot { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: 8px 20px 20px; }
@@ -282,10 +283,10 @@ section > .rows { padding-inline: 8px; }
 
 @media (prefers-reduced-motion: reduce) { .app *, .app ::before { animation: none !important; transition: none !important; } }
 
-.pane > h2 { margin-bottom: 12px; font-size: 1.125rem; line-height: 1.5rem; font-weight: 600; text-align: center; }
+.pane > h2 { margin-bottom: 12px; overflow-wrap: anywhere; font-size: 1.125rem; line-height: 1.5rem; font-weight: 600; text-align: center; }
 .pane-head { position: relative; margin-bottom: 12px; }
 .pane-head > .icon { position: absolute; top: -12px; inset-inline-start: -10px; }
-.pane-head > h2 { padding-inline: 40px; font-size: 1.125rem; line-height: 1.5rem; font-weight: 600; text-align: center; }
+.pane-head > h2 { padding-inline: 40px; overflow-wrap: anywhere; font-size: 1.125rem; line-height: 1.5rem; font-weight: 600; text-align: center; }
 
 .app:not([data-w="phone"]) .plot { height: 14rem; }
 

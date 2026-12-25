@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
 import { EmptyState } from "@glimstone/solid";
 import { AccountChip } from "./accounts.tsx";
 import { BookingBody } from "./booking-windows.tsx";
@@ -7,6 +7,7 @@ import { total } from "./data.ts";
 import { drag } from "./drag.ts";
 import { money, monthName, relativeDay, signed } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
+import { usePane } from "./pane.ts";
 import { nameOf } from "./periods.ts";
 import { set, state, type Filter } from "./state.ts";
 import { active, bookingOf, kindOf, listed, nameOfBooking, open, spending } from "./store.ts";
@@ -14,20 +15,23 @@ import { Action, BookingRow, Tile, useWidth, type FrameParts } from "./ui.tsx";
 
 const PAGE = 40;
 /** The same steps as in a window, inside the pane beside a list. */
-const PaneFrame = (props: { title: string; parts: FrameParts }) => (
-  <>
-    <div class="pane-head"><Show when={props.parts.back}><button type="button" class="icon" aria-label="Zurück" title="Zurück" onClick={() => props.parts.back!()}><Glyph name="IconBack" size={18} /></button></Show><h2>{props.title}</h2></div>
-    {props.parts.body}
-    <Show when={props.parts.foot}><div class="acts">{props.parts.foot}</div></Show>
-  </>
-);
+function PaneFrame(props: { title: string; parts: FrameParts }) {
+  let pane!: HTMLElement;
+  createEffect(on(() => props.parts.at, () => { pane.scrollTop = 0; }, { defer: true }));
+  return (
+    <aside ref={pane} class="pane glim-hue">
+      <div class="pane-head"><Show when={props.parts.back}><button type="button" class="icon" aria-label="Zurück" title="Zurück" onClick={() => props.parts.back!()}><Glyph name="IconBack" size={18} /></button></Show><h2>{props.title}</h2></div>
+      {props.parts.body}
+      <Show when={props.parts.foot}><div class="acts">{props.parts.foot}</div></Show>
+    </aside>
+  );
+}
 
 export function Bookings() {
   let strip!: HTMLDivElement;
   const width = useWidth();
   const wide = () => width() !== "phone";
   const [count, setCount] = createSignal(PAGE);
-  const [shown, setShown] = createSignal<string>();
   drag(() => strip, "x");
   const list = createMemo(() => state.bookings.filter(listed));
   const days = createMemo(() => Map.groupBy(list().slice(0, count()), (b) => b.day));
@@ -47,8 +51,9 @@ export function Bookings() {
     const kind = state.filter.category && kindOf(state.filter.category);
     return kind ? signed(total(kind === "move" ? all.filter((b) => b.amount < 0) : all)) : money(-total(spending(all)) || 0);
   };
-  const current = () => list().find((b) => b.id === shown()) ?? list()[0];
-  const none = () => (choice().every((a) => state.off.includes(a.id)) ? "Tipp oben ein Konto an." : state.find.trim() ? `Nichts gefunden zu „${state.find.trim()}“.` : "Hier gibt es noch keine Buchungen.");
+  const { current, pick } = usePane(list);
+  const filtered = () => Object.values(state.filter).some(Boolean);
+  const none = () => (choice().every((a) => state.off.includes(a.id)) ? "Tipp oben ein Konto an." : state.find.trim() ? `Nichts gefunden zu „${state.find.trim()}“.` : filtered() ? "Zu diesem Filter passt keine Buchung." : "Hier gibt es noch keine Buchungen.");
   return (
     <div class={wide() ? "panes" : undefined}>
       <div class="glim-hue">
@@ -66,7 +71,7 @@ export function Bookings() {
             <section>
               <Show when={heads().has(day) && !state.find.trim()}><h2 class="month"><span>{monthName(day.slice(0, 7))}</span><span class="glim-num">{monthSum(day.slice(0, 7))}</span></h2></Show>
               <h3 class="day">{relativeDay(day, today())}</h3>
-              <div class="rows"><For each={days().get(day)}>{(b) => <BookingRow b={b} pickable picked={wide() && !state.picked.length && b.id === current()?.id} onOpen={wide() ? () => setShown(b.id) : undefined} />}</For></div>
+              <div class="rows"><For each={days().get(day)}>{(b) => <BookingRow b={b} pickable picked={wide() && !state.picked.length && b.id === current()?.id} onOpen={wide() ? () => pick(b.id) : undefined} />}</For></div>
             </section>
           )}
         </For>
@@ -74,7 +79,7 @@ export function Bookings() {
         <Show when={list().length > count()}><Action label="Ältere anzeigen" glyph="IconMoveDown" wide onClick={() => setCount(count() + PAGE)} /></Show>
       </div>
       <Show when={wide() && current()?.id} keyed>
-        {(id) => <aside class="pane glim-hue"><BookingBody id={id} frame={(p) => <PaneFrame title={nameOfBooking(bookingOf(id) ?? { name: "" })} parts={p()} />} /></aside>}
+        {(id) => <BookingBody id={id} frame={(p) => <PaneFrame title={nameOfBooking(bookingOf(id) ?? { name: "" })} parts={p()} />} />}
       </Show>
     </div>
   );
