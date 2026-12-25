@@ -266,6 +266,15 @@ async fn what_is_no_spending_by_its_category_cannot_be_set_to_be() {
     }
 }
 
+#[tokio::test]
+async fn a_corrected_balance_is_that_of_today() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    c.import("Giro", &["28.12.2026;Werkstatt;-500,00"]).await;
+    c.act(json!({ "do": "balance", "account": giro, "balance": 95050 })).await;
+    assert_eq!(c.account("Giro").await["balance"], 45050);
+}
+
 /// Saves 300 euros from the account Konto on the account Sparbuch and returns
 /// the two.
 async fn transfer(c: &Client) -> (Value, Value) {

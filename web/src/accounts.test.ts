@@ -1,8 +1,8 @@
 import { expect, test, vi } from "vitest";
 import type { Account, Bank } from "./data.ts";
-import { accountsAt, bankOf, effect, shareable, synced, typeOf } from "./store.ts";
+import { accountsAt, bankOf, effect, shareable, synced } from "./store.ts";
 
-const account = (patch: Partial<Account>): Account => ({ id: "1", name: "Giro", bank: "Hafenbank", connected: true, balance: 0, ...patch });
+const account = (patch: Partial<Account>): Account => ({ id: "1", name: "Giro", bank: "Hafenbank", connected: true, balance: 0, kind: "giro", ...patch });
 const { shared } = vi.hoisted(() => ({ shared: { today: "2026-05-20", currency: "EUR", bookings: [], prefs: {}, banks: [] as Bank[], accounts: [] as Account[], positions: [] } }));
 vi.mock("./state.ts", () => ({ state: shared }));
 
@@ -19,11 +19,6 @@ test("foreign money counts at the rate of the balance", () => {
   expect(dollars.balance - effect(dollars, house)).toBe(0);
   expect(effect(dollars, { amount: -12.5 })).toBe(-12.5);
   expect(effect(account({}), house)).toBe(90_909.09);
-});
-test("an account of a bank stays a current account when the bank stops bringing it", () => {
-  expect(typeOf(account({}))).toBe("giro");
-  expect(typeOf(account({ connected: false }))).toBe("giro");
-  expect(typeOf(account({ bank: null, connected: false }))).toBe("bar");
 });
 test("an archived account is offered for sharing only while somebody still sees it", () => {
   shared.accounts = [account({}), account({ id: "2", archived: true }), account({ id: "3", archived: true })];

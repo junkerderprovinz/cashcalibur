@@ -71,11 +71,11 @@ fn low(db: &Connection, today: Date) -> Result<Option<News>> {
 fn limits(db: &Connection, today: Date) -> Result<Vec<News>> {
     let mut read = db.prepare(
         "SELECT c.id, c.name, c.monthly_limit, -sum(s.amount) FROM category c JOIN spending s ON s.top_id = c.id
-         WHERE c.monthly_limit > 0 AND s.account_id IN temp.visible AND substr(s.day, 1, 7) = ?1
+         WHERE c.monthly_limit > 0 AND s.account_id IN temp.visible AND substr(s.day, 1, 7) = ?1 AND s.day <= ?2
          GROUP BY c.id HAVING -sum(s.amount) >= c.monthly_limit ORDER BY c.position",
     )?;
     let currency = rates::main(db)?;
-    let list = read.query_map([month(today)], |r| {
+    let list = read.query_map(params![month(today), today], |r| {
         let values = json!({ "category": r.get::<_, String>(1)?, "limit": r.get::<_, i64>(2)?, "spent": r.get::<_, i64>(3)?, "currency": currency });
         Ok(News { key: format!("limit:{}:{}", r.get::<_, Id>(0)?, month(today)), code: "limit", values })
     })?;

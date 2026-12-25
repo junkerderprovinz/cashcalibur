@@ -1,8 +1,8 @@
 import { createEffect, createMemo, createRoot, createSignal, untrack } from "solid-js";
 import { finished, thisMonth, today } from "./calendar.ts";
 import { INCOME, total, type Account, type AccountKind, type Booking, type Contract, type Expected } from "./data.ts";
-import { daysBetween, hasAmount, money } from "./format.ts";
-import { dayIn } from "./rhythm.ts";
+import { daysBetween, farMonth, hasAmount, money, shortDay } from "./format.ts";
+import { dayIn, dayOpen } from "./rhythm.ts";
 import { monthRange, monthsOf, within, type Range } from "./periods.ts";
 import { sentence } from "./refusals.ts";
 import { WHOLE, act, arrange, send, set, state, type Filter, type Ki, type Place, type Prefs, type Sheet } from "./state.ts";
@@ -78,11 +78,20 @@ const index = createRoot(() => {
     for (const b of state.bookings) if (!map.has(b.name)) map.set(b.name, b);
     return map;
   });
-  return { months, byId, refunds, newest };
+  const debits = createMemo(() => {
+    const map = new Map<string, Booking>();
+    for (const b of state.bookings) if (b.contract && !map.has(b.contract)) map.set(b.contract, b);
+    return map;
+  });
+  return { months, byId, refunds, newest, debits };
 });
 export const bookingOf = (id: string) => index.byId().get(id);
 export const inMonth = (month: string) => index.months().get(month) ?? [];
 export const bookingsIn = (r: Range) => [...index.months()].filter(([m]) => m >= r.from.slice(0, 7) && m <= r.to.slice(0, 7)).flatMap(([, list]) => list).filter((b) => b.day >= r.from && b.day <= r.to);
+/** The same without those a bank has dated ahead. */
+export const bookedIn = (r: Range) => bookingsIn(r).filter((b) => b.day <= today());
+/** The contract a booking belongs to. A divided debit carries it on its first part only. */
+export const contractOf = (b: Pick<Booking, "contract" | "split">) => b.contract ?? (b.split && bookingOf(b.split.id)?.contract);
 /** Bookings of the same name. Corrections have none, so nothing ties them together. */
 const related = (b: Booking) => (b.name ? state.bookings.filter((x) => x.name === b.name && x.id !== b.id) : []);
 /** This booking and those that move along with it. A transfer is there once on each account and counts once, and a refund stays with its purchase. */
@@ -160,6 +169,9 @@ export function due() {
   const { day, amount } = payday();
   return state.upcoming.filter((u) => u.amount < 0 && (!amount || u.due < day));
 }
+/** Whether an expected debit is only known by its month. */
+export const isVague = (b: Pick<Expected, "contract">) => state.contracts.some((c) => c.name === b.contract && dayOpen(c));
+export const dayOf = (b: Pick<Expected, "day" | "contract">) => (isVague(b) ? farMonth(b.day.slice(0, 7)) : shortDay(b.day));
 /** What is still to come has its page as a contract, or a window that says what to expect. */
 export const openComing = (b: Pick<Expected, "id" | "contract">) => open(b.contract ? { kind: "contract", id: b.contract } : { kind: "coming", id: b.id });
 export const kindOf = (category: string | null) => state.categories.find((c) => c.name === category)?.kind;
@@ -208,14 +220,14 @@ export const spending = (list: Booking[]) => list.filter((b) => !b.aside && !kin
 /** Money back lowers what was spent. Income counts up, and moves count although they are no spending. */
 export const spentIn = (category: string | null, r: Range, sub?: string | null) => {
   const kind = kindOf(category);
-  const sum = total(bookingsIn(r).filter((b) => b.category === category && (kind || !b.aside) && (kind !== "move" || b.amount < 0) && (sub === undefined || (b.sub ?? null) === sub)));
+  const sum = total(bookedIn(r).filter((b) => b.category === category && (kind || !b.aside) && (kind !== "move" || b.amount < 0) && (sub === undefined || (b.sub ?? null) === sub)));
   return kind === "in" ? sum : -sum;
 };
 /** What went to each category, the most first. Bookings without one count under null. */
 export const spentParts = (r: Range) => [...state.categories.filter((c) => !c.kind).map((c) => c.name), null].map((name) => ({ name, sum: spentIn(name, r) })).filter((p) => p.sum > 0).sort((a, b) => b.sum - a.sum);
 export const spentOn = (category: string | null, month: string, sub?: string | null) => spentIn(category, monthRange(month), sub);
 
-export const isDepot = (a: Account) => typeOf(a) === "depot";
+export const isDepot = (a: Account) => a.kind === "depot";
 export const positionsOf = (a: Account) => state.positions.filter((p) => p.account === a.id);
 /** What still lies in a depot, without the shares that were sold. */
 export const heldIn = (a: Account) => positionsOf(a).filter((p) => p.pieces);
@@ -224,9 +236,8 @@ export const coinPrice = (sign: string) => state.coins[sign]?.price ?? 0;
 export const coinsWorth = (a: Account) => (a.coins ?? []).reduce((s, [sign, n]) => s + n * coinPrice(sign), 0);
 export const worthOf = (a: Account) => a.balance + depotWorth(a) + coinsWorth(a);
 export const KINDS: [AccountKind, string, number][] = [["giro", "Girokonto", 5], ["sparen", "Sparen", 7], ["depot", "Depot", 3], ["krypto", "Krypto", 1], ["bar", "Bargeld", 6]];
-export const typeOf = (a: Account): AccountKind => a.kind ?? (a.coins ? "krypto" : positionsOf(a).length ? "depot" : /spar|tagesgeld|festgeld|rücklage|notgroschen/i.test(a.name) ? "sparen" : a.bank === null ? "bar" : "giro");
 /** The wealth by the kind of account. An overdrawn one has no share. */
-export const worthByKind = () => KINDS.map(([kind, name, tint]) => ({ kind, name, tint, sum: active().filter((a) => typeOf(a) === kind).reduce((s, a) => s + worthOf(a), 0) })).filter((k) => k.sum > 0);
+export const worthByKind = () => KINDS.map(([kind, name, tint]) => ({ kind, name, tint, sum: active().filter((a) => a.kind === kind).reduce((s, a) => s + worthOf(a), 0) })).filter((k) => k.sum > 0);
 /** A connected bank delivers its bookings itself, so nothing is entered there by hand. */
 export const synced = (a: Account) => a.connected;
 export const bankOf = (a: Account) => (a.connected ? state.banks.find((b) => b.name === a.bank) : undefined);
@@ -236,14 +247,15 @@ export function effect(a: Account, b: Pick<Booking, "amount" | "raw" | "currency
   const rate = b.currency && a.rates?.[b.currency];
   return b.raw !== undefined && rate ? Math.round(b.raw * rate * 100) / 100 : b.amount;
 }
-/** Where a contract or an expected booking belongs: the same place as its newest booking. */
-export const placeOf = (b: { name: string; category: string | null; sub?: string }): { category: string | null; sub?: string } => index.newest().get(b.name) ?? b;
+/** Where something expected belongs. A contract goes where it was debited last, and the name decides only where nothing else is known. */
+export const placeOf = (b: Pick<Expected, "name" | "category" | "sub" | "contract">): { category: string | null; sub?: string } =>
+  [b.contract ? index.debits().get(b.contract) : undefined, b, index.newest().get(b.name)].find((x) => x?.category) ?? b;
 
 export const middle = (list: number[]): number | null => (list.length ? list.toSorted((a, b) => a - b)[Math.floor(list.length / 2)] : null);
 /** What a full month usually costs in a category: the median, so one holiday does not count as normal. Nothing while no month is over. */
 export const usual = (category: string) => middle(finished().map((m) => spentOn(category, m)));
 /** The account the salary arrives on, or whatever comes closest to it. */
-export const mainAccount = () => active().find((a) => a.id === payday().account) ?? active().find((a) => typeOf(a) === "giro") ?? active().find((a) => !isDepot(a) && !a.coins);
+export const mainAccount = () => active().find((a) => a.id === payday().account) ?? active().find((a) => a.kind === "giro") ?? active().find((a) => !isDepot(a) && a.kind !== "krypto");
 /** Where something comes from or goes to the next time: the account it was last booked on, or the main one where that is unknown or archived. */
 export const homeOf = (account?: string) => (active().find((a) => a.id === account) ?? mainAccount())?.id;
 /** What the main account has left until the salary. What goes off elsewhere is paid by the money there. */
@@ -257,6 +269,6 @@ export function free() {
   const aside = reserves.reduce((s, c) => s + c.saved!, 0);
   const left = balance - owed - aside;
   const days = Math.max(1, daysBetween(today(), payday().day));
-  const daily = -total(spending(inMonth(thisMonth())).filter((b) => !b.contract)) / Number(today().slice(8));
+  const daily = -total(spending(bookedIn(monthRange(thisMonth()))).filter((b) => !contractOf(b))) / Number(today().slice(8));
   return { from: main?.name, balance, debits, reserves, owed, aside, left, days, perDay: left / days, atPayday: left - daily * days };
 }

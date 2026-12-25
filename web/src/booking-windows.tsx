@@ -19,7 +19,7 @@ import { RHYTHMS } from "./rhythm.ts";
 import { isShort, outlook, paid } from "./shortfall.ts";
 import { fedBy, standingOf } from "./standing.ts";
 import { act, actAll, set, state, type Filter, type Place } from "./state.ts";
-import { accountsAt, active, alikeOf, attempt, bookingOf, close, closeWithout, free, ideaOf, noteOf, open, patchBooking, payday, routeOf, ruleFor, say, sortBooking, synced, tell } from "./store.ts";
+import { accountsAt, active, alikeOf, attempt, bookingOf, close, closeWithout, dayOf, free, ideaOf, noteOf, open, patchBooking, payday, routeOf, ruleFor, say, sortBooking, synced, tell } from "./store.ts";
 import { Action, CategoryTile, Facts, Row, Seg, SheetFrame, Switch, Tile, Typing, accountName, go, steps, type FrameParts } from "./ui.tsx";
 import { Hearing, hears, useVoice } from "./voice.tsx";
 import { DateWheels } from "./wheels.tsx";
@@ -227,7 +227,7 @@ export function FreeSheet() {
   return (
     <SheetFrame title="So kommt der Betrag zustande">
       <p class="said">Von deinem Kontostand gehen die Verträge ab, die {paid() ? "noch vor dem Gehalt" : "bis zum Monatsende"} am {shortDay(payday().day)} {!paid() && "noch "}abgebucht werden. Was dann bleibt, kannst du ausgeben.</p>
-      <Facts list={[[`Stand ${f().from ?? "Konto"}`, money(f().balance)], ...f().debits.map((b): [string, string] => [`${b.name}, ${shortDay(b.day)}`, signed(b.amount)]), ...f().reserves.map((c): [string, string] => [`Für ${c.name} zurückgelegt`, signed(-c.saved!)]), ...rest()]} />
+      <Facts list={[[`Stand ${f().from ?? "Konto"}`, money(f().balance)], ...f().debits.map((b): [string, string] => [`${b.name}, ${dayOf(b)}`, signed(b.amount)]), ...f().reserves.map((c): [string, string] => [`Für ${c.name} zurückgelegt`, signed(-c.saved!)]), ...rest()]} />
       <p class="note">Gibst du weiter so viel aus wie bisher im {monthName(thisMonth())}, {outlook()}.{others() && ` ${others()} ${active().length === 2 ? "zählt" : "zählen"} hier nicht mit.`}</p>
     </SheetFrame>
   );

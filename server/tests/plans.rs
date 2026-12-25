@@ -354,6 +354,15 @@ async fn wealth_is_known_for_the_months_before() {
 }
 
 #[tokio::test]
+async fn in_december_the_wealth_before_january_is_still_known() {
+    let c = Client::new().await;
+    c.import("Giro", &["15.10.2025;Kiosk;-100,00", "10.01.2026;Bonus;2.000,00", "12.01.2026;Kiosk;-200,00"]).await;
+    let worth = c.state().await["worth"].clone();
+    assert_eq!((&worth[0], &worth[1]), (&json!({ "month": "2025-12", "value": 100000 - 180000 }), &json!({ "month": "2026-01", "value": 100000 })));
+    assert_eq!(worth.as_array().unwrap().len(), 12);
+}
+
+#[tokio::test]
 async fn an_archived_account_leaves_the_months_before_as_well() {
     let c = Client::new().await;
     c.import("Giro", &["15.11.2026;Kiosk;-50,00"]).await;

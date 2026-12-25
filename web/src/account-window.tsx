@@ -4,10 +4,11 @@ import { useBusy } from "./busy.ts";
 import { ArtGrid, count } from "./categories.tsx";
 import { total, type Account, type Art } from "./data.ts";
 import { Field, SymbolButton, euroInput } from "./fields.tsx";
+import { balanceToday } from "./forecast.ts";
 import { currencyName, currencySign, money, plainAmount, toNumber } from "./format.ts";
 import { onlyHere, whatGoes, whatStays } from "./leaving.ts";
 import { actAll, set, state } from "./state.ts";
-import { accountsAt, attempt, close, closeWithout, say, synced, tell, typeOf, worthOf } from "./store.ts";
+import { accountsAt, attempt, close, closeWithout, say, synced, tell, worthOf } from "./store.ts";
 import { Action, Row, SheetFrame, Switch, Tile, nav, saveFoot, steps } from "./ui.tsx";
 
 /** A bank without an account in use has nothing left to fetch, so its connection goes with the last one. */
@@ -53,7 +54,7 @@ function AccountForm(props: { a: Account }) {
   const hand = () => props.a.bank === null;
   const mine = createMemo(() => state.bookings.filter((b) => b.account === props.a.id));
   /** Only an account that somebody keeps themselves has a balance to begin with. */
-  const begins = () => !synced(props.a) && ["giro", "sparen", "bar"].includes(typeOf(props.a));
+  const begins = () => !synced(props.a) && ["giro", "sparen", "bar"].includes(props.a.kind);
   const first = () => Math.round((props.a.balance - total(mine())) * 100) / 100;
   const [name, setName] = createSignal(untrack(() => props.a.name));
   const [art, setArt] = createSignal<Art>(untrack(() => props.a.art) ?? "boerse");
@@ -111,7 +112,7 @@ export function BalanceWindow(props: { id: string }) {
   let input!: HTMLInputElement;
   const account = () => state.accounts.find((a) => a.id === props.id);
   closeWithout(account);
-  const balance = () => account()?.balance ?? 0;
+  const balance = () => { const a = account(); return a ? balanceToday(a) : 0; };
   const [value, setValue] = createSignal("");
   const { busy, run } = useBusy();
   const now = () => toNumber(value());

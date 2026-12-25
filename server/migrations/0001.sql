@@ -376,9 +376,10 @@ CREATE INDEX booking_payee ON booking (payee_key);
 CREATE INDEX booking_account ON booking (account_id, day);
 CREATE INDEX booking_ref ON booking (account_id, bank_ref) WHERE bank_ref IS NOT NULL;
 CREATE INDEX booking_category ON booking (category_id);
-CREATE INDEX booking_contract ON booking (contract_id);
+CREATE INDEX booking_contract ON booking (contract_id, day DESC, id DESC);
 CREATE INDEX booking_refund ON booking (refund_of) WHERE refund_of IS NOT NULL;
 CREATE INDEX booking_split ON booking (split_of) WHERE split_of IS NOT NULL;
+CREATE INDEX booking_project ON booking (project_id) WHERE project_id IS NOT NULL;
 CREATE INDEX booking_holding ON booking (holding_id) WHERE holding_id IS NOT NULL;
 CREATE INDEX booking_trade ON booking (trade_id) WHERE trade_id IS NOT NULL;
 CREATE INDEX booking_rev ON booking (rev);
@@ -446,8 +447,10 @@ CREATE TABLE rule_word (
     position INTEGER NOT NULL
 ) STRICT;
 
+-- paid_contract is set on every part of a divided debit, contract_id only on
+-- the first.
 CREATE VIEW spending AS
-SELECT b.*, coalesce(c.parent_id, c.id) AS top_id
+SELECT b.*, coalesce(c.parent_id, c.id) AS top_id, coalesce(b.contract_id, (SELECT contract_id FROM booking w WHERE w.id = b.split_of)) AS paid_contract
 FROM booking b
 LEFT JOIN category c ON c.id = b.category_id
 WHERE NOT b.aside AND c.kind IS NULL;
