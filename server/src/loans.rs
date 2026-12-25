@@ -150,7 +150,7 @@ fn offers(db: &Connection, loan: Id) -> Result<Option<Vec<Offer>>> {
     let Some(newest) = db.query_row("SELECT max(day) FROM temp.seen_booking", [], |r| r.get::<_, Option<Date>>(0))? else { return Ok(Some(vec![])) };
     let mut known = db.prepare(
         "SELECT c.shown, c.price, max(b.day), b.account_id, c.id, c.payee_key, c.category_id
-         FROM temp.seen_contract c JOIN temp.seen_booking b ON b.contract_id = c.id AND b.payee_key = c.payee_key
+         FROM temp.seen_contract c JOIN temp.seen_booking b ON b.contract_id = c.id AND b.payee_key = c.payee_key AND b.route_from IS NULL
          WHERE c.every = 1 AND c.until IS NULL AND c.id NOT IN (SELECT contract_id FROM loan WHERE contract_id IS NOT NULL) AND abs(c.price - ?1) * 100 <= ?1 * 40
          GROUP BY c.id HAVING max(b.day) >= ?2",
     )?;
@@ -214,7 +214,10 @@ fn pays(db: &Connection, contract: Option<i64>, name: &str, from: &str, now: &No
             id
         }
     };
-    contracts::set_price(db, id, now.pay)?;
+    // While the rate is the same, what the bank really takes stands.
+    if db.query_row("SELECT typed IS NOT ? FROM contract WHERE id = ?", params![now.pay, id], |r| r.get(0))? {
+        contracts::set_price(db, id, now.pay)?;
+    }
     db.execute("UPDATE contract SET since = ?, until = ? WHERE id = ?", params![from, now.end, id])?;
     Ok(id)
 }

@@ -128,8 +128,10 @@ function LoanSteps(props: { old?: Accessor<Loan> }) {
       <Show when={start}><Action label="Kredit löschen" ask="Wirklich löschen?" glyph="IconTrash" wide disabled={busy()} onClick={drop} /></Show>
     </div>
   );
-  const parts = steps(step, (at): FrameParts => {
-    switch (at) {
+  // The debit can be found meanwhile, on another device for one.
+  const at = createMemo(() => (step() === "debit" && !loan!().debits ? "view" : step()));
+  const parts = steps(at, (now): FrameParts => {
+    switch (now) {
       case "art": return { title: "Bild wählen", back: form, body: <ArtGrid value={shown()} onPick={(a) => { setArt(a); form(); }} hint="Zum Beispiel Auto oder Haus" /> };
       case "month": return { title: "Wann war die erste Rate?", back: form, foot: <Action label="Zurück" glyph="IconBack" onClick={form} />, body: <MonthPick value={from()} last={`${Number(thisMonth().slice(0, 4)) + 1}-12`} onPick={(m) => { setFrom(m); form(); }} /> };
       case "form": return { title: start ? "Kredit bearbeiten" : "Kredit eintragen", back: start && view, body: formBody(), foot: saveFoot(start ? "Speichern" : "Eintragen", save, () => !typed().l.name || !typed().now || twice() || busy(), start ? "IconSave" : "IconCheck") };
@@ -138,7 +140,7 @@ function LoanSteps(props: { old?: Accessor<Loan> }) {
       case "view": return { get title() { return loan!().name; }, body: <LoanView l={loan!()} onExtra={() => setStep("extra")} onDebit={() => setStep("debit")} />, foot: <><Action label="Schließen" glyph="IconClose" onClick={close} /><Action label="Bearbeiten" glyph="IconPencil" onClick={edit} /></> };
     }
   });
-  return <SheetFrame steady title={parts().title!} at={step()} back={parts().back} foot={parts().foot}>{parts().body}</SheetFrame>;
+  return <SheetFrame steady title={parts().title!} at={at()} back={parts().back} foot={parts().foot}>{parts().body}</SheetFrame>;
 }
 
 function LoanView(props: { l: Loan; onExtra: () => void; onDebit: () => void }) {

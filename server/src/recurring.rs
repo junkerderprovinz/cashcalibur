@@ -107,7 +107,7 @@ pub fn regular(db: &Connection, today: Date) -> Result<Vec<Candidate>> {
 pub fn near(db: &Connection, price: i64, today: Date) -> Result<Vec<Candidate>> {
     let sql = format!(
         "SELECT b.payee_key, b.name, b.day, coalesce(b.split_sum, b.amount), b.category_id, b.account_id FROM spending b, (SELECT ?1 AS amount) c
-         WHERE {FITS} AND b.contract_id IS NULL AND b.day >= ?2 AND b.account_id IN temp.visible AND coalesce(b.split_of, b.id) = b.id
+         WHERE {FITS} AND b.contract_id IS NULL AND b.day >= ?2 AND b.account_id IN temp.visible AND b.route_from IS NULL AND coalesce(b.split_of, b.id) = b.id
          ORDER BY b.day"
     );
     Ok(steady(groups(db, &sql, params![price, days_later(today, -400)])?, today))

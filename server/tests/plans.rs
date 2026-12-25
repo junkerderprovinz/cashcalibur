@@ -606,6 +606,14 @@ async fn a_debit_with_another_amount_stops_being_a_contract_of_its_own() {
     c.act(pick(&state["loans"][0], "Nordkredit Bank", 17210)).await;
     assert_one_rate(&c).await;
     assert_eq!(c.state().await["contracts"][0]["amount"], 17210);
+
+    let mut loan = c.state().await["loans"][0].clone();
+    for (pay, taken) in [(16943, 17210), (15000, 15000)] {
+        let now = json!({ "pay": pay, "end": "2029-02" });
+        loan["art"] = json!("wohnen");
+        c.act(json!({ "do": "putLoan", "loan": loan, "now": now })).await;
+        assert_eq!(c.state().await["contracts"][0]["amount"], taken);
+    }
 }
 
 #[tokio::test]
@@ -630,6 +638,24 @@ async fn only_what_can_be_the_rate_is_offered_to_a_loan() {
     let paid = |name: &str, list: &[Value]| list.iter().filter(|b| b["contract"] == name).map(|b| b["amount"].as_i64().unwrap()).collect::<Vec<_>>();
     let all = c.bookings().await;
     assert_eq!((paid("Autokredit", &all), paid("Hauskredit", &all)), (vec![-16000; 3], vec![-29000; 3]));
+}
+
+#[tokio::test]
+async fn a_transfer_to_an_own_account_is_never_offered_to_a_loan() {
+    let c = Client::new().await;
+    let lines = format!("Auftragskonto;Buchungstag;Name;IBAN;Betrag\n{SAVINGS};02.09.2026;Kiosk;;-1,00\n");
+    c.file("name=Rate", lines.as_bytes()).await;
+    let lines = (10..=12).map(|month| format!("15.{month}.2026;Rate Nord;{SAVINGS};-169,00\n")).collect::<String>();
+    let giro = c.account("Giro").await["id"].as_str().unwrap().to_owned();
+    c.file(&format!("account={giro}"), format!("Buchungstag;Name;IBAN;Betrag\n{lines}").as_bytes()).await;
+    let ids: Vec<Value> = c.bookings().await.iter().filter(|b| b["name"] == "Rate Nord").map(|b| b["id"].clone()).collect();
+    assert_eq!((ids.len(), c.booking("Rate Nord").await["route"].is_array()), (3, true));
+    c.act(json!({ "do": "sortMany", "ids": ids, "place": { "category": "Freizeit" } })).await;
+    for id in ids {
+        c.act(json!({ "do": "patchBooking", "id": id, "aside": false })).await;
+    }
+    c.act(put_loan(car_loan())).await;
+    assert_eq!(offered(&c, 0).await, [""; 0]);
 }
 
 #[tokio::test]
