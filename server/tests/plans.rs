@@ -206,6 +206,42 @@ async fn the_price_that_was_typed_comes_back_when_a_wrong_payment_goes() {
 }
 
 #[tokio::test]
+async fn a_price_typed_after_a_payment_of_the_day_outlasts_a_wrong_one() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    let pay = async |cents: i64| c.act(json!({ "do": "addBooking", "account": giro, "name": "Klavierlehrer", "amount": -cents, "day": "2026-12-22" })).await;
+    let mut lesson = json!({ "name": "Klavierlehrer", "amount": 8000, "day": 22, "from": "2026-12" });
+    c.act(json!({ "do": "putContract", "contract": lesson })).await;
+    pay(8000).await;
+    lesson["amount"] = json!(9000);
+    c.act(json!({ "do": "putContract", "was": "Klavierlehrer", "contract": lesson })).await;
+    let wrong = pay(9000).await;
+    c.act(json!({ "do": "deleteBooking", "id": wrong })).await;
+    assert_eq!(c.state().await["contracts"][0]["amount"], 9000);
+}
+
+#[tokio::test]
+async fn a_contract_made_with_its_first_payment_goes_along_when_that_is_put_right() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    let lesson = json!({ "name": "Klavierlerer", "amount": 80000, "day": 20, "from": "2026-12" });
+    c.act(json!({ "do": "putContract", "contract": lesson })).await;
+    let first = json!({ "do": "addBooking", "account": giro, "name": "Klavierlerer", "amount": -80000, "day": "2026-12-20", "contract": "Klavierlerer" });
+    let id = c.act(first).await;
+    let edit = async |name: &str| c.act(json!({ "do": "editBooking", "id": id, "account": giro, "name": name, "amount": 8000, "day": "2026-12-20" })).await;
+    let price = async || c.state().await["contracts"][0]["amount"].clone();
+    for name in ["Klavierlerer", "Klavierlehrer"] {
+        edit(name).await;
+        assert_eq!((&c.booking(name).await["contract"], price().await), (&json!("Klavierlerer"), json!(8000)));
+    }
+    c.act(json!({ "do": "deleteBooking", "id": id })).await;
+    let wrong = c.act(json!({ "do": "addBooking", "account": giro, "name": "Klavierlehrer", "amount": -9000, "day": "2026-12-21" })).await;
+    assert_eq!(price().await, 9000);
+    c.act(json!({ "do": "deleteBooking", "id": wrong })).await;
+    assert_eq!(price().await, 8000);
+}
+
+#[tokio::test]
 async fn the_rate_of_a_loan_comes_back_when_a_wrong_payment_goes() {
     let c = Client::new().await;
     c.act(put_loan(car_loan())).await;

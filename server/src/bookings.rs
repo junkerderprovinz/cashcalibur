@@ -170,8 +170,9 @@ pub fn add(db: &Connection, new: New, today: Date) -> Result<Id> {
         params![new.account, new.day.unwrap_or(today), name, Payee::of(name, "").key, new.amount, category, contract, new.note],
     )?;
     let id = Id(db.last_insert_rowid());
-    if contract.is_none() {
-        contracts::link(db)?;
+    match contract {
+        Some(contract) => contracts::made_with(db, contract, new.amount)?,
+        None => contracts::link(db)?,
     }
     projects::gather(db, id)?;
     goals::feed(db, id, id)?;

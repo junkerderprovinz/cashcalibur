@@ -256,9 +256,9 @@ CREATE TABLE contract (
     alias       TEXT,
     payee_key   TEXT NOT NULL,
     amount      INTEGER NOT NULL CONSTRAINT amount_too_large CHECK (amount BETWEEN -10000000000000 AND 10000000000000),
-    -- The last price that somebody typed, and the day.
+    -- The last price that somebody typed, and the newest booking there was then.
     typed       INTEGER,
-    typed_day   TEXT,
+    typed_after INTEGER,
     day         INTEGER NOT NULL CHECK (day BETWEEN 1 AND 31),
     every       INTEGER NOT NULL DEFAULT 1 CHECK (every BETWEEN 1 AND 24),
     since       TEXT NOT NULL,

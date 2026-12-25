@@ -1,4 +1,3 @@
-use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
@@ -68,7 +67,7 @@ fn must_see(db: &Connection, id: Id) -> Result {
 }
 
 /// Saves a loan and keeps the contract that pays it in step.
-pub fn put(db: &Connection, loan: Loan, now: Option<Now>, today: Date) -> Result<Id> {
+pub fn put(db: &Connection, loan: Loan, now: Option<Now>) -> Result<Id> {
     let name = loan.name.trim();
     if name.is_empty() {
         return Err(Error::Invalid("name_missing"));
@@ -85,7 +84,7 @@ pub fn put(db: &Connection, loan: Loan, now: Option<Now>, today: Date) -> Result
     };
     let contract: Option<i64> = db.query_row("SELECT contract_id FROM loan WHERE id = ?", [id], |r| r.get(0))?;
     let contract = match now {
-        Some(now) => Some(pays(db, contract, name, &loan.from, &now, today)?),
+        Some(now) => Some(pays(db, contract, name, &loan.from, &now)?),
         None => {
             drop_contract(db, contract)?;
             None
@@ -100,7 +99,7 @@ pub fn put(db: &Connection, loan: Loan, now: Option<Now>, today: Date) -> Result
     Ok(id)
 }
 
-fn pays(db: &Connection, contract: Option<i64>, name: &str, from: &str, now: &Now, today: Date) -> Result<i64> {
+fn pays(db: &Connection, contract: Option<i64>, name: &str, from: &str, now: &Now) -> Result<i64> {
     // The payments may be known as a contract already.
     let known = match contract {
         None => db.query_row("SELECT id FROM temp.seen_contract WHERE fold(shown) = fold(?)", [name], |r| r.get(0)).optional()?,
@@ -118,7 +117,7 @@ fn pays(db: &Connection, contract: Option<i64>, name: &str, from: &str, now: &No
             id
         }
     };
-    contracts::set_price(db, id, now.pay, today)?;
+    contracts::set_price(db, id, now.pay)?;
     db.execute("UPDATE contract SET since = ?, until = ? WHERE id = ?", params![from, now.end, id])?;
     Ok(id)
 }

@@ -184,7 +184,7 @@ pub fn put(db: &Connection, was: Option<&str>, new: Contract, today: Date) -> Re
         }
         None => add(db, &new.name, &Payee::of(&new.name, "").key)?,
     };
-    set_price(db, id, amount, today)?;
+    set_price(db, id, amount)?;
     db.execute(
         "UPDATE contract SET day = ?, every = ?, since = ?, until = ?, category_id = ?, saving_from = iif(?, coalesce(saving_from, ?), NULL),
                 notice = ?, remind = ?, remind_in = ?, remind_from = ?, papers = ? WHERE id = ?",
@@ -214,11 +214,19 @@ pub fn put(db: &Connection, was: Option<&str>, new: Contract, today: Date) -> Re
 
 /// Takes over a price that was typed. Every change sends the one along that was
 /// shown, which is older while the latest is hidden from this person.
-pub fn set_price(db: &Connection, id: i64, amount: i64, today: Date) -> Result {
+pub fn set_price(db: &Connection, id: i64, amount: i64) -> Result {
     db.execute(
-        "UPDATE contract SET amount = ?1, typed = ?1, typed_day = ?2 WHERE id = ?3 AND ?1 IS NOT (SELECT price FROM temp.seen_contract WHERE id = ?3)",
-        params![amount, today, id],
+        "UPDATE contract SET amount = ?1, typed = ?1, typed_after = (SELECT coalesce(max(id), 0) FROM booking)
+         WHERE id = ?2 AND ?1 IS NOT (SELECT price FROM temp.seen_contract WHERE id = ?2)",
+        params![amount, id],
     )?;
+    Ok(())
+}
+
+/// Leaves the price to the payment a contract was made with, so that both can
+/// be put right in one go.
+pub fn made_with(db: &Connection, id: i64, payment: i64) -> Result {
+    db.execute("UPDATE contract SET typed = NULL, typed_after = NULL WHERE id = ? AND typed = -?", [id, payment])?;
     Ok(())
 }
 
@@ -287,7 +295,7 @@ const FITS: &str = "abs(coalesce(b.split_sum, b.amount) + c.amount) * 100 <= c.a
 
 /// What the latest payment took, or what somebody has typed since.
 const PRICE: &str = "coalesce((SELECT -coalesce(b.split_sum, b.amount) FROM booking b
-         WHERE b.contract_id = contract.id AND (typed_day IS NULL OR b.day >= typed_day) ORDER BY b.day DESC, b.id DESC LIMIT 1), typed, amount)";
+         WHERE b.contract_id = contract.id AND (typed_after IS NULL OR b.id > typed_after) ORDER BY b.day DESC, b.id DESC LIMIT 1), typed, amount)";
 
 /// Ties bookings to the contract of their payee, leaving out those whose
 /// amount is too far off, and takes over the latest price. A divided booking
@@ -329,16 +337,27 @@ pub fn link(db: &Connection) -> Result {
 }
 
 /// Takes back a price that came from a payment which was entered wrongly, and
-/// returns whether it did.
+/// returns whether it did. Without any payment left the price stands by itself.
 pub fn put_right(db: &Connection, contract: Option<i64>, wrong: i64) -> Result<bool> {
-    Ok(db.execute(&format!("UPDATE contract SET amount = {PRICE} WHERE id = ? AND amount = -?"), params![contract, wrong])? > 0)
+    let sql = format!(
+        "UPDATE contract SET amount = {PRICE}, typed = coalesce(typed, iif(EXISTS (SELECT 1 FROM booking WHERE contract_id = contract.id), NULL, amount))
+         WHERE id = ? AND amount = -?"
+    );
+    Ok(db.execute(&sql, params![contract, wrong])? > 0)
 }
 
 /// Looks again at the contract of a payment that has become another one. With
 /// the payee it had it can stay, even if the bank calls the contract differently.
+/// A contract that knows its price from this payment alone goes along with it.
 pub fn reconsider(db: &Connection, payment: Id, was: i64, same_payee: bool) -> Result {
     let contract = db.query_row("SELECT contract_id FROM booking WHERE id = ?", [payment], |r| r.get(0))?;
     db.execute("UPDATE booking SET contract_id = NULL WHERE id = ?", [payment])?;
+    let along = "UPDATE booking SET contract_id = c.id FROM contract c
+                 WHERE booking.id = ? AND c.id = ? AND c.typed IS NULL AND NOT EXISTS (SELECT 1 FROM booking WHERE contract_id = c.id)";
+    if db.execute(along, params![payment, contract])? > 0 {
+        db.execute("UPDATE contract SET payee_key = b.payee_key FROM booking b WHERE b.id = ? AND contract.id = b.contract_id", [payment])?;
+        return settle_price(db, contract);
+    }
     let priced = put_right(db, contract, was)?;
     if same_payee {
         let stay = format!("UPDATE booking AS b SET contract_id = c.id FROM contract c WHERE b.id = ? AND c.id = ? AND {FITS}");
