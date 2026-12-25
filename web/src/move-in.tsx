@@ -1,4 +1,5 @@
 import { For, Show, createSignal } from "solid-js";
+import { APP_MARKS } from "./app-marks.ts";
 import { arrived, hints, takers, type Arriving } from "./arrival.ts";
 import { AccountTile } from "./bank-tile.tsx";
 import { useBusy } from "./busy.ts";
@@ -8,13 +9,14 @@ import { count, farMonth, money } from "./format.ts";
 import { pickFile } from "./pick-file.ts";
 import { send, state, type Place } from "./state.ts";
 import { attempt, close, say, worthOf } from "./store.ts";
-import { Tiles } from "./tiles.tsx";
+import { Tiles, type Choice } from "./tiles.tsx";
 import { Action, CategoryTile, Facts, Row, SheetFrame, Tile, accountName, type FrameParts } from "./ui.tsx";
 import { forwardFoot, walk } from "./way.tsx";
 import { ask } from "./wire.ts";
 
-const APPS = [["finanzguru", "Finanzguru", "CSV-Datei"], ["wallet", "Wallet", "von BudgetBakers"], ["ynab", "YNAB", "CSV-Datei"], ["moneymoney", "MoneyMoney", "CSV-Datei"], ["outbank", "Outbank", "CSV-Datei"], ["monarch", "Monarch", "CSV-Datei"], ["securo", "Securo", "CSV-Datei"], ["firefly", "Firefly III", "CSV-Datei"]].map(([id, name, sub]) => ({ id, name, sub, group: "Aus einer App", mark: "IconImport" }));
-const FROM = [...APPS, { id: "tabelle", name: "Tabelle", sub: "Excel oder CSV", group: "Aus einer Datei", mark: "IconFileSheet" }];
+const source = (id: keyof typeof APP_MARKS, name: string, sub = "CSV-Datei"): Choice => ({ id, name, sub, group: "Aus einer App", mark: APP_MARKS[id] });
+const APPS = [source("finanzguru", "Finanzguru"), source("wallet", "Wallet", "von BudgetBakers"), source("ynab", "YNAB"), source("moneymoney", "MoneyMoney"), source("outbank", "Outbank"), source("monarch", "Monarch"), source("securo", "Securo"), source("firefly", "Firefly III")];
+const FROM: Choice[] = [...APPS, { id: "tabelle", name: "Tabelle", sub: "Excel oder CSV", group: "Aus einer Datei", mark: "IconFileSheet" }];
 
 const NEW = "Ein neues Konto";
 /** What a file holds and where the server would put it. Without a booking there is no first and last day. */

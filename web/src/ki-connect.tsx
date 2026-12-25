@@ -24,7 +24,7 @@ const at = (id: string, name: string, mark: TileMark | string, port?: number, su
 const net = (id: string, name: string, sub: string, mark: TileMark | string, address?: string): Service => ({ id, name, sub, group: NET, mark, own: false, address });
 const SERVICES: Service[] = [
   at("ollama", "Ollama", MARKS.ollama, 11434), at("lmstudio", "LM Studio", MARKS.lmstudio, 1234), at("openwebui", "Open WebUI", MARKS.openwebui, 3000), at("anythingllm", "AnythingLLM", MCP_MARKS.anythingllm, 3001),
-  at("jan", "Jan", MCP_MARKS.jan, 1337), at("msty", "Msty", MCP_MARKS.msty, 10000), at("vllm", "vLLM", AI_MARKS.vllm, 8000), at("xinference", "Xinference", AI_MARKS.xinference, 9997), at("llamacpp", "llama.cpp", "IconServer", 8080), at("localai", "LocalAI", "IconServer", 8080),
+  at("jan", "Jan", MCP_MARKS.jan, 1337), at("msty", "Msty", MCP_MARKS.msty, 10000), at("vllm", "vLLM", AI_MARKS.vllm, 8000), at("xinference", "Xinference", AI_MARKS.xinference, 9997), at("llamacpp", "llama.cpp", AI_MARKS.llamacpp, 8080), at("localai", "LocalAI", AI_MARKS.localai, 8080),
   at("eigene", "Anderer", "IconServer", undefined, "Eigene Adresse"),
   net("claude", "Claude", "von Anthropic", MARKS.claude), net("openai", "OpenAI", "von ChatGPT", MARKS.openai), net("gemini", "Gemini", "von Google", MARKS.gemini), net("mistral", "Mistral", "aus Europa", MARKS.mistral),
   net("openrouter", "OpenRouter", "Viele Modelle", MARKS.openrouter), net("deepseek", "DeepSeek", "aus China", AI_MARKS.deepseek), net("grok", "Grok", "von xAI", MCP_MARKS.grok), net("groq", "Groq", "Besonders schnell", AI_MARKS.groq),

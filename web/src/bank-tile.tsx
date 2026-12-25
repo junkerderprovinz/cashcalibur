@@ -16,18 +16,53 @@ const LOOKS: Record<string, Look> = {
   N26: { ground: "#36A18B", ink: "#FFFFFF", mark: M.n26 },
   Revolut: { ground: "#191C1F", ink: "#FFFFFF", mark: M.revolut },
   bunq: { ground: "#1B1B1B", ink: "#FFFFFF", mark: M.bunq },
+  Sparkasse: { ground: "#EE0000", ink: "#FFFFFF", mark: M.sparkasse },
+  Volksbank: { ground: "#0A438A", ink: "#FFFFFF", mark: M.volksbank },
+  Commerzbank: { ground: "#FFCC33", ink: "#161616", mark: M.commerzbank },
+  "Deutsche Bank": { ground: "#0018A8", ink: "#FFFFFF", mark: M.deutschebank },
+  Postbank: { ground: "#FFCC01", ink: "#010166", mark: M.postbank },
+  DKB: { ground: "#0F73C2", ink: "#FFFFFF", mark: M.dkb, word: M.dkb },
+  ING: { ground: "#FF6200", ink: "#161616", mark: M.ing },
+  HypoVereinsbank: { ground: "#E2001A", ink: "#FFFFFF", mark: M.hypovereinsbank },
+  Santander: { ground: "#EC0000", ink: "#FFFFFF", mark: M.santander },
+  TARGOBANK: { ground: "#002C57", ink: "#FFFFFF", mark: M.targobank },
+  norisbank: { ground: "#FD5000", ink: "#000120", mark: M.norisbank },
+  Consorsbank: { ground: "#067DA1", ink: "#FFFFFF", mark: M.consorsbank },
+  GLS: { ground: "#00D75C", ink: "#001472", mark: M.gls },
+  "Sparda-Bank": { ground: "#0066B4", ink: "#FFFFFF", mark: M.sparda },
+  "PSD Bank": { ground: "#008055", ink: "#FFFFFF", mark: M.psd },
+  "1822direkt": { ground: "#00386A", ink: "#FFFFFF", mark: M.direkt1822 },
+  Tomorrow: { ground: "#FF8454", ink: "#161616", mark: M.tomorrow },
+  "C24 Bank": { ground: "#0949CF", ink: "#FFFFFF", mark: M.c24 },
+  Klarna: { ground: "#FFA8CD", ink: "#0B051D", mark: M.klarna },
+  PayPal: { ground: "#003087", ink: "#FFFFFF", mark: M.paypal },
+  Wise: { ground: "#9FE870", ink: "#163300", mark: M.wise },
+  Barclays: { ground: "#00395D", ink: "#00AEEF", text: "#FFFFFF", mark: M.barclays },
+  "Scalable Capital": { ground: "#101112", ink: "#28EBCF", text: "#FFFFFF", mark: M.scalable },
   ...Object.fromEntries(EXCHANGES.map(({ name }) => { const m = exchangeMark(name)!; return [name, { ground: m.tile!, ink: m.ink!, mark: m.svg }]; })),
-  "Bitcoin-Adresse": { ground: "#F7931A", ink: "#1C1300", mark: C.btc.svg },
+  "Bitcoin-Adresse": { ground: "#F7931A", ink: "#161616", mark: C.btc.svg },
   "Ethereum-Adresse": { ground: "#4358B8", ink: "#FFFFFF", mark: C.eth.svg },
   "Solana-Adresse": { ground: "#4B2A85", ink: "#FFFFFF", mark: C.sol.svg },
   "Litecoin-Adresse": { ground: "#345D9D", ink: "#FFFFFF", mark: C.ltc.svg },
 };
+/** Banks that go by several names, as the lists of FinTS and Enable Banking write them. The first that fits counts. */
+const NAMES: [RegExp, string][] = [
+  [/comdirect/i, "comdirect"], [/1822direkt/i, "1822direkt"], [/^postbank\b/i, "Postbank"], [/^commerzbank\b/i, "Commerzbank"], [/^deutsche bank\b/i, "Deutsche Bank"], [/^(deutsche kreditbank|dkb)\b/i, "DKB"], [/^ing\b/i, "ING"],
+  [/hypovereinsbank|^unicredit\b/i, "HypoVereinsbank"], [/^(?!südtiroler).*(?<!bau)sparkasse/i, "Sparkasse"], [/^(?!südtiroler).*(volksbank|volks- |\bvr[- ]?bank)/i, "Volksbank"], [/raiffeisen/i, "Raiffeisenbank"],
+  [/^(banco )?santander\b/i, "Santander"], [/^targobank\b/i, "TARGOBANK"], [/^norisbank\b/i, "norisbank"], [/consorsbank/i, "Consorsbank"], [/^gls\b/i, "GLS"], [/^sparda-/i, "Sparda-Bank"], [/^psd bank\b/i, "PSD Bank"],
+  [/^tomorrow\b/i, "Tomorrow"], [/^c24\b/i, "C24 Bank"], [/^klarna\b/i, "Klarna"], [/^paypal\b/i, "PayPal"], [/^wise\b/i, "Wise"], [/^barclays\b/i, "Barclays"], [/^scalable\b/i, "Scalable Capital"],
+  [/^trade republic\b/i, "Trade Republic"], [/^n26\b/i, "N26"], [/^revolut\b/i, "Revolut"], [/^bunq\b/i, "bunq"],
+];
 const OTHER: Look = { ground: "#2F4A63", ink: "#FFFFFF" };
 const HAND: Look = { ground: "#5B4632", ink: "#FFFFFF" };
 /** What stands where an account kept by hand has no bank. */
 export const HAND_BANK = "Von Hand";
-/** A name with a number behind it is written out, since the lettering of the bank leaves the number away. */
-const lookFor = (bank: string): Look | undefined => LOOKS[bank] ?? (LOOKS[plainName(bank)] && { ...LOOKS[plainName(bank)], word: undefined });
+/** Any name but the bank's own is written out, since the lettering of the bank leaves the rest away. */
+const lookFor = (bank: string): Look | undefined => {
+  if (LOOKS[bank]) return LOOKS[bank];
+  const look = LOOKS[plainName(bank)] ?? LOOKS[NAMES.find(([shape]) => shape.test(bank))?.[1] ?? ""];
+  return look && { ...look, word: undefined };
+};
 export const lookOf = (bank: string | null) => (bank === null ? HAND : (lookFor(bank) ?? OTHER));
 export const paint = (l: Look): JSX.CSSProperties => ({ "--bank": l.ground, "--bank-ink": l.ink, "--bank-text": l.text ?? l.ink, "--mark-ink": l.ink, "--mark-cut": l.ground });
 export const bankMark = (bank: string) => LOOKS[bank]?.mark;
