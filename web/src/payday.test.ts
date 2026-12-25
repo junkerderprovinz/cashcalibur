@@ -25,6 +25,16 @@ const contract = (name: string, next: string | undefined, amount: number, more =
   ({ id: name, name, amount, day: Number(next?.slice(8) ?? 1), category: null, from: "2026-01", every: 1, reserve: false, notice: "", remind: false, next, account: "1", ...more });
 const booking = (day: string, name: string, amount: number, more = {}) => ({ id: `${day}${name}`, day, name, amount, category: "Freizeit", account: "1", ...more });
 
+test("the day of a loan is named once it was debited", async () => {
+  const [car, rent] = [debit("Autokredit", "2027-01-01", 20000), debit("Miete", "2027-01-01", 89000)];
+  const loan = { id: "1", name: "Autokredit", art: "auto", sum: 1200000, rate: 0, pay: 20000, from: "2027-01", extras: [] };
+  const known = (account?: string) => fill({ loans: [loan], contracts: [contract("Autokredit", "2027-01-01", 20000, { account }), contract("Miete", "2027-01-01", 89000)] });
+  await known();
+  expect([car, rent].map(store.dayOf)).toEqual(["Januar 2027", "1. Januar"]);
+  await known("1");
+  expect(store.dayOf(car)).toBe("1. Januar");
+});
+
 describe("the free money", () => {
   /** The debits and savings the window lists, which have to lead from the balance to what is left. */
   const lines = () => {

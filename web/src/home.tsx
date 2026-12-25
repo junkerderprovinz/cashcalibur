@@ -16,7 +16,7 @@ import { monthRange } from "./periods.ts";
 import { doubts } from "./prices.ts";
 import { sentence } from "./refusals.ts";
 import { setOnDevice, state, type CardId, type HeadId } from "./state.ts";
-import { active, due, ideaOf, linkRefund, open, openComing, payday, placeOf, prefer, refundIdea, showBookings, sortBooking, spentOn, tell, worthOf } from "./store.ts";
+import { active, dayOf, due, ideaOf, linkRefund, open, openComing, payday, placeOf, prefer, refundIdea, showBookings, sortBooking, spentOn, tell, worthOf } from "./store.ts";
 import { Swipes } from "./swipe.tsx";
 import { Action, BookingRow, CategoryTile, Ring, Rolling, Row, Spark, Tile, go, useWidth } from "./ui.tsx";
 
@@ -128,7 +128,7 @@ const salary = () => (payday().amount > 0 ? [payday()] : []);
 const ComingCard = () => (
   <Card title={`${salary().length ? "Bis zum Gehalt" : "Bis zum Monatsende"} am ${shortDay(payday().day)}`} hueIndex={3}>
     <div class="rows">
-      <For each={[...due(), ...salary()]}>{(b) => <Row name={b.name} sub={shortDay(b.day)} tile={<PlaceTile b={b} />} value={signed(b.amount)} onClick={() => openComing(b)} />}</For>
+      <For each={[...due(), ...salary()]}>{(b) => <Row name={b.name} sub={dayOf(b)} tile={<PlaceTile b={b} />} value={signed(b.amount)} onClick={() => openComing(b)} />}</For>
     </div>
   </Card>
 );

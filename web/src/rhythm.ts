@@ -2,6 +2,7 @@ import { thisMonth, today } from "./calendar.ts";
 import type { Contract, Rhythm } from "./data.ts";
 import { daysBetween } from "./format.ts";
 import { daysIn, nextDayOf } from "./periods.ts";
+import { state } from "./state.ts";
 
 export const RHYTHMS: [Rhythm, string, string][] = [
   [1, "Jeden Monat", "im Monat"], [2, "Alle 2 Monate", "alle 2 Monate"], [3, "Vierteljährlich", "im Vierteljahr"], [6, "Halbjährlich", "im halben Jahr"], [12, "Jährlich", "im Jahr"], [24, "Alle 2 Jahre", "alle 2 Jahre"],
@@ -21,5 +22,7 @@ export const monthAfter = (month: string, by = 1) => {
 export const dayIn = (month: string, day: number) => `${month}-${pad(Math.min(day, daysIn(month)))}`;
 /** Whether a contract has taken its last debit. */
 export const over = (c: Contract) => (c.until ? c.until < thisMonth() : !c.next);
+/** The day a loan is paid on shows with its first debit. */
+export const dayOpen = (c: Contract) => !c.account && state.loans.some((l) => l.name === c.name);
 /** A debit that has not come by today is expected tomorrow. Nothing once a contract has taken its last one. */
 export const nextDebit = (c: Contract) => c.next && (c.next > today() ? c.next : nextDayOf(today()));

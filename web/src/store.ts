@@ -1,8 +1,8 @@
 import { createEffect, createMemo, createRoot, createSignal, untrack } from "solid-js";
 import { finished, thisMonth, today } from "./calendar.ts";
 import { INCOME, total, type Account, type AccountKind, type Booking, type Contract, type Expected } from "./data.ts";
-import { daysBetween, hasAmount, money } from "./format.ts";
-import { dayIn } from "./rhythm.ts";
+import { daysBetween, farMonth, hasAmount, money, shortDay } from "./format.ts";
+import { dayIn, dayOpen } from "./rhythm.ts";
 import { monthRange, monthsOf, within, type Range } from "./periods.ts";
 import { sentence } from "./refusals.ts";
 import { WHOLE, act, arrange, send, set, state, type Filter, type Ki, type Place, type Prefs, type Sheet } from "./state.ts";
@@ -169,6 +169,9 @@ export const shareable = (sees: string[]) => state.accounts.filter((a) => !a.arc
 /** A correction has no name of its own. */
 export const nameOfBooking = (b: Pick<Booking, "name" | "fix">) => b.name || "Korrektur";
 /** The note a booking shows, and whether the assistant wrote it. */
+/** Whether an expected debit is only known by its month. */
+export const isVague = (b: Pick<Expected, "contract">) => state.contracts.some((c) => c.name === b.contract && dayOpen(c));
+export const dayOf = (b: Pick<Expected, "day" | "contract">) => (isVague(b) ? farMonth(b.day.slice(0, 7)) : shortDay(b.day));
 export function noteOf(b: Booking): { text: string; ki: boolean } {
   if (b.note !== undefined) return { text: b.note, ki: false };
   return state.ki.on && state.ki.notes && b.hint ? { text: b.hint, ki: true } : { text: "", ki: false };
