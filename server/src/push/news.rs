@@ -1,14 +1,15 @@
 //! What is worth a message.
 
 use jiff::civil::Date;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use serde_json::{Map, Value, json};
 
 use crate::auth::Who;
 use crate::calendar::{days_later, month, months_later};
 use crate::error::Result;
+use crate::free::Free;
 use crate::ids::Id;
-use crate::{people, rates, recurring, settings};
+use crate::{contracts, people, rates, settings};
 
 pub struct News {
     /// The same for the same event, which is told only once.
@@ -58,20 +59,13 @@ pub fn of(db: &Connection, who: &Who, today: Date) -> Result<Vec<News>> {
 /// The money on the main account does not cover what is due before the next
 /// income and what is put aside for the yearly contracts.
 fn low(db: &Connection, today: Date) -> Result<Option<News>> {
-    let sql = "SELECT a.opening + coalesce((SELECT sum(amount) FROM booking WHERE account_id = a.id), 0) FROM account a
-               WHERE a.id IN temp.visible AND NOT a.archived AND coalesce(a.kind, '') NOT IN ('depot', 'krypto', 'sparen')
-               ORDER BY a.kind IS 'giro' DESC, a.id LIMIT 1";
-    let Some(balance) = db.query_row(sql, [], |r| r.get::<_, i64>(0)).optional()? else { return Ok(None) };
-    let coming = recurring::upcoming(db, today)?;
-    let payday = coming.iter().find(|e| e.contract.is_none() && e.amount > 0).map_or(days_later(today.last_of_month(), 1), |e| e.day);
-    let due: Vec<_> = coming.iter().filter(|e| e.amount < 0 && e.day < payday).collect();
-    let aside = recurring::put_aside(db, &due)?;
-    let due: i64 = due.iter().map(|e| e.amount).sum();
-    let left = balance + due - aside;
-    if left >= 0 {
+    let free = Free::of(db, &contracts::list(db, today)?, today)?;
+    if free.account.is_none() || free.left >= 0 {
         return Ok(None);
     }
-    Ok(Some(News { key: format!("low:{payday}"), code: "low", values: json!({ "left": left, "until": payday, "currency": rates::main(db)? }) }))
+    // A salary that is late moves on every day and is still the same one.
+    let key = format!("low:{}", free.salary.as_ref().map_or(free.until, |s| s.due));
+    Ok(Some(News { key, code: "low", values: json!({ "left": free.left, "until": free.until, "currency": rates::main(db)? }) }))
 }
 
 fn limits(db: &Connection, today: Date) -> Result<Vec<News>> {
@@ -89,19 +83,18 @@ fn limits(db: &Connection, today: Date) -> Result<Vec<News>> {
 }
 
 fn prices(db: &Connection, today: Date) -> Result<Vec<News>> {
-    let mut read = db.prepare(
-        "SELECT id, name, now, before FROM (
-             SELECT b.id, c.name, b.day, -b.paid AS now, -lead(b.paid) OVER last AS before, row_number() OVER last AS nth
-             FROM (SELECT *, coalesce(split_sum, amount) AS paid FROM temp.seen_booking) b JOIN contract c ON c.id = b.contract_id
-             WINDOW last AS (PARTITION BY c.id ORDER BY b.day DESC, b.id DESC))
-         WHERE nth = 1 AND now > before AND day >= ? ORDER BY name",
-    )?;
+    let mut read = db.prepare("SELECT id, name, every FROM temp.seen_contract ORDER BY name")?;
+    let mut rows = read.query([])?;
     let currency = rates::main(db)?;
-    let list = read.query_map([days_later(today, -FRESH)], |r| {
-        let values = json!({ "contract": r.get::<_, String>(1)?, "amount": r.get::<_, i64>(2)?, "before": r.get::<_, i64>(3)?, "currency": currency });
-        Ok(News { key: format!("price:{}", r.get::<_, Id>(0)?), code: "price", values })
-    })?;
-    Ok(list.collect::<rusqlite::Result<_>>()?)
+    let mut list = vec![];
+    while let Some(r) = rows.next()? {
+        let Some(new) = contracts::change(db, r.get(0)?, r.get(2)?)? else { continue };
+        if new.amount > new.before.amount && new.day >= days_later(today, -FRESH) {
+            let values = json!({ "contract": r.get::<_, String>(1)?, "amount": new.amount, "before": new.before.amount, "currency": currency });
+            list.push(News { key: format!("price:{}", new.id), code: "price", values });
+        }
+    }
+    Ok(list)
 }
 
 fn accesses(db: &Connection, today: Date) -> Result<Vec<News>> {

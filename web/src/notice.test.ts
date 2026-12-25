@@ -47,15 +47,8 @@ test("a day moved by months stays inside a shorter month", () => {
   expect(notice.shift("2027-01-05", "7", -1)).toBe("2026-12-29");
 });
 
-test("the next debit keeps the rhythm of the contract", () => {
-  expect(rhythm.nextDebit(contract({}))).toBe("2026-12-31");
-  expect(rhythm.nextDebit(contract({ day: 22 }))).toBe("2027-01-22");
-  expect(rhythm.nextDebit(contract({ from: "2025-02", every: 3 }))).toBe("2027-02-28");
-  expect(rhythm.nextDebit(contract({ from: "2025-11", every: 24, day: 5 }))).toBe("2027-11-05");
-});
-
-test("a contract that has taken its last debit has no next one", () => {
+test("a debit that is late is expected tomorrow", () => {
+  expect(rhythm.nextDebit(contract({ next: "2026-12-31" }))).toBe("2026-12-31");
+  expect(rhythm.nextDebit(contract({ next: "2026-12-16" }))).toBe("2026-12-23");
   expect(rhythm.nextDebit(contract({ until: "2026-11" }))).toBeUndefined();
-  expect(rhythm.nextDebit(contract({ day: 5, until: "2026-12" }))).toBeUndefined();
-  expect(rhythm.nextDebit(contract({ until: "2026-12" }))).toBe("2026-12-31");
 });

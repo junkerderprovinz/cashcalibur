@@ -199,6 +199,36 @@ async fn a_contract_tells_nothing_about_hidden_bookings() {
 }
 
 #[tokio::test]
+async fn a_contract_of_the_partner_learns_no_price_from_a_hidden_account() {
+    let (owner, mara) = couple().await;
+    mara.act(json!({ "do": "putContract", "contract": { "name": "Testclub", "amount": 3000, "day": 28, "from": "2026-12" } })).await;
+    owner.import("Geheim", &["20.12.2026;Testclub;-34,90"]).await;
+    let state = mara.state().await;
+    assert_eq!((&named(&state["contracts"], "Testclub")["amount"], &named(&state["upcoming"], "Testclub")["amount"]), (&json!(3000), &json!(-3000)));
+    assert_eq!(owner.booking("Testclub").await["contract"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_shared_contract_shows_everybody_the_price_they_see() {
+    let (owner, mara) = couple().await;
+    owner.import("Giro", &["28.11.2026;Musikschule;-55,00"]).await;
+    owner.act(json!({ "do": "putContract", "contract": { "name": "Musikschule", "amount": 5500, "day": 28, "from": "2026-11" } })).await;
+    owner.import("Geheim", &["01.12.2026;Musikschule;-60,00"]).await;
+    let price = async |who: &Client| {
+        let state = who.state().await;
+        let coming = state["upcoming"].as_array().unwrap().iter().find(|u| u["name"] == "Musikschule").map(|u| u["amount"].clone());
+        (named(&state["contracts"], "Musikschule")["amount"].clone(), coming)
+    };
+    assert_eq!(price(&owner).await.0, 6000);
+    assert_eq!(price(&mara).await, (json!(5500), Some(json!(-5500))));
+
+    let mut same = named(&mara.state().await["contracts"], "Musikschule");
+    same["remind"] = json!(true);
+    mara.act(json!({ "do": "putContract", "was": "Musikschule", "contract": same })).await;
+    assert_eq!(price(&owner).await.0, 6000, "saving what one was shown changes no price");
+}
+
+#[tokio::test]
 async fn a_goal_is_only_fed_by_accounts_one_sees() {
     let (owner, mara) = couple().await;
     let (giro, hidden) = (owner.account("Giro").await["id"].clone(), owner.account("Geheim").await["id"].clone());

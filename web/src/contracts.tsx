@@ -4,7 +4,7 @@ import { Select } from "@glimstone/solid/Select";
 import { useBusy } from "./busy.ts";
 import { months, thisMonth, today } from "./calendar.ts";
 import { PapersFields, Reminder, wayOut } from "./cancel.tsx";
-import { perMonth, priceIn, type Contract, type Rhythm } from "./data.ts";
+import { between, perMonth, priceIn, type Contract, type Rhythm } from "./data.ts";
 import { daysBetween, euros, farDay, farMonth, longDay, money, monthName, monthShort, shortDay } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { usePane } from "./pane.ts";
@@ -15,6 +15,8 @@ import { close, closeWithout, held, open, patchContract, placeOf, say, tell } fr
 import { Action, CategoryTile, Facts, Hero, Row, SheetFrame, Switch, Tile, accountName, useWidth } from "./ui.tsx";
 
 const monthly = (c: Contract) => (c.every ?? 1) === 1;
+/** The month a contract without a next debit ends in, or took its last one where nobody has cancelled it. */
+const lastMonth = (c: Contract) => c.until ?? state.bookings.find((b) => b.contract === c.name)!.day.slice(0, 7);
 /** "Alle 2 Monate" as it stands within a sentence. */
 const inside = (rhythm: string) => rhythm[0].toLowerCase() + rhythm.slice(1);
 /** A debit that is more than a year away needs its year. */
@@ -34,13 +36,13 @@ export function Contracts() {
   const { busy, run } = useBusy();
   const list = () => {
     const [ahead, done] = [state.contracts.filter(nextDebit), state.contracts.filter((c) => !nextDebit(c))];
-    return [...ahead.sort((a, b) => nextDebit(a)!.localeCompare(nextDebit(b)!)), ...done.sort((a, b) => b.until!.localeCompare(a.until!))];
+    return [...ahead.sort((a, b) => nextDebit(a)!.localeCompare(nextDebit(b)!)), ...done.sort((a, b) => lastMonth(b).localeCompare(lastMonth(a)))];
   };
   const { current, pick } = usePane(list);
   const sum = () => state.contracts.filter((c) => !over(c)).reduce((s, c) => s + perMonth(c), 0);
   const when = (c: Contract) => {
     const next = nextDebit(c);
-    if (!next) return `${over(c) ? "beendet" : "endet"} im ${farMonth(c.until!)}`;
+    if (!next) return c.until ? `${over(c) ? "beendet" : "endet"} im ${farMonth(c.until)}` : `zuletzt im ${farMonth(lastMonth(c))} abgebucht`;
     return monthly(c) ? shortDay(next) : `${dayAhead(next)}, ${inside(rhythmOf(c)[1])}`;
   };
   const under = (c: Contract) => (dearer(c) ? "teurer geworden" : monthly(c) ? undefined : `${euros(perMonth(c))} im Monat`);
@@ -107,6 +109,15 @@ function Body(props: { c: Contract }) {
     if (!f) return "Nach der zweiten Abbuchung erkennt die App den Rhythmus von selbst.";
     return f[0] === (props.c.every ?? 1) ? "An deinen Abbuchungen erkannt. Stimmt es nicht, änderst du es hier." : `Von dir geändert. An den Abbuchungen erkannt: ${inside(f[1])}.`;
   };
+  /** Whoever begins in the middle of the rhythm has less than the whole debit ready the first time. */
+  const reserveWhy = () => {
+    const { amount, saved } = props.c;
+    const each = perMonth(props.c);
+    if (!next()) return "Es kommt keine Abbuchung mehr, deshalb wird nichts mehr zurückgelegt.";
+    const ready = (saved ?? each) + each * Math.max(0, between(thisMonth(), next()!.slice(0, 7)));
+    const start = ready > amount - each / 2 ? `So liegt das Geld bereit, wenn die ${money(amount)} abgebucht werden.` : `Bis zur nächsten Abbuchung kommen so ${money(ready)} zusammen, ab dann immer die ganzen ${money(amount)}.`;
+    return `${start} Dafür kannst du jeden Monat ${money(each)} weniger ausgeben.`;
+  };
   const remind = (on: boolean) => {
     if (on) void hearNews();
     void change({ remind: on, ...(on && { remindFrom: today() }) });
@@ -132,7 +143,7 @@ function Body(props: { c: Contract }) {
         <div class="rows">
           <Show when={!monthly(props.c)}>
             <Switch label={`Jeden Monat ${money(perMonth(props.c))} einplanen`} art="z-sparferkel" checked={!!props.c.reserve} onChange={(reserve) => change({ reserve })} />
-            <p class="from reserve-why">So liegt das Geld bereit, wenn die {money(props.c.amount)} abgebucht werden. Dafür kannst du jeden Monat {money(perMonth(props.c))} weniger ausgeben.</p>
+            <p class="from reserve-why">{reserveWhy()}</p>
           </Show>
           <Switch label="Ans Kündigen erinnern" art="z-glocke" checked={props.c.remind} onChange={remind} />
         </div>

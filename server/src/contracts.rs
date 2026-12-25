@@ -3,7 +3,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::calendar::month;
+use crate::calendar::{days_between, first_due, is_missed, month, months_between, next_due};
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::payee::Payee;
@@ -33,6 +33,13 @@ pub struct Contract {
     pub every: i32,
     #[serde(default)]
     pub reserve: bool,
+    /// The regular day of the next debit, which has passed while it is late.
+    /// None after the last one.
+    #[serde(skip_serializing_if = "Option::is_none", skip_deserializing)]
+    pub next: Option<Date>,
+    /// What has been put aside for the next debit.
+    #[serde(skip_serializing_if = "Option::is_none", skip_deserializing)]
+    pub saved: Option<i64>,
     /// How to get out of it, empty while nobody has said so.
     #[serde(default)]
     pub notice: String,
@@ -58,10 +65,10 @@ pub struct Before {
     pub until: String,
 }
 
-pub fn list(db: &Connection) -> Result<Vec<Contract>> {
+pub fn list(db: &Connection, today: Date) -> Result<Vec<Contract>> {
     let mut read = db.prepare(
-        "SELECT id, name, amount, day, category_id, since, until, every, reserve, notice, remind, remind_in, remind_from, papers
-         FROM temp.seen_contract ORDER BY amount / every DESC",
+        "SELECT id, name, price, day, category_id, since, until, every, saving_from, notice, remind, remind_in, remind_from, papers
+         FROM temp.seen_contract ORDER BY price / every DESC",
     )?;
     let mut rows = read.query([])?;
     let mut list = vec![];
@@ -70,34 +77,89 @@ pub fn list(db: &Connection) -> Result<Vec<Contract>> {
         let place = r.get::<_, Option<i64>>(4)?.map(|c| Place::of(db, c)).transpose()?;
         let (category, sub) = place.map_or((None, None), |p| (Some(p.category), p.sub));
         let papers: Option<String> = r.get(13)?;
+        let (amount, day, every, from, until): (i64, i8, i32, String, Option<String>) = (r.get(2)?, r.get(3)?, r.get(7)?, r.get(5)?, r.get(6)?);
+        let reserve: Option<Date> = r.get(8)?;
+        let last = last_debit(db, id)?;
+        let due = match &last {
+            Some(last) => next_due(last.day, day, every, today),
+            // Without a booking the rhythm counts from the first month.
+            None => first_due(format!("{from}-01").parse().unwrap_or(today), day, every, today),
+        };
+        // An archived account may still get a last debit, but none after that.
+        let over = last.as_ref().is_some_and(|l| l.archived && is_missed(l.day, day, every, today));
+        let next = (!over && until.as_ref().is_none_or(|end| month(due) <= *end)).then_some(due);
         list.push(Contract {
             id: Some(Id(id)),
             name: r.get(1)?,
-            amount: r.get(2)?,
-            before: before(db, id)?,
-            day: r.get(3)?,
+            amount,
+            before: change(db, id, every)?.map(|c| c.before),
+            day,
             category,
             sub,
-            from: r.get(5)?,
-            until: r.get(6)?,
-            every: r.get(7)?,
-            reserve: r.get(8)?,
+            from,
+            until,
+            every,
+            reserve: reserve.is_some(),
+            next,
+            saved: reserve.zip(next).filter(|_| every > 1).map(|(since, next)| {
+                let months = (every - months_between(today, next)).min(months_between(since, today) + 1);
+                amount * i64::from(months.clamp(1, every)) / i64::from(every)
+            }),
             notice: r.get(9)?,
             remind: r.get(10)?,
             remind_in: r.get(11)?,
             remind_from: r.get(12)?,
             papers: papers.map(|p| serde_json::from_str(&p)).transpose()?,
-            account: recurring::last_booking(db, id)?.map(|l| l.1),
+            account: last.map(|l| l.account),
         });
     }
     Ok(list)
 }
 
-/// The price before the current one and the last month it was paid in.
-fn before(db: &Connection, id: i64) -> Result<Option<Before>> {
-    let sql = "WITH paid AS (SELECT id, day, coalesce(split_sum, amount) AS amount FROM temp.seen_booking WHERE contract_id = ?1)
-               SELECT -amount, substr(day, 1, 7) FROM paid WHERE amount <> (SELECT amount FROM paid ORDER BY day DESC, id DESC LIMIT 1) ORDER BY day DESC LIMIT 1";
-    Ok(db.query_row(sql, [id], |r| Ok(Before { amount: r.get(0)?, until: r.get(1)? })).optional()?)
+struct Last {
+    day: Date,
+    account: Id,
+    archived: bool,
+}
+
+fn last_debit(db: &Connection, id: i64) -> Result<Option<Last>> {
+    let sql = "SELECT b.day, b.account_id, a.archived FROM temp.seen_booking b JOIN account a ON a.id = b.account_id
+               WHERE b.contract_id = ? ORDER BY b.day DESC, b.id DESC LIMIT 1";
+    Ok(db.query_row(sql, [id], |r| Ok(Last { day: r.get(0)?, account: r.get(1)?, archived: r.get(2)? })).optional()?)
+}
+
+/// How the price of a contract became the current one.
+pub struct Change {
+    /// The first booking at the current price.
+    pub id: Id,
+    pub day: Date,
+    pub amount: i64,
+    pub before: Before,
+}
+
+struct Paid {
+    id: Id,
+    day: Date,
+    amount: i64,
+    /// What the bank took, whatever the rate was and however it was divided.
+    price: (i64, Option<String>),
+}
+
+/// The last change of the price. Two prices that are paid side by side belong
+/// to two debits of one provider and are none.
+pub fn change(db: &Connection, contract: i64, every: i32) -> Result<Option<Change>> {
+    let mut read = db.prepare(
+        "SELECT id, day, -coalesce(split_sum, amount), coalesce(raw, split_sum, amount), currency FROM temp.seen_booking
+         WHERE contract_id = ? ORDER BY day DESC, id DESC",
+    )?;
+    let paid = read
+        .query_map([contract], |r| Ok(Paid { id: r.get(0)?, day: r.get(1)?, amount: r.get(2)?, price: (r.get(3)?, r.get(4)?) }))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let Some(now) = paid.first() else { return Ok(None) };
+    let around = |here: &Paid, other: &Paid| paid.iter().any(|p| p.price == other.price && days_between(p.day, here.day).abs() < every * 15);
+    let Some(last) = paid.iter().position(|p| p.price != now.price && !around(now, p) && !around(p, now)) else { return Ok(None) };
+    let before = Before { amount: paid[last].amount, until: month(paid[last].day) };
+    Ok(paid[..last].iter().rfind(|p| p.price == now.price).map(|first| Change { id: first.id, day: first.day, amount: now.amount, before }))
 }
 
 pub fn find(db: &Connection, name: &str) -> Result<i64> {
@@ -105,23 +167,27 @@ pub fn find(db: &Connection, name: &str) -> Result<i64> {
     db.query_row(sql, [name.trim()], |r| r.get(0)).optional()?.ok_or(Error::NotFound)
 }
 
-pub fn put(db: &Connection, was: Option<&str>, new: Contract) -> Result {
+pub fn put(db: &Connection, was: Option<&str>, new: Contract, today: Date) -> Result {
     let old = was.map(|was| find(db, was)).transpose()?;
     if new.name.trim().is_empty() {
         return Err(Error::Invalid("name_missing"));
     }
     free(db, &new.name, old)?;
     let category = places::optional(db, new.category, new.sub)?;
+    let amount = new.amount.abs();
     let id = match old {
         Some(id) => id,
         None => add(db, &new.name, &Payee::of(&new.name, "").key)?,
     };
+    // Every change sends the price along that was shown, which is an older one
+    // while the latest is hidden from this person.
     db.execute(
-        "UPDATE contract SET name = ?, amount = ?, day = ?, every = ?, since = ?, until = ?, category_id = ?, reserve = ?, notice = ?, remind = ?,
-                remind_in = ?, remind_from = ?, papers = ? WHERE id = ?",
+        "UPDATE contract SET name = ?1, amount = iif(?2 = (SELECT price FROM temp.seen_contract WHERE id = ?14), amount, ?2), day = ?3, every = ?4,
+                since = ?5, until = ?6, category_id = ?7, saving_from = iif(?8, coalesce(saving_from, ?15), NULL), notice = ?9, remind = ?10,
+                remind_in = ?11, remind_from = ?12, papers = ?13 WHERE id = ?14",
         params![
             new.name.trim(),
-            new.amount.abs(),
+            amount,
             new.day.clamp(1, 31),
             new.every.clamp(1, 24),
             new.from,
@@ -133,10 +199,16 @@ pub fn put(db: &Connection, was: Option<&str>, new: Contract) -> Result {
             new.remind_in,
             new.remind_from,
             new.papers.map(|p| p.to_string()),
-            id
+            id,
+            today
         ],
     )?;
-    if old.is_none() { link(db) } else { Ok(()) }
+    if old.is_none() {
+        link(db)?;
+        // The price that was typed is newer than any booking from before.
+        db.execute("UPDATE contract SET amount = ? WHERE id = ?", params![amount, id])?;
+    }
+    Ok(())
 }
 
 pub fn free(db: &Connection, name: &str, but: Option<i64>) -> Result {
@@ -184,13 +256,19 @@ pub fn decline(db: &Connection, name: &str, today: Date) -> Result {
 
 /// Ties bookings to the contract of their payee, leaving out those whose
 /// amount is too far off, and takes over the latest price. A divided booking
-/// counts with its whole sum and stands on its first part. Somebody invited only
-/// ties what they see, or a guess would tell them about the rest.
+/// counts with its whole sum and stands on its first part. Somebody invited
+/// only ties what they see, and nothing they do not see is tied to a contract
+/// of theirs, or a guess would tell them about the rest. A move between own
+/// accounts belongs to a contract that was paid from there before.
 pub fn link(db: &Connection) -> Result {
     let mut tie = db.prepare(
         "UPDATE booking SET contract_id = c.id FROM contract c
-         WHERE booking.contract_id IS NULL AND booking.payee_key = c.payee_key AND booking.route_from IS NULL
-           AND booking.account_id IN temp.visible AND (booking.split_of IS NULL OR booking.split_of = booking.id)
+         WHERE booking.contract_id IS NULL AND booking.payee_key = c.payee_key
+           AND (booking.route_from IS NULL OR EXISTS (SELECT 1 FROM booking b WHERE b.contract_id = c.id AND b.account_id = booking.account_id))
+           AND (booking.split_of IS NULL OR booking.split_of = booking.id)
+           AND booking.account_id IN temp.visible
+           AND NOT EXISTS (SELECT 1 FROM person p WHERE p.id = c.made_by AND NOT p.owner
+                           AND booking.account_id NOT IN (SELECT account_id FROM sees WHERE person_id = p.id))
            AND (c.until IS NULL OR substr(booking.day, 1, 7) <= c.until)
            AND abs(coalesce(booking.split_sum, booking.amount) + c.amount) * 100 <= c.amount * 40
          RETURNING contract_id",
@@ -206,5 +284,16 @@ pub fn link(db: &Connection) -> Result {
             [id],
         )?;
     }
+    Ok(())
+}
+
+/// Takes back a price that came from a payment which was entered wrongly.
+pub fn put_right(db: &Connection, contract: Option<i64>, wrong: i64) -> Result {
+    db.execute(
+        "UPDATE contract SET amount = -b.amount
+         FROM (SELECT coalesce(split_sum, amount) AS amount FROM booking WHERE contract_id = ?1 ORDER BY day DESC, id DESC LIMIT 1) b
+         WHERE id = ?1 AND contract.amount = -?2",
+        params![contract, wrong],
+    )?;
     Ok(())
 }

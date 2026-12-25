@@ -82,6 +82,90 @@ async fn a_contract_entered_by_hand_can_be_changed_and_ended() {
 }
 
 #[tokio::test]
+async fn dividing_a_debit_changes_no_price() {
+    let c = Client::new().await;
+    let rent = |day: &str, amount: &str| format!("{day}.2026;Hausverwaltung;-{amount}");
+    c.import("Giro", &[&rent("01.10", "890,00"), &rent("02.11", "890,00")]).await;
+    c.act(json!({ "do": "putContract", "contract": { "name": "Hausverwaltung", "amount": 89000, "day": 1, "from": "2026-10" } })).await;
+    let id = c.booking("Hausverwaltung").await["id"].clone();
+    c.act(json!({ "do": "split", "id": id, "parts": [{ "category": "Freizeit", "amount": 9000 }] })).await;
+    let price = async || {
+        let contract = named(&c.state().await["contracts"], "Hausverwaltung");
+        (contract["amount"].clone(), contract["before"].clone())
+    };
+    assert_eq!(price().await, (json!(89000), Value::Null));
+    c.import("Giro", &[&rent("01.12", "890,00")]).await;
+    assert_eq!(price().await, (json!(89000), Value::Null));
+    assert_eq!(c.bookings().await.iter().filter(|b| b["contract"] == "Hausverwaltung").count(), 3, "the part goes its own way");
+    c.import("Giro", &[&rent("22.12", "910,00")]).await;
+    assert_eq!(price().await, (json!(91000), json!({ "amount": 89000, "until": "2026-12" })));
+}
+
+#[tokio::test]
+async fn two_debits_of_one_provider_side_by_side_are_no_new_price() {
+    let c = Client::new().await;
+    c.import("Giro", &["09.10.2026;Mobilfunk;-10,00", "09.11.2026;Mobilfunk;-10,00"]).await;
+    c.act(json!({ "do": "putContract", "contract": { "name": "Mobilfunk", "amount": 1000, "day": 9, "from": "2026-10" } })).await;
+    let before = async || named(&c.state().await["contracts"], "Mobilfunk")["before"].clone();
+    c.import("Giro", &["09.12.2026;Mobilfunk;-10,00", "09.12.2026;Mobilfunk;-12,00"]).await;
+    assert_eq!(before().await, Value::Null, "a second one began beside it");
+    c.import("Giro", &["09.11.2026;Mobilfunk;-12,00", "09.10.2026;Mobilfunk;-12,00"]).await;
+    assert_eq!(before().await, Value::Null);
+}
+
+#[tokio::test]
+async fn a_contract_paid_by_hand_knows_its_payment() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    let add = async |name: &str, amount: i64, day: &str| {
+        c.act(json!({ "do": "addBooking", "account": giro, "name": name, "amount": amount, "category": "Freizeit", "day": day })).await
+    };
+    let lesson = json!({ "name": "Klavierlehrer", "amount": 8000, "day": 23, "from": "2026-11", "category": "Freizeit" });
+    c.act(json!({ "do": "putContract", "contract": lesson })).await;
+    add("Klavierlehrer", -8000, "2026-11-23").await;
+    assert_eq!(c.state().await["upcoming"][0]["day"], "2026-12-23");
+    add("Klavierlehrer", -20000, "2026-12-20").await;
+    assert_eq!(c.booking("Klavierlehrer").await["contract"], Value::Null, "too far off its price");
+    let other = add("Klavier", -8000, "2026-12-22").await;
+    assert_eq!(c.state().await["upcoming"].as_array().unwrap().len(), 1);
+    c.act(json!({ "do": "editBooking", "id": other, "account": giro, "name": "Klavierlehrer", "amount": 8000, "day": "2026-12-22" })).await;
+    assert_eq!(c.booking("Klavierlehrer").await["contract"], "Klavierlehrer");
+    assert_eq!(c.state().await["upcoming"], json!([]));
+}
+
+#[tokio::test]
+async fn a_payment_that_is_put_right_puts_the_price_right() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    let lesson = json!({ "name": "Klavierlehrer", "amount": 8000, "day": 23, "from": "2026-11", "category": "Freizeit" });
+    c.act(json!({ "do": "putContract", "contract": lesson })).await;
+    let pay = async |amount: i64, day: &str| c.act(json!({ "do": "addBooking", "account": giro, "name": "Klavierlehrer", "amount": amount, "day": day })).await;
+    let price = async || named(&c.state().await["contracts"], "Klavierlehrer")["amount"].clone();
+    pay(-8000, "2026-11-23").await;
+    let wrong = pay(-8500, "2026-12-22").await;
+    assert_eq!(price().await, 8500);
+    let edit = |amount: i64| json!({ "do": "editBooking", "id": wrong, "account": giro, "name": "Klavierlehrer", "amount": amount, "day": "2026-12-22" });
+    c.act(edit(8200)).await;
+    assert_eq!(price().await, 8200);
+    c.act(json!({ "do": "deleteBooking", "id": wrong })).await;
+    assert_eq!(price().await, 8000);
+}
+
+#[tokio::test]
+async fn a_new_contract_has_the_price_that_was_typed() {
+    let c = Client::new().await;
+    c.import("Giro", &["20.11.2026;Streaming Eins;-9,99"]).await;
+    let giro = c.account("Giro").await["id"].clone();
+    c.act(json!({ "do": "all", "commands": [
+        { "do": "putContract", "was": null, "contract": { "name": "Streaming Eins", "amount": 1299, "day": 20, "from": "2026-12", "every": 1 } },
+        { "do": "addBooking", "account": giro, "name": "Streaming Eins", "amount": -1299, "day": "2026-12-20", "contract": "Streaming Eins" }
+    ] }))
+    .await;
+    let contract = named(&c.state().await["contracts"], "Streaming Eins");
+    assert_eq!((&contract["amount"], &contract["before"]), (&json!(1299), &json!({ "amount": 999, "until": "2026-11" })));
+}
+
+#[tokio::test]
 async fn a_loan_brings_its_contract_along() {
     let c = Client::new().await;
     let loan = json!({ "name": "Autokredit", "art": "auto", "sum": 900000, "rate": 4.9, "pay": 16943, "from": "2024-03", "extras": [] });

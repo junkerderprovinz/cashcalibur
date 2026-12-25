@@ -245,7 +245,8 @@ CREATE TABLE category (
 ) STRICT;
 CREATE INDEX category_parent ON category (parent_id);
 
--- day is the day of the debit, every the months between two of them.
+-- day is the day of the debit, every the months between two of them, and
+-- saving_from the day since which money is put aside for it.
 CREATE TABLE contract (
     id          INTEGER PRIMARY KEY,
     name        TEXT NOT NULL,
@@ -256,7 +257,7 @@ CREATE TABLE contract (
     since       TEXT NOT NULL,
     until       TEXT,
     category_id INTEGER REFERENCES category ON DELETE SET NULL,
-    reserve     INTEGER NOT NULL DEFAULT 0,
+    saving_from TEXT,
     notice      TEXT NOT NULL DEFAULT '',
     remind      INTEGER NOT NULL DEFAULT 0,
     remind_in   TEXT,

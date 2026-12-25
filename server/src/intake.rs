@@ -159,7 +159,7 @@ pub fn take(db: &Connection, account: Id, statement: &Statement, origin: &Origin
     for fresh in &taken.fresh {
         if !fresh.sorted {
             let sql = "UPDATE booking SET category_id = c.category_id FROM contract c
-                       WHERE booking.id = ? AND c.id = booking.contract_id AND c.category_id IS NOT NULL";
+                       WHERE booking.id = ? AND c.id = booking.contract_id AND c.category_id IS NOT NULL AND booking.route_from IS NULL";
             db.execute(sql, [fresh.booking])?;
         }
         projects::gather(db, fresh.booking)?;

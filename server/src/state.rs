@@ -98,6 +98,7 @@ pub fn collect(app: &App, who: &Who, since: i64) -> Result<State> {
     // A restored backup can be behind what a client knows.
     let full = since <= 0 || since < fresh_from || since > rev;
     let since = if full { -1 } else { since };
+    let contracts = contracts::list(&db, today)?;
     Ok(State {
         rev,
         full,
@@ -109,7 +110,6 @@ pub fn collect(app: &App, who: &Who, since: i64) -> Result<State> {
         accounts: accounts::list(&db)?,
         banks: banks(&db)?,
         categories: categories::list(&db)?,
-        contracts: contracts::list(&db)?,
         candidates: recurring::candidates(&db, today)?.into_iter().map(|c| c.into_contract(&db)).collect::<Result<_>>()?,
         rules: rules::list(&db)?,
         goals: goals::list(&db)?,
@@ -117,7 +117,8 @@ pub fn collect(app: &App, who: &Who, since: i64) -> Result<State> {
         projects: projects::list(&db)?,
         positions: shares::positions(&db, today)?,
         coins: coins(&db)?,
-        upcoming: recurring::upcoming(&db, today)?,
+        upcoming: recurring::upcoming(&db, &contracts, today)?,
+        contracts,
         worth: accounts::worth(&db, today)?,
         partner: people::partner(&db, who)?,
         prefs: people::prefs(&db, who)?,

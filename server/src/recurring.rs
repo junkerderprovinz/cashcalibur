@@ -5,10 +5,10 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 use jiff::civil::Date;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use serde::Serialize;
 
-use crate::calendar::{days_between, days_later, first_due, month, next_due};
+use crate::calendar::{days_between, days_later, month, next_due};
 use crate::contracts::Contract;
 use crate::error::Result;
 use crate::ids::Id;
@@ -41,6 +41,8 @@ impl Candidate {
             until: None,
             every: self.every,
             reserve: false,
+            next: None,
+            saved: None,
             notice: String::new(),
             remind: false,
             remind_in: None,
@@ -54,7 +56,10 @@ impl Candidate {
 /// A booking that is still to come.
 #[derive(Serialize)]
 pub struct Expected {
+    /// Tomorrow at the earliest.
     pub day: Date,
+    /// The regular day, which has passed while the booking is late.
+    pub due: Date,
     pub name: String,
     pub amount: i64,
     pub category: Option<String>,
@@ -106,6 +111,9 @@ pub fn candidates(db: &Connection, today: Date) -> Result<Vec<Candidate>> {
     Ok(regular)
 }
 
+/// The most days between two salaries, after one that came half a month early.
+const LONGEST: i32 = 47;
+
 /// The largest regular income, when it comes next.
 fn salary(db: &Connection, today: Date) -> Result<Option<Expected>> {
     let groups = groups(
@@ -115,69 +123,77 @@ fn salary(db: &Connection, today: Date) -> Result<Option<Expected>> {
          WHERE c.kind = 'in' AND b.amount > 0 AND b.day >= ? AND b.account_id IN temp.visible ORDER BY b.day",
         days_later(today, -200),
     )?;
-    let regular = groups.into_values().filter(|seen| rhythm(seen) == Some(1) && seen.last().is_some_and(|last| days_between(last.day, today) <= 45));
-    let Some(seen) = regular.max_by_key(|seen| seen.last().map(|l| l.amount)) else { return Ok(None) };
-    let last = &seen[seen.len() - 1];
-    let day = next_due(Some(last.day), usual_day(&seen), 1, today);
-    expected(db, day, today, last.name.clone(), last.amount, last.category, None, Some(last.account)).map(Some)
+    let regular = groups.into_values().filter_map(monthly).filter(|(last, _)| days_between(last.day, today) <= LONGEST);
+    let Some((last, day)) = regular.max_by_key(|(last, _)| last.amount) else { return Ok(None) };
+    let due = next_due(last.day, day, 1, today);
+    let place = last.category.map(|c| Place::of(db, c)).transpose()?;
+    let (category, sub) = place.map_or((None, None), |p| (Some(p.category), p.sub));
+    Ok(Some(Expected {
+        day: due.max(days_later(today, 1)),
+        due,
+        name: last.name,
+        amount: last.amount,
+        category,
+        sub,
+        contract: None,
+        account: Some(last.account),
+    }))
+}
+
+/// The latest of the monthly payments with its usual amount, and their usual
+/// day. What an employer pays besides them is left out, unless so much of it is
+/// as large as they are that nothing here comes monthly.
+fn monthly(seen: Vec<Seen>) -> Option<(Seen, i8)> {
+    let mut largest: BTreeMap<String, i64> = BTreeMap::new();
+    for s in &seen {
+        let most = largest.entry(month(s.day)).or_default();
+        *most = s.amount.max(*most);
+    }
+    let usual = middle(largest.into_values());
+    let off = |s: &Seen| (s.amount - usual).abs();
+    let large: Vec<Seen> = seen.into_iter().filter(|s| s.amount * 2 >= usual).collect();
+    let all = large.len();
+    let mut kept: Vec<Seen> = vec![];
+    for s in large {
+        match kept.last_mut() {
+            Some(last) if days_between(last.day, s.day) < 15 => {
+                if off(&s) < off(last) {
+                    *last = s;
+                }
+            }
+            _ => kept.push(s),
+        }
+    }
+    let gaps: Vec<i32> = kept.windows(2).map(|w| days_between(w[0].day, w[1].day)).collect();
+    if gaps.is_empty() || (all - kept.len()) * 3 > kept.len() || gaps.iter().any(|g| *g > LONGEST) || !(25..=36).contains(&middle(gaps.iter().copied())) {
+        return None;
+    }
+    let day = usual_day(&kept);
+    let amount = kept.iter().rev().map(|s| s.amount).find(|a| a * 2 <= usual * 3)?;
+    Some((Seen { amount, ..kept.pop()? }, day))
 }
 
 /// What the contracts will take and the salary will bring until the end of the
 /// month or the next payday, whichever is later.
-pub fn upcoming(db: &Connection, today: Date) -> Result<Vec<Expected>> {
+pub fn upcoming(db: &Connection, contracts: &[Contract], today: Date) -> Result<Vec<Expected>> {
     let salary = salary(db, today)?;
     let until = today.last_of_month().max(salary.as_ref().map_or(today, |s| s.day));
-    let mut read = db.prepare("SELECT id, name, amount, day, every, category_id, since, until FROM temp.seen_contract")?;
-    let mut rows = read.query([])?;
-    let mut list: Vec<Expected> = salary.into_iter().collect();
-    while let Some(r) = rows.next()? {
-        let last = last_booking(db, r.get(0)?)?;
-        let (day, every, since): (i8, i32, String) = (r.get(3)?, r.get(4)?, r.get(6)?);
-        let next = match last {
-            Some((last, _)) => next_due(Some(last), day, every, today),
-            // Without a booking the rhythm counts from the first month.
-            None => match format!("{since}-01").parse::<Date>() {
-                Ok(first) => first_due(first, day, every, today),
-                Err(_) => next_due(None, day, every, today),
-            },
-        };
-        let over = r.get::<_, Option<String>>(7)?.is_some_and(|end| month(next) > end);
-        if next <= until && !over {
-            let name: String = r.get(1)?;
-            list.push(expected(db, next, today, name.clone(), -r.get::<_, i64>(2)?, r.get(5)?, Some(name), last.map(|l| l.1))?);
-        }
-    }
+    let debits = contracts.iter().filter_map(|c| {
+        let due = c.next.filter(|due| *due <= until)?;
+        Some(Expected {
+            day: due.max(days_later(today, 1)),
+            due,
+            name: c.name.clone(),
+            amount: -c.amount,
+            category: c.category.clone(),
+            sub: c.sub.clone(),
+            contract: Some(c.name.clone()),
+            account: c.account,
+        })
+    });
+    let mut list: Vec<Expected> = salary.into_iter().chain(debits).collect();
     list.sort_by_key(|e| e.day);
     Ok(list)
-}
-
-/// What is put aside each month for contracts that come less often. One that is
-/// due anyway is not counted a second time.
-pub fn put_aside(db: &Connection, due: &[&Expected]) -> Result<i64> {
-    let mut read = db.prepare("SELECT name, amount / every FROM temp.seen_contract WHERE reserve AND every > 1")?;
-    let list = read.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(String, i64)>>>()?;
-    Ok(list.iter().filter(|(name, _)| !due.iter().any(|e| e.contract.as_ref() == Some(name))).map(|(_, amount)| amount).sum())
-}
-
-#[allow(clippy::too_many_arguments)]
-fn expected(
-    db: &Connection,
-    day: Date,
-    today: Date,
-    name: String,
-    amount: i64,
-    category: Option<i64>,
-    contract: Option<String>,
-    account: Option<Id>,
-) -> Result<Expected> {
-    let place = category.map(|c| Place::of(db, c)).transpose()?;
-    let (category, sub) = place.map_or((None, None), |p| (Some(p.category), p.sub));
-    Ok(Expected { day: day.max(days_later(today, 1)), name, amount, category, sub, contract, account })
-}
-
-pub fn last_booking(db: &Connection, contract: i64) -> Result<Option<(Date, Id)>> {
-    let sql = "SELECT day, account_id FROM temp.seen_booking WHERE contract_id = ? ORDER BY day DESC LIMIT 1";
-    Ok(db.query_row(sql, [contract], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
 }
 
 fn groups(db: &Connection, sql: &str, from: Date) -> Result<BTreeMap<String, Vec<Seen>>> {
@@ -199,7 +215,11 @@ fn rhythm(seen: &[Seen]) -> Option<i32> {
 }
 
 fn usual_day(seen: &[Seen]) -> i8 {
-    let mut days: Vec<i8> = seen.iter().map(|s| s.day.day()).collect();
-    days.sort_unstable();
-    days[days.len() / 2]
+    middle(seen.iter().map(|s| s.day.day()))
+}
+
+fn middle<T: Copy + Ord>(list: impl Iterator<Item = T>) -> T {
+    let mut list: Vec<T> = list.collect();
+    list.sort_unstable();
+    list[list.len() / 2]
 }

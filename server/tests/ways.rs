@@ -303,6 +303,39 @@ async fn a_foreign_account_is_shown_in_the_main_currency_and_counted_once() {
 }
 
 #[tokio::test]
+async fn another_rate_is_no_new_price_of_a_contract() {
+    let fake = Fake::start().await;
+    let c = Client::with(&fake).begun().await;
+    let rate = |rate: &str| {
+        let rates = format!("<Envelope><Cube><Cube time='2026-12-22'><Cube currency='USD' rate='{rate}'/></Cube></Cube></Envelope>");
+        fake.answer_text("GET /stats/eurofxref/eurofxref-daily.xml", &rates);
+    };
+    fake.answer("POST /claim/other", json!("https://user:pass@other.test/other"));
+    let deliver = |list: &[(&str, i64, &str)]| {
+        let list: Vec<Value> =
+            list.iter().map(|(id, at, amount)| json!({ "id": id, "posted": day(*at), "amount": amount, "description": "Streaming" })).collect();
+        let mut foreign = plain("u1", "Dollars", json!(list));
+        foreign["currency"] = json!("USD");
+        fake.answer("GET /other/accounts", json!({ "errlist": [], "connections": [], "accounts": [foreign] }));
+    };
+    let fetch = async || {
+        c.app.db().execute("UPDATE setting SET value = replace(value, '2026-12-22', '2026-12-21') WHERE key = 'rates'", []).unwrap();
+        c.ok("POST", "/banks/SimpleFIN/fetch", json!({ "since": 0 })).await;
+        let contract = named(&c.state().await["contracts"], "Streaming");
+        (contract["amount"].clone(), contract["before"].clone())
+    };
+    rate("1.25");
+    deliver(&[("a", -40, "-9.99")]);
+    connect_with(&c, OTHER).await;
+    c.act(json!({ "do": "putContract", "contract": { "name": "Streaming", "amount": 799, "day": 20, "from": "2026-10" } })).await;
+    rate("1.10");
+    deliver(&[("a", -40, "-9.99"), ("b", -10, "-9.99")]);
+    assert_eq!(fetch().await, (json!(908), Value::Null));
+    deliver(&[("a", -40, "-9.99"), ("b", -10, "-9.99"), ("c", 20, "-11.99")]);
+    assert_eq!(fetch().await, (json!(1090), json!({ "amount": 908, "until": "2026-11" })));
+}
+
+#[tokio::test]
 async fn the_last_rates_do_while_new_ones_are_out_of_reach() {
     let fake = Fake::start().await;
     let c = Client::with(&fake).begun().await;

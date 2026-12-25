@@ -12,12 +12,17 @@ const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001.sql")];
 
 /// Who is asking and what they may see, filled anew for every request. Someone
 /// invited sees a contract, a rule or a collection when it touches a booking
-/// they see, or when it is their own.
+/// they see, or when it is their own. The price of a contract is the last one
+/// they see too, while its amount may come from a hidden account.
 const SCOPE: &str = "
     CREATE TEMP TABLE me (person_id INTEGER, owner INTEGER);
     CREATE TEMP TABLE visible (account_id INTEGER PRIMARY KEY);
     CREATE TEMP VIEW seen_booking AS SELECT * FROM booking WHERE account_id IN (SELECT account_id FROM visible);
-    CREATE TEMP VIEW seen_contract AS SELECT c.* FROM contract c, me
+    CREATE TEMP VIEW seen_contract AS SELECT c.*, coalesce((
+            SELECT -coalesce(b.split_sum, b.amount) FROM seen_booking b WHERE b.contract_id = c.id
+              AND (SELECT account_id FROM booking WHERE contract_id = c.id ORDER BY day DESC, id DESC LIMIT 1) NOT IN (SELECT account_id FROM visible)
+            ORDER BY b.day DESC, b.id DESC LIMIT 1), c.amount) AS price
+        FROM contract c, me
         WHERE me.owner OR c.made_by = me.person_id OR EXISTS (SELECT 1 FROM seen_booking b WHERE b.contract_id = c.id);
     CREATE TEMP VIEW seen_project AS SELECT p.* FROM project p, me
         WHERE me.owner OR p.made_by = me.person_id OR EXISTS (SELECT 1 FROM seen_booking b WHERE b.project_id = p.id);

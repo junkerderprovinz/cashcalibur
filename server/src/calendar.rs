@@ -19,6 +19,10 @@ pub fn days_between(from: Date, to: Date) -> i32 {
     from.duration_until(to).as_hours() as i32 / 24
 }
 
+pub fn months_between(from: Date, to: Date) -> i32 {
+    i32::from(to.year() - from.year()) * 12 + i32::from(to.month() - from.month())
+}
+
 pub fn month(day: Date) -> String {
     day.strftime("%Y-%m").to_string()
 }
@@ -42,21 +46,28 @@ fn on(month: Date, day: i8) -> Date {
 /// How long something may be late before it counts as skipped.
 const GRACE: i32 = 10;
 
-/// When something that comes every few months is due next.
-pub fn next_due(last: Option<Date>, day: i8, every: i32, today: Date) -> Date {
-    let Some(last) = last else {
-        let here = on(today, day);
-        return if here >= today { here } else { on(months_later(today.first_of_month(), 1), day) };
-    };
-    // A payment for the first can be booked on the 30th, so the month follows
-    // from the nearest fitting day, not from the month of the last booking.
+/// The regular day after a payment. One for the first can be booked on the
+/// 30th, so the month follows from the nearest fitting day, not from the month
+/// of that booking.
+fn after(last: Date, day: i8, every: i32) -> Date {
     let about = months_later(last, every);
     let near = [-1, 0, 1].map(|m| on(months_later(about.first_of_month(), m), day));
-    let mut next = near.into_iter().min_by_key(|d| days_between(about, *d).abs()).unwrap_or(about);
+    near.into_iter().min_by_key(|d| days_between(about, *d).abs()).unwrap_or(about)
+}
+
+/// The regular day on which something that comes every few months is due next.
+/// It lies in the past while the payment is late.
+pub fn next_due(last: Date, day: i8, every: i32, today: Date) -> Date {
+    let mut next = after(last, day, every);
     while next < days_later(today, -GRACE) {
         next = on(months_later(next.first_of_month(), every), day);
     }
-    next.max(today)
+    next
+}
+
+/// Whether the payment after the last one never came.
+pub fn is_missed(last: Date, day: i8, every: i32, today: Date) -> bool {
+    after(last, day, every) < days_later(today, -GRACE)
 }
 
 /// The next date of something that began in a month and has not come yet.
@@ -76,8 +87,8 @@ mod tests {
 
     #[test]
     fn the_next_date_keeps_its_day() {
-        assert_eq!(next_due(Some(date(2026, 11, 2)), 1, 1, date(2026, 11, 20)), date(2026, 12, 1));
-        assert_eq!(next_due(Some(date(2026, 11, 30)), 1, 1, date(2026, 12, 5)), date(2027, 1, 1));
+        assert_eq!(next_due(date(2026, 11, 2), 1, 1, date(2026, 11, 20)), date(2026, 12, 1));
+        assert_eq!(next_due(date(2026, 11, 30), 1, 1, date(2026, 12, 5)), date(2027, 1, 1));
     }
 
     #[test]
@@ -87,19 +98,21 @@ mod tests {
 
     #[test]
     fn the_31st_falls_back_in_short_months() {
-        assert_eq!(next_due(Some(date(2027, 1, 31)), 31, 1, date(2027, 2, 3)), date(2027, 2, 28));
+        assert_eq!(next_due(date(2027, 1, 31), 31, 1, date(2027, 2, 3)), date(2027, 2, 28));
     }
 
     #[test]
-    fn a_late_payment_is_expected_today_and_a_skipped_one_next_time() {
-        assert_eq!(next_due(Some(date(2026, 11, 15)), 15, 1, date(2026, 12, 18)), date(2026, 12, 18));
-        assert_eq!(next_due(Some(date(2026, 10, 15)), 15, 1, date(2026, 11, 28)), date(2026, 12, 15));
+    fn a_late_payment_keeps_its_day_and_a_skipped_one_comes_next_time() {
+        let late = date(2026, 12, 18);
+        assert_eq!((next_due(date(2026, 11, 15), 15, 1, late), is_missed(date(2026, 11, 15), 15, 1, late)), (date(2026, 12, 15), false));
+        let skipped = date(2026, 11, 28);
+        assert_eq!((next_due(date(2026, 10, 15), 15, 1, skipped), is_missed(date(2026, 10, 15), 15, 1, skipped)), (date(2026, 12, 15), true));
     }
 
     #[test]
     fn without_a_booking_it_is_the_next_such_day() {
-        assert_eq!(next_due(None, 5, 1, date(2026, 12, 22)), date(2027, 1, 5));
-        assert_eq!(next_due(None, 28, 1, date(2026, 12, 22)), date(2026, 12, 28));
+        assert_eq!(first_due(date(2026, 12, 1), 5, 1, date(2026, 12, 22)), date(2027, 1, 5));
+        assert_eq!(first_due(date(2026, 12, 1), 28, 1, date(2026, 12, 22)), date(2026, 12, 28));
     }
 
     #[test]

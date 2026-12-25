@@ -45,8 +45,8 @@ export interface Booking {
   /** The share or fund a payout belongs to. */
   position?: string;
 }
-/** What is expected within the next weeks. */
-export type Expected = Pick<Booking, "id" | "day" | "name" | "amount" | "category" | "sub" | "contract"> & { account: string };
+/** What is expected within the next weeks. `due` is its regular day, which lies before `day` once it is late. */
+export type Expected = Pick<Booking, "id" | "day" | "name" | "amount" | "category" | "sub" | "contract"> & { account: string; due: string };
 export type Art = string;
 export interface Sub { name: string; art: Art | null }
 /** A place in the palette, or a colour of its own as a hex. */
@@ -84,8 +84,9 @@ export interface Project { id: string; name: string; art: Art; from: string; to:
   words?: string[]; early?: boolean }
 export type Rhythm = 1 | 2 | 3 | 6 | 12 | 24;
 /** One that is only offered has no `id`. `remindIn` says how long before the deadline the reminder comes. Without a deadline it counts from the day in `remindFrom`.
- *  `amount` is what one debit takes, `every` how many months lie between two, `from` the month of the first. `reserve` puts a yearly one aside month by month. */
-export interface Contract { id?: string; name: string; amount: number; before?: { amount: number; until: string }; day: number; category: string | null; sub?: string; from: string; until?: string; every?: Rhythm; reserve?: boolean; notice: string; remind: boolean; remindIn?: string; remindFrom?: string; papers?: Papers; account?: string }
+ *  `amount` is what one debit takes, `every` how many months lie between two, `from` the month of the first. `reserve` puts a yearly one aside month by month,
+ *  and `saved` is what that has come to. `next` is the regular day of the next debit, which is missing after the last one. */
+export interface Contract { id?: string; name: string; amount: number; before?: { amount: number; until: string }; day: number; category: string | null; sub?: string; from: string; until?: string; every?: Rhythm; reserve?: boolean; saved?: number; next?: string; notice: string; remind: boolean; remindIn?: string; remindFrom?: string; papers?: Papers; account?: string }
 /** Who fills in a category by itself: every booking whose name contains `name` or one of the words in `also`. */
 export interface Rule { id: string; name: string; also?: string[]; category: string; sub?: string; by: "ki" | "du" }
 export interface Partner { name: string; sees: string[]; joined: boolean }
@@ -110,9 +111,8 @@ export const fromEntry = ({ name, art, hue, subs, kind }: Entry): Category => ({
 /** What somebody starts with who picked these on the way in. */
 export const firstWith = (picked: string[]) => [...BASE.slice(0, -1), ...OPTIONAL.filter((o) => picked.includes(o.name)), ...BASE.slice(-1), ...UNSPENT].map(fromEntry);
 
-const between = (a: string, b: string) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7));
-/** Whether a contract takes money in this month. */
-export const isDue = (c: Contract, month: string) => month >= c.from && (!c.until || month <= c.until) && between(c.from, month) % (c.every ?? 1) === 0;
+/** How many months lie between two. */
+export const between = (a: string, b: string) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7));
 /** A contract's share of one month, so quarterly and yearly ones add up with the rest. */
 export const perMonth = (c: Contract) => c.amount / (c.every ?? 1);
 export const priceIn = (c: Contract, month: string) => (c.before && month <= c.before.until ? c.before.amount : c.amount);

@@ -13,6 +13,7 @@ mod contracts;
 mod db;
 mod error;
 mod export;
+mod free;
 mod goals;
 mod ids;
 mod import;

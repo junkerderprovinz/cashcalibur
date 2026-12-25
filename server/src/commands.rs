@@ -265,7 +265,7 @@ fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Valu
         Command::PutRule { words, place, old, was } => json!(rules::put(db, &words, &place, old, was.as_deref())?),
         Command::DeleteRule { name } => nothing(rules::remove(db, &name)?),
 
-        Command::PutContract { was, contract } => nothing(contracts::put(db, was.as_deref(), contract)?),
+        Command::PutContract { was, contract } => nothing(contracts::put(db, was.as_deref(), contract, today)?),
         Command::DeleteContract { name } => nothing(contracts::remove(db, &name)?),
         Command::TakeCandidate { name } => nothing(contracts::take(db, &name, today)?),
         Command::DeclineCandidate { name } => nothing(contracts::decline(db, &name, today)?),

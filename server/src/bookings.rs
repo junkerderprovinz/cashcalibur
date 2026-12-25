@@ -170,6 +170,9 @@ pub fn add(db: &Connection, new: New, today: Date) -> Result<Id> {
         params![new.account, new.day.unwrap_or(today), name, Payee::of(name, "").key, new.amount, category, contract, new.note],
     )?;
     let id = Id(db.last_insert_rowid());
+    if contract.is_none() {
+        contracts::link(db)?;
+    }
     projects::gather(db, id)?;
     Ok(id)
 }
@@ -234,9 +237,9 @@ pub fn edit(db: &Connection, new: Edit) -> Result {
     if new.amount <= 0 {
         return Err(Error::Invalid("amount_missing"));
     }
-    let sql = "SELECT account_id, amount, split_of, refund_of, (SELECT coalesce(sum(amount), 0) FROM booking WHERE refund_of = ?1) FROM booking WHERE id = ?1";
-    let (left, was, whole, purchase, back): (Id, i64, Option<Id>, Option<Id>, i64) =
-        db.query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
+    let sql = "SELECT account_id, amount, split_of, refund_of, (SELECT coalesce(sum(amount), 0) FROM booking WHERE refund_of = ?1), contract_id FROM booking WHERE id = ?1";
+    let (left, was, whole, purchase, back, contract): (Id, i64, Option<Id>, Option<Id>, i64, Option<i64>) =
+        db.query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?;
     unsettle(db, id, 1)?;
     if new.amount != was.abs() {
         if whole.is_some() {
@@ -251,6 +254,7 @@ pub fn edit(db: &Connection, new: Edit) -> Result {
             return Err(Error::Invalid("refund_too_much"));
         }
         db.execute("UPDATE booking SET amount = ? WHERE id = ?", params![was.signum() * new.amount, id])?;
+        contracts::put_right(db, contract, was)?;
     }
     db.execute(
         "UPDATE booking SET account_id = ?1, day = ?2, name = ?3, payee_key = ?4,
@@ -259,7 +263,8 @@ pub fn edit(db: &Connection, new: Edit) -> Result {
         params![new.account, new.day, name, Payee::of(name, "").key, id, whole],
     )?;
     people::start_over(db, left, new.account)?;
-    unsettle(db, id, -1)
+    unsettle(db, id, -1)?;
+    contracts::link(db)
 }
 
 /// Takes a booking out of the balance a statement gave, so that the balance
@@ -284,8 +289,10 @@ fn must_be_own(db: &Connection, id: Id) -> Result {
 pub fn remove(db: &Connection, id: Id) -> Result {
     must_be_own(db, id)?;
     unsettle(db, id, 1)?;
+    let sql = "SELECT contract_id, coalesce(split_sum, amount) FROM booking WHERE id = (SELECT coalesce(split_of, id) FROM booking WHERE id = ?)";
+    let (contract, amount) = db.query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
     db.execute("DELETE FROM booking WHERE id = ?1 OR split_of = (SELECT split_of FROM booking WHERE id = ?1)", [id])?;
-    Ok(())
+    contracts::put_right(db, contract, amount)
 }
 
 /// Puts a booking into a category, and with `always` every other one of that
