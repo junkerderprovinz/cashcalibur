@@ -322,12 +322,8 @@ pub fn remove(db: &Connection, id: Id) -> Result {
     let sql = "SELECT contract_id, coalesce(split_sum, amount) FROM booking WHERE id = (SELECT coalesce(split_of, id) FROM booking WHERE id = ?)";
     let (contract, amount) = db.query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
     goals::take_back(db, db.query_row("SELECT coalesce(split_of, id) FROM booking WHERE id = ?", [id], |r| r.get(0))?)?;
-    let sql = "SELECT account_id FROM booking WHERE id = ? AND fix AND NOT settled";
-    let corrected: Option<Id> = db.query_row(sql, [id], |r| r.get(0)).optional()?;
+    accounts::take_back_correction(db, id)?;
     db.execute("DELETE FROM booking WHERE id = ?1 OR split_of = (SELECT split_of FROM booking WHERE id = ?1)", [id])?;
-    if let Some(account) = corrected {
-        accounts::take_back_correction(db, account)?;
-    }
     drop_empty_corrections(db)?;
     contracts::put_right(db, contract, amount)?;
     Ok(())

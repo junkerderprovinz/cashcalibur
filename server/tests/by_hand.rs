@@ -452,6 +452,55 @@ async fn a_statement_keeps_its_balance_without_a_correction_around_it() {
 }
 
 #[tokio::test]
+async fn a_statement_from_before_a_correction_counts_again_without_it() {
+    let c = Client::new().await;
+    c.act(json!({ "do": "addAccount", "name": "Neu" })).await;
+    read(&c, "Neu", &["10.12.2026;Kiosk;-1,00;800,00"]).await;
+    set_balance(&c, "Neu", 70000).await;
+    delete(&c, &corrections(&c).await[0]["id"]).await;
+    read(&c, "Neu", &["10.12.2026;Laden;-5,00;"]).await;
+    assert_eq!(c.account("Neu").await["balance"], 80000);
+}
+
+#[tokio::test]
+async fn a_balance_that_was_right_holds_again_without_the_correction_after_it() {
+    let c = Client::new().await;
+    let known = add(&c, "Kino", -2000, "2026-12-10", "Freizeit", "").await;
+    set_balance(&c, "Giro", 98000).await;
+    set_balance(&c, "Giro", 60000).await;
+    delete(&c, &corrections(&c).await[0]["id"]).await;
+    delete(&c, &known).await;
+    assert_eq!(balance(&c).await, 98000);
+}
+
+#[tokio::test]
+async fn two_deleted_corrections_hold_no_payment_any_more() {
+    let c = Client::new().await;
+    let known = add(&c, "Kino", -2000, "2026-12-10", "Freizeit", "").await;
+    set_balance(&c, "Giro", 70000).await;
+    let first = corrections(&c).await[0]["id"].clone();
+    set_balance(&c, "Giro", 80000).await;
+    delete(&c, &first).await;
+    delete(&c, &corrections(&c).await[0]["id"]).await;
+    assert_eq!(balance(&c).await, 98000);
+    delete(&c, &known).await;
+    assert_eq!(balance(&c).await, 100000);
+}
+
+#[tokio::test]
+async fn a_correction_that_counts_as_spending_goes_like_any_other() {
+    let c = Client::new().await;
+    let known = add(&c, "Kino", -2000, "2026-12-10", "Freizeit", "").await;
+    set_balance(&c, "Giro", 70000).await;
+    let id = corrections(&c).await[0]["id"].clone();
+    c.act(json!({ "do": "patchBooking", "id": id, "aside": false, "fix": false })).await;
+    delete(&c, &id).await;
+    assert_eq!(balance(&c).await, 98000);
+    delete(&c, &known).await;
+    assert_eq!(balance(&c).await, 100000);
+}
+
+#[tokio::test]
 async fn a_correction_cannot_be_edited() {
     let c = Client::new().await;
     set_balance(&c, "Giro", 70000).await;
