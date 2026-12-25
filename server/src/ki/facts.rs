@@ -276,6 +276,7 @@ impl Facts {
     /// Where the most went lately, and whom the question names.
     fn payees(&mut self, db: &Connection, today: Date, question: &str) -> Result {
         let from = months_later(today.first_of_month(), -2);
+        let since = self.basis.since.clone().max(Some(month(from)));
         let mut read = db.prepare(
             "SELECT s.name, -sum(s.amount) AS spent, c.name FROM spending s LEFT JOIN category c ON c.id = s.top_id
              WHERE s.account_id IN temp.visible AND s.day >= ? AND s.contract_id IS NULL AND NOT s.fix GROUP BY s.payee_key HAVING spent > 0 ORDER BY spent DESC",
@@ -286,7 +287,7 @@ impl Facts {
             let name: String = r.get(0)?;
             place += 1;
             if place <= 8 || about(question, &name) {
-                let row = Row { kind: "payee", name, amount: r.get(1)?, category: r.get(2)?, month: Some(month(from)) };
+                let row = Row { kind: "payee", name, amount: r.get(1)?, category: r.get(2)?, month: since.clone() };
                 self.row("paid there in total since the start of this month", row);
             }
         }

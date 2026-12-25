@@ -295,10 +295,21 @@ async fn an_answer_rests_on_what_the_server_worked_out() {
 async fn a_made_up_sum_is_turned_down_in_every_spelling() {
     let (fake, c) = assisted().await;
     c.import("Giro Lina", MONTHS).await;
-    for sum in ["9.999,99 €.", "9.999,99 €/Jahr", "9.999,99€/Monat", "9.999,99 €-Betrag", "10 €\u{2013}9.999,99 €"] {
+    for sum in
+        ["9.999,99 €.", "9.999,99 €/Jahr", "9.999,99€/Monat", "9.999,99 €-Betrag", "9.999,99€-Betrag", "€ 9.999,99", "EUR 9.999,99", "10 €\u{2013}9.999,99 €"]
+    {
         fake.answer(OLLAMA, says(json!({ "text": format!("Im Jahr sind das {sum}"), "rows": [] })));
         assert_eq!(refused(&c, "/ki/ask", json!({ "question": "Was kostet das im Jahr?" })).await, "ki_unclear", "{sum}");
     }
+}
+
+#[tokio::test]
+async fn the_sum_of_a_shop_counts_from_the_first_booking_on() {
+    let (fake, c) = assisted().await;
+    c.import("Giro Lina", &["05.12.2026;Rewe;-187,50"]).await;
+    fake.answer(OLLAMA, says(json!({ "text": "Bei Rewe waren es 187,50 €.", "rows": [2] })));
+    let answer = c.ok("POST", "/ki/ask", json!({ "question": "Wie viel ging an Rewe?" })).await;
+    assert_eq!(answer["rows"], json!([{ "kind": "payee", "name": "Rewe", "amount": 18750, "category": "Lebensmittel", "month": "2026-12" }]));
 }
 
 #[tokio::test]
@@ -473,6 +484,7 @@ async fn the_model_helps_with_a_dictated_booking_that_is_not_plain() {
 async fn a_dictated_booking_keeps_the_day_that_was_said() {
     let (fake, c) = assisted().await;
     for (sentence, day, name) in [
+        ("Trag 12 € beim Bäcker ein", "2026-12-22", "Bäcker"),
         ("Trag vor drei Tagen 12 € bei Rewe ein", "2026-12-19", "Rewe"),
         ("Trag am 20. Dezember 12 € bei Rewe ein", "2026-12-20", "Rewe"),
         ("Trag letzten Freitag 12 € im Kino ein", "2026-12-18", "Kino"),

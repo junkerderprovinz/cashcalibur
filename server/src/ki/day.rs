@@ -52,6 +52,10 @@ const NUMBERS: &[&[&str]] = &[
     &["neun", "nine"],
     &["zehn", "ten"],
 ];
+const ORDINALS: &[&str] =
+    &["ersten", "zweiten", "dritten", "vierten", "fünften", "sechsten", "siebten", "achten", "neunten", "zehnten", "elften", "zwölften", "zigsten"];
+/// Words that say by themselves that it was not today, without saying when.
+const SOME_TIME: &[&str] = &["vorvorgestern", "vortag", "neulich", "kürzlich", "letztens", "übermorgen", "recently", "tomorrow"];
 const PERIODS: &[&str] = &[
     "tag",
     "tagen",
@@ -60,8 +64,10 @@ const PERIODS: &[&str] = &[
     "wochenende",
     "monat",
     "monaten",
+    "monats",
     "jahr",
     "jahren",
+    "jahres",
     "day",
     "days",
     "week",
@@ -71,9 +77,13 @@ const PERIODS: &[&str] = &[
     "months",
     "year",
     "years",
+    "abend",
+    "nacht",
+    "night",
 ];
 /// Words that go with the day behind them.
-const LEADS: &[&str] = &["am", "an", "on", "vom", "den", "der", "in", "im", "letzten", "letzte", "letzter", "last", "vergangenen", "für", "for"];
+const LEADS: &[&str] =
+    &["am", "an", "on", "vom", "den", "der", "in", "im", "letzten", "letzte", "letzter", "last", "vergangenen", "diesen", "this", "für", "for"];
 
 pub fn bare(word: &str) -> String {
     word.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()
@@ -115,10 +125,11 @@ fn phrase(words: &[&str], i: usize, today: Date) -> Option<(usize, Day)> {
     if let Some((_, days)) = DAYS.iter().find(|(day, _)| *day == first) {
         return Some((1, ago(*days)));
     }
-    if first == "vor"
+    if ["vor", "anfang", "mitte", "ende"].contains(&first.as_str())
         && let Some(end) = (1..4).find(|n| PERIODS.contains(&at(*n).as_str()))
     {
-        return Some((end + 1, if end == 2 { span(&second, &third).map_or(Day::Unclear, ago) } else { Day::Unclear }));
+        let days = span(&second, &third).filter(|_| first == "vor" && end == 2);
+        return Some((end + 1, days.map_or(Day::Unclear, ago)));
     }
     if third == "ago" {
         return Some((3, span(&first, &second).map_or(Day::Unclear, ago)));
@@ -126,7 +137,14 @@ fn phrase(words: &[&str], i: usize, today: Date) -> Option<(usize, Day)> {
     if vague(&first, &second) {
         return Some((2, Day::Unclear));
     }
-    if ["vorvorgestern", "neulich", "kürzlich", "recently"].contains(&first.as_str()) {
+    let led = |by: &[&str]| i > 0 && by.contains(&bare(words[i - 1]).as_str());
+    if SOME_TIME.contains(&first.as_str())
+        || first == "morgen" && !led(&["am", "diesen"])
+        || first.ends_with("feiertag")
+        || first.ends_with("weihnachtstag")
+        || weekday(&first).is_none() && WEEKDAYS.iter().flat_map(|names| *names).any(|name| first.ends_with(name))
+        || led(&["am", "vom"]) && ORDINALS.iter().any(|o| first.ends_with(o))
+    {
         return Some((1, Day::Unclear));
     }
     if let Some(day) = weekday(&first) {
@@ -141,6 +159,7 @@ fn vague(first: &str, second: &str) -> bool {
     month(second).is_some() && (first.ends_with("ten") || ["im", "in", "on", "of", "am", "anfang", "mitte", "ende"].contains(&first))
         || PERIODS.contains(&second) && begins(&["letzt", "vorletzt", "vergangen", "vorig", "last"])
         || weekday(second).is_some() && begins(&["vorletzt", "nächst", "kommend", "next"])
+        || first == "vor" && second == "kurzem"
         || HOLIDAYS.contains(&second) && ["an", "am", "vor", "nach", "at", "on"].contains(&first)
 }
 
@@ -225,6 +244,8 @@ mod tests {
             ("Rewe am Montag", 2026, 12, 21),
             ("letzten Freitag Rewe", 2026, 12, 18),
             ("Rewe am Donnerstagabend", 2026, 12, 24),
+            ("Rewe diesen Montag", 2026, 12, 21),
+            ("heute Morgen Rewe", 2026, 12, 25),
             ("am 20. Dezember Rewe", 2026, 12, 20),
             ("Rewe am 28. Dezember", 2025, 12, 28),
             ("Rewe am 3. März 2025", 2025, 3, 3),
@@ -253,6 +274,14 @@ mod tests {
             "vorletzten Freitag",
             "Montag vor zwei Wochen",
             "am 31. Februar",
+            "vor kurzem",
+            "Anfang der Woche",
+            "Ende des Monats",
+            "letzte Nacht",
+            "morgen",
+            "am Ostermontag",
+            "am ersten Weihnachtsfeiertag",
+            "am Zwanzigsten",
             "an Heiligabend",
         ] {
             assert_eq!(taken(&format!("Rewe {said}")), (Day::Unclear, "Rewe".into()), "{said}");
@@ -261,7 +290,9 @@ mod tests {
 
     #[test]
     fn sums_and_names_are_no_day() {
-        for said in ["12.50 € bei Rewe", "Gehalt für November", "1.200 € Miete", "vor allem Brot", "die letzten Kekse"] {
+        for said in
+            ["12.50 € bei Rewe", "Gehalt für November", "1.200 € Miete", "vor allem Brot", "die letzten Kekse", "beim Bäcker am Morgen", "am Weihnachtsmarkt"]
+        {
             assert_eq!(taken(said), (Day::Unsaid, said.into()));
         }
     }

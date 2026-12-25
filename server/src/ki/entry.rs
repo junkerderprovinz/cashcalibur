@@ -49,8 +49,10 @@ struct Said {
 const ORDERS: &[&str] = &["trag", "trage", "buch", "buche", "notier", "notiere"];
 /// These also begin a question, as in "Schreib mir, wie viel es war".
 const ORDERS_OR_QUESTIONS: &[&str] = &["schreib", "schreibe", "add", "enter", "note"];
-const QUESTION_WORDS: &[&str] =
-    &["wie", "was", "wo", "wofür", "wann", "warum", "ob", "welche", "welcher", "welches", "how", "what", "where", "when", "why", "which", "whether"];
+const QUESTION_WORDS: &[&str] = &[
+    "wie", "wieviel", "was", "wo", "wofür", "wann", "warum", "wer", "ob", "welche", "welchen", "welcher", "welches", "how", "what", "where", "when", "why",
+    "which", "whether",
+];
 const BEFORE_SHOP: &[&str] = &["beim", "bei", "im", "in", "fürs", "für", "at", "for"];
 const BEFORE_PAYER: &[&str] = &["von", "vom", "from"];
 const ARTICLES: &[&str] = &["der", "die", "das", "den", "dem", "einen", "eine", "ein", "the", "a", "an"];
@@ -79,9 +81,10 @@ fn clean(word: &str) -> &str {
 fn heard(money: &Money, sentence: &str, today: Date) -> Option<Said> {
     let mut words: Vec<&str> = sentence.split_whitespace().filter(|w| !["bitte", "please"].contains(&bare(w).as_str())).collect();
     let any = |words: &[&str], list: &[&str]| words.iter().any(|w| list.contains(&bare(w).as_str()));
-    let amount = money.sums(sentence).first().copied();
     let order = words.first().map(|w| bare(w))?;
-    if !ORDERS.contains(&order.as_str()) && !(ORDERS_OR_QUESTIONS.contains(&order.as_str()) && (amount.is_some() || !any(&words, QUESTION_WORDS))) {
+    // A question word behind the sum only explains what it was for.
+    let until_sum: Vec<&str> = words.iter().copied().take_while(|w| !w.contains(|c: char| c.is_ascii_digit())).collect();
+    if !ORDERS.contains(&order.as_str()) && !(ORDERS_OR_QUESTIONS.contains(&order.as_str()) && !any(&until_sum, QUESTION_WORDS)) {
         return None;
     }
     words.remove(0);
@@ -93,11 +96,11 @@ fn heard(money: &Money, sentence: &str, today: Date) -> Option<Said> {
     let mut at = false;
     for (i, word) in words.iter().enumerate() {
         let plain = bare(word);
-        let ends = i + 1 == words.len() || word.ends_with([',', '.']);
+        let ends = word.ends_with([',', '.']) || words.get(i + 1).is_none_or(|next| BEFORE_SHOP.contains(&bare(next).as_str()));
         if plain == "ein" && ends && !shop.is_empty() {
             break;
         }
-        if word.starts_with(|c: char| c.is_ascii_digit() || c == '€') || plain.starts_with("euro") || RECEIVED.contains(&plain.as_str()) {
+        if word.starts_with(|c: char| c.is_ascii_digit() || c == '€') || money.is_name(&plain) || RECEIVED.contains(&plain.as_str()) {
             continue;
         }
         if shop.is_empty() && before.contains(&plain.as_str()) {
@@ -107,7 +110,7 @@ fn heard(money: &Money, sentence: &str, today: Date) -> Option<Said> {
         }
     }
     let shop = if shop.is_empty() { source.filter(|_| income).map(|w| clean(w).to_owned()) } else { Some(shop.join(" ")) };
-    Some(Said { amount, income, shop, day })
+    Some(Said { amount: money.sums(sentence).first().copied(), income, shop, day })
 }
 
 #[derive(Deserialize)]
@@ -216,6 +219,8 @@ mod tests {
         assert_eq!(said("Bitte notiere gestern 4,50 Euro für einen Kaffee."), Some((Some(450), Some("Kaffee".into()), yesterday)));
         assert_eq!(said("Trag 12 € beim Bäcker ein für gestern"), Some((Some(1200), Some("Bäcker".into()), yesterday)));
         assert_eq!(said("Trag 5 € für einen Kaffee und ein Eis ein, bitte"), Some((Some(500), Some("Kaffee und ein Eis".into()), Day::Unsaid)));
+        assert_eq!(said("Trag beim Bäcker 12 EUR ein für Brötchen"), Some((Some(1200), Some("Bäcker".into()), Day::Unsaid)));
+        assert_eq!(said("Trag 12 € bei Euronics ein"), Some((Some(1200), Some("Euronics".into()), Day::Unsaid)));
         assert_eq!(said("Add 12€ at the bakery"), Some((Some(1200), Some("bakery".into()), Day::Unsaid)));
         assert_eq!(said("Trag was ein"), Some((None, None, Day::Unsaid)));
     }
@@ -234,6 +239,7 @@ mod tests {
         assert_eq!(said("Buchungen über 12 € im Dezember?"), None);
         assert_eq!(said("Reicht mein Geld?"), None);
         assert_eq!(said("Schreib mir, wie viel ich im November ausgegeben habe"), None);
+        assert_eq!(said("Schreib mir bitte, ob ich mir 300 € leisten kann"), None);
         assert!(said("Schreib 5 € auf, was ich beim Bäcker gelassen habe").is_some());
     }
 }
