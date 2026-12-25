@@ -216,6 +216,30 @@ async fn an_account_kept_by_hand_goes_on_as_that_of_the_bank() {
 }
 
 #[tokio::test]
+async fn an_account_kept_by_hand_goes_on_as_one_of_the_bank_only() {
+    let (c, _) = connected().await;
+    let giro = c.act(json!({ "do": "addAccount", "name": "Giro" })).await;
+    let join = async |name: &str| json!({ "do": "joinAccount", "id": c.account(name).await["id"], "with": giro });
+    let both = json!({ "do": "all", "commands": [join("Checking").await, join("Savings").await] });
+    assert_eq!(c.refused(both).await, "not_found");
+    assert_eq!(c.state().await["accounts"].as_array().unwrap().len(), 3, "all or nothing");
+}
+
+#[tokio::test]
+async fn an_account_kept_by_hand_goes_on_as_one_of_its_kind_only() {
+    let (c, _) = connected().await;
+    let checking = c.account("Checking").await["id"].clone();
+    let own = async |kind: &str| c.act(json!({ "do": "addAccount", "name": kind, "kind": kind })).await;
+    for kind in ["depot", "krypto"] {
+        assert_eq!(c.refused(json!({ "do": "joinAccount", "id": checking, "with": own(kind).await })).await, "kinds_differ");
+    }
+    let old = own("giro").await;
+    c.act(json!({ "do": "patchAccount", "id": old, "archived": true })).await;
+    assert_eq!(c.refused(json!({ "do": "joinAccount", "id": checking, "with": old })).await, "not_found");
+    c.act(json!({ "do": "joinAccount", "id": checking, "with": own("sparen").await })).await;
+}
+
+#[tokio::test]
 async fn a_goal_is_fed_on_when_its_account_goes_on_as_that_of_the_bank() {
     let fake = Fake::start().await;
     let c = Client::with(&fake).begun().await;

@@ -1,7 +1,7 @@
 import { Show, type Accessor, type JSX } from "solid-js";
 import { AccountWindow, BalanceWindow } from "./account-window.tsx";
 import { PositionSheet } from "./account-pages.tsx";
-import { UnlockWindow } from "./backups.tsx";
+import { ImportWindow, UnlockWindow } from "./backups.tsx";
 import { AddSheet, BookingBody, BulkSheet, ComingSheet, FilterSheet, FreeSheet } from "./booking-windows.tsx";
 import { CancelWindow, NoticeWindow } from "./cancel.tsx";
 import { CardsWindow } from "./cards.tsx";
@@ -31,7 +31,7 @@ function windowOf(sheet: Sheet): JSX.Element {
     case "free": return <FreeSheet />;
     case "coming": return <ComingSheet id={sheet.id} />;
     case "add": return <AddSheet monthly={sheet.monthly} account={sheet.account} />;
-    case "connect": return <ConnectSteps first={sheet.way} bank={sheet.bank} done={connected} frame={steady(() => "")} />;
+    case "connect": return <ConnectSteps first={sheet.way} bank={sheet.bank} landed={sheet.landed} done={connected} frame={steady(() => "")} />;
     case "ki-connect": return <KiConnect edit={sheet.edit} />;
     case "category": return <CategoryWindow id={sheet.id} assign={sheet.assign} />;
     case "sort-in": return <SortInWindow id={sheet.id} hits={sheet.hits} />;
@@ -52,7 +52,8 @@ function windowOf(sheet: Sheet): JSX.Element {
     case "loan": return <LoanWindow id={sheet.id} />;
     case "project": return <ProjectWindow id={sheet.id} />;
     case "import": return <MoveInWindow />;
-    case "unlock": return <UnlockWindow file={sheet.file} />;
+    case "backups": return <ImportWindow />;
+    case "unlock": return <UnlockWindow from={sheet.from} />;
     case "invite": return <InviteWindow />;
     case "cancel": return <CancelWindow name={sheet.id} />;
     case "notice": return <NoticeWindow name={sheet.id} />;

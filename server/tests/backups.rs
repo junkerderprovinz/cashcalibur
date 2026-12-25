@@ -484,6 +484,8 @@ async fn a_first_password_seals_the_backups_from_before() {
     assert_eq!(turned_down(&other, "", &file).await, "backup_locked");
     assert_eq!(restore(&other, WORD, &file).await.0, StatusCode::OK);
     assert_eq!(other.booking("Kamera").await["receipt"], true);
+    keep(&other).await;
+    assert_eq!(kept(&other).await[0]["sealed"], false, "no password came along");
 }
 
 #[tokio::test]

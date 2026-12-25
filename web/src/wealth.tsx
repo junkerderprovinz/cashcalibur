@@ -1,6 +1,6 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import { euros } from "./format.ts";
-import { active, worthByKind, worthOf } from "./store.ts";
+import { active, overdrawnKinds, worthByKind, worthOf } from "./store.ts";
 import { Swipes, type SwipePage } from "./swipe.tsx";
 import { Curve, hue, type Point } from "./ui.tsx";
 
@@ -24,12 +24,13 @@ function Donut() {
     <div class="donut">
       <div class="donut-ring">
         <svg viewBox="0 0 100 100" aria-hidden="true">
-          <For each={arcs()}>{(k) => <circle class={at() && at() !== k.kind ? "glim-hue-own dim" : "glim-hue-own"} style={hue(k.tint)} cx="50" cy="50" r={R} stroke-dasharray={`${k.len} ${ROUND - k.len}`} stroke-dashoffset={-k.start} onClick={() => tap(k.kind)} />}</For>
+          <For each={arcs()} fallback={<circle class="bare" cx="50" cy="50" r={R} />}>{(k) => <circle class={at() && at() !== k.kind ? "glim-hue-own dim" : "glim-hue-own"} style={hue(k.tint)} cx="50" cy="50" r={R} stroke-dasharray={`${k.len} ${ROUND - k.len}`} stroke-dashoffset={-k.start} onClick={() => tap(k.kind)} />}</For>
         </svg>
         <span class="donut-mid"><b class="glim-num">{here() ? share(here()!.sum) : euros(all())}</b><span>{here()?.name ?? "zusammen"}</span></span>
       </div>
       <ul class="donut-key" aria-label="Vermögen nach Art">
         <For each={list()}>{(k) => <li><button type="button" aria-pressed={at() === k.kind} onClick={() => tap(k.kind)}><i class="glim-hue-own" style={hue(k.tint)} aria-hidden="true" /><span>{k.name}<small>{share(k.sum)}</small></span><b class="glim-num">{euros(k.sum)}</b></button></li>}</For>
+        <For each={overdrawnKinds()}>{(k) => <li class="below"><span>{k.name}</span><b class="glim-num">{euros(k.sum)}</b></li>}</For>
       </ul>
     </div>
   );
@@ -38,7 +39,7 @@ function Donut() {
 /** The curve and the split side by side on a strip to swipe. Where there is room both simply stand there. A page without anything to draw is left out. */
 export function WealthPager(props: { points: Point[]; at: number; onPick: (i: number) => void }) {
   const [page, setPage] = createSignal("verlauf");
-  const some = createMemo(() => worthByKind().length > 0);
+  const some = createMemo(() => worthByKind().length + overdrawnKinds().length > 0);
   const pages = (): SwipePage[] => [
     ...(props.points.length > 1 ? [{ id: "verlauf", name: "Verlauf", body: () => <Curve points={props.points} at={props.at} onPick={(i) => props.onPick(i)} label="Monat" /> }] : []),
     ...(some() ? [{ id: "aufteilung", name: "Aufteilung", body: () => <Donut /> }] : []),

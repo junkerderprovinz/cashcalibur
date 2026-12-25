@@ -14,14 +14,16 @@ import type { Bank, BankWay } from "./data.ts";
 import { farDay } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { sentence } from "./refusals.ts";
-import { state } from "./state.ts";
+import { state, type Landed } from "./state.ts";
 import { accountsAt, close, closeWithout, fetchNow, open, say, tell } from "./store.ts";
 import { STATES, SURE, buttons, useSure, useTest } from "./sure.ts";
 import { Tiles, type Choice } from "./tiles.tsx";
-import { Action, Facts, SheetFrame, go, type FrameParts } from "./ui.tsx";
+import { Action, Facts, SheetFrame, go, nav, type FrameParts } from "./ui.tsx";
 import { walk, type Way } from "./way.tsx";
 import { WAY_MARKS } from "./way-marks.ts";
 import { ROUTES } from "./ways.ts";
+import { whichAccount } from "./which-account.tsx";
+import { brought, byHand as keptByHand, newest } from "./whose.ts";
 
 const FETCHES = "Ruft Buchungen selbst ab";
 const LANDS = "Weitere Länder";
@@ -43,20 +45,31 @@ const viaOf = (b: Bank) => VIA[b.via as BankWay] ?? VIA.api;
 /** Without its access a bank has to be picked again. The server knows it by its accounts and adds nothing twice. */
 const LOST = ["access_missing", "enable_missing"];
 
-/** From the tile to the finished account. The first start walks through the same steps. With `bank` it renews the access of one that is here. */
-export function ConnectSteps(props: { done: (name: string) => void; frame: (p: Accessor<FrameParts>) => JSX.Element; first?: string; bank?: string }) {
-  const [at, setAt] = createSignal<{ way?: string; file?: string }>({ way: untrack(() => props.first) });
+/** From the tile to the finished account. The first start walks through the same steps. With `bank` it renews the access of one that is here, with `landed` it goes on where the bank has sent the user back. */
+export function ConnectSteps(props: { done: (name: string) => void; frame: (p: Accessor<FrameParts>) => JSX.Element; first?: string; bank?: string; landed?: Landed }) {
+  const [at, setAt] = createSignal<{ way?: string; file?: string; name?: string }>(untrack(() => ({ way: props.first, name: props.landed?.bank })));
+  const since = untrack(() => props.landed?.known ?? newest());
   let gone = false;
-  onCleanup(() => { gone = true; });
+  /** The bank whose accounts are still asked about. */
+  let asking: string | undefined;
+  const told = (name: string) => say(`${name} ist dabei.`);
+  onCleanup(() => {
+    gone = true;
+    if (asking) told(asking);
+  });
   const bank = untrack(() => props.bank);
   const lost = LOST.includes(state.banks.find((b) => b.name === bank)?.trouble ?? "");
   const way: Way = {
     bank,
     back: () => (bank ? close() : setAt({})),
-    done: (name) => (gone ? say(`${name} ist dabei.`) : props.done(name)),
+    done: (name) => (gone ? told(name) : brought(since).length ? setAt({ name }) : props.done(name)),
   };
   const byStatement = (file: string) => setAt({ way: "file", file });
-  return props.frame(walk(at, ({ way: id, file }) => {
+  return props.frame(walk(at, ({ way: id, file, name }) => {
+    if (name) {
+      asking = name;
+      return whichAccount(name, since, () => { asking = undefined; props.done(name); });
+    }
     const route = ROUTES.find((r) => r.id === id);
     if (route) return byRoute(route, way);
     switch (id) {
@@ -75,12 +88,21 @@ export function ConnectSteps(props: { done: (name: string) => void; frame: (p: A
 }
 export const connected = (name: string) => { close(); say(`${name} ist dabei.`); go("vermoegen"); };
 
+/** Where the bank has just sent the user back with an account that could be here already. */
+export const landed = (): Landed | undefined => (cameBack.bank && cameBack.known !== null && keptByHand().length ? { bank: cameBack.bank, known: Number(cameBack.known) } : undefined);
 /** Tells how it went at the bank. The first start does that in its own steps. */
 if (cameBack.bank || cameBack.trouble)
   createRoot((dispose) => createEffect(() => {
     if (state.stage !== "ready") return;
     if (cameBack.trouble) say(sentence(cameBack.trouble));
-    else if (state.categories.length) connected(cameBack.bank!);
+    else if (state.categories.length) {
+      const asks = landed();
+      if (asks) {
+        nav.replaced = true;
+        location.replace("#/vermoegen");
+        open({ kind: "connect", landed: asks });
+      } else connected(cameBack.bank!);
+    }
     dispose();
   }));
 

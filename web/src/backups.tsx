@@ -1,21 +1,24 @@
 import { componentText, type AutoBackupSettings } from "@glimstone/core";
 import { AutoBackupCard } from "@glimstone/solid";
-import { Show, createEffect, createResource, createSignal, on, onCleanup } from "solid-js";
+import { For, Show, createEffect, createResource, createSignal, on, onCleanup } from "solid-js";
 import { useBusy } from "./busy.ts";
+import { today } from "./calendar.ts";
 import type { Booking } from "./data.ts";
 import { Field } from "./fields.tsx";
 import { save as saveAs } from "./files.ts";
-import { shortDay } from "./format.ts";
+import { fileSize, relativeDay, shortDay } from "./format.ts";
 import { pickFile } from "./pick-file.ts";
 import { sentence } from "./refusals.ts";
 import { act, forget, state, sync } from "./state.ts";
 import { attempt, close, nameOfBooking, open, say, tell } from "./store.ts";
-import { Action, SheetFrame, saveFoot } from "./ui.tsx";
+import { useSure } from "./sure.ts";
+import { Action, Row, SheetFrame, Typing, saveFoot } from "./ui.tsx";
 import { ask, load, type Refused } from "./wire.ts";
 
 /** The keys and tokens go along while `carry` is on, which takes a password. */
 interface Settings { plan: AutoBackupSettings; carry: boolean }
-interface Kept { trouble: string | null; lost: string[]; list: { name: string; at: string }[] }
+interface Backup { name: string; at: string; size: number }
+interface Kept { trouble: string | null; lost: string[]; list: Backup[] }
 const words = componentText("de").autoBackupCard;
 const UNLOCKED = "Setz unter Einstellungen > Sperre ein Passwort, damit auch die Zugangsdaten mitkommen.";
 const FOLDER = ["folder_unusable", "folder_unmapped"];
@@ -28,12 +31,16 @@ async function download(path: string, what: string) {
   saveAs(got.name, got.file);
   say(`${what} liegt in deinen Downloads.`);
 }
-/** Puts a backup in place of everything that is here. */
-async function restore(file: File, password?: string) {
+function formOf(file: File, password?: string) {
   const form = new FormData();
   if (password !== undefined) form.append("password", password);
   form.append("file", file);
-  const { before } = await ask<{ before: string | null }>("POST", "backups/restore", form);
+  return form;
+}
+/** Puts a backup in place of everything that is here. One that the server keeps goes by its name. */
+async function restore(from: File | string, password?: string) {
+  const [path, body] = typeof from === "string" ? [`backups/${encodeURIComponent(from)}/restore`, { password }] : ["backups/restore", formOf(from, password)];
+  const { before } = await ask<{ before: string | null }>("POST", path, body);
   forget();
   await sync();
   close();
@@ -53,14 +60,7 @@ function BackupCard(props: { settings: Settings; hueIndex: number }) {
   const [kept, { refetch }] = createResource(() => [props.settings, state.rev], () => ask<Kept>("GET", "backups").catch(() => undefined));
   const [typed, setTyped] = createSignal<AutoBackupSettings>();
   const [refused, setRefused] = createSignal<string>();
-  const saving = useBusy();
-  const restoring = useBusy();
-  const busy = () => saving.busy() || restoring.busy();
-  const choose = async () => {
-    const file = await pickFile(".backup");
-    if (!file) return;
-    await restoring.run(() => restore(file).catch((e: Refused) => (e.code === "backup_locked" ? open({ kind: "unlock", file }) : say(sentence(e.code)))));
-  };
+  const { busy, run } = useBusy();
   let late = 0;
   const save = () => {
     clearTimeout(late);
@@ -85,18 +85,53 @@ function BackupCard(props: { settings: Settings; hueIndex: number }) {
       credentials={props.settings.carry} onCredentials={(carry) => void tell({ do: "backups", patch: { carry } })} latest={latest()} stored={kept.latest?.list.length} failures={failures()} folderError={folderError()}
       text={text()} app="CoinRealm" lang="de" folderPlaceholder="/config/backups" hueIndex={props.hueIndex}
     >
-      <Action label="Exportieren" glyph="IconExport" disabled={busy()} onClick={() => void saving.run(() => download("backup", "Die Sicherung")).then(() => refetch())} />
-      <Action label={restoring.busy() ? "Wird eingespielt" : "Importieren"} ask="Wirklich alles ersetzen?" glyph={restoring.busy() ? "IconSync" : "IconImport"} disabled={busy()} onClick={() => void choose()} />
-      <Action label="Als Tabelle speichern" glyph="IconFileSheet" disabled={busy()} onClick={() => void saving.run(() => download("export.csv", "Die Tabelle"))} />
+      <Action label="Exportieren" glyph="IconExport" disabled={busy()} onClick={() => void run(() => download("backup", "Die Sicherung")).then(() => refetch())} />
+      <Action label="Importieren" glyph="IconImport" disabled={busy()} onClick={() => open({ kind: "backups" })} />
+      <Action label="Als Tabelle speichern" glyph="IconFileSheet" disabled={busy()} onClick={() => void run(() => download("export.csv", "Die Tabelle"))} />
     </AutoBackupCard>
   );
 }
 
-export function UnlockWindow(props: { file: File }) {
+const SURE = "Wirklich alles ersetzen?";
+const UNDER_WAY = "Wird eingespielt";
+/** The backups on the server and the way to one on this device. */
+export function ImportWindow() {
+  const [kept, setKept] = createSignal<Kept>();
+  const [refused, setRefused] = createSignal<string>();
+  const [chosen, setChosen] = createSignal<File | string>();
+  const { busy, run } = useBusy();
+  ask<Kept>("GET", "backups").then(setKept, (e: Refused) => setRefused(e.code));
+  const none = () => { const code = refused() ?? FOLDER.find((c) => c === kept()?.trouble); return code ? sentence(code) : "Auf dem Server liegt noch keine Sicherung."; };
+  const take = (from: File | string) => run(async () => {
+    setChosen(from);
+    await restore(from).catch((e: Refused) => (e.code === "backup_locked" ? open({ kind: "unlock", from }) : say(sentence(e.code))));
+    setChosen();
+  });
+  const choose = async () => { const file = await pickFile(".backup"); if (file) await take(file); };
+  const BackupRow = (props: { backup: Backup }) => {
+    const { sure, press } = useSure(() => void take(props.backup.name));
+    const at = () => new Date(props.backup.at);
+    const time = () => `${at().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr`;
+    const under = () => (chosen() === props.backup.name ? UNDER_WAY : sure() ? SURE : time());
+    return <Row name={relativeDay(at().toLocaleDateString("sv"), today())} sub={under()} ask={sure()} value={fileSize(props.backup.size)} plain onClick={() => { if (!busy()) press(); }} />;
+  };
+  const byFile = () => chosen() instanceof File;
+  return (
+    <SheetFrame title="Sicherung importieren" foot={<><Action label="Abbrechen" glyph="IconClose" onClick={close} /><Action label={byFile() ? UNDER_WAY : "Datei wählen"} ask={SURE} glyph={byFile() ? "IconSync" : "IconUpload"} disabled={busy()} onClick={() => void choose()} /></>}>
+      <Show when={kept() || refused()} fallback={<Typing />}>
+        <Show when={kept()?.list.length} fallback={<p class="nothing">{none()}</p>}>
+          <div class="rows"><For each={kept()!.list}>{(backup) => <BackupRow backup={backup} />}</For></div>
+        </Show>
+      </Show>
+    </SheetFrame>
+  );
+}
+
+export function UnlockWindow(props: { from: File | string }) {
   const [password, setPassword] = createSignal("");
   const [wrong, setWrong] = createSignal(false);
   const { busy, run } = useBusy();
-  const go = () => run(() => attempt(restore(props.file, password()).catch((e: Refused) => { if (e.code !== "wrong_password") throw e; setWrong(true); })));
+  const go = () => run(() => attempt(restore(props.from, password()).catch((e: Refused) => { if (e.code !== "wrong_password") throw e; setWrong(true); })));
   return (
     <SheetFrame title="Passwort der Sicherung" foot={saveFoot("Importieren", () => void go(), () => busy() || !password(), "IconImport")}>
       <div class="stack">

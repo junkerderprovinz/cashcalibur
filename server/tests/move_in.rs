@@ -320,8 +320,13 @@ async fn somebody_invited_moves_into_what_they_see() {
     let partner = client.accept(&code, "ein anderes Wort").await;
     assert_eq!(refused(&partner, "wallet", WALLET.as_bytes()).await, "owner_only");
     let file = "Tag;Name;Betrag\n30.11.2026;Kino;-10,00\n";
+    assert_eq!(look(&partner, "tabelle", json!({}), file.as_bytes()).await["accounts"][0]["account"], Value::Null);
+    assert_eq!(refused(&partner, "tabelle", file.as_bytes()).await, "owner_only");
     take(&partner, "tabelle", json!({ "accounts": [{ "name": "", "to": giro }] }), file.as_bytes()).await;
     assert_eq!(client.booking("Kino").await["account"], giro);
+    client.act(json!({ "do": "sees", "sees": [] })).await;
+    let (_, answer) = partner.upload("/move-in/look?from=tabelle", &[], file.as_bytes()).await;
+    assert_eq!(answer["error"], "owner_only", "without an account there is nothing to choose");
 }
 
 #[tokio::test]
@@ -539,6 +544,36 @@ async fn two_files_without_an_account_stay_apart_unless_they_overlap() {
     let more = format!("{second}05.12.26;05.12.26;;Zins;;;;1,00;EUR;\n");
     let done = take(&client, "moneymoney", json!({}), more.as_bytes()).await;
     assert_eq!((&done["added"], &done["known"]), (&json!(1), &json!(2)));
+}
+
+#[tokio::test]
+async fn a_file_without_an_account_goes_where_the_user_says() {
+    let client = Client::new().await;
+    client.import("Giro", &["03.12.2026;KIOSK AM TOR 4711;-5,00"]).await;
+    let giro = client.account("Giro").await["id"].clone();
+    let one = format!("{MONEYMONEY}03.12.26;03.12.26;;Kiosk;;;;-5,00;EUR;\n");
+    let here = json!({ "accounts": [{ "name": "", "to": giro }] });
+    let new = json!({ "accounts": [{ "name": "" }] });
+    assert_eq!(look(&client, "moneymoney", here.clone(), one.as_bytes()).await["known"], 1);
+    let seen = look(&client, "moneymoney", new.clone(), one.as_bytes()).await;
+    assert_eq!((&seen["accounts"][0]["account"], &seen["known"]), (&Value::Null, &json!(0)));
+
+    take(&client, "moneymoney", here, one.as_bytes()).await;
+    assert_eq!(client.bookings().await.len(), 1);
+    take(&client, "moneymoney", new, format!("{MONEYMONEY}05.12.26;05.12.26;;Zins;;;;1,00;EUR;\n").as_bytes()).await;
+    assert_ne!(client.booking("Zins").await["account"], giro);
+}
+
+#[tokio::test]
+async fn coins_take_no_bookings_from_a_file() {
+    let client = Client::new().await;
+    let coins = client.act(json!({ "do": "addAccount", "name": "Wallet", "kind": "krypto" })).await;
+    let file = "Tag;Name;Betrag\n30.11.2026;Kino;-10,00\n";
+    let choices = json!({ "accounts": [{ "name": "", "to": coins }] }).to_string();
+    for path in ["/move-in/look?from=tabelle", "/move-in?from=tabelle"] {
+        let (_, answer) = client.upload(path, &[("choices", &choices)], file.as_bytes()).await;
+        assert_eq!(answer, json!({ "error": "account_unfit" }));
+    }
 }
 
 #[tokio::test]

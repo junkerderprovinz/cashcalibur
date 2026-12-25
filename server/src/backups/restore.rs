@@ -66,7 +66,7 @@ struct Unpacked {
     db: Connection,
     /// Seals the keys and tokens in it. None if there are none.
     vault: Option<Vault>,
-    /// What opened the backup.
+    /// What opened the backup, where it brings the password for it as well.
     key: Option<Key>,
     folder: TempDir,
 }
@@ -95,7 +95,10 @@ fn unpack(app: &App, file: File, password: Option<&str>) -> Result<Unpacked> {
         (true, None) => return Err(BROKEN),
         (false, _) => None,
     };
-    Ok(Unpacked { db: checked(&found.database, folder.path())?, vault, key, folder })
+    let db = checked(&found.database, folder.path())?;
+    // One sealed after it was made brings no password that its key could go with.
+    let key = if auth::password_set(&db)? { key } else { None };
+    Ok(Unpacked { db, vault, key, folder })
 }
 
 /// What a backup has besides receipts. The database is readable and stays in

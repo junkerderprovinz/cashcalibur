@@ -223,8 +223,12 @@ export const spentIn = (category: string | null, r: Range, sub?: string | null) 
   const sum = total(bookedIn(r).filter((b) => b.category === category && (kind || !b.aside) && (kind !== "move" || b.amount < 0) && (sub === undefined || (b.sub ?? null) === sub)));
   return kind === "in" ? sum : -sum;
 };
-/** What went to each category, the most first. Bookings without one count under null. */
-export const spentParts = (r: Range) => [...state.categories.filter((c) => !c.kind).map((c) => c.name), null].map((name) => ({ name, sum: spentIn(name, r) })).filter((p) => p.sum > 0).sort((a, b) => b.sum - a.sum);
+/** What each category comes to, the most first. Bookings without one count under null. */
+const partsOf = (r: Range) => [...state.categories.filter((c) => !c.kind).map((c) => c.name), null].map((name) => ({ name, sum: spentIn(name, r) })).sort((a, b) => b.sum - a.sum);
+/** What went to each category. */
+export const spentParts = (r: Range) => partsOf(r).filter((p) => p.sum > 0);
+/** The categories that got back more than was spent there, with sums below zero. */
+export const backParts = (r: Range) => partsOf(r).filter((p) => p.sum < 0);
 export const spentOn = (category: string | null, month: string, sub?: string | null) => spentIn(category, monthRange(month), sub);
 
 export const isDepot = (a: Account) => a.kind === "depot";
@@ -236,8 +240,10 @@ export const coinPrice = (sign: string) => state.coins[sign]?.price ?? 0;
 export const coinsWorth = (a: Account) => (a.coins ?? []).reduce((s, [sign, n]) => s + n * coinPrice(sign), 0);
 export const worthOf = (a: Account) => a.balance + depotWorth(a) + coinsWorth(a);
 export const KINDS: [AccountKind, string, number][] = [["giro", "Girokonto", 5], ["sparen", "Sparen", 7], ["depot", "Depot", 3], ["krypto", "Krypto", 1], ["bar", "Bargeld", 6]];
+const byKind = () => KINDS.map(([kind, name, tint]) => ({ kind, name, tint, sum: Math.round(active().filter((a) => a.kind === kind).reduce((s, a) => s + worthOf(a), 0) * 100) / 100 }));
 /** The wealth by the kind of account. An overdrawn one has no share. */
-export const worthByKind = () => KINDS.map(([kind, name, tint]) => ({ kind, name, tint, sum: active().filter((a) => a.kind === kind).reduce((s, a) => s + worthOf(a), 0) })).filter((k) => k.sum > 0);
+export const worthByKind = () => byKind().filter((k) => k.sum > 0);
+export const overdrawnKinds = () => byKind().filter((k) => k.sum < 0);
 /** A connected bank delivers its bookings itself, so nothing is entered there by hand. */
 export const synced = (a: Account) => a.connected;
 export const bankOf = (a: Account) => (a.connected ? state.banks.find((b) => b.name === a.bank) : undefined);
