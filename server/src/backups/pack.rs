@@ -4,44 +4,47 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use jiff::Timestamp;
 use rusqlite::Connection;
-use tar::{Builder, HeaderMode};
+use tar::{Builder, Header};
 
 use super::file::{Key, Writer};
-use super::{KEY, OWN, settings, staging};
-use crate::app::App;
+use super::{KEY, OWN, settings};
+use crate::app::{App, DATABASE, KEY_FILE};
 use crate::auth;
 use crate::error::Result;
-use crate::receipts;
+use crate::{db, receipts};
 
-pub const DATABASE: &str = "cointriumph.db";
-pub const KEY_FILE: &str = "key";
-
-/// Writes a backup and returns the revision it holds.
+/// Writes a backup and returns the revision it holds. What is readable on the
+/// way stays in memory.
 pub fn write(app: &App, out: impl Write, made: Timestamp) -> Result<i64> {
-    let staging = staging(app)?;
-    let copy = staging.path().join(DATABASE);
     let _files = app.files.blocking_lock();
-    let (rev, key, access) = {
-        let db = app.db();
-        db.execute("VACUUM INTO ?", [copy.to_string_lossy()])?;
+    let (copy, rev, key, access) = {
+        let mut db = app.db();
         let key: Option<Key> = if auth::password_set(&db)? { app.vault.read(&db, KEY)? } else { None };
         let access = key.is_some() && settings(&db)?.carry;
-        (db.query_row("SELECT rev FROM clock", [], |r| r.get(0))?, key, access)
+        (db::readable(&mut db)?, db.query_row("SELECT rev FROM clock", [], |r| r.get(0))?, key, access)
     };
     let folder = app.folder(receipts::FOLDER)?;
-    let names = thin_out(&Connection::open(&copy)?, access, |name| folder.join(name).exists())?;
+    let mut copy = db::of_bytes(&copy)?;
+    let names = thin_out(&copy, access, |name| folder.join(name).exists())?;
 
     let mut tar = Builder::new(GzEncoder::new(Writer::new(out, made, access, key.as_ref())?, Compression::default()));
-    tar.mode(HeaderMode::Deterministic);
-    tar.append_path_with_name(&copy, DATABASE)?;
+    add(&mut tar, DATABASE, &copy.serialize("main")?)?;
     if access {
-        tar.append_path_with_name(folder.with_file_name(KEY_FILE), KEY_FILE)?;
+        add(&mut tar, KEY_FILE, &app.vault.key)?;
     }
     for name in names {
-        tar.append_path_with_name(folder.join(&name), format!("{}/{name}", receipts::FOLDER))?;
+        let receipt = app.vault.unseal_bytes(&std::fs::read(folder.join(&name))?, name.as_bytes())?;
+        add(&mut tar, &format!("{}/{name}", receipts::FOLDER), &receipt)?;
     }
     tar.into_inner()?.finish()?.finish()?.flush()?;
     Ok(rev)
+}
+
+fn add(tar: &mut Builder<impl Write>, name: &str, bytes: &[u8]) -> Result {
+    let mut head = Header::new_gnu();
+    head.set_size(bytes.len() as u64);
+    head.set_mode(0o600);
+    Ok(tar.append_data(&mut head, name, bytes)?)
 }
 
 /// Takes out of the copy what only means something on this server, and the

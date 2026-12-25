@@ -30,7 +30,7 @@ mime_guess = "2.0.5"
 quick-xml = "0.43.0"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "form", "query", "multipart"] }
 ripemd = "0.2.0"
-rusqlite = { version = "0.44.0", features = ["backup", "bundled", "functions", "jiff", "serialize"] }
+rusqlite = { version = "0.44.0", features = ["backup", "bundled-sqlcipher", "functions", "jiff", "serialize"] }
 rust-embed = "8.14.0"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
@@ -40,6 +40,7 @@ tar = { version = "0.4.47", default-features = false }
 tempfile = "3.24.0"
 tokio = { version = "1.55.0", features = ["fs", "io-util", "rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 tokio-util = { version = "0.7.20", features = ["io"] }
+tower = { version = "0.5.3", features = ["util"] }
 tower-http = { version = "0.7.1", features = ["compression-full", "trace"] }
 tracing = "0.1.45"
 tracing-subscriber = "0.3.24"
@@ -48,4 +49,3 @@ tracing-subscriber = "0.3.24"
 http-body-util = "0.1.5"
 rust_xlsxwriter = "0.107.0"
 tokio = { version = "1.55.0", features = ["test-util"] }
-tower = { version = "0.5.3", features = ["util"] }

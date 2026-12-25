@@ -1,8 +1,9 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use anyhow::Context;
 use cointriumph::app::App;
-use cointriumph::{clockwork, log};
+use cointriumph::{clockwork, locked, log};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -14,13 +15,26 @@ async fn main() -> anyhow::Result<()> {
     log::start();
     let dir = PathBuf::from(std::env::var("DATA_DIR").unwrap_or_else(|_| "data".into()));
     std::fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
-    let app = App::open(&dir, || jiff::ZonedDateTime::now().date())?.answering_to(&std::env::var("ALLOWED_HOSTS").unwrap_or_default());
+    let keybox = Arc::new(App::keybox(&dir)?);
+    let locked = keybox.state().locked;
+    let start = {
+        let keybox = keybox.clone();
+        move || {
+            let app = App::unlocked(&dir, keybox.clone(), || jiff::ZonedDateTime::now().date())?;
+            let app = app.answering_to(&std::env::var("ALLOWED_HOSTS").unwrap_or_default());
+            tokio::spawn(clockwork::run(app.clone()));
+            anyhow::Ok(app.router())
+        }
+    };
+    let router = if locked { locked::router(keybox, start) } else { start()? };
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await.with_context(|| format!("listen on port {port}"))?;
     tracing::info!("CoinTriumph {} listens on port {port}", env!("CARGO_PKG_VERSION"));
-    tokio::spawn(clockwork::run(app.clone()));
+    if locked {
+        tracing::warn!("The data folder comes from another machine. Open the page and enter the password or a recovery code");
+    }
     // Open pages keep a connection for news, which would hold up the exit.
     tokio::select! {
-        done = axum::serve(listener, app.router()).into_future() => done?,
+        done = axum::serve(listener, router).into_future() => done?,
         () = stopped() => {}
     }
     Ok(())

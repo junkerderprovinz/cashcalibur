@@ -2,6 +2,7 @@ use std::fs::File;
 use std::io::{BufReader, Read, copy, sink};
 use std::path::Path;
 
+use anyhow::Context;
 use axum::Json;
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
@@ -11,13 +12,12 @@ use rusqlite::{Connection, OptionalExtension, params};
 use tempfile::TempDir;
 
 use super::file::{self, BROKEN, Key};
-use super::pack::{DATABASE, KEY_FILE};
 use super::{KEY, LAST, OWN, SETTINGS, blocking, staging};
-use crate::app::App;
+use crate::app::{App, DATABASE, KEY_FILE};
 use crate::auth;
 use crate::error::{Error, Result};
 use crate::secrets::{Vault, reseal};
-use crate::{db, receipts};
+use crate::{db, keybox, receipts};
 
 /// Replaces everything with what is in a backup. The answer holds a new
 /// session where the backup brought a password with it.
@@ -25,12 +25,22 @@ pub async fn run(app: App, file: File, password: Option<String>, headers: &Heade
     let _turn = app.sign_in_turn.lock().await;
     let session = auth::session(headers);
     let inner = app.clone();
-    blocking(move || {
-        let unpacked = unpack(&inner, file, password)?;
+    let taken = blocking(move || {
+        let unpacked = unpack(&inner, file, password.as_deref())?;
+        // Without a password here the one of the backup comes along.
+        let taken = if unpacked.key.is_some() && !auth::password_set(&inner.db())? { password } else { None };
+        if let Some(password) = &taken {
+            inner.keybox.announce(1, password)?;
+        }
         let _files = inner.files.blocking_lock();
-        put_in_place(&inner, unpacked, session)
+        put_in_place(&inner, unpacked, session)?;
+        Ok(taken)
     })
     .await?;
+    if let Some(password) = &taken {
+        keybox::password_used(&app, 1, password).await;
+    }
+    keybox::password_gone(&app).await;
     receipts::tidy(&app).await?;
     let db = app.db();
     if auth::who(&app, &db, headers)?.is_some() { Ok(Json(serde_json::json!({})).into_response()) } else { auth::enter(&db, 1, "", headers) }
@@ -45,7 +55,7 @@ struct Unpacked {
     folder: TempDir,
 }
 
-fn unpack(app: &App, file: File, password: Option<String>) -> Result<Unpacked> {
+fn unpack(app: &App, file: File, password: Option<&str>) -> Result<Unpacked> {
     // Far more than what a database of bookings can be pressed together.
     let largest = (64 << 20) + 50 * file.metadata()?.len();
     let mut file = BufReader::new(file);
@@ -58,45 +68,60 @@ fn unpack(app: &App, file: File, password: Option<String>) -> Result<Unpacked> {
                 own = true;
                 Some(key)
             }
-            None => Some(Key::of(&password.ok_or(Error::Invalid("backup_locked"))?, lock)?),
+            None => Some(Key::of(password.ok_or(Error::Invalid("backup_locked"))?, lock)?),
         },
     };
     let body = file::body(file, head.lock.as_ref().zip(key.as_ref()), start).map_err(|e| if own { BROKEN } else { e })?;
     let folder = staging(app)?;
-    extract(body, folder.path(), largest)?;
-    let vault = if head.access { Some(Vault::open(&folder.path().join(KEY_FILE))?) } else { None };
-    let db = checked(folder.path())?;
-    Ok(Unpacked { db, vault, key, folder })
+    let found = extract(body, largest, &app.vault, folder.path())?;
+    let vault = match (head.access, found.key) {
+        (true, Some(key)) => Some(Vault::with(key.try_into().map_err(|_| BROKEN)?)),
+        (true, None) => return Err(BROKEN),
+        (false, _) => None,
+    };
+    Ok(Unpacked { db: checked(&found.database, folder.path())?, vault, key, folder })
 }
 
-/// Writes out the files a backup has and no other, unless they come to more
-/// than `largest` bytes.
-fn extract(body: Box<dyn Read>, to: &Path, largest: u64) -> Result {
+/// What a backup has besides receipts. The database is readable and stays in
+/// memory.
+#[derive(Default)]
+struct Found {
+    database: Vec<u8>,
+    key: Option<Vec<u8>>,
+}
+
+/// Takes the files a backup has and no other, unless they come to more than
+/// `largest` bytes. Receipts are sealed for this server on their way into the
+/// folder.
+fn extract(body: Box<dyn Read>, largest: u64, seal: &Vault, to: &Path) -> Result<Found> {
     let mut body = GzDecoder::new(body).take(largest);
-    let done = write_out(&mut body, to);
+    let done = read_out(&mut body, seal, to);
     if body.limit() == 0 { Err(Error::Invalid("backup_too_large")) } else { done }
 }
 
-fn write_out(body: &mut impl Read, to: &Path) -> Result {
+fn read_out(body: &mut impl Read, seal: &Vault, to: &Path) -> Result<Found> {
     std::fs::create_dir(to.join(receipts::FOLDER))?;
+    let mut found = Found::default();
     let mut tar = tar::Archive::new(body);
     for entry in tar.entries().map_err(|_| BROKEN)? {
         let mut entry = entry.map_err(|_| BROKEN)?;
         let name = String::from_utf8(entry.path_bytes().into_owned()).map_err(|_| BROKEN)?;
-        let receipt = name.strip_prefix(receipts::FOLDER).and_then(|n| n.strip_prefix('/')).is_some_and(receipts::is_name);
-        if !receipt && name != DATABASE && name != KEY_FILE {
-            return Err(BROKEN);
+        let mut bytes = vec![];
+        entry.read_to_end(&mut bytes).map_err(|_| BROKEN)?;
+        match name.strip_prefix(receipts::FOLDER).and_then(|n| n.strip_prefix('/')) {
+            Some(receipt) if receipts::is_name(receipt) => std::fs::write(to.join(&name), seal.seal_bytes(&bytes, receipt.as_bytes())?)?,
+            None if name == DATABASE => found.database = bytes,
+            None if name == KEY_FILE => found.key = Some(bytes),
+            _ => return Err(BROKEN),
         }
-        copy(&mut entry, &mut File::create(to.join(name))?).map_err(|_| BROKEN)?;
     }
     // The checksum comes after what tar reads.
     copy(&mut tar.into_inner(), &mut sink()).map_err(|_| BROKEN)?;
-    Ok(())
+    Ok(found)
 }
 
-fn checked(folder: &Path) -> Result<Connection> {
-    let path = folder.join(DATABASE);
-    let db = if path.exists() { db::unpacked(&path).map_err(|_| BROKEN)? } else { return Err(BROKEN) };
+fn checked(database: &[u8], folder: &Path) -> Result<Connection> {
+    let db = db::unpacked(database).map_err(|_| BROKEN)?;
     let sound = |sql: &str| db.query_row(sql, [], |r| r.get::<_, String>(0)).optional().map_err(|_| BROKEN);
     let whole = sound("PRAGMA integrity_check")?.as_deref() == Some("ok") && sound("PRAGMA foreign_key_check")?.is_none();
     if !whole || plan_of(&db)? != plan_of(&db::in_memory()?)? {
@@ -146,6 +171,8 @@ fn put_in_place(app: &App, unpacked: Unpacked, session: Option<Vec<u8>>) -> Resu
         let entry = entry?;
         std::fs::rename(entry.path(), receipts.join(entry.file_name()))?;
     }
+    let key = app.keybox.key(keybox::DATABASE).context("the key is locked")?;
+    let new = db::encrypted(&mut new, &folder.path().join(DATABASE), &key)?;
     Backup::new(&new, &mut live)?.step(-1)?;
     // Lets go of the file, which Windows would not delete otherwise.
     drop(new);
@@ -230,12 +257,10 @@ mod tests {
     use super::*;
 
     fn holding(sql: &str) -> Result<Connection> {
-        let folder = TempDir::new()?;
-        let db = db::unpacked(&folder.path().join(DATABASE))?;
+        let mut db = db::in_memory()?;
         db.pragma_update(None, "ignore_check_constraints", true)?;
         db.execute_batch(sql)?;
-        drop(db);
-        checked(folder.path())
+        checked(&db.serialize("main")?, TempDir::new()?.path())
     }
 
     #[test]

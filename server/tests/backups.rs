@@ -102,6 +102,7 @@ async fn a_backup_moves_to_another_server() {
     let other = other.device(answer["token"].as_str().unwrap());
     assert_eq!(other.booking("Kamera").await["receipt"], true);
     assert_eq!(receipts(&other), 1);
+    assert!(other.app.keybox.state().recoverable, "the password that came along opens the key too");
     // The word that opened the copy also locks the next one.
     assert_eq!(restore(&client, "", &copy(&other).await).await.0, StatusCode::OK);
 }
@@ -323,7 +324,9 @@ async fn an_unlocked_copy_holds_no_secret_in_any_corner() {
     std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(&file[start..]), &mut plain).unwrap();
     assert!(has(&plain, b"Kamera") && has(&plain, PHOTO));
     assert!(!has(&plain, &sealed));
-    assert!(!has(&plain, &std::fs::read(folder(&client).join("key")).unwrap()));
+    for purpose in ["database", "vault"] {
+        assert!(!has(&plain, &client.app.keybox.key(purpose).unwrap()));
+    }
 }
 
 #[tokio::test]

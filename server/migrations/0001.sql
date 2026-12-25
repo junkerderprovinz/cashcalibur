@@ -9,7 +9,7 @@ CREATE TABLE setting (
     value TEXT NOT NULL
 ) STRICT;
 
--- Keys and tokens of outside services, encrypted with the key file.
+-- Keys and tokens of outside services, sealed with a key of their own.
 CREATE TABLE secret (
     key   TEXT PRIMARY KEY,
     value BLOB NOT NULL

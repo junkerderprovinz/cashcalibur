@@ -1,50 +1,72 @@
-//! Keeps the keys and tokens of outside services unreadable in the database.
+//! Seals what must not be read by others, such as the tokens of outside services.
 
-use std::path::Path;
-
-use anyhow::{Context, bail};
-use chacha20poly1305::aead::{Aead, KeyInit};
+use anyhow::Context;
+use argon2::{Algorithm, Argon2, Params, Version};
+use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
 
 const NONCE: usize = 24;
 
-pub struct Vault(XChaCha20Poly1305);
+/// How a password becomes a key.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct Stretch {
+    salt: [u8; 16],
+    memory: u32,
+    passes: u32,
+    lanes: u32,
+}
 
-impl Vault {
-    /// Reads the key file or writes a new one on the first start.
-    pub fn open(path: &Path) -> anyhow::Result<Vault> {
-        let key = match std::fs::read(path) {
-            Ok(key) => key,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                let key = random::<32>()?.to_vec();
-                write_private(path, &key).with_context(|| format!("write {}", path.display()))?;
-                key
-            }
-            Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
-        };
-        let Ok(key) = <[u8; 32]>::try_from(key) else { bail!("{} is not a key", path.display()) };
-        Ok(Vault::with(key))
+impl Stretch {
+    pub fn new() -> anyhow::Result<Stretch> {
+        Ok(Stretch { salt: random()?, memory: 64 << 10, passes: 3, lanes: 4 })
     }
 
+    /// None if the numbers, which come from a file, make no sense or ask for
+    /// more than there is.
+    pub fn key(&self, password: &str) -> Option<[u8; 32]> {
+        if self.memory > 256 << 10 || self.passes > 10 || self.lanes > 16 {
+            return None;
+        }
+        let params = Params::new(self.memory, self.passes, self.lanes, Some(32)).ok()?;
+        let mut key = [0; 32];
+        Argon2::new(Algorithm::Argon2id, Version::V0x13, params).hash_password_into(password.as_bytes(), &self.salt, &mut key).ok()?;
+        Some(key)
+    }
+}
+
+pub struct Vault {
+    pub key: [u8; 32],
+    cipher: XChaCha20Poly1305,
+}
+
+impl Vault {
     pub fn with(key: [u8; 32]) -> Vault {
-        Vault(XChaCha20Poly1305::new(&key.into()))
+        Vault { key, cipher: XChaCha20Poly1305::new(&key.into()) }
     }
 
     pub fn seal<T: Serialize>(&self, value: &T) -> anyhow::Result<Vec<u8>> {
-        let nonce = random::<NONCE>()?;
-        let sealed = self.0.encrypt(&XNonce::from(nonce), serde_json::to_vec(value)?.as_slice()).map_err(|_| anyhow::anyhow!("encrypt"))?;
-        Ok([&nonce[..], &sealed].concat())
+        self.seal_bytes(&serde_json::to_vec(value)?, b"")
     }
 
     pub fn unseal<T: DeserializeOwned>(&self, sealed: &[u8]) -> anyhow::Result<T> {
+        Ok(serde_json::from_slice(&self.unseal_bytes(sealed, b"")?)?)
+    }
+
+    /// What is sealed as one thing does not open as another.
+    pub fn seal_bytes(&self, plain: &[u8], what: &[u8]) -> anyhow::Result<Vec<u8>> {
+        let nonce = random::<NONCE>()?;
+        let sealed = self.cipher.encrypt(&XNonce::from(nonce), Payload { msg: plain, aad: what }).map_err(|_| anyhow::anyhow!("encrypt"))?;
+        Ok([&nonce[..], &sealed].concat())
+    }
+
+    pub fn unseal_bytes(&self, sealed: &[u8], what: &[u8]) -> anyhow::Result<Vec<u8>> {
         let (nonce, sealed) = sealed.split_first_chunk::<NONCE>().context("too short to be encrypted")?;
-        let plain = self.0.decrypt(&XNonce::from(*nonce), sealed).map_err(|_| anyhow::anyhow!("the key file does not fit the database"))?;
-        Ok(serde_json::from_slice(&plain)?)
+        self.cipher.decrypt(&XNonce::from(*nonce), Payload { msg: sealed, aad: what }).map_err(|_| anyhow::anyhow!("sealed with another key"))
     }
 
     pub fn read<T: DeserializeOwned>(&self, db: &Connection, key: &str) -> Result<Option<T>> {
@@ -74,15 +96,6 @@ pub fn reseal(from: &Vault, to: &Vault, sealed: &[u8]) -> anyhow::Result<Vec<u8>
     to.seal(&from.unseal::<serde_json::Value>(sealed)?)
 }
 
-fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(path)?.write_all(bytes)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,5 +106,6 @@ mod tests {
         assert!(!sealed.windows(5).any(|w| w == b"token"));
         assert_eq!(Vault::with([1; 32]).unseal::<String>(&sealed).unwrap(), "token");
         assert!(Vault::with([2; 32]).unseal::<String>(&sealed).is_err());
+        assert!(Vault::with([1; 32]).unseal_bytes(&sealed, b"a receipt").is_err());
     }
 }

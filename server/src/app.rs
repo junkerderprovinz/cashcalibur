@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use anyhow::{Context, bail};
 use axum::extract::DefaultBodyLimit;
 use axum::http::{Extensions, HeaderMap, StatusCode, Version};
 use axum::routing::{get, post, put};
@@ -13,10 +14,14 @@ use tower_http::compression::predicate::{DefaultPredicate, Predicate};
 
 use crate::auth::{self, Who};
 use crate::error::{Error, Result};
+use crate::keybox::{self, Keybox};
 use crate::outside::Outside;
 use crate::patience::Late;
 use crate::secrets::Vault;
 use crate::{about, backups, commands, db, export, import, ki, move_in, patience, prices, push, receipts, state, ways, web};
+
+pub const DATABASE: &str = "cointriumph.db";
+pub const KEY_FILE: &str = "key";
 
 #[derive(Clone)]
 pub struct App(Arc<Inner>);
@@ -24,6 +29,7 @@ pub struct App(Arc<Inner>);
 pub struct Inner {
     db: Mutex<Connection>,
     today: fn() -> Date,
+    pub keybox: Arc<Keybox>,
     pub vault: Vault,
     /// Where receipts and backups lie. None keeps everything in memory.
     pub dir: Option<PathBuf>,
@@ -46,18 +52,39 @@ impl std::ops::Deref for App {
 
 impl App {
     pub fn open(dir: &Path, today: fn() -> Date) -> anyhow::Result<App> {
+        App::unlocked(dir, Arc::new(App::keybox(dir)?), today)
+    }
+
+    /// The key of a data folder. A new one beside a database from before would
+    /// only hide that the right one is missing.
+    pub fn keybox(dir: &Path) -> anyhow::Result<Keybox> {
+        let key = dir.join(KEY_FILE);
+        if dir.join(DATABASE).exists() && !key.exists() {
+            bail!("{} is missing. Put it back, or restore a backup into an empty folder", key.display());
+        }
+        Keybox::open(&key)
+    }
+
+    /// Opens a data folder with its key.
+    pub fn unlocked(dir: &Path, keybox: Arc<Keybox>, today: fn() -> Date) -> anyhow::Result<App> {
         backups::sweep(dir)?;
-        Ok(App::with(db::open(&dir.join("cointriumph.db"))?, Vault::open(&dir.join("key"))?, Some(dir.to_owned()), today))
+        let db = db::open(&dir.join(DATABASE), &keybox.key(keybox::DATABASE).context("the key is locked")?)?;
+        if let Err(e) = keybox::follow(&keybox, &db) {
+            tracing::error!("take old passwords off the key: {e:?}");
+        }
+        App::with(db, keybox, Some(dir.to_owned()), today)
     }
 
     pub fn in_memory(today: fn() -> Date) -> anyhow::Result<App> {
-        Ok(App::with(db::in_memory()?, Vault::with([0; 32]), None, today))
+        App::with(db::in_memory()?, Arc::new(Keybox::in_memory()), None, today)
     }
 
-    fn with(db: Connection, vault: Vault, dir: Option<PathBuf>, today: fn() -> Date) -> App {
-        App(Arc::new(Inner {
+    fn with(db: Connection, keybox: Arc<Keybox>, dir: Option<PathBuf>, today: fn() -> Date) -> anyhow::Result<App> {
+        let vault = Vault::with(keybox.key(keybox::VAULT).context("the key is locked")?);
+        Ok(App(Arc::new(Inner {
             db: Mutex::new(db),
             today,
+            keybox,
             vault,
             dir,
             outside: Outside::default(),
@@ -66,7 +93,7 @@ impl App {
             fints: ways::fints::Desk::default(),
             files: tokio::sync::Mutex::new(()),
             changed: broadcast::channel(16).0,
-        }))
+        })))
     }
 
     /// Sends every request that would go to an outside service to `url`, for
@@ -161,6 +188,8 @@ impl App {
             .route("/backups/restore", post(backups::restore_upload).layer(DefaultBodyLimit::disable()))
             .route("/backups/{name}", get(backups::fetch).delete(backups::remove))
             .route("/backups/{name}/restore", post(backups::restore_kept))
+            .route("/encryption", get(keybox::look))
+            .route("/encryption/codes", post(keybox::renew_codes))
             .route("/version", get(about::version).post(about::look))
             .route("/report", get(about::report))
             .route("/export.csv", get(export::table))

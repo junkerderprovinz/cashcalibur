@@ -1,0 +1,3 @@
+# SQLCipher gets its cryptography from server/src/cipher.rs, so nothing here needs OpenSSL.
+[env]
+LIBSQLITE3_FLAGS = "-DSQLCIPHER_CRYPTO_CUSTOM=cointriumph_cipher"
