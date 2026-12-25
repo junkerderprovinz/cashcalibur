@@ -36,7 +36,7 @@ export async function confirmed<T>(run: () => Promise<T>): Promise<T | undefined
   }
   const said = await question.me();
   if (said.ok) return run();
-  if (!said.askPassword) throw new Refused(said.error);
+  if (said.error !== "reauthCancelled") throw new Refused(said.error);
 }
 
 /** Turns an invitation into access. `gone` means that the link does not count any more. */
