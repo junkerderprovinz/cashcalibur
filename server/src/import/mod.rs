@@ -1,19 +1,21 @@
 //! Reads account statements people download from their bank.
 
 mod camt;
+mod dates;
 mod mt940;
 mod node;
 mod ofx;
 mod qif;
 mod table;
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use axum::Json;
 use axum::body::Bytes;
+use axum::extract::rejection::BytesRejection;
 use axum::extract::{Extension, Query, State};
 use jiff::civil::Date;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use crate::accounts;
@@ -22,32 +24,51 @@ use crate::auth::Who;
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::intake::{self, Statement, Taken};
+use crate::rates;
+use crate::ways::converted;
 use table::{Columns, Unclear};
 
 pub const LARGEST: usize = 20 << 20;
 
 enum Read {
-    Statements(Vec<Statement>),
+    Statements {
+        list: Vec<Statement>,
+        /// Lines of a table in which the day or the amount cannot be read.
+        skipped: usize,
+    },
     /// A table whose columns the user has to name.
     Unclear(Unclear),
 }
 
-fn read(bytes: &[u8], columns: Option<Columns>) -> Result<Read> {
-    let text = decode(bytes);
-    let statements = if text.contains("<OFX>") || text.contains("<ofx>") {
-        ofx::read(&text)?
+type File = std::result::Result<Bytes, BytesRejection>;
+
+fn read(file: File, columns: Option<Columns>) -> Result<Read> {
+    let text = decode(&file.map_err(|_| Error::Invalid("file_too_large"))?);
+    let (list, skipped) = if text.contains("<OFX>") || text.contains("<ofx>") {
+        (ofx::read(&text)?, 0)
     } else if qif::begins(&text) {
-        qif::read(&text)?
+        (qif::read(&text)?, 0)
     } else if text.trim_start().starts_with('<') {
-        camt::read(&text)?
+        (camt::read(&text)?, 0)
     } else if text.contains(":61:") && text.contains(":20:") {
-        mt940::read(&text)
+        (mt940::read(&text), 0)
     } else {
-        return table::read(&text, columns);
+        match table::read(&text, columns)? {
+            Read::Statements { list, skipped } => (list, skipped),
+            unclear => return Ok(unclear),
+        }
     };
+    if list.is_empty() {
+        return Err(Error::Invalid("file_empty"));
+    }
     // Some banks write a statement for every day.
-    let accounts: HashSet<_> = statements.iter().map(|s| &s.iban).collect();
-    if accounts.len() > accounts::TOO_MANY { Err(Error::Invalid("accounts_too_many")) } else { Ok(Read::Statements(statements)) }
+    let accounts: BTreeSet<_> = list.iter().map(called).collect();
+    if accounts.len() > accounts::TOO_MANY { Err(Error::Invalid("accounts_too_many")) } else { Ok(Read::Statements { list, skipped }) }
+}
+
+/// What tells the accounts in one file apart.
+fn called(statement: &Statement) -> Option<&str> {
+    statement.iban.as_deref().or(statement.title.as_deref())
 }
 
 /// Text in UTF-8 or what German banks used before it.
@@ -66,6 +87,7 @@ pub struct Look {
     count: usize,
     from: Option<Date>,
     to: Option<Date>,
+    skipped: usize,
     /// The account this statement belongs to, if its IBAN is known here.
     account: Option<Id>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -86,15 +108,15 @@ impl Options {
 }
 
 /// Says what is in a file without taking anything over.
-pub async fn look(State(app): State<App>, Extension(who): Extension<Who>, Query(options): Query<Options>, file: Bytes) -> Result<Json<Look>> {
-    let statements = match read(&file, options.columns()?)? {
-        Read::Statements(list) => list,
+pub async fn look(State(app): State<App>, Extension(who): Extension<Who>, Query(options): Query<Options>, file: File) -> Result<Json<Look>> {
+    let (list, skipped) = match read(file, options.columns()?)? {
+        Read::Statements { list, skipped } => (list, skipped),
         Read::Unclear(unclear) => return Ok(Json(Look { unclear: Some(unclear), ..Look::default() })),
     };
-    let days = || statements.iter().flat_map(|s| s.entries.iter().map(|e| e.day));
+    let days = || list.iter().flat_map(|s| s.entries.iter().map(|e| e.day));
     let db = app.read(&who)?;
-    let account = statements.first().and_then(|s| s.iban.as_deref()).map(|iban| owner(&db, iban)).transpose()?.flatten();
-    Ok(Json(Look { count: days().count(), from: days().min(), to: days().max(), account, unclear: None }))
+    let account = list.first().and_then(|s| s.iban.as_deref()).map(|iban| owner(&db, iban)).transpose()?.flatten();
+    Ok(Json(Look { count: days().count(), from: days().min(), to: days().max(), skipped, account, unclear: None }))
 }
 
 #[derive(Serialize)]
@@ -104,37 +126,54 @@ pub struct Done {
     taken: Taken,
 }
 
-pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, Query(options): Query<Options>, file: Bytes) -> Result<Json<Done>> {
-    let Read::Statements(statements) = read(&file, options.columns()?)? else { return Err(Error::Invalid("columns_unknown")) };
+pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, Query(options): Query<Options>, file: File) -> Result<Json<Done>> {
+    let Read::Statements { list, .. } = read(file, options.columns()?)? else { return Err(Error::Invalid("columns_unknown")) };
+    have_rates(&app, &list).await?;
     app.write(&who, |db| {
+        let leading = called(&list[0]).map(str::to_owned);
         let mut done: Option<Done> = None;
-        for statement in &statements {
-            let known = statement.iban.as_deref().map(|iban| owner(db, iban)).transpose()?.flatten();
+        for statement in list {
             let first = options.account.or(done.as_ref().map(|d| d.account));
+            let by_iban = statement.iban.as_deref().map(|iban| owner(db, iban)).transpose()?.flatten();
+            let known = match (by_iban, first, &statement.title) {
+                (None, Some(first), Some(title)) => went_to(db, first, title)?,
+                _ => by_iban,
+            };
             // A file can hold several accounts, and they must not run together.
-            let another = first.is_some() && statement.iban.is_some() && statement.iban != statements[0].iban;
+            let own = called(&statement);
+            let another = first.is_some() && own.is_some() && own != leading.as_deref();
+            let currency = match &statement.currency {
+                Some(currency) => currency.clone(),
+                None => rates::main(db)?,
+            };
             let account = match known.or(first.filter(|_| !another)) {
                 Some(id) => id,
                 None => {
                     who.must_own()?;
-                    let number = statement.iban.as_deref();
                     let name = match first {
                         Some(first) => {
                             let name: String = db.query_row("SELECT name FROM account WHERE id = ?", [first], |r| r.get(0))?;
-                            let number = number.unwrap_or_default();
-                            format!("{name} {}", number.get(number.len().saturating_sub(4)..).unwrap_or(number))
+                            format!("{name} {}", statement.iban.as_deref().map(ending).or(statement.title.as_deref()).unwrap_or_default())
                         }
                         None => options.name.clone().unwrap_or_default(),
                     };
-                    accounts::add(db, &name, number)?
+                    rates::settle(db, &currency)?;
+                    let id = accounts::add(db, &name, statement.iban.as_deref())?;
+                    db.execute("UPDATE account SET currency = ? WHERE id = ?", params![currency, id])?;
+                    id
                 }
             };
             accounts::must_see(db, account)?;
+            accounts::bring_back(db, account)?;
             // An IBAN also decides which transfers belong to an account.
-            if known.is_none() && who.owner {
+            if by_iban.is_none() && who.owner {
                 db.execute("UPDATE account SET iban = coalesce(iban, ?) WHERE id = ?", (&statement.iban, account))?;
             }
-            let taken = intake::take(db, account, statement)?;
+            if let Some(title) = &statement.title {
+                let sql = "INSERT OR REPLACE INTO moved_in VALUES (?, ?, ?)";
+                db.execute(sql, params![source(first.unwrap_or(account)), title, account])?;
+            }
+            let taken = intake::take(db, account, &converted(statement, rates::factor(db, &currency)?))?;
             let done = done.get_or_insert(Done { account, taken: Taken::default() });
             done.taken.added += taken.added;
             done.taken.known += taken.known;
@@ -143,25 +182,77 @@ pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, Query(
     })
 }
 
+/// Fetches the rates if a file is not all in the main currency.
+async fn have_rates(app: &App, list: &[Statement]) -> Result {
+    let mut used: BTreeSet<String> = list.iter().filter_map(|s| s.currency.clone()).collect();
+    {
+        let db = app.db();
+        // The first account decides what the main currency is.
+        if db.query_row("SELECT EXISTS (SELECT 1 FROM account)", [], |r| r.get(0))? {
+            used.insert(rates::main(&db)?);
+        }
+    }
+    if used.len() > 1 {
+        rates::refresh(app).await?;
+        if used.contains("UAH") {
+            rates::hryvnia(app).await?;
+        }
+    }
+    Ok(())
+}
+
+/// The last four characters of an account number.
+fn ending(number: &str) -> &str {
+    number.get(number.len().saturating_sub(4)..).unwrap_or(number)
+}
+
+/// Accounts that a file only names are remembered beside its first one.
+fn source(first: Id) -> String {
+    format!("file {}", first.0)
+}
+
+fn went_to(db: &Connection, first: Id, title: &str) -> Result<Option<Id>> {
+    let sql = "SELECT account_id FROM moved_in WHERE source = ? AND name = ? AND account_id IN temp.visible";
+    Ok(db.query_row(sql, params![source(first), title], |r| r.get(0)).optional()?)
+}
+
 fn owner(db: &Connection, iban: &str) -> Result<Option<Id>> {
     Ok(db.query_row("SELECT id FROM account WHERE iban = ? AND id IN temp.visible", [iban], |r| r.get(0)).optional()?)
 }
 
-/// Reads an amount in German or English notation as cents.
+/// Reads an amount in German or English notation as cents. A currency may stand
+/// before or behind it, but not other text.
 pub fn cents(text: &str) -> Option<i64> {
-    let text: String = text.chars().filter(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | '\u{2212}')).collect();
-    let negative = text.contains(['-', '\u{2212}']);
-    let text = text.trim_matches(['-', '\u{2212}']);
+    let letters = text.chars().filter(|c| c.is_alphabetic()).count();
+    if letters > "Euro".len() || text.trim().trim_matches(char::is_alphabetic).contains(char::is_alphabetic) {
+        return None;
+    }
+    let sign = |c| if matches!(c, '\u{2212}' | '\u{2013}') { '-' } else { c };
+    let text: String = text.chars().map(sign).filter(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '-')).collect();
+    // In `12,-` the dash stands for the cents.
+    let text = text.trim_end_matches('-').strip_suffix(['.', ',']).unwrap_or(&text);
+    let negative = text.contains('-');
+    let text = text.trim_matches('-');
     let (whole, part) = match text.rfind(['.', ',']) {
-        Some(i) if text.len() - i <= 3 => (&text[..i], &text[i + 1..]),
+        Some(i) if !groups(&text[..i], &text[i..]) => (&text[..i], &text[i + 1..]),
         _ => (text, ""),
     };
     let whole: String = whole.chars().filter(char::is_ascii_digit).collect();
     if whole.is_empty() && part.is_empty() {
         return None;
     }
-    let value = whole.parse::<i64>().unwrap_or(0).checked_mul(100)? + format!("{part:0<2}").parse::<i64>().ok()?;
+    let (part, rest) = part.split_at(part.len().min(2));
+    let value = whole.parse::<i64>().unwrap_or(0).checked_mul(100)? + format!("{part:0<2}").parse::<i64>().ok()? + i64::from(rest >= "5");
     Some(if negative { -value } else { value })
+}
+
+/// Whether the last mark in a number only sets thousands apart.
+fn groups(before: &str, from: &str) -> bool {
+    let (mark, digits) = from.split_at(1);
+    if before.contains(mark) {
+        return digits.len() > 2;
+    }
+    digits.len() == 3 && (1..=3).contains(&before.len()) && !before.starts_with('0')
 }
 
 /// Reads an amount as services write it, where 1.234 is a little more than one.
@@ -185,6 +276,11 @@ pub fn day(text: &str) -> Option<Date> {
     ["%Y-%m-%d", "%d.%m.%y", "%d.%m.%Y", "%d/%m/%Y"].iter().find_map(|f| Date::strptime(f, text).ok())
 }
 
+/// The number of an account, which is an IBAN almost everywhere.
+fn account(number: &str) -> String {
+    iban(number).unwrap_or_else(|| number.to_owned())
+}
+
 pub fn iban(text: &str) -> Option<String> {
     let text: String = text.chars().filter(|c| !c.is_whitespace()).collect();
     let country = text.get(..2)?.chars().all(|c| c.is_ascii_uppercase());
@@ -204,6 +300,28 @@ mod tests {
             assert_eq!(cents(text), Some(expected), "{text}");
         }
         assert_eq!(cents("EUR"), None);
+    }
+
+    #[test]
+    fn a_dash_in_place_of_the_cents_is_no_sign() {
+        for (text, expected) in [("2.000,- €", 200000), ("12,--", 1200), ("12.\u{2013}", 1200), ("-12,- €", -1200)] {
+            assert_eq!(cents(text), Some(expected), "{text}");
+        }
+    }
+
+    #[test]
+    fn three_digits_behind_the_only_mark_are_thousands_and_any_other_number_decimals() {
+        for (text, expected) in [("-12.340000", -1234), ("12.3456", 1235), ("0.125", 13), ("1234.565", 123457), ("1.234.567", 123456700), ("1.234,567", 123457)]
+        {
+            assert_eq!(cents(text), Some(expected), "{text}");
+        }
+    }
+
+    #[test]
+    fn only_a_currency_may_stand_beside_an_amount() {
+        for (text, expected) in [("CHF 12.50", Some(1250)), ("12,50 Euro", Some(1250)), ("PARKHAUS 4 MUENCHEN 0815", None), ("5 von 8", None)] {
+            assert_eq!(cents(text), expected, "{text}");
+        }
     }
 
     #[test]

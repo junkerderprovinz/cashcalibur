@@ -1,19 +1,23 @@
 use serde::Serialize;
 
+use super::dates::{Written, day_first};
 use super::{Read, cents, day, iban};
 use crate::error::{Error, Result};
 use crate::intake::{Entry, Statement};
 use crate::payee::words;
 
-const DAY: &[&str] = &["buchungstag", "buchungsdatum", "booking date", "buchung", "datum", "date"];
+const DAY: &[&str] = &["buchungstag", "buchungsdatum", "booking date", "belegdatum", "buchung", "datum", "date"];
 const AMOUNT: &[&str] = &["betrag", "umsatz in", "umsatz", "amount"];
+/// Two columns some banks have for the amount.
+const SPENT: &[&str] = &["soll", "debit"];
+const GOT: &[&str] = &["haben", "credit"];
 const PAYEE: &[&str] =
     &["name zahlungsbeteiligter", "beguenstigter", "begünstigter", "auftraggeber", "empfänger", "empfaenger", "partner name", "payee", "name"];
 const PAID_TO: &[&str] = &["zahlungsempfänger"];
 const PAID_BY: &[&str] = &["zahlungspflichtige"];
 const PURPOSE: &[&str] = &["verwendungszweck", "payment reference", "buchungstext", "beschreibung", "description", "reference", "text"];
 const OTHER_IBAN: &[&str] = &["iban zahlungsbeteiligter", "kontonummer iban", "partner iban", "iban"];
-const OWN_IBAN: &[&str] = &["iban auftragskonto", "auftragskonto"];
+const OWN_IBAN: &[&str] = &["iban auftragskonto", "iban auftraggeberkonto", "iban kontoinhaber", "auftragskonto"];
 const BALANCE: &[&str] = &["saldo", "balance"];
 const STATE: &[&str] = &["status", "info"];
 const CURRENCY: &[&str] = &["währung", "waehrung", "currency"];
@@ -26,8 +30,10 @@ pub struct Unclear {
 
 #[derive(Default)]
 pub struct Columns {
-    day: usize,
-    amount: usize,
+    day: Option<usize>,
+    amount: Option<usize>,
+    spent: Option<usize>,
+    got: Option<usize>,
     payee: Option<usize>,
     paid_to: Option<usize>,
     paid_by: Option<usize>,
@@ -37,25 +43,32 @@ pub struct Columns {
     balance: Option<usize>,
     state: Option<usize>,
     currency: Option<usize>,
+    /// The currency in the name of the column with the amount.
+    unit: Option<String>,
 }
 
 impl Columns {
     /// Day, amount, payee and purpose as the user picked them, as in `0,4,2,`.
     pub fn parse(text: &str) -> Result<Columns> {
         let mut picked = text.split(',').map(|n| n.parse().ok());
-        let (Some(day), Some(amount)) = (picked.next().flatten(), picked.next().flatten()) else {
+        let (day, amount) = (picked.next().flatten(), picked.next().flatten());
+        if day.is_none() || amount.is_none() {
             return Err(Error::Invalid("columns_unknown"));
-        };
+        }
         Ok(Columns { day, amount, payee: picked.next().flatten(), purpose: picked.next().flatten(), ..Columns::default() })
     }
 
-    fn of(header: &[String]) -> Option<Columns> {
+    fn named(header: &[String]) -> Columns {
         let names: Vec<String> = header.iter().map(|h| words(h).join(" ")).collect();
-        let find = |wanted: &[&str]| wanted.iter().find_map(|w| names.iter().position(|n| n.starts_with(w)));
+        let is = |name: &str, wanted: &str| name.strip_prefix(wanted).is_some_and(|rest| rest.is_empty() || rest.starts_with(' '));
+        let find = |wanted: &[&str]| wanted.iter().find_map(|w| names.iter().position(|n| is(n, w)));
         let own_iban = find(OWN_IBAN);
-        Some(Columns {
-            day: find(DAY)?,
-            amount: find(AMOUNT)?,
+        let amount = find(AMOUNT);
+        Columns {
+            day: find(DAY),
+            amount,
+            spent: find(SPENT),
+            got: find(GOT),
             payee: find(PAYEE),
             paid_to: find(PAID_TO),
             paid_by: find(PAID_BY),
@@ -65,30 +78,64 @@ impl Columns {
             balance: find(BALANCE),
             state: find(STATE),
             currency: find(CURRENCY),
-        })
+            unit: amount.and_then(|i| currency(&header[i])),
+        }
+    }
+
+    /// The columns of a line that names the needed ones and has no date of its
+    /// own.
+    fn of(header: &[String]) -> Option<Columns> {
+        if header.iter().any(|c| written(c).is_some()) {
+            return None;
+        }
+        Some(Columns::named(header)).filter(|c| c.day.is_some() && (c.amount.is_some() || c.spent.is_some()))
+    }
+
+    /// What the user picked, with what else the header tells.
+    fn completed(self, header: &[String]) -> Columns {
+        let named = Columns::named(header);
+        Columns {
+            day: self.day,
+            amount: self.amount.filter(|_| self.amount != named.spent && self.amount != named.got),
+            payee: self.payee,
+            paid_to: None,
+            paid_by: None,
+            purpose: self.purpose,
+            unit: self.amount.and_then(|i| currency(header.get(i)?)),
+            ..named
+        }
     }
 }
 
 pub fn read(text: &str, picked: Option<Columns>) -> Result<Read> {
     let tables = b";,\t".map(|d| rows(text, d));
+    let mut list = vec![];
+    let mut skipped = 0;
     if picked.is_none() {
         for rows in &tables {
-            let header = rows.iter().take(30).enumerate().find_map(|(i, r)| Some((i, Columns::of(r)?)));
-            if let Some((i, columns)) = header {
-                return Ok(Read::Statements(vec![statement(&rows[..i], &rows[i + 1..], &columns)?]));
+            let heads: Vec<(usize, Columns)> = rows.iter().enumerate().filter_map(|(i, r)| Some((i, Columns::of(r)?))).collect();
+            if heads.is_empty() {
+                continue;
             }
+            let ends: Vec<usize> = heads.iter().skip(1).map(|h| h.0).chain([rows.len()]).collect();
+            let mut done = 0;
+            for ((head, columns), end) in heads.iter().zip(ends) {
+                skipped += table(&rows[done..*head], &rows[head + 1..end], columns, &mut list)?;
+                // What stands behind the last booking is about the next table.
+                done = rows[..end].iter().rposition(|r| r.first().is_some_and(|c| written(c).is_some())).map_or(done, |i| i + 1);
+            }
+            return Ok(Read::Statements { list, skipped });
         }
     }
     let widest = tables.into_iter().max_by_key(|t| t.iter().filter(|r| r.len() > 2).count()).unwrap_or_default();
-    if let Some(columns) = picked {
-        return Ok(Read::Statements(vec![statement(&[], &widest, &columns)?]));
-    }
     let width = widest.iter().map(Vec::len).max().unwrap_or(0);
-    let mut full = widest.into_iter().filter(|r| r.len() == width);
-    match full.next() {
-        Some(columns) if width > 2 => Ok(Read::Unclear(Unclear { columns, sample: full.take(3).collect() })),
-        _ => Err(Error::Invalid("file_unknown")),
+    let Some(head) = widest.iter().position(|r| r.len() == width).filter(|_| width > 2) else { return Err(Error::Invalid("file_unknown")) };
+    if let Some(columns) = picked {
+        skipped = table(&widest[..head], &widest[head..], &columns.completed(&widest[head]), &mut list)?;
+        return Ok(Read::Statements { list, skipped });
     }
+    let mut full = widest.into_iter().filter(|r| r.len() == width);
+    Ok(Read::Unclear(Unclear { columns: full.next().unwrap_or_default(), sample: full.take(3).collect() }))
 }
 
 fn rows(text: &str, delimiter: u8) -> Vec<Vec<String>> {
@@ -96,50 +143,103 @@ fn rows(text: &str, delimiter: u8) -> Vec<Vec<String>> {
     reader.records().filter_map(|r| r.ok()).map(|r| r.iter().map(|c| c.trim().to_owned()).collect()).collect()
 }
 
-fn statement(above: &[Vec<String>], rows: &[Vec<String>], columns: &Columns) -> Result<Statement> {
-    let mut found = Statement { iban: above.iter().flatten().find_map(|c| iban(c)), ..Statement::default() };
-    let mut balances = vec![];
-    let mut currency = None;
-    for row in rows {
+/// Reads the lines under one header, which may belong to several accounts.
+/// Returns how many of them were no use.
+fn table(above: &[Vec<String>], rows: &[Vec<String>], columns: &Columns, list: &mut Vec<Statement>) -> Result<usize> {
+    let number = above.iter().flatten().find_map(|c| iban(c));
+    let title = above.iter().rev().find_map(|r| r.first()?.strip_prefix("Umsätze "));
+    let days: Vec<Option<Written>> = rows.iter().map(|r| columns.day.and_then(|i| r.get(i)).and_then(|c| written(c))).collect();
+    let day_first = day_first(&days.iter().flatten().copied().collect::<Vec<_>>()).unwrap_or(true);
+    let mut found: Vec<(Statement, Vec<Option<i64>>)> = vec![];
+    let mut skipped = 0;
+    for (row, written) in rows.iter().zip(days) {
         let cell = |i: Option<usize>| i.and_then(|i| row.get(i)).map(String::as_str).filter(|c| !c.is_empty());
-        let pending = cell(columns.state).is_some_and(|s| ["vorgemerkt", "pending"].iter().any(|p| s.to_lowercase().contains(p)));
-        let (Some(day), Some(amount)) = (cell(Some(columns.day)).and_then(day), cell(Some(columns.amount)).and_then(cents)) else { continue };
-        if pending || amount == 0 {
+        if cell(columns.state).is_some_and(|s| ["vorgemerkt", "pending"].iter().any(|p| s.to_lowercase().contains(p))) {
             continue;
         }
-        if let Some(this) = cell(columns.currency)
-            && *currency.get_or_insert(this) != this
+        let (day, amount) = (written.and_then(|w| w.day(day_first)), amount(cell, columns));
+        let (Some(day), Some(amount)) = (day, amount) else {
+            let unread = |i| cell(i).is_some_and(|c| c.contains(|c: char| c.is_ascii_digit()));
+            skipped += usize::from(day.is_some() && unread(columns.amount) || amount.is_some() && unread(columns.day));
+            continue;
+        };
+        if amount == 0 {
+            continue;
+        }
+        let own = cell(columns.own_iban).and_then(iban).or_else(|| number.clone());
+        let at = found.iter().position(|(s, _)| s.iban == own).unwrap_or(found.len());
+        if at == found.len() {
+            found.push((Statement { iban: own, title: title.map(str::to_owned), ..Statement::default() }, vec![]));
+        }
+        let (statement, balances) = &mut found[at];
+        let unit = cell(columns.currency).and_then(currency).or_else(|| cell(columns.amount).and_then(currency)).or_else(|| columns.unit.clone());
+        if let Some(unit) = unit
+            && *statement.currency.get_or_insert_with(|| unit.clone()) != unit
         {
             return Err(Error::Invalid("currency_mixed"));
         }
         let other = if amount < 0 { columns.paid_to } else { columns.paid_by };
-        let (payee, purpose) = named(cell(other).or(cell(columns.payee)), cell(columns.purpose));
-        found.entries.push(Entry { day, payee, purpose, iban: cell(columns.iban).and_then(iban), amount, ..Entry::default() });
+        let (payee, purpose, inside) = named(cell(other).or(cell(columns.payee)), cell(columns.purpose));
+        let iban = cell(columns.iban).and_then(iban).or(inside);
+        statement.entries.push(Entry { day, payee, purpose, iban, amount, ..Entry::default() });
         balances.push(cell(columns.balance).and_then(cents));
-        found.iban = found.iban.or_else(|| cell(columns.own_iban).and_then(iban));
     }
-    let days = (found.entries.first(), found.entries.last());
-    if let (Some(first), Some(last)) = days {
-        let (newest, balance) = if first.day >= last.day { (first, balances.first()) } else { (last, balances.last()) };
-        found.balance = balance.copied().flatten().map(|b| (newest.day, b)).or_else(|| balance_above(above));
+    let alone = found.len() == 1;
+    for (mut statement, balances) in found {
+        statement.balance = closing(&statement.entries, &balances).or_else(|| balance_above(above).filter(|_| alone));
+        list.push(statement);
     }
-    Ok(found)
+    Ok(skipped)
+}
+
+fn written(cell: &str) -> Option<Written> {
+    Written::read(cell.split([' ', 'T']).next()?)
+}
+
+fn amount<'a>(cell: impl Fn(Option<usize>) -> Option<&'a str>, columns: &Columns) -> Option<i64> {
+    // The user may have picked a column with dates.
+    let dated = |c: &&str| written(c).and_then(|w| w.day(true)).is_some();
+    let one = |i| cell(i).filter(|c| !dated(c)).and_then(cents);
+    one(columns.amount).or_else(|| match (one(columns.spent), one(columns.got)) {
+        (None, None) => None,
+        (spent, got) => Some(got.unwrap_or(0).abs() - spent.unwrap_or(0).abs()),
+    })
+}
+
+/// The three letters at the end of `EUR`, `Umsatz in EUR` or `12,00 EUR`.
+fn currency(text: &str) -> Option<String> {
+    if text.contains('€') {
+        return Some("EUR".into());
+    }
+    let last = text.split(|c: char| !c.is_alphabetic()).rfind(|w| !w.is_empty())?;
+    (last.len() == 3 && last.bytes().all(|b| b.is_ascii_uppercase())).then(|| last.to_owned())
+}
+
+/// The balance in the line that came last.
+fn closing(entries: &[Entry], balances: &[Option<i64>]) -> Option<(jiff::civil::Date, i64)> {
+    let (first, last) = (entries.first()?, entries.last()?);
+    // On a single day only the balances tell in which order the lines stand.
+    let grows = || (1..entries.len()).all(|i| balances[i] == balances[i - 1].map(|b| b + entries[i].amount));
+    let last_is_newest = first.day < last.day || first.day == last.day && grows();
+    let (newest, balance) = if last_is_newest { (last, balances.last()) } else { (first, balances.first()) };
+    Some((newest.day, (*balance?)?))
 }
 
 /// Some banks put everything into one text, as in
-/// `Auftraggeber: Stadtwerke Buchungstext: Abschlag`.
-fn named(payee: Option<&str>, purpose: Option<&str>) -> (String, String) {
+/// `Empfänger: Hausverwaltung Kto/IBAN: DE89... BLZ/BIC: COBADEFFXXX Buchungstext: Miete`.
+fn named(payee: Option<&str>, purpose: Option<&str>) -> (String, String, Option<String>) {
     let purpose = purpose.unwrap_or_default();
     if let Some(payee) = payee {
-        return (payee.to_owned(), purpose.to_owned());
+        return (payee.to_owned(), purpose.to_owned(), None);
     }
     let label = ["Auftraggeber:", "Empfänger:"].into_iter().find_map(|l| purpose.split_once(l));
     match label {
         Some((_, rest)) => {
             let (name, text) = rest.split_once("Buchungstext:").unwrap_or((rest, ""));
-            (name.trim().to_owned(), text.trim().to_owned())
+            let (name, number) = name.split_once("Kto/IBAN:").unwrap_or((name, ""));
+            (name.trim().to_owned(), text.trim().to_owned(), number.split("BLZ/BIC:").next().and_then(iban))
         }
-        None => (purpose.to_owned(), String::new()),
+        None => (purpose.to_owned(), String::new(), None),
     }
 }
 
@@ -159,7 +259,7 @@ mod tests {
 
     fn one(text: &str) -> Statement {
         match read(text, None).unwrap() {
-            Read::Statements(mut list) => list.remove(0),
+            Read::Statements { mut list, .. } => list.remove(0),
             Read::Unclear(_) => panic!("the columns were not recognised"),
         }
     }
@@ -189,6 +289,37 @@ mod tests {
     }
 
     #[test]
+    fn the_last_balance_of_a_single_day_counts_whichever_way_the_file_is_sorted() {
+        let head = "Datum;Name;Betrag;Saldo\n";
+        let (old, new) = ("22.12.2026;Kiosk;-10,00;990,00\n", "22.12.2026;Kino;-20,00;970,00\n");
+        for text in [format!("{head}{old}{new}"), format!("{head}{new}{old}")] {
+            assert_eq!(one(&text).balance, Some((date(2026, 12, 22), 97000)));
+        }
+    }
+
+    #[test]
+    fn the_whole_file_settles_whether_the_month_comes_first() {
+        let days = |dates: [&str; 2]| {
+            one(&format!("Date,Description,Amount\n{},Shop,-1.00\n{},Shop,-2.00\n", dates[0], dates[1])).entries.iter().map(|e| e.day).collect::<Vec<_>>()
+        };
+        assert_eq!(days(["12/03/2026", "12/14/2026"]), [date(2026, 12, 3), date(2026, 12, 14)]);
+        assert_eq!(days(["03/12/2026", "14/12/2026"]), [date(2026, 12, 3), date(2026, 12, 14)]);
+        assert_eq!(days(["03-12-2026", "14-12-2026"]), [date(2026, 12, 3), date(2026, 12, 14)]);
+    }
+
+    #[test]
+    fn only_debit_and_credit() {
+        let s = one("Date,Description,Debit,Credit\n2026-12-01,Rent,890.00,\n2026-12-02,Salary,,2100.00\n");
+        assert_eq!((s.entries[0].amount, s.entries[1].amount), (-89000, 210000));
+        let Ok(Read::Statements { list, .. }) =
+            read("When,What,Debit,Credit\n2026-12-01,Rent,890.00,\n2026-12-02,Salary,,2100.00\n", Some(Columns::parse("0,2,1,").unwrap()))
+        else {
+            panic!("not read")
+        };
+        assert_eq!((list[0].entries[0].amount, list[0].entries[1].amount), (-89000, 210000));
+    }
+
+    #[test]
     fn commas_between_quoted_cells() {
         let s = one(
             "\"Booking Date\",\"Value Date\",\"Partner Name\",\"Partner Iban\",Type,\"Payment Reference\",\"Amount (EUR)\"\n2026-12-04,2026-12-04,\"Kino, am Ring\",,Presentment,,-23.00\n",
@@ -208,8 +339,9 @@ mod tests {
     fn a_table_without_a_header_asks_for_its_columns() {
         let text = "02.12.2026;Verkehrsbetriebe;02.12.2026;-58,00;EUR\n08.12.2026;Musik-Abo;08.12.2026;-10,99;EUR\n";
         assert!(matches!(read(text, None), Ok(Read::Unclear(u)) if u.columns.len() == 5 && u.sample.len() == 1));
-        let Ok(Read::Statements(list)) = read(text, Some(Columns::parse("0,3,1,").unwrap())) else { panic!("not read") };
+        let Ok(Read::Statements { list, .. }) = read(text, Some(Columns::parse("0,3,1,").unwrap())) else { panic!("not read") };
         assert_eq!(list[0].entries[1].payee, "Musik-Abo");
+        assert!(matches!(read(text, Some(Columns::parse("0,2,1,").unwrap())), Ok(Read::Statements { list, skipped: 2 }) if list.is_empty()));
     }
 
     #[test]

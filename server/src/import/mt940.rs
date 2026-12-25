@@ -5,15 +5,18 @@ use crate::intake::{Entry, Statement};
 
 pub fn read(text: &str) -> Vec<Statement> {
     let mut list: Vec<Statement> = vec![];
+    // A text behind anything else than a booking is about the whole statement.
+    let mut booked = false;
     for (tag, value) in fields(text) {
         if tag == "20" {
             list.push(Statement::default());
         }
         let Some(statement) = list.last_mut() else { continue };
+        let entry = if tag == "61" { booking(&value) } else { None };
         match tag {
-            "25" => statement.iban = iban(value.split('/').next_back().unwrap_or_default().trim()),
-            "61" => statement.entries.extend(booking(&value)),
-            "86" => {
+            "25" => statement.iban = Some(value),
+            "60F" | "60M" => statement.currency = value.get(7..10).map(str::to_owned),
+            "86" if booked => {
                 if let Some(entry) = statement.entries.last_mut() {
                     describe(entry, &value);
                 }
@@ -21,9 +24,23 @@ pub fn read(text: &str) -> Vec<Statement> {
             "62F" => statement.balance = closing(&value),
             _ => {}
         }
+        booked = entry.is_some();
+        statement.entries.extend(entry);
     }
     list.retain(|s| !s.entries.is_empty());
+    for statement in &mut list {
+        statement.iban = statement.iban.take().and_then(|number| owner(&number, statement.currency.as_deref()));
+    }
     list
+}
+
+/// Some banks write the currency behind the number and most the bank before it,
+/// which an IBAN has no need of.
+fn owner(value: &str, currency: Option<&str>) -> Option<String> {
+    let value = value.trim();
+    let number = currency.and_then(|c| value.strip_suffix(c)).unwrap_or(value).trim();
+    let last = number.split('/').next_back().and_then(iban);
+    last.or_else(|| (!number.is_empty()).then(|| number.to_owned()))
 }
 
 /// Splits into `:tag:value` fields, whose values may run over several lines.
@@ -33,7 +50,8 @@ fn fields(text: &str) -> Vec<(&str, String)> {
         let tagged = line.strip_prefix(':').and_then(|l| l.split_once(':')).filter(|(tag, _)| tag.len() <= 3 && tag.starts_with(|c: char| c.is_ascii_digit()));
         match (tagged, list.last_mut()) {
             (Some((tag, value)), _) => list.push((tag, value.to_owned())),
-            (None, Some((_, value))) if line != "-" => value.push_str(line),
+            // `-` and `-}` end a message, and `{` begins the next one.
+            (None, Some((_, value))) if line != "-" && !line.starts_with("-}") && !line.starts_with('{') => value.push_str(line),
             _ => {}
         }
     }
@@ -74,7 +92,8 @@ fn near(valued: Date, month_day: &str) -> Option<Date> {
 /// `166?00GUTSCHRIFT?20SVWZ+Gehalt?32Muster GmbH`: numbered parts behind a
 /// separator the bank picks.
 fn describe(entry: &mut Entry, value: &str) {
-    let separator = value.chars().nth(3).filter(|c| !c.is_alphanumeric());
+    let coded = value.get(..3).is_some_and(|code| code.bytes().all(|b| b.is_ascii_digit()));
+    let separator = value.chars().nth(3).filter(|c| coded && !c.is_alphanumeric() && !c.is_whitespace());
     let Some(separator) = separator else {
         entry.payee = value.trim().to_owned();
         return;
@@ -130,5 +149,18 @@ mod tests {
     #[test]
     fn a_booking_before_new_year_keeps_its_year() {
         assert_eq!(read(FILE)[0].entries[1].day, date(2026, 12, 31));
+    }
+    #[test]
+    fn the_currency_behind_an_iban_is_no_part_of_it() {
+        for number in ["NL91ABNA0417164300 EUR", "NL91ABNA0417164300EUR", "ABNANL2A/NL91ABNA0417164300"] {
+            let file = FILE.replace("DE02120300000000202051", number);
+            assert_eq!(read(&file)[0].iban.as_deref(), Some("NL91ABNA0417164300"), "{number}");
+        }
+    }
+
+    #[test]
+    fn a_text_belongs_to_the_booking_right_before_it() {
+        let file = FILE.replace(":62F:", ":61:unreadable\n:86:166?32Somebody else\n:62F:") + ":86:166?32Hafenbank\n";
+        assert_eq!(read(&file)[0].entries[1].payee, "Muster GmbH");
     }
 }

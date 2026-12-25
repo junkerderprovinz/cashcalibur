@@ -1,10 +1,9 @@
 //! QIF, lines that begin with a letter for what they hold. The format has no
 //! account numbers and does not say whether the day or the month comes first.
 
-use jiff::civil::Date;
-
 use super::cents;
-use crate::calendar::{days_between, days_later};
+use super::dates::{Written, day_first};
+use crate::calendar::days_later;
 use crate::error::{Error, Result};
 use crate::intake::{Entry, Statement};
 
@@ -90,7 +89,8 @@ fn sections(text: &str) -> Vec<Section> {
 }
 
 fn statement(section: Section) -> Result<Statement> {
-    let day_first = day_first(&section.records).ok_or(Error::Invalid("file_unknown"))?;
+    let days: Vec<Written> = section.records.iter().filter_map(|r| r.day).collect();
+    let day_first = day_first(&days).ok_or(Error::Invalid("file_unknown"))?;
     let own = format!("[{}]", section.account);
     let mut read = Statement::default();
     for r in section.records {
@@ -105,53 +105,9 @@ fn statement(section: Section) -> Result<Statement> {
     if read.entries.is_empty() { Err(Error::Invalid("file_empty")) } else { Ok(read) }
 }
 
-/// A date of which the order is not known yet.
-#[derive(Clone, Copy)]
-struct Written {
-    first: i8,
-    second: i8,
-    year: i16,
-    /// Written in a way that only exists with the day first.
-    certain: bool,
-}
-
-impl Written {
-    fn read(text: &str) -> Option<Written> {
-        if text.len() == 8 && text.bytes().all(|b| b.is_ascii_digit()) {
-            return Some(Written { first: text[6..].parse().ok()?, second: text[4..6].parse().ok()?, year: text[..4].parse().ok()?, certain: true });
-        }
-        let parts: Vec<&str> = text.split(['/', '-', '.', '\'', ' ']).filter(|p| !p.is_empty()).collect();
-        let [a, b, c] = parts[..] else { return None };
-        if a.len() == 4 {
-            return Some(Written { first: c.parse().ok()?, second: b.parse().ok()?, year: a.parse().ok()?, certain: true });
-        }
-        let year = match c.parse().ok()? {
-            year @ 0..70 => 2000 + year,
-            year @ 70..100 => 1900 + year,
-            year => year,
-        };
-        Some(Written { first: a.parse().ok()?, second: b.parse().ok()?, year, certain: text.contains('.') })
-    }
-
-    fn day(self, day_first: bool) -> Option<Date> {
-        let (day, month) = if day_first || self.certain { (self.first, self.second) } else { (self.second, self.first) };
-        Date::new(self.year, month, day).ok()
-    }
-}
-
-/// A number above twelve settles the order. Without one it is the order in
-/// which the bookings lie closer together.
-fn day_first(records: &[Record]) -> Option<bool> {
-    let span = |day_first| {
-        let days = records.iter().filter_map(|r| r.day).map(|d| d.day(day_first)).collect::<Option<Vec<_>>>()?;
-        Some(days_between(*days.iter().min()?, *days.iter().max()?))
-    };
-    [true, false].into_iter().filter_map(|order| Some((span(order)?, order))).min_by_key(|(span, _)| *span).map(|(_, order)| order)
-}
-
 #[cfg(test)]
 mod tests {
-    use jiff::civil::date;
+    use jiff::civil::{Date, date};
 
     use super::*;
 
@@ -180,6 +136,13 @@ mod tests {
         assert_eq!(days(&["12/ 3'26", "12/14'26"]), [date(2026, 12, 3), date(2026, 12, 14)]);
         assert_eq!(days(&["03.12.2026", "03.11.2026"]), [date(2026, 12, 3), date(2026, 11, 3)]);
         assert_eq!(days(&["2026-12-03", "20261103"]), [date(2026, 12, 3), date(2026, 11, 3)]);
+    }
+
+    #[test]
+    fn a_booking_every_month_stays_on_its_day() {
+        let months = [2, 3, 4, 5, 12];
+        let first = months.map(|m| format!("01/{m:02}/2026"));
+        assert_eq!(days(&first.each_ref().map(String::as_str)), months.map(|m| date(2026, m, 1)));
     }
 
     #[test]

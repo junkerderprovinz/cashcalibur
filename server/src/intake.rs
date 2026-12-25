@@ -29,6 +29,10 @@ pub struct Entry {
 #[derive(Debug, Default)]
 pub struct Statement {
     pub iban: Option<String>,
+    /// What the file calls the account where it has no number for it.
+    pub title: Option<String>,
+    /// Three letters, None where the file does not say.
+    pub currency: Option<String>,
     pub entries: Vec<Entry>,
     /// The balance at the end of a day.
     pub balance: Option<(Date, i64)>,

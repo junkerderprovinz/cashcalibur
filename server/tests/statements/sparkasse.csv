@@ -1,0 +1,5 @@
+"Auftragskonto";"Buchungstag";"Valutadatum";"Buchungstext";"Verwendungszweck";"Glaeubiger ID";"Mandatsreferenz";"Kundenreferenz (End-to-End)";"Sammlerreferenz";"Lastschrift Ursprungsbetrag";"Auslagenersatz Ruecklastschrift";"Beguenstigter/Zahlungspflichtiger";"Kontonummer/IBAN";"BIC (SWIFT-Code)";"Betrag";"Waehrung";"Info"
+"DE02120300000000202051";"22.12.26";"22.12.26";"KARTENZAHLUNG";"2026-12-21T18:02 Debitk.1";"";"";"";"";"";"";"KIOSK AM MARKT//MUSTERSTADT/DE";"DE89370400440532013000";"COBADEFFXXX";"-4,00";"EUR";"Umsatz vorgemerkt"
+"DE02120300000000202051";"21.12.26";"21.12.26";"FOLGELASTSCHRIFT";"Karten 4711";"DE98ZZZ09999999999";"M-1";"E-1";"";"";"";"Kino am Ring";"DE89370400440532013000";"COBADEFFXXX";"-23,00";"EUR";"Umsatz gebucht"
+"DE75512108001245126199";"20.12.26";"20.12.26";"GUTSCHR. UEBERWEISUNG";"Sparplan";"";"";"";"";"";"";"Alex Beispiel";"DE89370400440532013000";"COBADEFFXXX";"100,00";"EUR";"Umsatz gebucht"
+"DE02120300000000202051";"19.12.26";"19.12.26";"DAUERAUFTRAG";"Miete";"";"";"";"";"";"";"Hausverwaltung";"DE89370400440532013000";"COBADEFFXXX";"-890,00";"EUR";"Umsatz gebucht"

@@ -1,0 +1,16 @@
+Umsatzanzeige;Datei erstellt am: 22.12.2026 10:05
+
+IBAN;DE02 1203 0000 0000 2020 51
+Kontoname;Girokonto
+Bank;ING
+Kunde;Alex Beispiel
+Zeitraum;01.12.2026 - 22.12.2026
+Saldo;1.234,56;EUR
+
+Sortierung;Datum absteigend
+
+In der CSV-Datei finden Sie alle bereits gebuchten Umsätze. Die vorgemerkten Umsätze werden nicht aufgenommen, auch wenn sie in Ihrem Internetbanking angezeigt werden.
+
+Buchung;Wertstellungsdatum;Auftraggeber/Empfänger;Buchungstext;Verwendungszweck;Saldo;Währung;Betrag;Währung
+05.12.2026;05.12.2026;Kino am Ring;Lastschrift;Karten 4711;1.234,56;EUR;-23,00;EUR
+01.12.2026;01.12.2026;Hausverwaltung;Dauerauftrag;Miete Dezember;1.257,56;EUR;-890,00;EUR

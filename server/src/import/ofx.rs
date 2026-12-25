@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use jiff::civil::Date;
 
 use super::node::{DEEPEST, Node};
-use super::{cents, decimal, iban, safe_reference};
+use super::{account, cents, decimal, safe_reference};
 use crate::error::{Error, Result};
 use crate::intake::{Entry, Statement};
 
@@ -23,7 +23,8 @@ fn statement(node: &Node) -> Statement {
     let mut booked = vec![];
     node.within(&["STMTTRN"], &mut booked);
     let balance = node.at("LEDGERBAL").and_then(|b| Some((day(b.text("DTASOF")?)?, amount(b.text("BALAMT")?)?)));
-    Statement { iban: number.map(account), entries: booked.into_iter().filter_map(entry).collect(), balance, ..Statement::default() }
+    let currency = node.text("CURDEF").map(str::to_owned);
+    Statement { iban: number.map(account), currency, entries: booked.into_iter().filter_map(entry).collect(), balance, ..Statement::default() }
 }
 
 fn entry(node: &Node) -> Option<Entry> {
@@ -39,10 +40,6 @@ fn entry(node: &Node) -> Option<Entry> {
         raw: None,
         reference: node.text("FITID").map(|id| safe_reference(id, day, amount)),
     })
-}
-
-fn account(number: &str) -> String {
-    iban(number).unwrap_or_else(|| number.to_owned())
 }
 
 /// The time zone behind it is that of the bank, so the day is right as it
@@ -124,6 +121,7 @@ mod tests {
     fn sgml_without_closing_tags() {
         let s = &read(OLD).unwrap()[0];
         assert_eq!((s.iban.as_deref(), s.balance), (Some("999888777"), Some((date(2026, 12, 22), 195750))));
+        assert_eq!(s.currency.as_deref(), Some("USD"));
         assert_eq!(s.entries.len(), 2, "pending bookings wait until they are booked");
         let [a, b] = &s.entries[..] else { panic!() };
         assert_eq!((a.day, a.payee.as_str(), a.amount), (date(2026, 12, 3), "Barnes & Noble", -4250));
