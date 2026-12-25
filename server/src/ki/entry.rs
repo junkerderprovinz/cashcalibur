@@ -11,6 +11,7 @@ use super::day::{self, Day, bare};
 use super::money::Money;
 use super::plain::Plain;
 use super::{Model, Question, ask, object};
+use crate::accounts::KIND;
 use crate::app::App;
 use crate::auth::Who;
 use crate::calendar::days_later;
@@ -176,9 +177,11 @@ fn propose(db: &Connection, said: Said, guess: Option<i64>, today: Date) -> Resu
     let Some(amount) = said.amount.filter(|a| *a > 0) else { return Ok(Dictated::Missing("amount")) };
     let amount = if said.income { amount } else { -amount };
     // A connected bank delivers its bookings itself, and nobody pays from their savings.
-    let sql = "SELECT id FROM account WHERE id IN temp.visible AND NOT archived AND bank_id IS NULL AND coalesce(kind, '') NOT IN ('depot', 'krypto')
-               ORDER BY kind IS 'sparen', id LIMIT 1";
-    let Some(account) = db.query_row(sql, [], |r| r.get(0)).optional()? else { return Ok(Dictated::Missing("account")) };
+    let sql = format!(
+        "SELECT a.id FROM account a WHERE a.id IN temp.visible AND NOT a.archived AND a.bank_id IS NULL AND {KIND} NOT IN ('depot', 'krypto')
+         ORDER BY {KIND} = 'sparen', a.id LIMIT 1"
+    );
+    let Some(account) = db.query_row(&sql, [], |r| r.get(0)).optional()? else { return Ok(Dictated::Missing("account")) };
     let day = match said.day {
         Day::Unsaid => today,
         Day::On(day) => day,
