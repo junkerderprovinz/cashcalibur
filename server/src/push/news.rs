@@ -130,7 +130,13 @@ fn reminders(db: &Connection, today: Date) -> Result<Vec<News>> {
             },
             None => {
                 let Some(from) = r.get::<_, Option<String>>(4)?.and_then(|d| d.parse().ok()) else { continue };
-                let months = after.strip_suffix('m').and_then(|m| m.parse().ok()).unwrap_or(3);
+                // Anything else was picked for a deadline this contract does not have.
+                let months = match after.as_str() {
+                    "1m" => 1,
+                    "6m" => 6,
+                    "12m" => 12,
+                    _ => 3,
+                };
                 months_later(from, months)
             }
         };

@@ -168,6 +168,8 @@ async fn reminders_come_before_the_last_day_to_cancel() {
     client.act(contract("Später", json!({ "notice": "3 Monate zum Jahresende", "remindIn": "2m" }))).await;
     client.act(contract("Jederzeit", json!({ "notice": "jederzeit", "remindIn": "1m", "remindFrom": "2026-11-22" }))).await;
     client.act(contract("Bald", json!({ "notice": "jederzeit", "remindIn": "1m", "remindFrom": "2026-11-23" }))).await;
+    client.act(contract("Umgestellt", json!({ "notice": "Jederzeit", "remindIn": "2m", "remindFrom": "2026-10-22" }))).await;
+    client.act(contract("Umgestellt und fällig", json!({ "notice": "Jederzeit", "remindIn": "2m", "remindFrom": "2026-09-22" }))).await;
     client.act(contract("Knapp", json!({ "notice": "1 Monat zum 20. Januar", "remindIn": "14" }))).await;
     client.act(contract("Fester Tag", json!({ "notice": "Zum 5. Januar", "remindIn": "14" }))).await;
     client.act(contract("Still", json!({ "notice": "Zum Jahresende", "remind": false }))).await;
@@ -179,6 +181,7 @@ async fn reminders_come_before_the_last_day_to_cancel() {
         [
             &json!({ "contract": "Heute", "by": "2026-12-31" }),
             &json!({ "contract": "Jederzeit", "by": null }),
+            &json!({ "contract": "Umgestellt und fällig", "by": null }),
             &json!({ "contract": "Fester Tag", "by": "2027-01-05" })
         ]
     );
@@ -281,7 +284,7 @@ async fn addresses_inside_the_network_are_turned_down() {
 }
 
 #[tokio::test]
-async fn a_reminder_in_a_million_years_holds_up_no_other() {
+async fn a_reminder_nobody_can_pick_comes_after_three_months_and_holds_up_no_other() {
     let fake = Fake::start().await;
     fake.answer("POST /send/phone", json!({}));
     let client = Client::with(&fake).begun().await;
@@ -297,7 +300,7 @@ async fn a_reminder_in_a_million_years_holds_up_no_other() {
     }
     tell(&client).await;
     let got = phone.got(&fake);
-    assert_eq!(got.iter().map(|m| &m["values"]["contract"]).collect::<Vec<_>>(), ["Strom", "Gas"]);
+    assert_eq!(got.iter().map(|m| &m["values"]["contract"]).collect::<Vec<_>>(), ["Verein", "Strom", "Gas"]);
 }
 
 #[tokio::test]

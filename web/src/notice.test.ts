@@ -1,13 +1,22 @@
-import { beforeAll, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { Contract } from "./data.ts";
+import { answer } from "./fake-state.ts";
 
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 let notice: typeof import("./notice.ts");
 let rhythm: typeof import("./rhythm.ts");
+let state: typeof import("./state.ts");
 beforeAll(async () => {
   vi.setSystemTime("2026-12-22T12:00");
-  [notice, rhythm] = await Promise.all([import("./notice.ts"), import("./rhythm.ts")]);
+  [notice, rhythm, state] = await Promise.all([import("./notice.ts"), import("./rhythm.ts"), import("./state.ts")]);
 });
+afterEach(() => on("2026-12-22"));
+
+/** Lets the server say what day it is. */
+async function on(today: string) {
+  vi.stubGlobal("fetch", async () => Response.json(answer({ today })));
+  await state.sync();
+}
 
 const contract = (more: Partial<Contract>): Contract => ({ name: "Strom", amount: 84, day: 31, category: null, from: "2025-01", notice: "", remind: false, ...more });
 
@@ -58,4 +67,31 @@ test("a contract that has taken its last debit has no next one", () => {
   expect(rhythm.nextDebit(contract({ until: "2026-11" }))).toBeUndefined();
   expect(rhythm.nextDebit(contract({ day: 5, until: "2026-12" }))).toBeUndefined();
   expect(rhythm.nextDebit(contract({ until: "2026-12" }))).toBe("2026-12-31");
+});
+
+test.each([
+  ["2026-12-25", "12 Monate, jederzeit", "2027-12-25"],
+  ["2027-07-01", "6 Monate, jederzeit", "2028-01-01"],
+  ["2027-01-31", "1 Monat, jederzeit", "2027-02-28"],
+])("cancelled on %s, a notice of %j ends on %s", async (today, text, end) => {
+  await on(today);
+  expect(notice.wayOut({ notice: text })).toEqual({ end, often: true });
+});
+
+test("the last month of a contract follows from its notice period alone", () => {
+  expect(["", "Siehe Vertrag"].map((text) => notice.lastMonth({ notice: text }))).toEqual([undefined, undefined]);
+  expect(notice.lastMonth({ notice: "Jederzeit" })).toBe("2026-12");
+  expect(notice.lastMonth({ notice: "3 Monate zum Jahresende" })).toBe("2027-12");
+});
+
+test("a reminder has gone out once its day is over", () => {
+  const reminder = (more: Partial<Contract>) => notice.reminderOf(contract(more));
+  expect(reminder({ notice: "1 Monat zum 10. Februar", remindIn: "1m", remindFrom: "2026-11-01" })).toMatchObject({ by: "2027-01-10", day: "2026-12-10", sent: true });
+  expect(reminder({ notice: "1 Monat zum 10. Februar", remindIn: "1m", remindFrom: "2026-12-22" })).toMatchObject({ day: "2026-12-10", sent: false });
+  expect(reminder({ notice: "Jederzeit", remindIn: "3m", remindFrom: "2026-09-22" })).toMatchObject({ day: "2026-12-22", sent: false });
+  expect(reminder({ notice: "Jederzeit", remindIn: "3m", remindFrom: "2026-01-01" })).toMatchObject({ day: "2026-04-01", sent: true });
+});
+
+test("a reminder picked for a deadline comes after three months once there is none", () => {
+  expect(notice.reminderOf(contract({ notice: "Jederzeit", remindIn: "2m", remindFrom: "2026-12-01" }))).toMatchObject({ at: "3m", day: "2027-03-01" });
 });
