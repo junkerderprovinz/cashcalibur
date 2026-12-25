@@ -93,8 +93,8 @@ pub fn take(db: &Connection, account: Id, statement: &Statement, origin: &Origin
                 continue;
             }
             Met::Takes(here) => {
-                // One that was entered under the name of a feed has had its turn.
-                if here.own && !goals::is_feed(db, here.id)? {
+                // One that had the name of a feed has had its turn.
+                if !goals::is_feed(db, here.id)? {
                     feeding.push(here.id);
                 }
                 db.execute(

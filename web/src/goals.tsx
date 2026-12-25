@@ -249,7 +249,7 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
               const called = () => s()?.name ?? f.key.split("|")[0];
               const when = () => {
                 const last = lastFor(f.key);
-                return stillComes(f.key) ? `${money(f.amount)} jeden Monat${s()?.way ? `, ${s()!.way}` : ""}` : last ? `zuletzt am ${shortDay(last.day)} gekommen` : "noch nicht gekommen";
+                return stillComes(f.key) ? `${money(f.amount)} jeden Monat${s()?.way ? `, ${s()!.way}` : ""}` : last ? `zuletzt am ${shortDay(last.day)} gekommen` : "kommt zurzeit nicht";
               };
               return <Row name={called()} sub={when()} tile={<Tile art="z-abo" />} end={<button type="button" class="icon" aria-label={`${called()} nicht mehr zuordnen`} title="Nicht mehr zuordnen" disabled={busy()} onClick={() => unlink(f.key)}><Glyph name="IconUnlink" size={18} /></button>} />;
             }}

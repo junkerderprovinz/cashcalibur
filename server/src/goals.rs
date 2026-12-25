@@ -135,20 +135,25 @@ pub fn is_feed(db: &Connection, booking: Id) -> Result<bool> {
 /// not count, its money was there when the goal was set up.
 pub fn feed(db: &Connection, booking: Id, newest: Id) -> Result {
     let sql = format!(
-        "INSERT INTO fed SELECT b.id, f.goal_id, f.amount FROM booking b JOIN feed f ON f.key = {}
+        "INSERT OR IGNORE INTO fed SELECT b.id, f.goal_id, f.amount FROM booking b JOIN feed f ON f.key = {}
          WHERE b.id = ?1 AND b.amount < 0
-           AND NOT EXISTS (SELECT 1 FROM booking o WHERE o.id <> b.id AND o.id <= ?2 AND {} = f.key AND o.amount < 0 AND o.day >= b.day)",
+           AND NOT EXISTS (SELECT 1 FROM booking o WHERE coalesce(o.split_of, o.id) <> b.id AND o.id <= ?2 AND {} = f.key AND o.amount < 0 AND o.day >= b.day)
+         RETURNING amount, goal_id",
         key("b"),
         key("o")
     );
-    db.execute(&sql, [booking, newest])?;
-    db.execute("UPDATE goal SET saved = saved + f.amount FROM fed f WHERE f.goal_id = goal.id AND f.booking_id = ?", [booking])?;
+    let mut feed = db.prepare(&sql)?;
+    let fed = feed.query_map([booking, newest], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(i64, Id)>>>()?;
+    for (amount, goal) in fed {
+        db.execute("UPDATE goal SET saved = saved + ? WHERE id = ?", params![amount, goal])?;
+    }
     Ok(())
 }
 
-/// Undoes what a booking has added before it is deleted.
+/// Undoes what a booking has added, before it is deleted or becomes another.
 pub fn take_back(db: &Connection, booking: Id) -> Result {
     db.execute("UPDATE goal SET saved = max(0, saved - f.amount) FROM fed f WHERE f.goal_id = goal.id AND f.booking_id = ?", [booking])?;
+    db.execute("DELETE FROM fed WHERE booking_id = ?", [booking])?;
     Ok(())
 }
 
@@ -161,7 +166,7 @@ pub struct Before {
 impl Before {
     pub fn of(db: &Connection) -> Result<Before> {
         let mut read = db.prepare(&format!(
-            "SELECT key, (SELECT b.id FROM booking b WHERE {} = f.key AND b.amount < 0 ORDER BY b.day DESC, b.id DESC LIMIT 1) FROM (SELECT DISTINCT key FROM feed) f",
+            "SELECT key, (SELECT coalesce(b.split_of, b.id) FROM booking b WHERE {} = f.key AND b.amount < 0 ORDER BY b.day DESC, b.id DESC LIMIT 1) FROM (SELECT DISTINCT key FROM feed) f",
             key("b")
         ))?;
         let feeds = read.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
@@ -193,7 +198,7 @@ impl Before {
 
     /// The first new booking that goes on where a feed has stopped: the same
     /// payment under another name or with its target known, or a transfer of
-    /// that name that has moved away from an account nobody uses.
+    /// that name and amount that has moved away from an account nobody uses.
     fn successor(&self, db: &Connection, now: &str, last: Option<Id>) -> Result<Option<String>> {
         let (name, way) = now.rsplit_once('|').unwrap_or_default();
         let (from, to) = way.split_once('>').unwrap_or_default();
@@ -204,7 +209,7 @@ impl Before {
                AND (b.account_id = o.account_id AND b.amount = o.amount AND b.day > o.day
                     AND (b.iban = o.iban OR b.name = o.name AND (b.iban IS NULL OR o.iban IS NULL))
                     AND NOT EXISTS (SELECT 1 FROM booking x WHERE x.id <= ?2 AND {x} = {b})
-                 OR b.name = ?4 AND b.route_to = CAST(?5 AS INTEGER)
+                 OR b.name = ?4 AND b.route_to = CAST(?5 AS INTEGER) AND (o.id IS NULL OR b.amount = o.amount)
                     AND NOT EXISTS (SELECT 1 FROM account WHERE id = CAST(?6 AS INTEGER) AND NOT archived))
              ORDER BY b.day, b.id LIMIT 1",
             b = key("b"),
