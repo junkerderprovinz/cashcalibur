@@ -2,7 +2,7 @@ import { CRYPTO_MARKS as C } from "@glimstone/core/cryptoMarks";
 import { Show, type JSX } from "solid-js";
 import { BANK_MARKS as M } from "./bank-marks.ts";
 import { EXCHANGES, exchangeMark } from "./coins.tsx";
-import { ARTS, PICTURES, type Account, type Art } from "./data.ts";
+import { ARTS, PICTURES, plainName, type Account, type Art } from "./data.ts";
 import { Glyph } from "./glyph.tsx";
 import { RESERVE } from "./reserve-list.ts";
 import { Picture } from "./ui.tsx";
@@ -26,10 +26,12 @@ const OTHER: Look = { ground: "#2F4A63", ink: "#FFFFFF" };
 const HAND: Look = { ground: "#5B4632", ink: "#FFFFFF" };
 /** What stands where an account kept by hand has no bank. */
 export const HAND_BANK = "Von Hand";
-export const lookOf = (bank: string | null) => (bank === null ? HAND : (LOOKS[bank] ?? OTHER));
+/** A name with a number behind it is written out, since the lettering of the bank leaves the number away. */
+const lookFor = (bank: string): Look | undefined => LOOKS[bank] ?? (LOOKS[plainName(bank)] && { ...LOOKS[plainName(bank)], word: undefined });
+export const lookOf = (bank: string | null) => (bank === null ? HAND : (lookFor(bank) ?? OTHER));
 export const paint = (l: Look): JSX.CSSProperties => ({ "--bank": l.ground, "--bank-ink": l.ink, "--bank-text": l.text ?? l.ink, "--mark-ink": l.ink, "--mark-cut": l.ground });
 export const bankMark = (bank: string) => LOOKS[bank]?.mark;
-export const bankTile = (bank: string) => { const l = LOOKS[bank]; return l?.mark ? { svg: l.mark, tile: l.ground, ink: l.ink } : undefined; };
+export const bankTile = (bank: string) => { const l = lookFor(bank); return l?.mark ? { svg: l.mark, tile: l.ground, ink: l.ink } : undefined; };
 
 export const Svg = (props: { code: string; class: string }) => <span class={props.class} aria-hidden="true" innerHTML={props.code} />;
 

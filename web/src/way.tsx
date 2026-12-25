@@ -1,12 +1,13 @@
 import { createMemo, on, type Accessor } from "solid-js";
+import { plainName } from "./data.ts";
 import { send } from "./state.ts";
 import { attempt } from "./store.ts";
 import { Action, type FrameParts } from "./ui.tsx";
 
 /** What the steps of a connection need to know. `bank` is one that is here already and asks for its access again. */
 export interface Way { back: () => void; done: (name: string) => void; bank?: string }
-/** The name to look a bank up by. A second login at the same one has a number behind it. */
-export const lookedFor = (way: Way) => way.bank?.replace(/ \d+$/, "") ?? "";
+/** The name to look a bank up by. */
+export const lookedFor = (way: Way) => plainName(way.bank ?? "");
 type Parts = Accessor<FrameParts>;
 
 /** Steps that have steps of their own. */
@@ -17,5 +18,5 @@ export const walk = <T,>(step: Accessor<T>, draw: (step: T) => Parts): Parts => 
 export const forwardFoot = (back: () => void, label: string, glyph: string, go: () => void, off: Accessor<boolean> = () => false) => (
   <><Action label="Zurück" glyph="IconBack" onClick={back} /><Action label={label} glyph={glyph} main disabled={off()} onClick={go} /></>
 );
-/** Resolves to the name the bank has got here. */
-export const connectBank = (way: string, name: string, fields: Record<string, string>) => attempt(send<string>("banks", { way, name, fields }));
+/** Resolves to the name the bank has got here. With `again` it renews the access of the bank with that name. */
+export const connectBank = (way: string, name: string, fields: Record<string, string>, again?: string) => attempt(send<string>("banks", { way, name: again ?? name, renew: !!again, fields }));

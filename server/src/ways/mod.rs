@@ -179,6 +179,9 @@ pub struct Connect {
     way: String,
     /// What the bank is called here.
     name: String,
+    /// The access is a new one for the bank of that name.
+    #[serde(default)]
+    renew: bool,
     fields: Fields,
 }
 
@@ -186,16 +189,21 @@ pub async fn connect(State(app): State<App>, Extension(who): Extension<Who>, Jso
     who.must_own()?;
     let access = open(&app.outside, &new.way, new.fields).await?;
     let delivery = fetch(&app, &new.way, &access, None).await?;
-    let name = keep(&app, &who, &new.way, &new.name, access, delivery).await?;
+    let name = keep(&app, &who, &new.way, &new.name, new.renew, access, delivery).await?;
     Answer::new(&app, &who, new.since, json!(name))
 }
 
 /// Writes a new connection down with what it delivered. Returns the name it
 /// got.
-async fn keep(app: &App, who: &Who, way: &str, name: &str, access: Value, delivery: Delivery) -> Result<String> {
+async fn keep(app: &App, who: &Who, way: &str, name: &str, renew: bool, access: Value, delivery: Delivery) -> Result<String> {
     ready(app, &delivery).await?;
     app.write(who, |db| {
-        let (bank, name) = place(db, way, name, &delivery)?;
+        let (bank, name) = place(db, way, name, |bank| match way {
+            // Addresses need no login, so they all lie together.
+            "address" => Ok(true),
+            _ if exchanges::nameless(way) => Ok(renew || opens(app, db, bank, &access)?),
+            _ => knows(db, bank, &delivery),
+        })?;
         db.execute("DELETE FROM no_account WHERE bank_id = ?", [bank])?;
         db.execute("UPDATE bank SET access = ? WHERE id = ?", params![app.vault.seal(&access)?, bank])?;
         deliver(app, db, bank, delivery)?;
@@ -203,10 +211,9 @@ async fn keep(app: &App, who: &Who, way: &str, name: &str, access: Value, delive
     })
 }
 
-/// The bank a connection belongs to. One that knows none of its accounts is
-/// another login at the same bank and gets a number. Addresses need no login, so
-/// they all lie together.
-fn place(db: &Connection, way: &str, name: &str, delivery: &Delivery) -> Result<(Id, String)> {
+/// The bank a connection belongs to. If it is none of the same name, it is
+/// another login there and gets a number.
+fn place(db: &Connection, way: &str, name: &str, belongs: impl Fn(Id) -> Result<bool>) -> Result<(Id, String)> {
     let base = name.trim();
     if base.is_empty() {
         return Err(Error::Invalid("name_missing"));
@@ -218,13 +225,31 @@ fn place(db: &Connection, way: &str, name: &str, delivery: &Delivery) -> Result<
             db.execute("INSERT INTO bank (name, way) VALUES (?, ?)", params![name, way])?;
             return Ok((Id(db.last_insert_rowid()), name));
         };
-        for account in &delivery.accounts {
-            if its_way == way && (way == "address" || find(db, bank, account)?.is_some()) {
-                return Ok((bank, name));
-            }
+        if its_way == way && belongs(bank)? {
+            return Ok((bank, name));
         }
     }
     Err(Error::NotFound)
+}
+
+/// Whether a bank has one of these accounts already.
+fn knows(db: &Connection, bank: Id, delivery: &Delivery) -> Result<bool> {
+    for account in &delivery.accounts {
+        if find(db, bank, account)?.is_some() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Whether this is the key a bank was connected with. One that came back from a
+/// backup without its key takes any.
+fn opens(app: &App, db: &Connection, bank: Id, access: &Value) -> Result<bool> {
+    let old: Option<Vec<u8>> = db.query_row("SELECT access FROM bank WHERE id = ?", [bank], |r| r.get(0))?;
+    Ok(match old {
+        Some(old) => app.vault.unseal::<Value>(&old)?["key"] == access["key"],
+        None => true,
+    })
 }
 
 fn find(db: &Connection, bank: Id, account: &Delivered) -> Result<Option<Id>> {
@@ -382,7 +407,7 @@ fn take(app: &App, db: &Connection, bank: Id, mut new: Delivered) -> Result {
     show_accounts(db)?;
     intake::take(db, id, &statement)?;
     if let Some(holdings) = holdings {
-        hold(db, id, holdings, app.today())?;
+        hold(db, id, holdings)?;
     }
     if let Some(coins) = new.coins {
         db.execute("DELETE FROM coin WHERE account_id = ?", [id])?;
@@ -428,12 +453,11 @@ fn joined(holdings: Vec<Holding>) -> Vec<Holding> {
     list
 }
 
-fn hold(db: &Connection, account: Id, holdings: Vec<Holding>, today: Date) -> Result {
+fn hold(db: &Connection, account: Id, holdings: Vec<Holding>) -> Result {
     let holdings = joined(holdings);
     let kept: Vec<String> = holdings.iter().map(|h| h.isin.clone()).collect();
     db.execute("DELETE FROM holding WHERE account_id = ? AND isin NOT IN (SELECT value FROM json_each(?))", params![account, serde_json::to_string(&kept)?])?;
     for h in holdings {
-        prices::note(db, &h.isin, today, h.price)?;
         db.execute(
             "INSERT INTO holding (account_id, isin, name, pieces, price, paid) VALUES (?, ?, ?, ?, ?, ?)
              ON CONFLICT (account_id, isin) DO UPDATE SET name = excluded.name, pieces = excluded.pieces, price = excluded.price, paid = coalesce(excluded.paid, paid)",

@@ -12,8 +12,8 @@ async fn server(fake: &Fake) -> Client {
     fake.answer(
         "GET /api/v3/coins/markets",
         json!([
-            { "id": "bitcoin", "symbol": "btc", "name": "Bitcoin", "current_price": 50000.0, "price_change_percentage_24h": 25.0 },
-            { "id": "ethereum", "symbol": "eth", "name": "Ethereum", "current_price": 2000.0, "price_change_percentage_24h": null },
+            { "id": "bitcoin", "symbol": "btc", "name": "Bitcoin", "current_price": 50000.0 },
+            { "id": "ethereum", "symbol": "eth", "name": "Ethereum", "current_price": 2000.0 },
         ]),
     );
     Client::with(fake)
@@ -29,6 +29,24 @@ async fn coins(fake: &Fake, way: &str, secret: &str) -> Value {
     let c = server(fake).await;
     c.ok("POST", "/banks", connect(way, secret)).await;
     c.account("Börsenkonto").await["coins"].clone()
+}
+
+/// The same exchange with the key of somebody else.
+fn with_key(key: &str) -> Value {
+    let mut body = connect("poloniex", "my-secret");
+    body["fields"]["key"] = json!(key);
+    body
+}
+
+fn poloniex_holds(fake: &Fake, coin: &str, amount: &str) {
+    fake.answer("GET /accounts/balances", json!([{ "balances": [{ "currency": coin, "available": amount, "hold": "0" }] }]));
+}
+
+/// The name of every bank with the coins that lie there.
+async fn banks_and_coins(c: &Client) -> Value {
+    let state = c.state().await;
+    assert_eq!(state["banks"].as_array().unwrap().len(), state["accounts"].as_array().unwrap().len());
+    state["accounts"].as_array().unwrap().iter().map(|a| json!([a["bank"], a["coins"]])).collect()
 }
 
 fn head(asked: &Asked, name: &str) -> String {
@@ -82,6 +100,64 @@ async fn a_part_that_is_down_does_not_look_like_an_empty_one() {
     assert_eq!(c.send("POST", "/banks", connect("binance", "my-secret")).await.1, json!({ "error": "service_down" }));
 }
 
+/// The second question about an account goes wrong, once so that it passes and
+/// once for want of a right.
+async fn passing_and_refused(fake: &Fake, way: &str, part: &str, passing: (u16, Value), refused: (u16, Value)) {
+    let c = server(fake).await;
+    c.ok("POST", "/banks", connect(way, "my-secret")).await;
+    let whole = c.account("Börsenkonto").await["coins"].clone();
+    fake.answers(part, &[passing]);
+    assert_eq!(c.send("POST", "/banks/Exchange/fetch", json!({ "since": 0 })).await.1, json!({ "error": "service_down" }), "{way}");
+    assert_eq!(c.account("Börsenkonto").await["coins"], whole, "{way}");
+    fake.answers(part, &[refused]);
+    c.ok("POST", "/banks/Exchange/fetch", json!({ "since": 0 })).await;
+    assert_eq!(c.account("Börsenkonto").await["coins"], json!([["BTC", 0.5]]), "{way}");
+}
+
+#[tokio::test]
+async fn an_error_that_passes_leaves_the_coins_of_that_part_alone() {
+    let fake = Fake::start().await;
+    let ok = |result: Value| json!({ "retCode": 0, "result": result });
+    fake.answer("GET /v5/account/wallet-balance", ok(json!({ "list": [{ "coin": [{ "coin": "BTC", "walletBalance": "0.5" }] }] })));
+    fake.answer("GET /v5/earn/position", ok(json!({ "list": [] })));
+    let funding = "GET /v5/asset/transfer/query-account-coins-balance";
+    fake.answer(funding, ok(json!({ "balance": [{ "coin": "ETH", "walletBalance": "3" }] })));
+    let said = |code: i64| (200, json!({ "retCode": code, "retMsg": "", "result": {} }));
+    passing_and_refused(&fake, "bybit", funding, said(10000), said(10005)).await;
+
+    let ok = |data: Value| json!({ "code": "0", "data": data });
+    fake.answer("GET /api/v5/account/balance", ok(json!([{ "details": [{ "ccy": "BTC", "cashBal": "0.5" }] }])));
+    fake.answer("GET /api/v5/finance/savings/balance", ok(json!([])));
+    fake.answer("GET /api/v5/finance/staking-defi/orders-active", ok(json!([])));
+    fake.answer("GET /api/v5/asset/balances", ok(json!([{ "ccy": "ETH", "bal": "3" }])));
+    let said = |status: u16, code: &str| (status, json!({ "code": code, "msg": "", "data": [] }));
+    passing_and_refused(&fake, "okx", "GET /api/v5/asset/balances", said(400, "50004"), said(200, "50030")).await;
+
+    let ok = |data: Value| json!({ "code": "00000", "data": data });
+    fake.answer("GET /api/v3/account/assets", ok(json!({ "assets": [{ "coin": "BTC", "balance": "0.5" }] })));
+    fake.answer("GET /api/v3/account/funding-assets", ok(json!([{ "coin": "ETH", "balance": "3" }])));
+    passing_and_refused(&fake, "bitget", "GET /api/v3/account/funding-assets", said(400, "40725"), said(400, "40014")).await;
+
+    let ok = |data: Value| json!({ "code": "200000", "data": data });
+    fake.answer("GET /api/v1/accounts", ok(json!([{ "currency": "BTC", "balance": "0.5" }])));
+    fake.answer("GET /api/v1/earn/hold-assets", ok(json!({ "items": [{ "currency": "ETH", "holdAmount": "3" }] })));
+    passing_and_refused(&fake, "kucoin", "GET /api/v1/earn/hold-assets", said(200, "500000"), said(400, "400007")).await;
+
+    let ok = |data: Value| json!({ "code": 0, "result": { "data": data } });
+    fake.answer("POST /exchange/v1/private/user-balance", ok(json!([{ "position_balances": [{ "instrument_name": "BTC", "quantity": "0.5" }] }])));
+    let staking = "POST /exchange/v1/private/staking/get-staking-position";
+    fake.answer(staking, ok(json!([{ "underlying_inst_name": "ETH", "staked_quantity": "3" }])));
+    passing_and_refused(&fake, "crypto_com", staking, (400, json!({ "code": 50001 })), (401, json!({ "code": 40101 }))).await;
+
+    fake.answer("GET /api/v3/account", json!({ "balances": [{ "asset": "BTC", "free": "0.5", "locked": "0" }] }));
+    fake.answer("POST /sapi/v1/asset/get-funding-asset", json!([]));
+    fake.answer("GET /sapi/v1/simple-earn/flexible/position", json!({ "rows": [] }));
+    let locked = "GET /sapi/v1/simple-earn/locked/position";
+    fake.answer(locked, json!({ "rows": [{ "asset": "ETH", "amount": "3" }] }));
+    let said = |code: i64| (400, json!({ "code": code, "msg": "" }));
+    passing_and_refused(&fake, "binance", locked, said(-1007), said(-1002)).await;
+}
+
 #[tokio::test]
 async fn bitcoin_de() {
     let fake = Fake::start().await;
@@ -102,6 +178,22 @@ async fn bitfinex_names_get_their_ordinary_signs() {
     let asked = fake.last("POST /v2/auth/r/wallets");
     let text = format!("/api/v2/auth/r/wallets{}{}", head(&asked, "bfx-nonce"), asked.body);
     assert_eq!(head(&asked, "bfx-signature"), hex::encode(mac(hmac::HMAC_SHA384, b"my-secret", text.as_bytes())));
+}
+
+#[tokio::test]
+async fn bitfinex_says_with_a_500_that_a_key_is_wrong() {
+    let fake = Fake::start().await;
+    let c = server(&fake).await;
+    for (body, code) in [
+        (r#"["error",10100,"apikey: invalid"]"#, "access_refused"),
+        (r#"["error",10001,"api_key: permission invalid (#10001)"]"#, "access_refused"),
+        (r#"["error",11010,"ratelimit: error"]"#, "service_busy"),
+        (r#"["error",20060,"maintenance"]"#, "service_down"),
+        ("<html>", "service_down"),
+    ] {
+        fake.refuse_with("POST /v2/auth/r/wallets", 500, body);
+        assert_eq!(c.send("POST", "/banks", connect("bitfinex", "my-secret")).await.1, json!({ "error": code }), "{body}");
+    }
 }
 
 #[tokio::test]
@@ -300,6 +392,13 @@ async fn kraken_counts_what_is_staked() {
 }
 
 #[tokio::test]
+async fn kraken_kept_the_old_names_of_the_first_terra_coins() {
+    let fake = Fake::start().await;
+    fake.answer("POST /0/private/Balance", json!({ "error": [], "result": { "LUNA": "1000", "LUNA.S": "500", "LUNA2": "7", "UST": "30" } }));
+    assert_eq!(coins(&fake, "kraken", "bXktc2VjcmV0").await, json!([["LUNA", 7.0], ["LUNC", 1500.0], ["USTC", 30.0]]));
+}
+
+#[tokio::test]
 async fn kucoin() {
     let fake = Fake::start().await;
     let list = json!([{ "currency": "BTC", "type": "main", "balance": "0.5" }, { "currency": "BTC", "type": "trade", "balance": "0.25" }]);
@@ -346,14 +445,52 @@ async fn crumbs_worth_less_than_a_cent_are_left_out() {
 }
 
 #[tokio::test]
-async fn a_new_key_for_the_same_exchange_replaces_the_old_one() {
+async fn a_renewed_key_replaces_the_old_one_of_that_exchange() {
     let fake = Fake::start().await;
-    fake.answer("GET /accounts/balances", json!([{ "balances": [{ "currency": "BTC", "available": "1", "hold": "0" }] }]));
     let c = server(&fake).await;
-    c.ok("POST", "/banks", connect("poloniex", "old")).await;
-    let answer = c.ok("POST", "/banks", connect("poloniex", "my-secret")).await;
-    let state = c.state().await;
-    assert_eq!(answer["result"], "Exchange");
-    assert_eq!((state["banks"].as_array().unwrap().len(), state["accounts"].as_array().unwrap().len()), (1, 1));
-    assert!(!state.to_string().contains("my-"), "keys stay on the server");
+    poloniex_holds(&fake, "BTC", "1");
+    c.ok("POST", "/banks", connect("poloniex", "my-secret")).await;
+    poloniex_holds(&fake, "ETH", "2");
+    assert_eq!(c.ok("POST", "/banks", with_key("my-second-key")).await["result"], "Exchange 2");
+
+    poloniex_holds(&fake, "ETH", "3");
+    let mut renewed = with_key("my-third-key");
+    renewed["name"] = json!("Exchange 2");
+    renewed["renew"] = json!(true);
+    assert_eq!(c.ok("POST", "/banks", renewed).await["result"], "Exchange 2");
+    assert_eq!(banks_and_coins(&c).await, json!([["Exchange", [["BTC", 1.0]]], ["Exchange 2", [["ETH", 3.0]]]]));
+    assert_eq!(head(&fake.last("GET /accounts/balances"), "key"), "my-third-key");
+    assert!(!c.state().await.to_string().contains("my-"), "keys stay on the server");
+}
+
+#[tokio::test]
+async fn a_second_account_at_an_exchange_stands_beside_the_first() {
+    let fake = Fake::start().await;
+    let c = server(&fake).await;
+    poloniex_holds(&fake, "BTC", "1");
+    c.ok("POST", "/banks", connect("poloniex", "my-secret")).await;
+    poloniex_holds(&fake, "ETH", "2");
+    assert_eq!(c.ok("POST", "/banks", with_key("my-second-key")).await["result"], "Exchange 2");
+    let both = json!([["Exchange", [["BTC", 1.0]]], ["Exchange 2", [["ETH", 2.0]]]]);
+    assert_eq!(banks_and_coins(&c).await, both);
+
+    assert_eq!(c.ok("POST", "/banks", with_key("my-second-key")).await["result"], "Exchange 2", "the same key is the same account");
+    assert_eq!(banks_and_coins(&c).await, both);
+}
+
+#[tokio::test]
+async fn an_exchange_connected_again_finds_its_old_account() {
+    let fake = Fake::start().await;
+    let c = server(&fake).await;
+    poloniex_holds(&fake, "BTC", "1");
+    c.ok("POST", "/banks", connect("poloniex", "my-secret")).await;
+    c.act(json!({ "do": "dropBank", "name": "Exchange" })).await;
+    poloniex_holds(&fake, "BTC", "2");
+    c.ok("POST", "/banks", connect("poloniex", "my-secret")).await;
+    assert_eq!(banks_and_coins(&c).await, json!([["Exchange", [["BTC", 2.0]]]]));
+
+    // A backup brings the bank back without its key.
+    c.app.db().execute("UPDATE bank SET access = NULL, trouble = 'access_missing'", []).unwrap();
+    assert_eq!(c.ok("POST", "/banks", connect("poloniex", "my-secret")).await["result"], "Exchange");
+    assert_eq!(c.state().await["banks"][0]["trouble"], Value::Null);
 }

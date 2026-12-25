@@ -258,7 +258,8 @@ fn place(db: &Connection, known: Option<Id>, access: &Access) -> Result<String> 
         return Ok(db.query_row("SELECT name FROM bank WHERE id = ?", [id], |r| r.get(0))?);
     }
     let accounts = access.accounts.iter().map(|a| Delivered { reference: a.reference(), ..Delivered::default() }).collect();
-    let (bank, name) = ways::place(db, "enable", &access.bank.name, &Delivery { accounts, ..Delivery::default() })?;
+    let delivery = Delivery { accounts, ..Delivery::default() };
+    let (bank, name) = ways::place(db, "enable", &access.bank.name, |bank| ways::knows(db, bank, &delivery))?;
     db.execute("DELETE FROM no_account WHERE bank_id = ?", [bank])?;
     Ok(name)
 }
