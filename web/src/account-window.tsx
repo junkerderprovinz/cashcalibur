@@ -5,6 +5,7 @@ import { ArtGrid, count } from "./categories.tsx";
 import { total, type Account, type Art } from "./data.ts";
 import { Field, SymbolButton, euroInput } from "./fields.tsx";
 import { currencyName, currencySign, money, plainAmount, toNumber } from "./format.ts";
+import { whatGoes, whatStays } from "./leaving.ts";
 import { actAll, set, state } from "./state.ts";
 import { accountsAt, attempt, close, closeWithout, say, synced, tell, typeOf, worthOf } from "./store.ts";
 import { Action, Row, SheetFrame, Tile, nav, saveFoot, steps } from "./ui.tsx";
@@ -74,8 +75,8 @@ function AccountForm(props: { a: Account }) {
         title: `${props.a.name} löschen?`, back: toForm,
         body: (
           <div class="stack">
-            <p class="said">{mine().length ? `${mine().length === 1 ? "Die Buchung dieses Kontos verschwindet" : `Die ${mine().length} Buchungen dieses Kontos verschwinden`} mit, auch aus der Auswertung.` : "Auf diesem Konto gibt es keine Buchungen."}{cut() && ` Die Verbindung zu ${cut()} wird getrennt.`}</p>
-            <Show when={!props.a.archived && mine().length > 0}><div class="rows"><Row name="Lieber archivieren" sub="Alle Buchungen bleiben erhalten" tile={<Tile art="z-kiste" />} onClick={() => { if (!busy()) void run(() => archive(props.a)); }} /></div></Show>
+            <p class="said">{whatGoes(props.a, cut())}</p>
+            <Show when={!props.a.archived && whatStays(props.a)}>{(kept) => <div class="rows"><Row name="Lieber archivieren" sub={kept()} tile={<Tile art="z-kiste" />} onClick={() => { if (!busy()) void run(() => archive(props.a)); }} /></div>}</Show>
           </div>
         ),
         foot: <><Action label="Abbrechen" glyph="IconClose" onClick={close} /><Action label="Löschen" ask="Wirklich löschen?" glyph="IconTrash" disabled={busy()} onClick={() => void run(() => drop(props.a))} /></>,

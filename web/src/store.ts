@@ -140,6 +140,8 @@ export const due = () => state.upcoming.filter((u) => u.amount < 0 && u.day < pa
 export const openComing = (b: Pick<Expected, "id" | "contract">) => open(b.contract ? { kind: "contract", id: b.contract } : { kind: "coming", id: b.id });
 export const kindOf = (category: string | null) => state.categories.find((c) => c.name === category)?.kind;
 export const active = () => state.accounts.filter((a) => !a.archived);
+/** The accounts somebody can be shown, and the archived ones they already see. */
+export const shareable = (sees: string[]) => state.accounts.filter((a) => !a.archived || sees.includes(a.id));
 /** A correction has no name of its own. */
 export const nameOfBooking = (b: Pick<Booking, "name" | "fix">) => b.name || "Korrektur";
 /** The note a booking shows, and whether the assistant wrote it. */
@@ -191,12 +193,14 @@ export const spentOn = (category: string | null, month: string, sub?: string | n
 
 export const isDepot = (a: Account) => typeOf(a) === "depot";
 export const positionsOf = (a: Account) => state.positions.filter((p) => p.account === a.id);
+/** What still lies in a depot, without the shares that were sold. */
+export const heldIn = (a: Account) => positionsOf(a).filter((p) => p.pieces);
 export const depotWorth = (a: Account) => positionsOf(a).reduce((s, p) => s + p.pieces * p.price, 0);
 export const coinPrice = (sign: string) => state.coins[sign]?.price ?? 0;
 export const coinsWorth = (a: Account) => (a.coins ?? []).reduce((s, [sign, n]) => s + n * coinPrice(sign), 0);
 export const worthOf = (a: Account) => a.balance + depotWorth(a) + coinsWorth(a);
 export const KINDS: [AccountKind, string, number][] = [["giro", "Girokonto", 5], ["sparen", "Sparen", 7], ["depot", "Depot", 3], ["krypto", "Krypto", 1], ["bar", "Bargeld", 6]];
-export const typeOf = (a: Account): AccountKind => a.kind ?? (a.coins ? "krypto" : positionsOf(a).length ? "depot" : /spar|tagesgeld|festgeld|rücklage|notgroschen/i.test(a.name) ? "sparen" : synced(a) ? "giro" : "bar");
+export const typeOf = (a: Account): AccountKind => a.kind ?? (a.coins ? "krypto" : positionsOf(a).length ? "depot" : /spar|tagesgeld|festgeld|rücklage|notgroschen/i.test(a.name) ? "sparen" : a.bank === null ? "bar" : "giro");
 /** The wealth by the kind of account. An overdrawn one has no share. */
 export const worthByKind = () => KINDS.map(([kind, name, tint]) => ({ kind, name, tint, sum: active().filter((a) => typeOf(a) === kind).reduce((s, a) => s + worthOf(a), 0) })).filter((k) => k.sum > 0);
 /** A connected bank delivers its bookings itself, so nothing is entered there by hand. */

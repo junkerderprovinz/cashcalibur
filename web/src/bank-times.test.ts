@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
-import { fetched, isCut, soon } from "./bank-times.ts";
-import type { Bank } from "./data.ts";
+import { balanceFrom, fetched, isCut, soon } from "./bank-times.ts";
+import type { Account, Bank } from "./data.ts";
 
 vi.mock("./state.ts", () => ({ state: { today: "2026-05-20", currency: "EUR", bookings: [], prefs: {} } }));
 
@@ -23,6 +23,12 @@ test("the last fetch gets vaguer the longer ago it was", () => {
   expect(fetched(ago(180), NOW)).toBe("heute, 12:00");
   expect(fetched(ago(24 * 60), NOW)).toBe("gestern, 15:00");
   expect(fetched(ago(5 * 24 * 60), NOW)).toMatch(/^am 15\. /);
+});
+test("a balance the bank has brought is never said to be typed in", () => {
+  const account = (bank: string | null) => ({ id: "1", name: "Giro", bank }) as Account;
+  expect(balanceFrom(account("Hafenbank"), bank({}))).toBe("abgerufen noch nie");
+  expect(balanceFrom(account("Hafenbank"))).toBe("nicht mehr verbunden");
+  expect(balanceFrom(account(null))).toBe("von dir eingetragen");
 });
 test("a bank is cut off once only the user can help", () => {
   expect(isCut(bank({ trouble: "access_missing" }))).toBe(true);
