@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import type { Booking, Contract } from "./data.ts";
 
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 vi.stubGlobal("window", globalThis);
@@ -20,15 +21,15 @@ beforeAll(async () => {
 });
 afterEach(() => { state.set({ range: null, focus: null }); state.forget(); });
 
-type Line = [day: string, name: string, cents: number, category?: string, more?: { account?: string; route?: [string | null, string | null]; sub?: string }];
+type Line = [day: string, name: string, cents: number, category?: string, more?: Partial<Pick<Booking, "account" | "route" | "sub" | "contract" | "split">>];
 const booking = ([day, name, amount, category, more]: Line, i: number) => ({ id: String(i + 1), day, name, amount, category: category ?? null, account: "1", ...more });
 let rev = 0;
 /** Fills the page the way the server does, in cents. */
-async function fill(lines: Line[], { today = "2026-12-24", upcoming = [] as Line[] } = {}) {
+async function fill(lines: Line[], { today = "2026-12-24", upcoming = [] as Line[], contracts = [] as Partial<Contract>[] } = {}) {
   const category = (name: string, kind?: string) => ({ name, kind, art: null, hue: 1, limit: null, subs: [] });
   const reply = {
     rev: ++rev, full: true, gone: [], today, currency: "EUR", person: { id: "1", name: "", owner: true }, bookings: lines.map(booking), prefs: {}, ki: {},
-    accounts: [["1", "Girokonto", "giro"], ["2", "Tagesgeld", "sparen"], ["3", "Haushalt", "giro"], ["4", "Depot", "depot"]].map(([id, name, kind]) => ({ id, name, kind, bank: null, balance: 100000 })), banks: [], contracts: [], candidates: [], rules: [], goals: [], loans: [], projects: [], positions: [], coins: {}, upcoming: upcoming.map(booking), worth: [], partner: null, locked: false,
+    accounts: [["1", "Girokonto", "giro"], ["2", "Tagesgeld", "sparen"], ["3", "Haushalt", "giro"], ["4", "Depot", "depot"]].map(([id, name, kind]) => ({ id, name, kind, bank: null, balance: 100000 })), banks: [], contracts, candidates: [], rules: [], goals: [], loans: [], projects: [], positions: [], coins: {}, upcoming: upcoming.map(booking), worth: [], partner: null, locked: false,
     categories: [category("Lebensmittel"), category("Geschenke"), category("Einkommen", "in"), category("Rücklage", "save"), category("Umbuchung", "move")],
   };
   vi.stubGlobal("fetch", async () => Response.json(reply));
@@ -71,6 +72,61 @@ describe("where the money of a month went", () => {
     await fill([["2026-11-02", "Gehalt", 10000, "Einkommen"], ["2026-11-05", "Markt", -50000, "Lebensmittel"], ["2026-11-06", "Tagesgeld", 20000, "Rücklage"]]);
     expect(flows.flowOf(november())).toMatchObject({ left: -200, own: 400 });
     balanced();
+  });
+});
+
+describe("what is still to come", () => {
+  const december = () => periods.monthRange("2026-12");
+  test("counts the salary as income although the employer paid something else since", async () => {
+    await fill([["2026-12-10", "Muster GmbH", 24000, "Geschenke"], ["2026-11-28", "Muster GmbH", 300000, "Einkommen"]], { upcoming: [["2026-12-28", "Muster GmbH", 300000, "Einkommen"]] });
+    expect(flows.flowOf(december())).toMatchObject({ income: 3000, back: 240, left: 3240 });
+  });
+  test("goes where the contract was debited last, whatever else has its name", async () => {
+    const abo = { contract: "Abo" };
+    await fill([["2026-12-20", "Abo", -6500, "Lebensmittel"], ["2026-11-27", "Abo", -900, "Geschenke", abo]], { upcoming: [["2026-12-27", "Abo", -900, "Lebensmittel", abo]], contracts: [{ name: "Abo" }] });
+    expect(flows.flowOf(december()).spent).toEqual([{ name: "Lebensmittel", sum: 65 }, { name: "Geschenke", sum: 9 }]);
+  });
+  test("stays a move where the contract is paid by transfers", async () => {
+    const plan = { contract: "Sparplan" };
+    await fill([["2026-11-27", "Sparplan", -10000, "Umbuchung", plan]], { upcoming: [["2026-12-27", "Sparplan", -10000, "Geschenke", plan]], contracts: [{ name: "Sparplan" }] });
+    expect(flows.flowOf(december())).toMatchObject({ spent: [], saved: 100 });
+  });
+  test("follows the name only while it has no category", async () => {
+    await fill([["2026-12-20", "Bäcker", -500, "Lebensmittel"]]);
+    expect(store.placeOf({ name: "Bäcker", category: null }).category).toBe("Lebensmittel");
+    expect(store.placeOf({ name: "Bäcker", category: "Geschenke" }).category).toBe("Geschenke");
+  });
+});
+
+describe("a divided debit", () => {
+  const rent = (month: string, id: number): Line[] => [[`${month}-03`, "Lindenhof", -60000, "Geschenke", { contract: "Lindenhof", split: { id: String(id), sum: -100000 } }], [`${month}-03`, "Lindenhof", -40000, "Lebensmittel", { split: { id: String(id), sum: -100000 } }]];
+  test("belongs to its contract with every part", async () => {
+    await fill([...rent("2026-12", 1), ["2026-12-04", "Markt", -2400, "Lebensmittel"], ...rent("2026-11", 4)], { contracts: [{ name: "Lindenhof" }] });
+    expect(flows.flowOf(periods.monthRange("2026-11"))).toMatchObject({ out: 1000, fixed: 1000 });
+    expect(flows.byDay(periods.monthRange("2026-12")).filter((d) => d.sum).map((d) => [d.day, d.sum])).toEqual([["2026-12-04", 24]]);
+    const { left, atPayday, days } = store.free();
+    expect(left - atPayday).toBeCloseTo(days, 5);
+  });
+  test("makes nobody a regular", async () => {
+    await fill([...rent("2026-12", 1), ...rent("2026-11", 3)], { contracts: [{ name: "Lindenhof" }] });
+    expect(review.slides("2026").some((s) => s.id === "laden")).toBe(false);
+  });
+});
+
+describe("a booking dated ahead", () => {
+  test("is not spent before its day", async () => {
+    await fill([["2026-12-28", "Werkstatt", -50000, "Geschenke"], ["2026-12-10", "Laden", -2400, "Geschenke"]]);
+    const december = periods.monthRange("2026-12");
+    expect(flows.spentAll(december)).toBe(flows.course(december).at(-1));
+    expect([flows.spentAll(december), store.spentIn("Geschenke", december), store.spentOn("Geschenke", "2026-12")]).toEqual([24, 24, 24]);
+    expect(store.spentParts(december)).toEqual([{ name: "Geschenke", sum: 24 }]);
+    expect(Math.max(...flows.byDay(december).map((d) => d.sum))).toBe(24);
+    const { left, atPayday, days } = store.free();
+    expect(left - atPayday).toBeCloseTo(days, 5);
+  });
+  test("is part of what the whole month comes to", async () => {
+    await fill([["2026-12-28", "Werkstatt", -50000, "Geschenke"]]);
+    expect(flows.flowOf(periods.monthRange("2026-12")).out).toBe(500);
   });
 });
 

@@ -5,11 +5,11 @@ import { brought, byHand, candidates, newest } from "./whose.ts";
 const { shared } = vi.hoisted(() => ({ shared: { today: "2026-12-24", bookings: [], positions: [], accounts: [] as Account[] } }));
 vi.mock("./state.ts", () => ({ state: shared }));
 
-const own = (id: string, name: string, more: Partial<Account> = {}): Account => ({ id, name, bank: null, connected: false, balance: 0, ...more });
+const own = (id: string, name: string, more: Partial<Account> = {}): Account => ({ id, name, bank: null, connected: false, balance: 0, kind: "bar", ...more });
 const ofBank = (id: string, name: string, more: Partial<Account> = {}): Account => ({ id, name, bank: "Hafenbank", connected: true, balance: 0, kind: "giro", ...more });
 const names = (list: Account[]) => list.map((a) => a.name);
 beforeEach(() => {
-  shared.accounts = [own("1", "Haushalt"), own("2", "Tagesgeld"), own("3", "Bargeld"), own("4", "Altes Depot", { bank: "Nordbank", kind: "depot" }), own("5", "Früher", { archived: true }), ofBank("6", "Girokonto")];
+  shared.accounts = [own("1", "Haushalt"), own("2", "Tagesgeld", { kind: "sparen" }), own("3", "Bargeld"), own("4", "Altes Depot", { bank: "Nordbank", kind: "depot" }), own("5", "Früher", { archived: true }), ofBank("6", "Girokonto")];
 });
 
 test("a bank account can be what is kept by hand, but no cash and nothing archived", () => {

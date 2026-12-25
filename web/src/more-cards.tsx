@@ -3,8 +3,7 @@ import { Card, EmptyState } from "@glimstone/solid";
 import { thisMonth, today } from "./calendar.ts";
 import { deadlines } from "./cancel.tsx";
 import { toCategory } from "./charts.tsx";
-import { total } from "./data.ts";
-import { ordinary } from "./flows.ts";
+import { ordinary, spentAll } from "./flows.ts";
 import { daysBetween, euros, farDay, farMonth, money, monthName, relativeDay } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { LoanRow } from "./loan-pages.tsx";
@@ -13,7 +12,7 @@ import { bestDepot, nextPayout, paid } from "./payouts.ts";
 import { monthRange, type Range } from "./periods.ts";
 import { ProjectRow } from "./projects.tsx";
 import { state, type CardId } from "./state.ts";
-import { inMonth, open, setRange, showBookings, spending, spentParts } from "./store.ts";
+import { open, setRange, showBookings, spentParts } from "./store.ts";
 import { Action, Bar, BookingRow, CategoryTile, PicRing, Picture, Rolling, Row, go } from "./ui.tsx";
 
 /** A card of the overview. Without `when` it always has something to say. */
@@ -38,7 +37,7 @@ export const YearCard = () => (
 );
 
 function MonthCard() {
-  const out = () => -total(spending(inMonth(thisMonth())));
+  const out = () => spentAll(monthRange(thisMonth()));
   const usual = createMemo(() => ordinary(thisMonth()));
   const byNow = () => usual()[Number(today().slice(8)) - 1];
   const whole = () => usual().at(-1) ?? 0;

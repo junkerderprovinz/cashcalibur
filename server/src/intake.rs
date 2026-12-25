@@ -12,7 +12,7 @@ use crate::error::Result;
 use crate::ids::Id;
 use crate::payee::Payee;
 use crate::sorting::Sorter;
-use crate::{contracts, goals, loans, places, projects, shares};
+use crate::{bookings, contracts, goals, loans, places, projects, shares};
 
 /// Days between a payment and the bank having it.
 const LATE: i32 = 4;
@@ -63,6 +63,9 @@ pub struct Taken {
     pub known: usize,
     #[serde(skip)]
     pub fresh: Vec<Fresh>,
+    /// What may add to a goal.
+    #[serde(skip)]
+    pub feeding: Vec<Id>,
 }
 
 /// An entry that became a booking or took over one entered by hand.
@@ -76,15 +79,23 @@ pub struct Fresh {
 /// Adds what is new. Two statements may overlap and a file may repeat what the
 /// bank has sent.
 pub fn take(db: &Connection, account: Id, statement: &Statement, origin: &Origin) -> Result<Taken> {
+    let before = goals::Before::of(db)?;
+    let taken = enter(db, account, statement, origin)?;
+    before.grow(db, &taken.feeding)?;
+    bookings::follow_purchases(db)?;
+    Ok(taken)
+}
+
+/// The same for one of several accounts that belong together. Its transfers
+/// only know their way after the last one, and until then feed no goal.
+pub fn enter(db: &Connection, account: Id, statement: &Statement, origin: &Origin) -> Result<Taken> {
     let sorter = Sorter::new(db)?;
     let standing = Standing::of(db, account)?;
     let payees: Vec<Payee> = statement.entries.iter().map(|e| Payee::of(&e.payee, &e.purpose)).collect();
     let source = if let Origin::App(name) = origin { Some(name) } else { None };
-    let before = goals::Before::of(db)?;
     let mut taken = Taken::default();
     let mut added = vec![];
     let mut renamed = vec![];
-    let mut feeding = vec![];
     for (i, met) in meet(db, account, &statement.entries, &payees, source.is_some())?.into_iter().enumerate() {
         let (entry, payee) = (&statement.entries[i], &payees[i]);
         let (booking, sorted) = match met {
@@ -95,7 +106,7 @@ pub fn take(db: &Connection, account: Id, statement: &Statement, origin: &Origin
             Met::Takes(here) => {
                 // One that had the name of a feed has had its turn.
                 if !goals::is_feed(db, here.id)? {
-                    feeding.push(here.id);
+                    taken.feeding.push(here.id);
                 }
                 db.execute(
                     "UPDATE booking SET own = 0, source = ?1, day = ?2, name = ?3, payee_key = ?4, purpose = ?5, iban = ?6, raw = ?7, currency = ?8, nameless = ?9,
@@ -145,7 +156,7 @@ pub fn take(db: &Connection, account: Id, statement: &Statement, origin: &Origin
                 )?;
                 added.push((entry.day, entry.amount));
                 let id = Id(db.last_insert_rowid());
-                feeding.push(id);
+                taken.feeding.push(id);
                 (id, false)
             }
         };
@@ -172,10 +183,6 @@ pub fn take(db: &Connection, account: Id, statement: &Statement, origin: &Origin
             db.execute(sql, [fresh.booking])?;
         }
         projects::gather(db, fresh.booking)?;
-    }
-    before.follow(db)?;
-    for booking in feeding {
-        goals::feed(db, booking, before.newest)?;
     }
     let explained = explain(db, account, &added)?;
     match statement.balance {

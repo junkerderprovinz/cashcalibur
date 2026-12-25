@@ -12,7 +12,6 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::accounts;
 use crate::app::App;
 use crate::auth::Who;
 use crate::commands::Answer;
@@ -25,6 +24,7 @@ use crate::press::Press;
 use crate::rates;
 use crate::sorting::Sorter;
 use crate::ways::converted;
+use crate::{accounts, bookings, goals};
 use apps::{Found, Label, Read, Row};
 
 pub const LARGEST: usize = 50 << 20;
@@ -316,6 +316,8 @@ fn run(db: &Connection, who: &Who, from: &str, found: &Found, choices: &Choices)
     let mut done = Done::default();
     let mut ours = HashMap::new();
     let mut added = vec![];
+    let before = goals::Before::of(db)?;
+    let mut feeding = vec![];
     for account in accounts_of(db, from, found, choices)? {
         let rows: Vec<&Row> = found.rows.iter().filter(|r| r.account == account.name).collect();
         let opening = found.openings.get(&account.name);
@@ -339,9 +341,10 @@ fn run(db: &Connection, who: &Who, from: &str, found: &Found, choices: &Choices)
         let balance = if by_hand(db, id)? { found.balances.get(&account.name).copied() } else { None };
         let factor = rates::factor(db, &currency)?;
         let statement = converted(Statement { entries: entries.collect(), balance, ..Statement::default() }, &currency, factor);
-        let taken = intake::take(db, id, &statement, &Origin::App(from.to_owned()))?;
+        let taken = intake::enter(db, id, &statement, &Origin::App(from.to_owned()))?;
         done.added += taken.added;
         done.known += taken.known;
+        feeding.extend(taken.feeding);
         if let (None, Some(opening)) = (account.account, opening) {
             db.execute("UPDATE account SET opening = ? WHERE id = ?", params![(opening.amount as f64 * factor).round() as i64, id])?;
         }
@@ -371,6 +374,8 @@ fn run(db: &Connection, who: &Who, from: &str, found: &Found, choices: &Choices)
         }
     }
     tie(db, &open)?;
+    before.grow(db, &feeding)?;
+    bookings::follow_purchases(db)?;
     Ok(done)
 }
 

@@ -9,7 +9,7 @@ import { daysBetween, euros, farDay, farMonth, longDay, money, monthName, monthS
 import { Glyph } from "./glyph.tsx";
 import { usePane } from "./pane.ts";
 import { hearNews } from "./push.ts";
-import { RHYTHMS, foundRhythm, monthAfter, nextDebit, over, rhythmOf } from "./rhythm.ts";
+import { RHYTHMS, dayOpen, foundRhythm, monthAfter, nextDebit, over, rhythmOf } from "./rhythm.ts";
 import { state } from "./state.ts";
 import { close, closeWithout, held, open, patchContract, placeOf, say, tell } from "./store.ts";
 import { Action, CategoryTile, Facts, Hero, Row, SheetFrame, Switch, Tile, accountName, useWidth } from "./ui.tsx";
@@ -21,14 +21,12 @@ const lastMonth = (c: Contract) => c.until ?? state.bookings.find((b) => b.contr
 const inside = (rhythm: string) => rhythm[0].toLowerCase() + rhythm.slice(1);
 /** A debit that is more than a year away needs its year. */
 const dayAhead = (day: string) => (daysBetween(today(), day) > 365 ? farDay(day) : shortDay(day));
-/** The day a loan is paid on shows with its first debit. */
-const dayOpen = (c: Contract) => !c.account && state.loans.some((l) => l.name === c.name);
 /** The month from which the price of today counts. */
 const since = (c: Contract) => monthAfter(c.before!.until, c.every);
 const dearer = (c: Contract) => !!c.before && c.amount > c.before.amount && months().includes(since(c));
 
 function PlaceTile(props: { b: Contract }) {
-  const place = () => placeOf(props.b);
+  const place = () => placeOf({ ...props.b, contract: props.b.id && props.b.name });
   return <CategoryTile name={place().category} sub={place().sub} />;
 }
 

@@ -1,9 +1,11 @@
 import { finished, thisMonth, today } from "./calendar.ts";
 import { total, type Booking } from "./data.ts";
+import { spentAll } from "./flows.ts";
 import { count, currencySign, euros, money, monthName, relativeDay, shortDay } from "./format.ts";
+import { monthRange } from "./periods.ts";
 import { monthAfter, rhythmOf } from "./rhythm.ts";
 import { state, type Sheet } from "./state.ts";
-import { free, inMonth, kindOf, payday, spending, spentOn, usual } from "./store.ts";
+import { free, inMonth, kindOf, payday, spentOn, usual } from "./store.ts";
 
 export const questions = () => ["Reicht mein Geld bis zum Gehalt?", "Was ist teurer geworden?", "Wo kann ich sparen?", `Kann ich mir 300 ${currencySign()} leisten?`, `Trag 12 ${currencySign()} beim Bäcker ein`];
 
@@ -70,7 +72,7 @@ export function headline() {
 export function review(month: string): Answer {
   const list = inMonth(month);
   const more = above(month);
-  const out = euros(-total(spending(list)));
+  const out = euros(spentAll(monthRange(month)));
   const income = total(list.filter((b) => kindOf(b.category) === "in"));
   const sums = month === thisMonth() ? `Bis heute hast du im ${monthName(month)} ${out} ausgegeben.` : `Im ${monthName(month)} hast du ${out} ausgegeben und ${euros(income)} eingenommen.`;
   return {

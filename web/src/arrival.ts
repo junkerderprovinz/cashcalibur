@@ -1,11 +1,11 @@
 import { count } from "./format.ts";
-import { active, typeOf } from "./store.ts";
+import { active } from "./store.ts";
 
 /** An account as the file calls it, and the one here that it belongs to. The name is empty where the file has none. */
 export interface Arriving { name: string; account: string | null }
 
 /** The accounts that can take bookings from a file. Coins have none. */
-export const takers = () => active().filter((a) => typeOf(a) !== "krypto");
+export const takers = () => active().filter((a) => a.kind !== "krypto");
 
 /** What the lists of a look do not show: where bookings without an account go and which lines stay behind. */
 export function hints({ accounts, undated }: { accounts: Arriving[]; undated: number }, here: { id: string; name: string }[], mayAdd: boolean): string {

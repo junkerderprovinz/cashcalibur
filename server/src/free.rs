@@ -3,6 +3,7 @@
 use jiff::civil::Date;
 use rusqlite::Connection;
 
+use crate::accounts::KIND;
 use crate::contracts::Contract;
 use crate::error::Result;
 use crate::ids::Id;
@@ -54,16 +55,12 @@ impl Free {
     }
 }
 
-/// The accounts in use with their kind, guessed where nobody has said it.
+/// The accounts in use.
 fn accounts(db: &Connection) -> Result<Vec<Account>> {
-    let mut read = db.prepare(
-        "SELECT a.id, a.opening + coalesce((SELECT sum(amount) FROM booking WHERE account_id = a.id), 0), coalesce(a.kind, CASE
-             WHEN EXISTS (SELECT 1 FROM coin WHERE account_id = a.id) THEN 'krypto'
-             WHEN EXISTS (SELECT 1 FROM holding WHERE account_id = a.id) THEN 'depot'
-             WHEN EXISTS (SELECT 1 FROM json_each('[\"spar\",\"tagesgeld\",\"festgeld\",\"rücklage\",\"notgroschen\"]') WHERE instr(fold(a.name), value)) THEN 'sparen'
-             WHEN a.bank_id IS NOT NULL THEN 'giro' ELSE 'bar' END)
+    let mut read = db.prepare(&format!(
+        "SELECT a.id, a.opening + coalesce((SELECT sum(amount) FROM booking WHERE account_id = a.id), 0), {KIND}
          FROM account a WHERE a.id IN temp.visible AND NOT a.archived ORDER BY a.id",
-    )?;
+    ))?;
     let list = read.query_map([], |r| Ok(Account { id: r.get(0)?, balance: r.get(1)?, kind: r.get(2)? }))?;
     Ok(list.collect::<rusqlite::Result<_>>()?)
 }

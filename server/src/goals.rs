@@ -9,12 +9,12 @@ use crate::ids::Id;
 #[derive(Serialize, Deserialize)]
 pub struct Goal {
     id: Option<Id>,
-    name: String,
+    pub name: String,
     art: String,
-    target: i64,
+    pub target: i64,
     #[serde(skip_deserializing)]
-    saved: i64,
-    monthly: i64,
+    pub saved: i64,
+    pub monthly: i64,
     account: Id,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     feeds: Vec<Feed>,
@@ -34,32 +34,36 @@ pub fn list(db: &Connection) -> Result<Vec<Goal>> {
     let mut list = vec![];
     while let Some(r) = rows.next()? {
         let id = r.get(0)?;
+        let (feeds, hidden) = feeds(db, id)?;
         list.push(Goal {
             id: Some(id),
             name: r.get(1)?,
             art: r.get(2)?,
             target: r.get(3)?,
             saved: r.get(4)?,
-            monthly: r.get(5)?,
+            monthly: (r.get::<_, i64>(5)? - hidden).max(0),
             account: r.get(6)?,
-            feeds: feeds(db, id)?,
+            feeds,
         });
     }
     Ok(list)
 }
 
-/// What feeds a goal, as far as one sees the accounts it comes from.
-fn feeds(db: &Connection, goal: Id) -> Result<Vec<Feed>> {
+/// What feeds a goal, as far as one sees the accounts it comes from, and the
+/// sum of the rest.
+fn feeds(db: &Connection, goal: Id) -> Result<(Vec<Feed>, i64)> {
     let mut read = db.prepare("SELECT key, amount FROM feed WHERE goal_id = ?")?;
     let mut rows = read.query([goal])?;
-    let mut feeds = vec![];
+    let (mut feeds, mut hidden) = (vec![], 0);
     while let Some(r) = rows.next()? {
         let feed = Feed { key: r.get(0)?, amount: r.get(1)? };
         if feed.is_seen(db)? {
             feeds.push(feed);
+        } else {
+            hidden += feed.amount;
         }
     }
-    Ok(feeds)
+    Ok((feeds, hidden))
 }
 
 impl Feed {
@@ -93,11 +97,13 @@ pub fn put(db: &Connection, goal: Goal) -> Result<Id> {
             Id(db.last_insert_rowid())
         }
     };
+    let (known, hidden) = feeds(db, id)?;
+    // The sum that was shown comes back with every change.
     db.execute(
-        "UPDATE goal SET account_id = ?, name = ?, art = ?, target = ?, monthly = ? WHERE id = ?",
-        params![goal.account, goal.name.trim(), goal.art, goal.target, goal.monthly, id],
+        "UPDATE goal SET account_id = ?1, name = ?2, art = ?3, target = ?4, monthly = iif(?5 = max(0, monthly - ?6), monthly, ?5 + ?6) WHERE id = ?7",
+        params![goal.account, goal.name.trim(), goal.art, goal.target, goal.monthly, hidden, id],
     )?;
-    for feed in feeds(db, id)? {
+    for feed in known {
         db.execute("DELETE FROM feed WHERE goal_id = ? AND key = ?", params![id, feed.key])?;
     }
     for feed in goal.feeds {
@@ -159,7 +165,7 @@ pub fn take_back(db: &Connection, booking: Id) -> Result {
 
 /// The feeds as they were before a change, each with its latest booking.
 pub struct Before {
-    pub newest: Id,
+    newest: Id,
     feeds: Vec<(String, Option<Id>)>,
 }
 
@@ -192,6 +198,15 @@ impl Before {
             if now != *was {
                 db.execute("UPDATE OR REPLACE feed SET key = ? WHERE key = ?", [&now, was])?;
             }
+        }
+        Ok(())
+    }
+
+    /// Follows the feeds and lets the goals grow that the new bookings feed.
+    pub fn grow(&self, db: &Connection, feeding: &[Id]) -> Result {
+        self.follow(db)?;
+        for booking in feeding {
+            feed(db, *booking, self.newest)?;
         }
         Ok(())
     }

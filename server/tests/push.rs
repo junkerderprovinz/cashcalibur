@@ -96,7 +96,7 @@ async fn a_reached_limit_is_told_once() {
     let client = Client::with(&fake).begun().await;
     let phone = Browser::on(&client, "phone").await;
     silence(&client, "limit").await;
-    client.import("Giro", &["01.12.2026;Bio-Eck Supermarkt;-399,99", "30.11.2026;Bio-Eck Supermarkt;-900,00"]).await;
+    client.import("Giro", &["01.12.2026;Bio-Eck Supermarkt;-399,99", "30.11.2026;Bio-Eck Supermarkt;-900,00", "28.12.2026;Bio-Eck Supermarkt;-70,00"]).await;
     tell(&client).await;
     assert_eq!(phone.got(&fake), Vec::<Value>::new());
 

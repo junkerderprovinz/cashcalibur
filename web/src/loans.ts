@@ -1,7 +1,7 @@
 import { thisMonth } from "./calendar.ts";
-import type { Extra, Loan } from "./data.ts";
+import { total, type Extra, type Loan } from "./data.ts";
 import { monthAfter } from "./rhythm.ts";
-import { act } from "./state.ts";
+import { act, state } from "./state.ts";
 
 const cents = (n: number) => Math.round(n * 100) / 100;
 /** The monthly payment that clears a sum in so many months. */
@@ -36,24 +36,36 @@ function stepsOf(l: Loan) {
   }
   return { start, steps };
 }
+/** The first month whose payment has not gone off yet. The contract knows, once it has had a debit, and a late one can belong to the month before. */
+function openFrom(l: Loan) {
+  const name = state.loans.find((x) => x.id === l.id)?.name ?? l.name;
+  const next = state.contracts.find((c) => c.name === name && c.account)?.next?.slice(0, 7);
+  const after = monthAfter(thisMonth());
+  const open = next && next < after ? next : after;
+  return open > l.from ? open : l.from;
+}
 /** `end` is empty when the loan is not paid off within a hundred years. */
 export interface LoanNow { left: number; pay: number; next: string; end: string; months: number; interest: number; share: number; ahead: Step[] }
 export function loanNow(l: Loan): LoanNow {
   const { start, steps } = stepsOf(l);
-  const ahead = steps.filter((s) => s.month > thisMonth());
-  const last = steps.filter((s) => s.month <= thisMonth()).at(-1);
-  const { left, pay } = last ?? start;
+  const open = openFrom(l);
+  const before = steps.filter((s) => s.month < open).at(-1) ?? start;
+  // An extra payment is there at once, even while the payment of its month is still to come.
+  const left = cents(Math.max(0, before.left - total(l.extras.filter((e) => e.day >= open))));
+  const { pay } = steps.filter((s) => s.month <= thisMonth()).at(-1) ?? start;
+  const ahead = left ? steps.filter((s) => s.month >= open) : [];
   const end = steps.at(-1);
   return { left, pay, next: ahead[0]?.month ?? "", end: end?.left ? "" : (end?.month ?? ""), months: ahead.length, interest: ahead.reduce((s, x) => s + x.interest, 0), share: 1 - left / l.sum, ahead };
 }
 export const withExtra = (l: Loan, e: Extra): Loan => ({ ...l, extras: [...l.extras, e] });
 
-/** All loans together: what is left at the end of each month until the last one is paid. */
+/** All loans together: what is left at the end of each month until the last one is paid. The running month counts while a payment of it is still to come. */
 export function debts(loans: Loan[]) {
   const all = loans.map(loanNow).filter((n) => n.left > 0);
   const end = all.reduce((last, n) => (n.end > last ? n.end : last), "");
   const months: string[] = [];
-  for (let m = monthAfter(thisMonth()); m <= end; m = monthAfter(m)) months.push(m);
+  const open = all.some((n) => n.next && n.next <= thisMonth());
+  for (let m = open ? thisMonth() : monthAfter(thisMonth()); m <= end; m = monthAfter(m)) months.push(m);
   const leftIn = (n: LoanNow, month: string) => n.ahead.find((x) => x.month === month)?.left ?? (n.end < month ? 0 : n.left);
   return {
     left: all.reduce((s, n) => s + n.left, 0), pay: all.reduce((s, n) => s + n.pay, 0), end,

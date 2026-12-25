@@ -3,12 +3,12 @@ import { thisMonth, today } from "./calendar.ts";
 import { toCategory } from "./charts.tsx";
 import { coinWorth, drawCoin, stepCoins, type Coin, type Jar } from "./coin-jar.ts";
 import type { Art, Expected, Tint } from "./data.ts";
-import { currencySign, daysBetween, euros, money, shortDay, tinyDay } from "./format.ts";
+import { currencySign, daysBetween, euros, money, monthShort, shortDay, tinyDay } from "./format.ts";
 import { span, still } from "./motion.ts";
 import { monthRange, nextDayOf } from "./periods.ts";
 import { freeLabel, freeLine, isShort, leftLabel, paid } from "./shortfall.ts";
 import { set, state, type HeadId } from "./state.ts";
-import { free, open, openComing, payday, placeOf, spentParts } from "./store.ts";
+import { dayOf, free, isVague, open, openComing, payday, placeOf, spentParts } from "./store.ts";
 import { Picture, Rolling, go, hue, useWidth } from "./ui.tsx";
 
 const artOf = (b: Expected) => {
@@ -144,9 +144,9 @@ function Road() {
           {(b, i) => {
             const t = () => share(Math.min(f().days, daysBetween(today(), b.day)));
             return (
-              <button type="button" class={i() % 2 === 0 ? "stop up" : "stop"} data-at={t()} style={{ ...place(t()), "--i": i() }} aria-label={`${b.name}, ${money(-b.amount)} am ${shortDay(b.day)}`} onClick={() => openComing(b)}>
+              <button type="button" class={i() % 2 === 0 ? "stop up" : "stop"} data-at={t()} style={{ ...place(t()), "--i": i() }} aria-label={`${b.name}, ${money(-b.amount)} ${isVague(b) ? "im" : "am"} ${dayOf(b)}`} onClick={() => openComing(b)}>
                 <span><Picture art={artOf(b)} letter={b.name} /></span>
-                <b class="glim-num">{euros(-b.amount)}</b><small>{tinyDay(b.day)}</small>
+                <b class="glim-num">{euros(-b.amount)}</b><small>{isVague(b) ? monthShort(b.day.slice(0, 7)) : tinyDay(b.day)}</small>
               </button>
             );
           }}

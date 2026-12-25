@@ -10,10 +10,12 @@ use serde_json::{Map, Value, json};
 
 use super::money::Money;
 use super::plain::{DIGITS, Plain};
-use crate::calendar::{days_between, month, months_later};
+use crate::accounts::KIND;
+use crate::calendar::{days_between, days_later, month, months_later};
 use crate::contracts::Contract;
 use crate::error::Result;
 use crate::free::Free;
+use crate::goals::{self, Goal};
 use crate::payee::words;
 use crate::{contracts, rates};
 
@@ -68,25 +70,31 @@ struct Told {
 }
 
 struct Months {
-    /// The running month first, then back.
+    /// The month it is about first, then back.
     list: Vec<String>,
+    /// Those before the running one that are recorded from their first days on.
+    /// They decide what counts as usual.
+    finished: Vec<String>,
     spent: HashMap<(String, String), i64>,
     names: Vec<String>,
 }
 
 impl Months {
-    fn read(db: &Connection, last: Date) -> Result<Months> {
-        let oldest: Option<String> = db.query_row("SELECT min(substr(day, 1, 7)) FROM temp.seen_booking", [], |r| r.get(0))?;
-        let list = (0..=PAST).map(|back| month(months_later(last.first_of_month(), -back))).filter(|m| oldest.as_ref().is_some_and(|o| m >= o)).collect();
+    fn read(db: &Connection, last: Date, today: Date) -> Result<Months> {
+        let oldest: Option<Date> = db.query_row("SELECT min(day) FROM temp.seen_booking", [], |r| r.get(0))?;
+        let known = |day: Date| oldest.is_some_and(|o| day >= o);
+        let before = |day: Date, months: i32| months_later(day.first_of_month(), -months);
+        let list = (0..=PAST).map(|n| before(last, n)).filter(|m| known(m.last_of_month())).map(month).collect();
+        // A bank hands out its bookings from some day on, so the first month is often only half there.
+        let finished = (1..=PAST).map(|n| before(today, n)).filter(|m| known(days_later(*m, 2))).map(month).collect();
         let mut read = db.prepare(
             "SELECT c.name, substr(s.day, 1, 7), -sum(s.amount) FROM spending s JOIN category c ON c.id = s.top_id
-             WHERE s.account_id IN temp.visible AND s.day >= ? GROUP BY 1, 2",
+             WHERE s.account_id IN temp.visible AND s.day BETWEEN ? AND ? GROUP BY 1, 2",
         )?;
-        let from = months_later(last.first_of_month(), -PAST);
-        let spent = read.query_map([from], |r| Ok(((r.get(0)?, r.get(1)?), r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
+        let spent = read.query_map([before(last, PAST), today], |r| Ok(((r.get(0)?, r.get(1)?), r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
         let mut names = db.prepare("SELECT name FROM category WHERE parent_id IS NULL AND kind IS NULL ORDER BY position, id")?;
         let names = names.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-        Ok(Months { list, spent, names })
+        Ok(Months { list, finished, spent, names })
     }
 
     fn spent(&self, category: &str, month: &str) -> i64 {
@@ -96,7 +104,7 @@ impl Months {
     /// The median of the finished months, so one holiday does not count as
     /// normal.
     fn usual(&self, category: &str) -> Option<i64> {
-        let mut past: Vec<i64> = self.list.iter().skip(1).map(|m| self.spent(category, m)).collect();
+        let mut past: Vec<i64> = self.finished.iter().map(|m| self.spent(category, m)).collect();
         past.sort_unstable();
         past.get(past.len() / 2).copied()
     }
@@ -146,12 +154,12 @@ impl Facts {
     pub fn month(db: &Connection, german: bool, last: Date, today: Date) -> Result<Facts> {
         let mut facts = Facts::new(db, german)?;
         let this = month(last);
-        let months = Months::read(db, last)?;
-        let sql = "SELECT (SELECT -coalesce(sum(amount), 0) FROM spending WHERE account_id IN temp.visible AND substr(day, 1, 7) = ?1),
+        let months = Months::read(db, last, today)?;
+        let sql = "SELECT (SELECT -coalesce(sum(amount), 0) FROM spending WHERE account_id IN temp.visible AND substr(day, 1, 7) = ?1 AND day <= ?2),
                           (SELECT coalesce(sum(b.amount), 0) FROM temp.seen_booking b JOIN category c ON c.id = b.category_id
                            WHERE c.kind = 'in' AND substr(b.day, 1, 7) = ?1),
                           (SELECT count(*) FROM temp.seen_booking WHERE substr(day, 1, 7) = ?1)";
-        let (out, income, count) = db.query_row(sql, [&this], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        let (out, income, count) = db.query_row(sql, params![this, last], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         facts.basis = Basis { bookings: count, ..Basis::default() };
         facts.say("month", this.clone());
         let running = this == month(today);
@@ -191,9 +199,9 @@ impl Facts {
     /// month.
     fn free(&mut self, db: &Connection, contracts: &[Contract], today: Date) -> Result<i64> {
         let free = Free::of(db, contracts, today)?;
-        let sql = "SELECT -coalesce(sum(amount), 0) FROM spending WHERE account_id IN temp.visible AND contract_id IS NULL AND day >= ? AND day <= ?";
+        let sql = "SELECT -coalesce(sum(amount), 0) FROM spending WHERE account_id IN temp.visible AND paid_contract IS NULL AND day BETWEEN ? AND ?";
         let spent: i64 = db.query_row(sql, params![today.first_of_month(), today], |r| r.get(0))?;
-        let days = i64::from(days_between(today, free.until));
+        let days = i64::from(days_between(today, free.until)).max(1);
         let at_payday = free.left - spent * days / i64::from(today.day());
         match free.salary {
             Some(salary) => self.say("next payday", salary.day.to_string()),
@@ -202,22 +210,24 @@ impl Facts {
         self.say("days until payday", days);
         self.sum("contracts still due until payday", free.due);
         self.sum("free until payday", free.left);
-        self.sum("free per day until payday", free.left / days.max(1));
+        self.sum("free per day until payday", free.left / days);
         self.sum("left on payday if spending goes on like this month", at_payday);
         Ok(at_payday)
     }
 
     fn savings(&mut self, db: &Connection) -> Result {
-        let sql = "SELECT sum(a.opening + coalesce((SELECT sum(amount) FROM booking WHERE account_id = a.id), 0)) FROM account a
-                   WHERE a.id IN temp.visible AND NOT a.archived AND a.kind = 'sparen'";
-        if let Some(sum) = db.query_row(sql, [], |r| r.get(0))? {
+        let sql = format!(
+            "SELECT sum(a.opening + coalesce((SELECT sum(amount) FROM booking WHERE account_id = a.id), 0)) FROM account a
+             WHERE a.id IN temp.visible AND NOT a.archived AND {KIND} = 'sparen'"
+        );
+        if let Some(sum) = db.query_row(&sql, [], |r| r.get(0))? {
             self.sum("on savings accounts", sum);
         }
         Ok(())
     }
 
     fn categories(&mut self, db: &Connection, today: Date, question: &str) -> Result {
-        let months = Months::read(db, today)?;
+        let months = Months::read(db, today, today)?;
         for name in &months.names {
             let category = Some(name.clone());
             for month in months.list.iter().take(4) {
@@ -237,9 +247,9 @@ impl Facts {
         let mut subs = db.prepare(
             "SELECT c.name, p.name, substr(b.day, 1, 7) AS month, -sum(b.amount)
              FROM temp.seen_booking b JOIN category c ON c.id = b.category_id JOIN category p ON p.id = c.parent_id
-             WHERE c.kind IS NULL AND NOT b.aside AND b.day >= ? GROUP BY c.id, month ORDER BY p.position, c.position, month DESC",
+             WHERE c.kind IS NULL AND NOT b.aside AND b.day BETWEEN ? AND ? GROUP BY c.id, month ORDER BY p.position, c.position, month DESC",
         )?;
-        let mut rows = subs.query([months_later(today.first_of_month(), -3)])?;
+        let mut rows = subs.query([months_later(today.first_of_month(), -3), today])?;
         while let Some(r) = rows.next()? {
             let (name, category, amount): (String, String, i64) = (r.get(0)?, r.get(1)?, r.get(3)?);
             if about(question, &name) {
@@ -277,9 +287,9 @@ impl Facts {
         let since = self.basis.since.clone().max(Some(month(from)));
         let mut read = db.prepare(
             "SELECT s.name, -sum(s.amount) AS spent, c.name FROM spending s LEFT JOIN category c ON c.id = s.top_id
-             WHERE s.account_id IN temp.visible AND s.day >= ? AND s.contract_id IS NULL AND NOT s.fix GROUP BY s.payee_key HAVING spent > 0 ORDER BY spent DESC",
+             WHERE s.account_id IN temp.visible AND s.day BETWEEN ? AND ? AND s.paid_contract IS NULL AND NOT s.fix GROUP BY s.payee_key HAVING spent > 0 ORDER BY spent DESC",
         )?;
-        let mut rows = read.query([from])?;
+        let mut rows = read.query([from, today])?;
         let mut place = 0;
         while let Some(r) = rows.next()? {
             let name: String = r.get(0)?;
@@ -293,9 +303,7 @@ impl Facts {
     }
 
     fn goals(&mut self, db: &Connection) -> Result {
-        let mut read = db.prepare("SELECT name, saved, target, monthly FROM goal WHERE account_id IN temp.visible ORDER BY id")?;
-        let goals = read.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<Vec<(String, i64, i64, i64)>>>()?;
-        for (name, saved, target, monthly) in goals {
+        for Goal { name, saved, target, monthly, .. } in goals::list(db)? {
             self.known.extend([target, monthly, target - saved]);
             let text = |cents| self.money.text(cents);
             let about = format!("saved for a goal of {}, {} missing, {} planned every month", text(target), text(target - saved), text(monthly));

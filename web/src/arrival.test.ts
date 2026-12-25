@@ -28,7 +28,7 @@ test("names new accounts where no booking came with them", () => {
 });
 
 test("offers every account but coins and what is put away", () => {
-  const account = (id: string, more: Partial<Account>): Account => ({ id, name: id, bank: null, connected: false, balance: 0, ...more });
+  const account = (id: string, more: Partial<Account>): Account => ({ id, name: id, bank: null, connected: false, balance: 0, kind: "bar", ...more });
   shared.accounts = [account("1", { bank: "Hafenbank", connected: true }), account("2", {}), account("3", { kind: "krypto" }), account("4", { archived: true }), account("5", { kind: "depot" })];
   expect(takers().map((a) => a.id)).toEqual(["1", "2", "5"]);
 });

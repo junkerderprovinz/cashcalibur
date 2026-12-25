@@ -53,11 +53,11 @@ export interface Sub { name: string; art: Art | null }
 export type Tint = number | string;
 /** `words` tells the assistant what belongs here. Without an `id` it is about to be added. */
 export interface Category { id?: string; name: string; limit: number | null; art: Art | null; hue: Tint; subs: Sub[]; kind?: Kind; words: string }
-/** What an account is, for the split of the wealth. */
+/** What an account is, for the split of the wealth. The server guesses it where nobody has said it. */
 export type AccountKind = "giro" | "sparen" | "depot" | "krypto" | "bar";
 /** An account without a bank is kept by hand. */
 /** `bank` keeps its name where the bank has stopped bringing the account, with `connected` off. `rates` says what one unit of the other currencies in it is worth. */
-export interface Account { id: string; name: string; bank: string | null; connected: boolean; balance: number; rates?: Record<string, number>; kind?: AccountKind; coins?: [sign: string, amount: number][]; address?: string; art?: Art; archived?: boolean }
+export interface Account { id: string; name: string; bank: string | null; connected: boolean; balance: number; rates?: Record<string, number>; kind: AccountKind; coins?: [sign: string, amount: number][]; address?: string; art?: Art; archived?: boolean }
 /** `via` is a way or the exchange it comes from, `until` the day the user has to allow the access again. While `loading`, older bookings are still on their way.
  *  A bank that is `givenUp` has refused so often that the server waits for the user. */
 export interface Bank { name: string; via: string; until: string | null; synced: string | null; trouble: string | null; loading?: boolean; givenUp?: boolean }

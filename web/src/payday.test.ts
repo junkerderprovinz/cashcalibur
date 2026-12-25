@@ -25,6 +25,16 @@ const contract = (name: string, next: string | undefined, amount: number, more =
   ({ id: name, name, amount, day: Number(next?.slice(8) ?? 1), category: null, from: "2026-01", every: 1, reserve: false, notice: "", remind: false, next, account: "1", ...more });
 const booking = (day: string, name: string, amount: number, more = {}) => ({ id: `${day}${name}`, day, name, amount, category: "Freizeit", account: "1", ...more });
 
+test("the day of a loan is named once it was debited", async () => {
+  const [car, rent] = [debit("Autokredit", "2027-01-01", 20000), debit("Miete", "2027-01-01", 89000)];
+  const loan = { id: "1", name: "Autokredit", art: "auto", sum: 1200000, rate: 0, pay: 20000, from: "2027-01", extras: [] };
+  const known = (account?: string) => fill({ loans: [loan], contracts: [contract("Autokredit", "2027-01-01", 20000, { account }), contract("Miete", "2027-01-01", 89000)] });
+  await known();
+  expect([car, rent].map(store.dayOf)).toEqual(["Januar 2027", "1. Januar"]);
+  await known("1");
+  expect(store.dayOf(car)).toBe("1. Januar");
+});
+
 describe("the free money", () => {
   /** The debits and savings the window lists, which have to lead from the balance to what is left. */
   const lines = () => {
@@ -53,6 +63,10 @@ describe("the free money", () => {
     expect(store.free().from).toBe("Gehaltskonto");
     expect(lines()).toEqual([["Verein", -10], ["Strom", -50], ["Steuer", -200]]);
   });
+  test("does not come from a wallet, not even from an empty one", async () => {
+    await fill({ accounts: [{ id: "1", name: "Wallet", kind: "krypto", balance: 0 }, { id: "2", name: "Geldbeutel", kind: "bar", balance: 4000 }] });
+    expect(store.free().from).toBe("Geldbeutel");
+  });
   test("takes a contract that is due whole and not a second time", async () => {
     const yearly = contract("Kfz", "2026-12-28", 120000, { every: 12, reserve: true, saved: 110000 });
     await fill({ upcoming: [debit("Kfz", "2026-12-28", 120000)], contracts: [yearly] });
@@ -61,7 +75,8 @@ describe("the free money", () => {
 });
 
 describe("the forecast", () => {
-  const events = (id = "1") => ahead(id).flatMap(({ day, list }) => list.map((e) => `${day} ${e.name} ${e.amount}`));
+  const on = (id: string) => ahead(state.state.accounts.find((a) => a.id === id)!);
+  const events = (id = "1") => on(id).flatMap(({ day, list }) => list.map((e) => `${day} ${e.name} ${e.amount}`));
 
   test("expects a late debit once tomorrow and then on its day", async () => {
     await fill({ contracts: [contract("Kita", "2026-12-16", 30000)] });
@@ -88,7 +103,7 @@ describe("the forecast", () => {
     const old = [4, 5, 6, 7, 8, 9].map((month) => booking(`2026-0${month}-02`, "Laden", -1000));
     const accounts = [{ id: "1", name: "Alt", kind: "giro", balance: 0 }, { id: "2", name: "Neu", kind: "giro", balance: 100000 }];
     await fill({ accounts, bookings: [booking("2026-11-20", "Laden", -30000, { account: "2" }), booking("2026-11-02", "Laden", -30000, { account: "2" }), ...old.reverse()] });
-    expect(ahead("2")[30].v).toBeCloseTo(1000 - 600);
+    expect(on("2")[30].v).toBeCloseTo(1000 - 600);
   });
   test("counts a transfer that is a contract once", async () => {
     const save = (day: string) => booking(day, "Bausparer", -10000, { contract: "Bausparer", route: ["1", "2"], category: "Umbuchung" });

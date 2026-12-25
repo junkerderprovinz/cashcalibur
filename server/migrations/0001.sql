@@ -157,6 +157,8 @@ CREATE TABLE account (
     typed_day TEXT,
     -- The day of the last balance that a statement or a correction gave.
     stated_day TEXT,
+    -- The newest booking there was then.
+    stated_after INTEGER,
     -- What its coins and shares were worth when they first came, and the day.
     first_worth INTEGER,
     first_day TEXT,
@@ -246,12 +248,17 @@ CREATE TABLE category (
 CREATE INDEX category_parent ON category (parent_id);
 
 -- day is the day of the debit, every the months between two of them, and
--- saving_from the day since which money is put aside for it.
+-- saving_from the day since which money is put aside for it. alias is what the
+-- one who made it calls it, where a contract they do not see has the name.
 CREATE TABLE contract (
     id          INTEGER PRIMARY KEY,
     name        TEXT NOT NULL,
+    alias       TEXT,
     payee_key   TEXT NOT NULL,
     amount      INTEGER NOT NULL CONSTRAINT amount_too_large CHECK (amount BETWEEN -10000000000000 AND 10000000000000),
+    -- The last price that somebody typed, and the newest booking there was then.
+    typed       INTEGER,
+    typed_after INTEGER,
     day         INTEGER NOT NULL CHECK (day BETWEEN 1 AND 31),
     every       INTEGER NOT NULL DEFAULT 1 CHECK (every BETWEEN 1 AND 24),
     since       TEXT NOT NULL,
@@ -314,7 +321,8 @@ CREATE TABLE project (
 ) STRICT;
 
 CREATE TABLE booking (
-    id               INTEGER PRIMARY KEY,
+    -- Never given twice, since a stated balance knows the older ones by it.
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
     account_id       INTEGER NOT NULL REFERENCES account ON DELETE CASCADE,
     day              TEXT NOT NULL,
     name             TEXT NOT NULL,
@@ -338,7 +346,8 @@ CREATE TABLE booking (
     aside            INTEGER NOT NULL DEFAULT 0,
     own              INTEGER NOT NULL DEFAULT 0,
     fix              INTEGER NOT NULL DEFAULT 0,
-    -- Entered by hand before a statement gave a balance, which holds it.
+    -- Entered by hand before a balance was stated, which holds it: 1 for that
+    -- of a statement, 2 for a correction.
     settled          INTEGER NOT NULL DEFAULT 0,
     -- The app it was moved in from, until the bank has it too.
     source           TEXT,
@@ -367,9 +376,10 @@ CREATE INDEX booking_payee ON booking (payee_key);
 CREATE INDEX booking_account ON booking (account_id, day);
 CREATE INDEX booking_ref ON booking (account_id, bank_ref) WHERE bank_ref IS NOT NULL;
 CREATE INDEX booking_category ON booking (category_id);
-CREATE INDEX booking_contract ON booking (contract_id);
+CREATE INDEX booking_contract ON booking (contract_id, day DESC, id DESC);
 CREATE INDEX booking_refund ON booking (refund_of) WHERE refund_of IS NOT NULL;
 CREATE INDEX booking_split ON booking (split_of) WHERE split_of IS NOT NULL;
+CREATE INDEX booking_project ON booking (project_id) WHERE project_id IS NOT NULL;
 CREATE INDEX booking_holding ON booking (holding_id) WHERE holding_id IS NOT NULL;
 CREATE INDEX booking_trade ON booking (trade_id) WHERE trade_id IS NOT NULL;
 CREATE INDEX booking_rev ON booking (rev);
@@ -418,7 +428,7 @@ CREATE TRIGGER category_renamed AFTER UPDATE OF name ON category WHEN new.name <
        OR category_id IN (SELECT id FROM category WHERE parent_id = new.id)
        OR idea_id IN (SELECT id FROM category WHERE parent_id = new.id);
 END;
-CREATE TRIGGER contract_renamed AFTER UPDATE OF name ON contract WHEN new.name <> old.name BEGIN
+CREATE TRIGGER contract_renamed AFTER UPDATE OF name, alias ON contract WHEN new.name <> old.name OR new.alias IS NOT old.alias BEGIN
     UPDATE booking SET rev = (SELECT rev FROM clock) WHERE contract_id = new.id;
 END;
 
@@ -437,8 +447,10 @@ CREATE TABLE rule_word (
     position INTEGER NOT NULL
 ) STRICT;
 
+-- paid_contract is set on every part of a divided debit, contract_id only on
+-- the first.
 CREATE VIEW spending AS
-SELECT b.*, coalesce(c.parent_id, c.id) AS top_id
+SELECT b.*, coalesce(c.parent_id, c.id) AS top_id, coalesce(b.contract_id, (SELECT contract_id FROM booking w WHERE w.id = b.split_of)) AS paid_contract
 FROM booking b
 LEFT JOIN category c ON c.id = b.category_id
 WHERE NOT b.aside AND c.kind IS NULL;
