@@ -33,7 +33,7 @@ impl Sorter {
         let all = read.query_map([], |r| {
             Ok(Known { id: r.get(0)?, parent: r.get(1)?, art: r.get(2)?, name: words(&r.get::<_, String>(3)?), words: words(&r.get::<_, String>(4)?) })
         })?;
-        let mut rules = db.prepare("SELECT w.key, r.category_id FROM rule_word w JOIN rule r ON r.id = w.rule_id ORDER BY length(w.key) DESC")?;
+        let mut rules = db.prepare("SELECT w.key, r.category_id FROM rule_word w JOIN rule r ON r.id = w.rule_id ORDER BY length(w.key) DESC, w.key")?;
         let rules = rules.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         let mut shares = db.prepare("SELECT isin FROM share")?;
         let shares = shares.query_map([], |r| r.get(0))?;
@@ -59,14 +59,14 @@ impl Sorter {
     }
 
     /// Money that went into a share or came back out of it, which is neither
-    /// spent nor earned.
+    /// spent nor earned. The word for a payout can be a part of a fund's name.
     fn is_trade(&self, text: &str, amount: i64) -> bool {
         let text = text.to_uppercase();
-        let interest = amount > 0 && text.contains("ZINS");
-        self.shares.iter().any(|isin| text.contains(isin)) && !interest && !pays_out(&text)
+        let earned = amount > 0 && !text.contains("KAUF") && (text.contains("ZINS") || pays_out(&text));
+        self.shares.iter().any(|isin| text.contains(isin)) && !earned
     }
 
-    /// The longest word knows best.
+    /// The longest word knows best, and of two as long the first by the alphabet.
     pub fn by_rule(&self, name: &str) -> Option<i64> {
         let name = name.to_lowercase();
         self.rules.iter().find(|(word, _)| holds(&name, word)).map(|(_, category)| *category)

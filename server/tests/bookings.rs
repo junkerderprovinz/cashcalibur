@@ -136,6 +136,18 @@ async fn a_changed_amount_still_fits_the_money_that_came_back() {
 }
 
 #[tokio::test]
+async fn of_two_words_as_long_the_first_by_the_alphabet_wins() {
+    let c = Client::new().await;
+    for (word, category) in [("Praxis", "Wohnen"), ("Müller", "Freizeit")] {
+        c.act(json!({ "do": "putRule", "words": [word], "place": { "category": category }, "old": false })).await;
+    }
+    c.import("Giro", &["01.12.2026;Praxis Müller;-20,00"]).await;
+    assert_eq!(c.booking("Praxis Müller").await["category"], "Freizeit");
+    let again = json!({ "do": "putRule", "words": ["Praxis"], "place": { "category": "Wohnen" }, "old": true, "was": "Praxis" });
+    assert_eq!(c.act(again).await, 0);
+}
+
+#[tokio::test]
 async fn sorting_all_of_a_name_leaves_a_rule_behind() {
     let c = Client::new().await;
     c.import("Giro", &["20.11.2026;Peters;-12,00", "20.12.2026;Peters;-46,00"]).await;

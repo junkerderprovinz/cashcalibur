@@ -5,8 +5,8 @@ import { answer, booking, shelf } from "./fake-state.ts";
 vi.stubGlobal("localStorage", shelf());
 vi.stubGlobal("window", globalThis);
 const { dropAsk, dropSaid, sortedSaid } = await import("./booking-words.ts");
-const { forget, sync } = await import("./state.ts");
-const { alikeOf, bookingOf, holds, routeOf, ruleFor, ruleHits } = await import("./store.ts");
+const { forget, state, sync } = await import("./state.ts");
+const { alikeOf, bookingOf, holds, routeOf, ruleFor, ruleHits, sortBooking } = await import("./store.ts");
 const { standing } = await import("./standing.ts");
 afterEach(forget);
 
@@ -48,6 +48,16 @@ test("the longest word decides which rule a booking belongs to", async () => {
   expect(ids(ruleHits(["Werkstatt Peters KG", "Werkstatt"], "1"))).toEqual(["1"]);
 });
 
+test("of two words as long the first by the alphabet decides", async () => {
+  await fill({
+    bookings: [booking("1", "Praxis Müller")],
+    rules: [{ id: "1", name: "Praxis", category: "Gesundheit", by: "du" }, { id: "2", name: "Müller", category: "Garten", by: "du" }],
+  });
+  expect(ruleFor("Praxis Müller")?.category).toBe("Garten");
+  expect(ruleHits(["Praxis"], "1")).toEqual([]);
+  expect(ids(ruleHits(["Müller"], "2"))).toEqual(["1"]);
+});
+
 test("transfers and refunds of other shops do not move along with a booking", async () => {
   const transfer = { ...booking("3", "Mara Muster"), route: ["1", "2"] };
   await fill({ accounts, bookings: [
@@ -56,6 +66,16 @@ test("transfers and refunds of other shops do not move along with a booking", as
   ] });
   expect(ids(alikeOf(bookingOf("1")!))).toEqual(["1", "2", "7"]);
   expect(ids(alikeOf(bookingOf("3")!))).toEqual(["3"]);
+});
+
+test("sorting a transfer does not claim to have moved earlier ones", async () => {
+  const transfer = { ...booking("1", "Mara Muster"), route: ["1", "2"] };
+  await fill({ accounts, bookings: [transfer, { ...transfer, id: "2" }, booking("3", "Kiosk"), booking("4", "Kiosk")] });
+  vi.stubGlobal("fetch", async () => Response.json({ result: null, state: answer({ rev, accounts, full: false }) }));
+  await sortBooking("1", { category: "Urlaub" }, true);
+  expect(state.toast).toBe("Mara Muster zählt jetzt zu Urlaub.");
+  await sortBooking("3", { category: "Urlaub" }, true);
+  expect(state.toast).toBe("Kiosk zählt jetzt zu Urlaub, auch früher.");
 });
 
 test("the way of a transfer tells a hidden account from a deleted one", async () => {

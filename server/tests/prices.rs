@@ -248,6 +248,8 @@ async fn trading_shares_is_neither_spending_nor_income() {
         "12.12.2026;Ertrag;Dividende ISIN US0000000001;8,00",
         "13.12.2026;Zinsen;ISIN US0000000001;3,00",
         "14.12.2026;Sparclub;ISIN US0000000001;-20,00",
+        "15.12.2026;Sparplan;Acme High Dividend ISIN US0000000001;-50,00",
+        "16.12.2026;Verkauf eines Fonds;Wertpapierverkauf Acme High Dividend ISIN US0000000001;60,00",
     ])
     .await;
     for (name, category) in [
@@ -259,6 +261,8 @@ async fn trading_shares_is_neither_spending_nor_income() {
         ("Ertrag", "Einkommen"),
         ("Zinsen", "Einkommen"),
         ("Sparclub", "Freizeit"),
+        ("Sparplan", "Ersparnisse"),
+        ("Verkauf eines Fonds", "Ersparnisse"),
     ] {
         assert_eq!(c.booking(name).await["category"], category, "{name}");
     }

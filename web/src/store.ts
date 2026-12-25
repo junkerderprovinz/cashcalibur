@@ -91,7 +91,7 @@ export const alikeOf = (own: Booking) => [own, ...related(own).filter((b) =>
 
 export async function sortBooking(id: string, place: Place, always: boolean) {
   const own = bookingOf(id)!;
-  const others = always ? alikeOf(own).filter((b) => b !== own && (b.category !== place.category || b.sub !== place.sub)).length : 0;
+  const others = always && !own.route ? alikeOf(own).filter((b) => b !== own && (b.category !== place.category || b.sub !== place.sub)).length : 0;
   const done = await tell({ do: "sort", id, place, always });
   if (done) say(`${nameOfBooking(own)} zählt jetzt zu ${place.sub ?? place.category}${others ? ", auch früher" : ""}.`);
   return done;
@@ -107,13 +107,15 @@ export function holds(name: string, word: string) {
   return false;
 }
 export const wordsOf = (r: { name: string; also?: string[] }) => [r.name, ...(r.also ?? [])];
-const longest = (name: string, words: string[]) => Math.max(0, ...words.filter((w) => holds(name, w)).map((w) => w.length));
-/** The rule a name falls under. The longest word knows best. */
-export const ruleFor = (name: string) => state.rules.map((rule) => ({ rule, long: longest(name, wordsOf(rule)) })).filter((r) => r.long).sort((a, b) => b.long - a.long)[0]?.rule;
-/** The bookings a rule with these words decides on. Those with a longer word in another rule belong to that one. */
+/** The longest word knows best, and of two as long the first by the alphabet. */
+const byWeight = (a: string, b: string) => b.length - a.length || (a < b ? -1 : 1);
+const heaviest = (name: string, words: string[]) => words.filter((w) => holds(name, w)).map((w) => w.toLowerCase()).sort(byWeight)[0];
+/** The rule a name falls under. */
+export const ruleFor = (name: string) => state.rules.map((rule) => ({ rule, word: heaviest(name, wordsOf(rule)) })).filter((r) => r.word).sort((a, b) => byWeight(a.word, b.word))[0]?.rule;
+/** The bookings a rule with these words decides on. Those with a weightier word in another rule belong to that one. */
 export const ruleHits = (words: string[], id?: string) => state.bookings.filter((b) => {
-  const long = b.contract || b.route || b.fix || b.refundOf ? 0 : longest(b.name, words);
-  return long > 0 && !state.rules.some((r) => r.id !== id && longest(b.name, wordsOf(r)) > long);
+  const word = b.contract || b.route || b.fix || b.refundOf ? undefined : heaviest(b.name, words);
+  return word && !state.rules.some((r) => r.id !== id && byWeight(heaviest(b.name, wordsOf(r)) ?? "", word) < 0);
 });
 
 /** Everything that came back for a purchase. */
