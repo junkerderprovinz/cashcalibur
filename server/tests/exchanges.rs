@@ -394,8 +394,8 @@ async fn kraken_counts_what_is_staked() {
 #[tokio::test]
 async fn kraken_kept_the_old_names_of_the_first_terra_coins() {
     let fake = Fake::start().await;
-    fake.answer("POST /0/private/Balance", json!({ "error": [], "result": { "LUNA": "1000", "LUNA.S": "500", "LUNA2": "7", "UST": "30" } }));
-    assert_eq!(coins(&fake, "kraken", "bXktc2VjcmV0").await, json!([["LUNA", 7.0], ["LUNC", 1500.0], ["USTC", 30.0]]));
+    fake.answer("POST /0/private/Balance", json!({ "error": [], "result": { "LUNA": "1000", "LUNA.S": "500", "LUNA2": "7", "LUNA2.S": "2", "UST": "30" } }));
+    assert_eq!(coins(&fake, "kraken", "bXktc2VjcmV0").await, json!([["LUNA", 9.0], ["LUNC", 1500.0], ["USTC", 30.0]]));
 }
 
 #[tokio::test]
@@ -476,6 +476,11 @@ async fn a_second_account_at_an_exchange_stands_beside_the_first() {
 
     assert_eq!(c.ok("POST", "/banks", with_key("my-second-key")).await["result"], "Exchange 2", "the same key is the same account");
     assert_eq!(banks_and_coins(&c).await, both);
+
+    c.act(json!({ "do": "dropBank", "name": "Exchange" })).await;
+    assert_eq!(c.ok("POST", "/banks", with_key("my-second-key")).await["result"], "Exchange 2");
+    let state = c.state().await;
+    assert_eq!((state["banks"].as_array().unwrap().len(), &state["accounts"][0]["coins"]), (1, &json!([["BTC", 1.0]])));
 }
 
 #[tokio::test]

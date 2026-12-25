@@ -198,12 +198,17 @@ pub async fn connect(State(app): State<App>, Extension(who): Extension<Who>, Jso
 async fn keep(app: &App, who: &Who, way: &str, name: &str, renew: bool, access: Value, delivery: Delivery) -> Result<String> {
     ready(app, &delivery).await?;
     app.write(who, |db| {
-        let (bank, name) = place(db, way, name, |bank| match way {
-            // Addresses need no login, so they all lie together.
-            "address" => Ok(true),
-            _ if exchanges::nameless(way) => Ok(renew || opens(app, db, bank, &access)?),
-            _ => knows(db, bank, &delivery),
-        })?;
+        let nameless = exchanges::nameless(way);
+        let same = if nameless && !renew { opened_by(app, db, way, &access)? } else { None };
+        let (bank, name) = match same {
+            Some(bank) => bank,
+            None => place(db, way, name, |bank| match way {
+                // Addresses need no login, so they all lie together.
+                "address" => Ok(true),
+                _ if nameless => Ok(renew || lacks_access(db, bank)?),
+                _ => knows(db, bank, &delivery),
+            })?,
+        };
         db.execute("DELETE FROM no_account WHERE bank_id = ?", [bank])?;
         db.execute("UPDATE bank SET access = ? WHERE id = ?", params![app.vault.seal(&access)?, bank])?;
         deliver(app, db, bank, delivery)?;
@@ -242,14 +247,21 @@ fn knows(db: &Connection, bank: Id, delivery: &Delivery) -> Result<bool> {
     Ok(false)
 }
 
-/// Whether this is the key a bank was connected with. One that came back from a
-/// backup without its key takes any.
-fn opens(app: &App, db: &Connection, bank: Id, access: &Value) -> Result<bool> {
-    let old: Option<Vec<u8>> = db.query_row("SELECT access FROM bank WHERE id = ?", [bank], |r| r.get(0))?;
-    Ok(match old {
-        Some(old) => app.vault.unseal::<Value>(&old)?["key"] == access["key"],
-        None => true,
-    })
+/// The bank that was connected with this very key.
+fn opened_by(app: &App, db: &Connection, way: &str, access: &Value) -> Result<Option<(Id, String)>> {
+    let mut read = db.prepare("SELECT id, name, access FROM bank WHERE way = ? AND access IS NOT NULL")?;
+    for bank in read.query_map([way], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, Vec<u8>>(2)?)))? {
+        let (id, name, old) = bank?;
+        if app.vault.unseal::<Value>(&old)?["key"] == access["key"] {
+            return Ok(Some((id, name)));
+        }
+    }
+    Ok(None)
+}
+
+/// A bank from a backup comes without its key and takes the next one.
+fn lacks_access(db: &Connection, bank: Id) -> Result<bool> {
+    Ok(db.query_row("SELECT access IS NULL FROM bank WHERE id = ?", [bank], |r| r.get(0))?)
 }
 
 fn find(db: &Connection, bank: Id, account: &Delivered) -> Result<Option<Id>> {
@@ -374,7 +386,7 @@ fn take(app: &App, db: &Connection, bank: Id, mut new: Delivered) -> Result {
     let known = find(db, bank, &new)?;
     if known.is_none() {
         // A depot that never held anything.
-        if new.holdings.as_ref().is_some_and(Vec::is_empty) && new.statement.balance.is_none() {
+        if new.holdings.as_ref().is_some_and(Vec::is_empty) && new.foreign.iter().all(|f| f.holdings.is_empty()) && new.statement.balance.is_none() {
             return Ok(());
         }
         rates::settle(db, &new.currency)?;
