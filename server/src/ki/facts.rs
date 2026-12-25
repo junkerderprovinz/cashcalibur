@@ -169,7 +169,7 @@ impl Facts {
         let months = Months::read(db, last)?;
         let sql = "SELECT (SELECT -coalesce(sum(amount), 0) FROM spending WHERE account_id IN temp.visible AND substr(day, 1, 7) = ?1),
                           (SELECT coalesce(sum(b.amount), 0) FROM temp.seen_booking b JOIN category c ON c.id = b.category_id
-                           WHERE c.kind = 'in' AND NOT b.aside AND substr(b.day, 1, 7) = ?1),
+                           WHERE c.kind = 'in' AND substr(b.day, 1, 7) = ?1),
                           (SELECT count(*) FROM temp.seen_booking WHERE substr(day, 1, 7) = ?1)";
         let (out, income, count) = db.query_row(sql, [&this], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         facts.basis = Basis { bookings: count, ..Basis::default() };
