@@ -7,7 +7,7 @@ import { daysBetween, euros, money, shortDay, tinyDay } from "./format.ts";
 import { span, still } from "./motion.ts";
 import { monthRange, nextDayOf } from "./periods.ts";
 import { set, state, type HeadId } from "./state.ts";
-import { due, free, open, openComing, payday, placeOf, spentParts } from "./store.ts";
+import { free, open, openComing, payday, placeOf, spentParts } from "./store.ts";
 import { Picture, Rolling, go, hue, useWidth } from "./ui.tsx";
 
 const artOf = (b: Expected) => {
@@ -94,7 +94,7 @@ function Road() {
   };
   const share = (n: number) => HERE + (n / f().days) * (1 - HERE);
   createEffect(on(s, () => { setPicked(0); setAway(false); put(still() ? HERE : 0); roll(HERE, span("--ct-coin-dur")); }));
-  createEffect(on([due, () => f().days], () => put(at), { defer: true }));
+  createEffect(on([() => f().debits, () => f().days], () => put(at), { defer: true }));
   onCleanup(() => cancelAnimationFrame(frame));
 
   const under = (x: number) => { const r = box.getBoundingClientRect(); return Math.min(1, Math.max(HERE, (((x - r.left) / r.width) * s().w - s().from) / (s().to - s().from))); };
@@ -142,7 +142,7 @@ function Road() {
         <button type="button" class="road-end" style={place(1)} aria-label={paid() ? `Zahltag, ${money(payday().amount)} am ${shortDay(payday().day)}` : `Monatsende am ${shortDay(payday().day)}`} onClick={() => (paid() ? openComing(payday()) : open({ kind: "free" }))}>
           <b>{paid() ? "Zahltag" : "Monatsende"}</b><small>{tinyDay(payday().day)}</small><svg viewBox="0 0 28 48" aria-hidden="true"><path d={ARROW} /></svg><Picture art={paid() ? artOf(payday()) : "z-kalender"} letter={payday().name} /><i /><i /><i />
         </button>
-        <For each={due()}>
+        <For each={f().debits}>
           {(b, i) => {
             const t = () => share(Math.min(f().days, daysBetween(today(), b.day)));
             return (

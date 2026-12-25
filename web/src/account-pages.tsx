@@ -13,7 +13,7 @@ import { Glyph } from "./glyph.tsx";
 import { daysIn } from "./periods.ts";
 import { doubts, worthText } from "./prices.ts";
 import { state } from "./state.ts";
-import { active, bankOf, closeWithout, effect, inMonth, open, placeOf, positionsOf, prefer, showBookings, synced, typeOf, worthOf } from "./store.ts";
+import { active, bankOf, closeWithout, effect, homeOf, inMonth, open, placeOf, positionsOf, prefer, showBookings, synced, typeOf, worthOf } from "./store.ts";
 import { Action, BookingRow, CategoryTile, Curve, Facts, Hero, Limited, Row, Seg, SheetFrame } from "./ui.tsx";
 import { WealthPager } from "./wealth.tsx";
 
@@ -123,7 +123,7 @@ function MoneyPage(props: { a: Account }) {
   const at = () => picked() ?? now();
   const recent = createMemo(() => mineOf(props.a.id));
   const points = createMemo(() => {
-    const list = [...inMonth(thisMonth()), ...state.upcoming.filter((u) => u.day.startsWith(thisMonth()))].filter((b) => b.account === props.a.id);
+    const list = [...inMonth(thisMonth()).filter((b) => b.account === props.a.id), ...state.upcoming.filter((u) => u.day.startsWith(thisMonth()) && homeOf(u.account) === props.a.id)];
     const till = (day: string) => list.reduce((sum, b) => (b.day <= day ? sum + effect(props.a, b) : sum), 0);
     const before = props.a.balance - till(today());
     return Array.from({ length: daysIn(thisMonth()) }, (_, i) => {

@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createRoot, createSignal, untrack } from "solid-js";
 import { finished, thisMonth, today } from "./calendar.ts";
-import { INCOME, perMonth, total, type Account, type AccountKind, type Booking, type Contract, type Expected } from "./data.ts";
+import { INCOME, total, type Account, type AccountKind, type Booking, type Contract, type Expected } from "./data.ts";
 import { daysBetween, hasAmount, money } from "./format.ts";
 import { dayIn } from "./rhythm.ts";
 import { monthRange, monthsOf, within, type Range } from "./periods.ts";
@@ -133,9 +133,14 @@ export const patchContract = (id: string, patch: (c: Contract) => Partial<Contra
 /** The next salary, or the end of the month while none is known. */
 export function payday(): Expected {
   const salary = state.upcoming.find((u) => u.category === INCOME && u.amount > 0);
-  return salary ?? { id: "", name: "Monatsende", day: dayIn(thisMonth(), 31), amount: 0, category: null, account: "" };
+  const last = dayIn(thisMonth(), 31);
+  return salary ?? { id: "", name: "Monatsende", day: last, due: last, amount: 0, category: null, account: "" };
 }
-export const due = () => state.upcoming.filter((u) => u.amount < 0 && u.day < payday().day);
+/** Every debit that is still open before the salary, or up to the last day of the month while none is known. */
+export function due() {
+  const { day, amount } = payday();
+  return state.upcoming.filter((u) => u.amount < 0 && (!amount || u.due < day));
+}
 /** What is still to come has its page as a contract, or a window that says what to expect. */
 export const openComing = (b: Pick<Expected, "id" | "contract">) => open(b.contract ? { kind: "contract", id: b.contract } : { kind: "coming", id: b.id });
 export const kindOf = (category: string | null) => state.categories.find((c) => c.name === category)?.kind;
@@ -216,13 +221,19 @@ export const middle = (list: number[]): number | null => (list.length ? list.toS
 export const usual = (category: string) => middle(finished().map((m) => spentOn(category, m)));
 /** The account the salary arrives on, or whatever comes closest to it. */
 export const mainAccount = () => active().find((a) => a.id === payday().account) ?? active().find((a) => typeOf(a) === "giro") ?? active().find((a) => !isDepot(a) && !a.coins);
+/** Where something comes from or goes to the next time: the account it was last booked on, or the main one where that is unknown or archived. */
+export const homeOf = (account?: string) => (active().find((a) => a.id === account) ?? mainAccount())?.id;
+/** What the main account has left until the salary. What goes off elsewhere is paid by the money there. */
 export function free() {
   const main = mainAccount();
+  const here = (x: { account?: string }) => homeOf(x.account) === main?.id;
+  const debits = due().filter(here);
+  const reserves = state.contracts.filter((c) => c.saved && here(c) && !debits.some((u) => u.contract === c.name));
   const balance = main?.balance ?? 0;
-  const owed = -total(due());
-  const aside = state.contracts.filter((c) => c.reserve && (c.every ?? 1) > 1 && !due().some((u) => u.contract === c.name)).reduce((s, c) => s + perMonth(c), 0);
+  const owed = -total(debits);
+  const aside = reserves.reduce((s, c) => s + c.saved!, 0);
   const left = balance - owed - aside;
   const days = Math.max(1, daysBetween(today(), payday().day));
   const daily = -total(spending(inMonth(thisMonth())).filter((b) => !b.contract)) / Number(today().slice(8));
-  return { from: main?.name, balance, owed, aside, left, days, perDay: left / days, atPayday: left - daily * days };
+  return { from: main?.name, balance, debits, reserves, owed, aside, left, days, perDay: left / days, atPayday: left - daily * days };
 }
