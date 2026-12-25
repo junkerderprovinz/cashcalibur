@@ -134,7 +134,7 @@ impl Set {
     async fn connected() -> Set {
         let set = Set::new().await;
         let state = set.start(json!({ "bank": "Sparhafen", "country": "DE", "address": HOME })).await;
-        assert_eq!(set.back(&format!("state={state}&code=c1")).await, "/?bank=Sparhafen");
+        assert_eq!(set.back(&format!("state={state}&code=c1")).await, "/?bank=Sparhafen&known=0");
         set.settled().await;
         set
     }
@@ -197,7 +197,7 @@ async fn a_bank_is_found_allowed_and_delivers() {
     );
     assert!(state.len() >= 32);
 
-    assert_eq!(set.back(&format!("state={state}&code=c1")).await, "/?bank=Sparhafen");
+    assert_eq!(set.back(&format!("state={state}&code=c1")).await, "/?bank=Sparhafen&known=0");
     assert_eq!(serde_json::from_str::<Value>(&set.fake.last("POST /sessions").body).unwrap(), json!({ "code": "c1" }));
     let all = set.settled().await;
     let giro = named(&all["accounts"], "Girokonto");
@@ -265,9 +265,9 @@ async fn a_second_login_that_shares_an_account_is_a_connection_of_its_own() {
     for [uid, ..] in [JOINT, FIRST, SECOND] {
         deliver(&set.fake, uid);
     }
-    assert_eq!(set.allow(sparhafen(), &[JOINT, FIRST]).await, "/?bank=Sparhafen");
+    assert_eq!(set.allow(sparhafen(), &[JOINT, FIRST]).await, "/?bank=Sparhafen&known=0");
     set.settled().await;
-    assert_eq!(set.allow(sparhafen(), &[JOINT, SECOND]).await, "/?bank=Sparhafen+2");
+    assert_eq!(set.allow(sparhafen(), &[JOINT, SECOND]).await, "/?bank=Sparhafen+2&known=2");
     let state = set.settled().await;
     let banks: Vec<_> = ["Gemeinsam", "Alex", "Mara"].map(|name| named(&state["accounts"], name)["bank"].clone()).into();
     assert_eq!(banks, ["Sparhafen", "Sparhafen", "Sparhafen 2"]);
@@ -303,7 +303,7 @@ async fn an_account_that_joins_later_brings_its_whole_past() {
     deliver(&set.fake, "joint");
     set.allow(sparhafen(), &[FIRST]).await;
     set.settled().await;
-    assert_eq!(set.allow(json!({ "renew": "Sparhafen", "address": HOME }), &[FIRST, JOINT]).await, "/?bank=Sparhafen");
+    assert_eq!(set.allow(json!({ "renew": "Sparhafen", "address": HOME }), &[FIRST, JOINT]).await, "/?bank=Sparhafen&known=1");
     let state = set.settled().await;
     let first = |uid: &str| {
         set.fake.asked().into_iter().filter(|a| a.what == format!("GET /accounts/{uid}/transactions")).map(|a| a.query).rfind(|q| !q.contains("key")).unwrap()
@@ -352,7 +352,7 @@ async fn a_consent_that_has_brought_nothing_yet_is_replaced_by_the_next() {
     set.allow(sparhafen(), &[FIRST]).await;
     set.settled().await;
     deliver(&set.fake, "first");
-    assert_eq!(set.allow(sparhafen(), &[FIRST]).await, "/?bank=Sparhafen");
+    assert_eq!(set.allow(sparhafen(), &[FIRST]).await, "/?bank=Sparhafen&known=0");
     let state = set.settled().await;
     assert_eq!((state["banks"].as_array().unwrap().len(), state["accounts"].as_array().unwrap().len()), (1, 1));
 }

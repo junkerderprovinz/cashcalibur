@@ -31,7 +31,7 @@ function windowOf(sheet: Sheet): JSX.Element {
     case "free": return <FreeSheet />;
     case "coming": return <ComingSheet id={sheet.id} />;
     case "add": return <AddSheet monthly={sheet.monthly} account={sheet.account} />;
-    case "connect": return <ConnectSteps first={sheet.way} bank={sheet.bank} done={connected} frame={steady(() => "")} />;
+    case "connect": return <ConnectSteps first={sheet.way} bank={sheet.bank} landed={sheet.landed} done={connected} frame={steady(() => "")} />;
     case "ki-connect": return <KiConnect edit={sheet.edit} />;
     case "category": return <CategoryWindow id={sheet.id} assign={sheet.assign} />;
     case "sort-in": return <SortInWindow id={sheet.id} hits={sheet.hits} />;

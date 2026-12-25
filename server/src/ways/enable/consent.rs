@@ -194,14 +194,14 @@ pub struct Back {
 /// Where the bank sends the browser. The cookie does not come along from
 /// another website, so the state has to vouch for the user.
 pub async fn back(State(app): State<App>, Query(back): Query<Back>) -> Redirect {
-    let (key, value) = match arrive(&app, back).await {
-        Ok(bank) => ("bank", bank),
+    let said = match arrive(&app, back).await {
+        Ok((bank, known)) => vec![("bank", bank)].into_iter().chain(known.map(|id| ("known", id.to_string()))).collect(),
         Err(e) => {
             tracing::warn!("return from a bank: {}", e.code());
-            ("trouble", e.code().to_owned())
+            vec![("trouble", e.code().to_owned())]
         }
     };
-    let query = Url::parse_with_params("http://here", [(key, value)]).ok().and_then(|u| u.query().map(str::to_owned));
+    let query = Url::parse_with_params("http://here", said).ok().and_then(|u| u.query().map(str::to_owned));
     Redirect::to(&format!("/?{}", query.unwrap_or_default()))
 }
 
@@ -219,8 +219,9 @@ struct Granted {
     valid_until: Timestamp,
 }
 
-/// Writes the new consent down, begins to fetch and returns the bank's name.
-async fn arrive(app: &App, back: Back) -> Result<String> {
+/// Writes the new consent down and begins to fetch. Returns the bank's name and,
+/// where it brings an account that is new, the newest one from before.
+async fn arrive(app: &App, back: Back) -> Result<(String, Option<i64>)> {
     let failed = Error::Upstream("authorization_failed");
     let sql = "DELETE FROM consent WHERE state_hash = ?1 AND julianday(until) >= julianday(?2) AND person_id IN (SELECT id FROM person WHERE owner) RETURNING bank_id";
     let known: Option<Option<Id>> = app.db().query_row(sql, params![digest(&back.state), Timestamp::now()], |r| r.get(0)).optional()?;
@@ -235,13 +236,18 @@ async fn arrive(app: &App, back: Back) -> Result<String> {
     }
     let until = day_of(session.access.valid_until);
     let access = Access { bank: session.aspsp, business: session.psu_type == "business", accounts: session.accounts };
-    let name = app.write(&Who::owner(), |db| {
-        let name = place(app, db, known, &access)?;
+    let (name, known) = app.write(&Who::owner(), |db| {
+        let (bank, name) = place(app, db, known, &access)?;
+        let mut new = false;
+        for a in access.accounts.iter().filter(|a| a.uid.is_some()) {
+            new |= ways::find(db, bank, &a.reference(), a.iban())?.is_none();
+        }
+        let newest = db.query_row("SELECT coalesce(max(id), 0) FROM account", [], |r| r.get(0))?;
         db.execute(
             "UPDATE bank SET access = ?, valid_until = ?, trouble = NULL, loading = 1, due_at = ? WHERE name = ?",
             params![app.vault.seal(&access)?, until, Timestamp::now() + 1.hour(), name],
         )?;
-        Ok(name)
+        Ok((name, new.then_some(newest)))
     })?;
     let (app, bank) = (app.clone(), name.clone());
     tokio::spawn(async move {
@@ -249,20 +255,20 @@ async fn arrive(app: &App, back: Back) -> Result<String> {
             tracing::warn!("fetch a new bank: {}", e.code());
         }
     });
-    Ok(name)
+    Ok((name, known))
 }
 
 /// The bank to renew, or the one that has these accounts already, or a new one.
-fn place(app: &App, db: &Connection, known: Option<Id>, access: &Access) -> Result<String> {
+fn place(app: &App, db: &Connection, known: Option<Id>, access: &Access) -> Result<(Id, String)> {
     if let Some(id) = known {
-        return Ok(db.query_row("SELECT name FROM bank WHERE id = ?", [id], |r| r.get(0))?);
+        return Ok((id, db.query_row("SELECT name FROM bank WHERE id = ?", [id], |r| r.get(0))?));
     }
     let accounts: Vec<Delivered> =
         access.accounts.iter().map(|a| Delivered { reference: a.reference(), iban: a.iban().map(str::to_owned), ..Delivered::default() }).collect();
     let (bank, name) =
         ways::place(db, "enable", &access.bank.name, &accounts, |bank| Ok(ways::belong(db, bank, &accounts)? || never_delivered(app, db, bank, access)?))?;
     db.execute("DELETE FROM no_account WHERE bank_id = ?", [bank])?;
-    Ok(name)
+    Ok((bank, name))
 }
 
 /// Whether a consent for the same accounts is here that has brought nothing yet.
