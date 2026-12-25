@@ -3,7 +3,7 @@ import { daysBetween, monthName, tinyDay } from "./format.ts";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 export const daysIn = (month: string) => new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate();
-const lastOf = (month: string) => `${month}-${pad(daysIn(month))}`;
+export const lastOf = (month: string) => `${month}-${pad(daysIn(month))}`;
 export const nextDayOf = (iso: string, by = 1) => {
   const d = new Date(`${iso}T12:00:00`);
   d.setDate(d.getDate() + by);

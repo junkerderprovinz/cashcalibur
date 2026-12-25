@@ -8,7 +8,7 @@ import { AmountInput, Field, SymbolButton } from "./fields.tsx";
 import { daysBetween, euros, longDay, money, monthName, monthShort, plainAmount, shortDay, signed, toNumber } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { goalStep } from "./goals.tsx";
-import { told, type Said } from "./ki.ts";
+import { asOrder, told, type Said } from "./ki.ts";
 import { Ties, useLink, useSplit } from "./parts.tsx";
 import { pictureOf } from "./pictures.ts";
 import { projectStep } from "./projects.tsx";
@@ -264,8 +264,6 @@ export function AccountPick(props: { value: string | null; onPick: (id: string) 
   );
 }
 
-/** Whoever dictates says what to enter, and the assistant takes a sentence as such only when it starts like an order. */
-const asOrder = (text: string) => (/^(trag|buch|notier|schreib)/i.test(text) ? text : `Trag ${text} ein`);
 export function AddSheet(props: { monthly?: boolean; account?: string }) {
   const [account, setAccount] = createSignal(untrack(() => props.account) ?? byHand()[0]?.id ?? null);
   const [amount, setAmount] = createSignal("");

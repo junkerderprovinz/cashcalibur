@@ -8,7 +8,8 @@ import { free, inMonth, kindOf, payday, spending, spentOn, usual } from "./store
 export const QUESTIONS = ["Reicht mein Geld bis zum Gehalt?", "Was ist teurer geworden?", "Wo kann ich sparen?", "Kann ich mir 300 € leisten?", "Trag 12 € beim Bäcker ein"];
 
 export type Entry = Pick<Booking, "name" | "amount" | "category" | "sub" | "account" | "day">;
-export interface AnswerRow { name: string; value: string; category?: string; month?: string }
+/** `month` is the one a sum is from, `since` the first of several that it adds up. */
+export interface AnswerRow { name: string; value: string; category?: string; month?: string; since?: string }
 /** What the assistant said, ready to be shown. `entry` is a booking to confirm. */
 export interface Answer { text: string; rows?: AnswerRow[]; from: string; entry?: Entry }
 
@@ -18,35 +19,39 @@ export interface Said {
   rows: { kind: "month" | "more" | "usual" | "contract" | "payee" | "goal"; name: string; amount: number; category?: string; month?: string }[];
   from: { bookings: number; contracts: number; since: string | null };
   entry?: Omit<Entry, "name" | "category"> & { name: string | null; category?: string };
-  missing?: "amount" | "account";
+  missing?: "amount" | "account" | "day";
 }
 const NOTHING_YET = "Noch nichts eingetragen";
 
+/** Whoever dictates says what to enter, and the assistant takes a sentence as such only when it starts like an order. */
+export const asOrder = (text: string) => (/^(bitte\s+)?(trage?|buche?|notiere?|schreibe?)\s/i.test(text) ? text : `Trag ${text} ein`);
+
 export function told(said: Said): Answer {
-  if (said.missing === "account") return { text: "Dafür brauche ich erst ein Konto.", from: NOTHING_YET };
+  if (said.missing === "account") return { text: state.accounts.length ? "Deine Konten bekommen ihre Buchungen von der Bank. Leg für Bargeld ein eigenes Konto an, dann trage ich es dort ein." : "Dafür brauche ich erst ein Konto.", from: NOTHING_YET };
+  if (said.missing === "day") return { text: "Den Tag habe ich nicht verstanden. Sag es am besten so: „Trag am 20. Dezember 12 € beim Bäcker ein“.", from: NOTHING_YET };
   if (said.missing) return { text: "Gern. Wie viel war es denn, und wo? Zum Beispiel „Trag 12 € beim Bäcker ein“.", from: NOTHING_YET };
   if (said.entry) {
     const { entry } = said;
     const account = state.accounts.find((a) => a.id === entry.account)?.name;
-    return { text: "Soll ich das so eintragen?", entry: { ...entry, name: entry.name ?? "Ausgabe", category: entry.category ?? null }, from: `${relativeDay(entry.day, today())}, auf ${account}` };
+    return { text: "Soll ich das so eintragen?", entry: { ...entry, name: entry.name ?? (entry.amount < 0 ? "Ausgabe" : "Einnahme"), category: entry.category ?? null }, from: `${relativeDay(entry.day, today())}, auf ${account}` };
   }
   const { bookings, contracts, since } = said.from;
   // Several months of one thing are told apart by the month, anything else by its name.
   const named = (r: Said["rows"][number]) => (r.kind === "month" && r.month && said.rows.every((x) => x.name === r.name) ? monthName(r.month) : r.name);
   return {
     text: said.text ?? "",
-    rows: said.rows.map((r) => ({ name: named(r), value: valueOf(r), category: r.category, month: r.month })),
+    rows: said.rows.map((r) => ({ name: named(r), value: valueOf(r), category: r.category, ...(r.kind === "payee" ? { since: r.month } : { month: r.month }) })),
     from: `Aus ${count(bookings)}${contracts ? ` und ${contracts === 1 ? "1 Vertrag" : `${contracts} Verträgen`}` : ""}${since ? ` seit ${monthName(since)}` : ""}`,
   };
 }
-function valueOf({ kind, name, amount }: Said["rows"][number]) {
+function valueOf({ kind, name, amount, month }: Said["rows"][number]) {
   if (kind === "more") return `${euros(amount)} mehr`;
   if (kind === "usual") return `sonst ${euros(amount)}`;
   if (kind === "contract") {
     const c = state.contracts.find((x) => x.name === name);
     return `${money(amount)} ${c ? rhythmOf(c)[2] : ""}`.trim();
   }
-  return kind === "payee" ? money(amount) : euros(amount);
+  return kind === "payee" ? `${money(amount)} seit ${monthName(month!)}` : euros(amount);
 }
 
 const above = (month: string) => state.categories.filter((c) => !c.kind).map((c) => ({ name: c.name, more: spentOn(c.name, month) - (usual(c.name) ?? Infinity) })).filter((c) => c.more >= 10).sort((a, b) => b.more - a.more);

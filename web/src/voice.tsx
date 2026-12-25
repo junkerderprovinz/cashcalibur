@@ -12,6 +12,12 @@ interface Recognition extends EventTarget {
 const Engine = (window as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition }).SpeechRecognition ?? (window as { webkitSpeechRecognition?: new () => Recognition }).webkitSpeechRecognition;
 /** Not every browser listens. Where it does not, nothing offers it. */
 export const hears = !!Engine;
+const TROUBLE: Record<string, string> = {
+  "no-speech": "Ich habe nichts gehört.",
+  "audio-capture": "Ich finde kein Mikrofon.",
+  "not-allowed": "Der Browser darf das Mikrofon nicht benutzen.",
+  "service-not-allowed": "Der Browser lässt das Diktieren nicht zu.",
+};
 
 /** `heard` is what was understood so far, or null while nobody speaks. */
 export function useVoice(onDone: (text: string) => void) {
@@ -25,12 +31,14 @@ export function useVoice(onDone: (text: string) => void) {
     now.lang = "de-DE";
     now.interimResults = true;
     now.onresult = (e) => setHeard(Array.from(e.results, (r) => r[0].transcript).join(""));
-    now.onerror = (e) => { if (e.error === "not-allowed") say("Der Browser darf das Mikrofon nicht benutzen."); };
+    let trouble = "no-speech";
+    now.onerror = (e) => { trouble = e.error; };
     now.onend = () => {
       if (ear !== now) return;
       const text = heard()?.trim();
       stop();
       if (text) onDone(text);
+      else if (trouble !== "aborted") say(TROUBLE[trouble] ?? "Die Spracherkennung deines Browsers antwortet gerade nicht.");
     };
     setHeard("");
     now.start();
