@@ -10,6 +10,7 @@ use crate::calendar::{month, months_later};
 use crate::error::{Error, Result};
 use crate::ids::{Id, given};
 use crate::intake::{self, Origin, Statement};
+use crate::rates;
 
 /// More accounts than one file can sensibly hold.
 pub const TOO_MANY: usize = 200;
@@ -75,6 +76,7 @@ pub struct New {
 
 pub fn create(db: &Connection, who: &Who, new: New, today: Date) -> Result<Id> {
     who.must_own()?;
+    rates::settle(db, ["EUR"].into_iter())?;
     let id = add(db, &new.name, None)?;
     let typed = (new.balance != 0).then_some(today);
     db.execute(
@@ -127,7 +129,9 @@ pub fn change(db: &Connection, who: &Who, new: Change) -> Result {
     Ok(())
 }
 
-pub fn remove(db: &Connection, who: &Who, id: Id) -> Result {
+/// `contracts` takes those along that only this account was debited for. That of
+/// a loan stays with it.
+pub fn remove(db: &Connection, who: &Who, id: Id, contracts: bool) -> Result {
     who.must_own()?;
     let bank: Option<Id> = db.query_row("SELECT bank_id FROM account WHERE id = ?", [id], |r| r.get(0))?;
     if let Some(bank) = bank {
@@ -140,7 +144,16 @@ pub fn remove(db: &Connection, who: &Who, id: Id) -> Result {
         )?;
         db.execute("DELETE FROM bank WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM account WHERE bank_id = ?1 AND id <> ?2)", [bank, id])?;
     }
+    if contracts {
+        db.execute(
+            "DELETE FROM contract WHERE id IN (SELECT contract_id FROM booking WHERE account_id = ?1)
+               AND NOT EXISTS (SELECT 1 FROM booking WHERE contract_id = contract.id AND account_id <> ?1)
+               AND NOT EXISTS (SELECT 1 FROM loan WHERE contract_id = contract.id)",
+            [id],
+        )?;
+    }
     db.execute("DELETE FROM account WHERE id = ?", [id])?;
+    rates::unsettle(db)?;
     show_accounts(db)
 }
 

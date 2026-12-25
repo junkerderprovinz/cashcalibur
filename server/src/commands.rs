@@ -61,6 +61,9 @@ enum Command {
     PatchAccount(accounts::Change),
     DeleteAccount {
         id: Id,
+        /// Whether contracts that only this account was debited for go too.
+        #[serde(default)]
+        contracts: bool,
     },
     /// `id` is the account of a bank, `with` the one kept by hand for it.
     JoinAccount {
@@ -239,7 +242,7 @@ fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Valu
 
         Command::AddAccount(new) => json!(accounts::create(db, who, new, today)?),
         Command::PatchAccount(change) => nothing(accounts::change(db, who, change)?),
-        Command::DeleteAccount { id } => nothing(accounts::remove(db, who, id)?),
+        Command::DeleteAccount { id, contracts } => nothing(accounts::remove(db, who, id, contracts)?),
         Command::JoinAccount { id, with } => nothing(accounts::join(db, who, id, with)?),
         Command::Balance { account, balance } => nothing(accounts::correct(db, account, balance, today)?),
         Command::DropBank { name } => nothing(ways::drop_bank(db, who, &name)?),

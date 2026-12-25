@@ -194,7 +194,7 @@ async fn have_rates(app: &App, list: &[Statement]) -> Result {
     {
         let db = app.db();
         // The first account decides what the main currency is.
-        if db.query_row("SELECT EXISTS (SELECT 1 FROM account)", [], |r| r.get(0))? {
+        if rates::settled(&db)? {
             used.insert(rates::main(&db)?);
         }
     }
