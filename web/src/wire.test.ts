@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { ask, fromCents, readReply, toCents, type Reply } from "./wire.ts";
+import { ask, fromCents, load, readReply, toCents, type Reply } from "./wire.ts";
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
@@ -89,4 +89,19 @@ test("reading needs no id", async () => {
   const ids = presses(fine);
   await ask("GET", "state?since=1");
   expect(ids).toEqual([null]);
+});
+
+test("a file comes under the name the server gives it", async () => {
+  vi.stubGlobal("fetch", async () => new Response("a;b", { headers: { "content-disposition": 'attachment; filename="coinrealm-2026-12-22.csv"' } }));
+  const { name, file } = await load("export.csv");
+  expect([name, await file.text()]).toEqual(["coinrealm-2026-12-22.csv", "a;b"]);
+});
+
+test("a file the server cannot make is refused and not saved", async () => {
+  vi.stubGlobal("fetch", async () => Response.json({ error: "internal" }, { status: 500 }));
+  await expect(load("backup")).rejects.toMatchObject({ code: "internal" });
+  vi.stubGlobal("fetch", async () => new Response("<h1>Anmeldung</h1>", { headers: { "content-type": "text/html" } }));
+  await expect(load("backup")).rejects.toMatchObject({ code: "offline" });
+  vi.stubGlobal("fetch", async () => new Response(new ReadableStream({ start: (c) => c.error(new Error("cut off")) })));
+  await expect(load("backup")).rejects.toMatchObject({ code: "offline" });
 });

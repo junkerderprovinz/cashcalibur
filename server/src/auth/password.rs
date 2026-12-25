@@ -147,14 +147,16 @@ pub async fn put(State(app): State<App>, caller: Caller, Body(new): Body<NewPass
 }
 
 fn set_first(app: &App, caller: &Caller, password: &str) -> Answer {
-    store(app, OWNER, password, |tx| {
+    let reply = store(app, OWNER, password, |tx| {
         // A device from the time without a password has to sign in like the rest.
         tx.execute("DELETE FROM session WHERE token_hash IS NOT ?", [caller.session()])?;
         tx.execute("DELETE FROM push WHERE session IS NULL", [])?;
         let mut reply = welcome(app, tx, OWNER, "password", caller)?;
         reply.body = hint(password, reply.body);
         Ok(reply)
-    })
+    })?;
+    backups::seal_kept(app);
+    Ok(reply)
 }
 
 fn change(app: &App, member: &Member, new: &NewPassword) -> Answer {

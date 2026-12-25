@@ -27,6 +27,7 @@ use tokio_util::io::{ReaderStream, StreamReader};
 use crate::app::App;
 use crate::auth::{self, Caller, Who};
 use crate::error::{Error, Result};
+use crate::ids::Id;
 use crate::{people, push, secrets, settings as stored};
 pub use file::Key;
 
@@ -36,8 +37,15 @@ pub const KEY: &str = "backup_key";
 const OWN: [&str; 3] = [KEY, push::KEY, auth::RECOVERY_KEY];
 const SETTINGS: &str = "backups";
 const LAST: &str = "backups_last";
+/// The receipts by name that could not be read for the last backup.
+const LOST: &str = "backups_lost";
 const STAGING: &str = "staging-";
 const NAME: &str = "coinrealm-%Y-%m-%d-%H%M%S.backup";
+/// How a backup is called while it is being written.
+const UNFINISHED: &str = ".coinrealm-";
+/// By these files Docker and Podman tell what is a container.
+#[cfg(unix)]
+const CONTAINER: [&str; 2] = ["/.dockerenv", "/run/.containerenv"];
 
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -76,9 +84,27 @@ impl Plan {
             return app.folder(SETTINGS);
         }
         let folder = PathBuf::from(&self.folder);
-        let usable = folder.is_absolute() && folder.ancestors().find(|f| f.exists()).is_some_and(|f| NamedTempFile::new_in(f).is_ok());
-        if usable { Ok(folder) } else { Err(Error::Invalid("folder_unusable")) }
+        let there = folder.ancestors().find(|f| f.exists()).filter(|_| folder.is_absolute()).ok_or(Error::Invalid("folder_unusable"))?;
+        if NamedTempFile::new_in(there).is_err() {
+            return Err(Error::Invalid("folder_unusable"));
+        }
+        #[cfg(unix)]
+        if let Some(data) = app.dir.as_ref().filter(|_| CONTAINER.iter().any(|mark| Path::new(mark).exists())) {
+            use std::os::unix::fs::MetadataExt;
+            let disk = |path: &Path| path.metadata().map(|m| m.dev());
+            if goes_with_the_container(disk(Path::new("/"))?, disk(data)?, disk(there)?) {
+                return Err(Error::Invalid("folder_unmapped"));
+            }
+        }
+        Ok(folder)
     }
+}
+
+/// Whether a folder lies in the container itself, which the next update throws
+/// away, while the data does not. Takes the disks the three are on.
+#[cfg(any(unix, test))]
+fn goes_with_the_container(root: u64, data: u64, folder: u64) -> bool {
+    folder == root && data != root
 }
 
 /// How the last automatic backup went.
@@ -123,6 +149,42 @@ pub fn lock_with(app: &App, db: &Connection, key: Option<&Key>) -> Result {
     }
 }
 
+/// Read while holding `App::files` for anything that is kept, so that `seal_kept`
+/// comes after every backup written without a key.
+fn key(app: &App) -> Result<Option<Key>> {
+    app.vault.read(&app.db(), KEY)
+}
+
+/// Seals the backups from before there was a password, which would lie readable
+/// beside everything it locks. The next automatic backup makes up for a failure.
+pub fn seal_kept(app: &App) {
+    let _files = app.files.blocking_lock();
+    let sealed = || -> Result {
+        let plan = settings(&app.db())?.plan;
+        let key = key(app)?;
+        if let Some(key) = key.filter(|_| app.dir.is_some()) {
+            seal_open(&app.folder(SETTINGS)?, &key)?;
+            seal_open(&plan.folder(app)?, &key)?;
+        }
+        Ok(())
+    };
+    if let Err(e) = sealed() {
+        tracing::error!("seal the backups from before the password: {}", e.code());
+    }
+}
+
+fn seal_open(folder: &Path, key: &Key) -> Result {
+    clear_unfinished(folder)?;
+    for open in kept(folder)?.into_iter().filter(|k| k.lock.is_none()) {
+        let path = folder.join(open.name);
+        let mut file = unfinished(folder)?;
+        file::seal(BufReader::new(File::open(&path)?), file.as_file_mut(), key)?;
+        file.as_file().sync_all()?;
+        file.persist(path)?;
+    }
+    Ok(())
+}
+
 /// Throws away what an interrupted backup or restore has left.
 pub fn sweep(dir: &Path) -> std::io::Result<()> {
     for entry in std::fs::read_dir(dir)? {
@@ -150,7 +212,9 @@ pub async fn fresh(State(app): State<App>, Extension(who): Extension<Who>) -> Re
     let file = blocking(move || {
         let made = Timestamp::now();
         let mut file = tempfile::tempfile_in(app.dir.as_ref().ok_or(Error::Invalid("no_data_folder"))?)?;
-        pack::write(&app, &mut file, made)?;
+        let _files = app.files.blocking_lock();
+        let key = key(&app)?;
+        pack::write(&app, &mut file, made, key.as_ref())?;
         file.seek(SeekFrom::Start(0))?;
         Ok((name(made.to_zoned_datetime(TimeZone::system()).datetime()), file))
     });
@@ -180,6 +244,8 @@ struct Kept {
     at: Timestamp,
     size: u64,
     sealed: bool,
+    #[serde(skip)]
+    lock: Option<file::Lock>,
     access: bool,
 }
 
@@ -196,7 +262,7 @@ fn kept(folder: &Path) -> Result<Vec<Kept>> {
             continue;
         }
         if let Ok((head, _)) = file::head(&mut BufReader::new(File::open(entry.path())?)) {
-            list.push(Kept { name, at: head.made, size: entry.metadata()?.len(), sealed: head.lock.is_some(), access: head.access });
+            list.push(Kept { name, at: head.made, size: entry.metadata()?.len(), sealed: head.lock.is_some(), lock: head.lock, access: head.access });
         }
     }
     list.sort_by(|a, b| b.name.cmp(&a.name));
@@ -205,14 +271,20 @@ fn kept(folder: &Path) -> Result<Vec<Kept>> {
 
 pub async fn list(State(app): State<App>, Extension(who): Extension<Who>) -> Result<Json<Value>> {
     who.must_own()?;
-    let (settings, last, sealed) = {
+    let (settings, last, lost, sealed) = {
         let db = app.db();
-        (settings(&db)?, stored::read::<Last>(&db, LAST)?, auth::password_set(&db)?)
+        (settings(&db)?, stored::read::<Last>(&db, LAST)?, lost(&db)?, auth::password_set(&db)?)
     };
     let folder = settings.plan.folder(&app);
     let trouble = folder.as_ref().err().map(|e| e.code().to_owned()).or(last.and_then(|l| l.trouble));
     let list = folder.map_or(Ok(vec![]), |f| kept(&f))?;
-    Ok(Json(json!({ "plan": settings.plan, "carry": settings.carry, "sealed": sealed, "trouble": trouble, "list": list })))
+    Ok(Json(json!({ "plan": settings.plan, "carry": settings.carry, "sealed": sealed, "trouble": trouble, "lost": lost, "list": list })))
+}
+
+/// The bookings that still name a receipt no backup could take along.
+fn lost(db: &Connection) -> Result<Vec<Id>> {
+    let mut read = db.prepare("SELECT id FROM booking WHERE receipt IN (SELECT value FROM json_each((SELECT value FROM setting WHERE key = ?)))")?;
+    Ok(read.query_map([LOST], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Finds a backup by a name from the list, so that no other file can be meant.
@@ -235,28 +307,73 @@ pub async fn remove(State(app): State<App>, Extension(who): Extension<Who>, Name
 
 pub async fn keep(State(app): State<App>, Extension(who): Extension<Who>) -> Result<Json<Value>> {
     who.must_own()?;
-    let (name, _) = blocking(move || store(&app, ZonedDateTime::now().datetime())).await?;
+    let kept = blocking(move || {
+        let _files = app.files.blocking_lock();
+        let (name, _) = store(&app, ZonedDateTime::now().datetime(), key(&app)?.as_ref())?;
+        let_go(&app)?;
+        Ok(name)
+    });
+    let name = kept.await?;
     Ok(Json(json!({ "name": name })))
 }
 
-/// Puts a backup into the folder and lets the oldest go. Returns its name and
-/// the revision it holds.
-fn store(app: &App, now: DateTime) -> Result<(String, i64)> {
-    let plan = settings(&app.db())?.plan;
-    let folder = plan.folder(app)?;
+/// Deletes what a crash has left of a backup. The caller holds `App::files`, so
+/// none is being written.
+fn clear_unfinished(folder: &Path) -> std::io::Result<()> {
+    if !folder.exists() {
+        return Ok(());
+    }
+    for entry in std::fs::read_dir(folder)? {
+        let entry = entry?;
+        if entry.file_name().to_string_lossy().starts_with(UNFINISHED) && entry.file_type()?.is_file() {
+            std::fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
+}
+
+fn unfinished(folder: &Path) -> std::io::Result<NamedTempFile> {
+    let mut new = tempfile::Builder::new();
+    new.prefix(UNFINISHED);
+    // Left to the umask like any other file, so that a share can hand it out.
+    #[cfg(unix)]
+    new.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
+    new.tempfile_in(folder)
+}
+
+/// Puts a backup into the folder. Returns its name and the revision it holds. The
+/// caller holds `App::files`.
+fn store(app: &App, now: DateTime, key: Option<&Key>) -> Result<(String, i64)> {
+    let folder = settings(&app.db())?.plan.folder(app)?;
     std::fs::create_dir_all(&folder).map_err(|_| Error::Invalid("folder_unusable"))?;
-    let mut file = NamedTempFile::new_in(&folder)?;
-    let rev = pack::write(app, file.as_file_mut(), Timestamp::now())?;
+    clear_unfinished(&folder)?;
+    let mut file = unfinished(&folder)?;
+    let rev = pack::write(app, file.as_file_mut(), Timestamp::now(), key)?;
     let mut at = now;
     while folder.join(name(at)).exists() {
         at = at.checked_add(1.second())?;
     }
     file.as_file().sync_all()?;
     file.persist(folder.join(name(at)))?;
+    Ok((name(at), rev))
+}
+
+/// Deletes the oldest backups, down to as many as the plan keeps.
+fn let_go(app: &App) -> Result {
+    let plan = settings(&app.db())?.plan;
+    let folder = plan.folder(app)?;
     for old in kept(&folder)?.into_iter().skip(plan.keep) {
         std::fs::remove_file(folder.join(old.name))?;
     }
-    Ok((name(at), rev))
+    Ok(())
+}
+
+/// Whether the newest backup opens with the password of today.
+fn opens(folder: &Path, key: Option<&Key>) -> Result<bool> {
+    Ok(kept(folder)?.first().is_some_and(|newest| match (&newest.lock, key) {
+        (Some(lock), Some(key)) => key.fits(lock),
+        (lock, key) => lock.is_none() && key.is_none(),
+    }))
 }
 
 /// Makes the backup that is due by the plan, unless nothing has changed.
@@ -283,7 +400,14 @@ pub async fn back_up(app: &App, now: DateTime) -> Result {
         if now < due {
             return Ok(());
         }
-        let fresh = if last.rev == rev && !kept(&plan.folder(&app)?)?.is_empty() { Ok(rev) } else { store(&app, now).map(|(_, rev)| rev) };
+        seal_kept(&app);
+        let _files = app.files.blocking_lock();
+        let key = key(&app)?;
+        let fresh = if last.rev == rev && opens(&plan.folder(&app)?, key.as_ref())? {
+            Ok(rev)
+        } else {
+            store(&app, now, key.as_ref()).and_then(|(_, rev)| let_go(&app).map(|()| rev))
+        };
         let next = match &fresh {
             Ok(rev) => Last { at: now, made: true, rev: *rev, trouble: None },
             Err(e) => Last { trouble: Some(e.code().to_owned()), ..last },
@@ -332,4 +456,18 @@ pub async fn restore_upload(State(app): State<App>, Extension(who): Extension<Wh
         }
     }
     Err(Error::Invalid("form_unclear"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_has_to_be_on_a_volume_where_the_data_is() {
+        let (container, config, share) = (1, 2, 3);
+        assert!(goes_with_the_container(container, config, container));
+        assert!(!goes_with_the_container(container, config, config));
+        assert!(!goes_with_the_container(container, config, share));
+        assert!(!goes_with_the_container(container, container, container));
+    }
 }

@@ -46,6 +46,12 @@ pub struct Key {
     key: [u8; 32],
 }
 
+impl Head {
+    pub fn new(made: Timestamp, access: bool) -> Head {
+        Head { format: FORMAT, schema: db::newest(), app: env!("CARGO_PKG_VERSION").into(), made, access, lock: None }
+    }
+}
+
 impl Key {
     pub fn new(password: &str) -> Result<Key> {
         Key::stretch(password, Stretch::new()?)
@@ -73,12 +79,12 @@ pub struct Writer<W> {
 }
 
 impl<W: Write> Writer<W> {
-    pub fn new(mut out: W, made: Timestamp, access: bool, key: Option<&Key>) -> Result<Writer<W>> {
+    pub fn new(mut out: W, head: Head, key: Option<&Key>) -> Result<Writer<W>> {
         let lock = match key {
             Some(key) => Some(Lock { stretch: key.stretch.clone(), nonce: random()? }),
             None => None,
         };
-        let head = Head { format: FORMAT, schema: db::newest(), app: env!("CARGO_PKG_VERSION").into(), made, access, lock };
+        let head = Head { lock, ..head };
         let text = serde_json::to_vec(&head)?;
         let start = [MAGIC, &(text.len() as u32).to_be_bytes(), &text].concat();
         out.write_all(&start)?;
@@ -111,6 +117,14 @@ impl<W: Write> Write for Writer<W> {
     fn flush(&mut self) -> io::Result<()> {
         self.out.flush()
     }
+}
+
+/// Copies a backup that anybody can read and seals it on the way.
+pub fn seal(mut from: impl Read, to: impl Write, key: &Key) -> Result {
+    let (head, _) = head(&mut from)?;
+    let mut sealed = Writer::new(to, head, Some(key))?;
+    io::copy(&mut from, &mut sealed)?;
+    Ok(sealed.finish()?.flush()?)
 }
 
 /// Reads the head and refuses what this version does not understand. The

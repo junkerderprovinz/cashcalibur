@@ -258,9 +258,9 @@ pub async fn refresh(app: &App, name: &str) -> Result {
     let way: String = app.db().query_row("SELECT way FROM bank WHERE name = ?", [name], |r| r.get(0))?;
     // Held until the outcome is written down.
     let _turn = if way == "fints" { Some(app.fints.turn()?) } else { None };
-    let (access, synced, trouble): (Option<Vec<u8>>, Option<Timestamp>, Option<String>) = {
-        let sql = "SELECT access, synced_at, trouble FROM bank WHERE name = ?";
-        app.db().query_row(sql, [name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+    let (access, synced, trouble, restored): (Option<Vec<u8>>, Option<Timestamp>, Option<String>, i64) = {
+        let sql = "SELECT access, synced_at, trouble, (SELECT fresh_from FROM person WHERE owner) FROM bank WHERE name = ?";
+        app.db().query_row(sql, [name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
     };
     if way == "fints"
         && let Some(e) = trouble.as_deref().and_then(fints::needs_user)
@@ -268,7 +268,7 @@ pub async fn refresh(app: &App, name: &str) -> Result {
         return Err(e);
     }
     let access = if way == "address" { address::known(&app.db(), name)? } else { app.vault.unseal(&access.ok_or(Error::Upstream("access_missing"))?)? };
-    let done = async { arrive(app, name, fetch(app, &way, &access, reach(synced)).await?).await };
+    let done = async { arrive(app, name, restored, fetch(app, &way, &access, reach(synced)).await?).await };
     if let Err(e) = done.await {
         app.write(&Who::owner(), |db| {
             // A bank that has had enough counts its fetches by the day.
@@ -295,13 +295,35 @@ fn reach(synced: Option<Timestamp>) -> Option<Date> {
     synced.map(|at| days_later(day_of(at), -OVERLAP))
 }
 
-/// Writes down what a connected bank delivered.
-async fn arrive(app: &App, name: &str, delivery: Delivery) -> Result {
+/// Writes down what a connected bank delivered. `restored` is the owner's
+/// `fresh_from` when the fetch began. If a backup has been put in place since, the
+/// delivery would hide the time between the two, so only a new access stays.
+async fn arrive(app: &App, name: &str, restored: i64, delivery: Delivery) -> Result {
     ready(app, &delivery).await?;
     app.write(&Who::owner(), |db| {
-        let bank = db.query_row("SELECT id FROM bank WHERE name = ?", [name], |r| r.get(0))?;
+        let (bank, now): (Id, i64) =
+            db.query_row("SELECT id, (SELECT fresh_from FROM person WHERE owner) FROM bank WHERE name = ?", [name], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        if now != restored {
+            if let Some(access) = delivery.access.filter(|_| !delivery.more) {
+                db.execute("UPDATE bank SET access = ?, trouble = NULL WHERE id = ?", params![app.vault.seal(&access)?, bank])?;
+            }
+            return Ok(());
+        }
         deliver(app, db, bank, delivery)
     })
+}
+
+/// Forgets how far a bank that delivers in steps has come, because a restore has
+/// taken the steps away. It answers once a minute, and may just have.
+pub fn start_over(app: &App, db: &Connection) -> Result {
+    let mut read = db.prepare("SELECT id, access FROM bank WHERE way = 'monobank' AND access IS NOT NULL")?;
+    let banks = read.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(Id, Vec<u8>)>>>()?;
+    for (bank, access) in banks {
+        let mut access: Fields = app.vault.unseal(&access)?;
+        access.remove("left");
+        db.execute("UPDATE bank SET access = ?, due_at = ? WHERE id = ?", params![app.vault.seal(&access)?, Timestamp::now() + 61.seconds(), bank])?;
+    }
+    Ok(())
 }
 
 /// Has the rates at hand before foreign money is written down, and the prices

@@ -78,16 +78,29 @@ export async function ask<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: st
   const sent = file ? body : JSON.stringify(since === undefined ? body : { since, ...(body as object) });
   const headers = { ...(mine && { "idempotency-key": mine.id }), ...(sent !== undefined && !file && { "content-type": "application/json" }) };
   const answer = await reach(`/api/${to}`, { method, headers, body: sent }).catch(() => { throw new Refused("offline"); });
-  if (!answer.ok) {
-    const { error, askPassword, retryAfter }: { error?: string; askPassword?: boolean; retryAfter?: number } = await answer.json().catch(() => ({}));
-    throw new Refused(error ?? (answer.status >= 502 ? "offline" : "internal"), askPassword, retryAfter);
-  }
+  await check(answer);
   const kind = answer.headers.get("content-type") ?? "";
-  // The server never answers with a page here, so this one is the sign-in of a proxy in front of it.
-  if (kind.includes("html")) throw new Refused("offline");
   // An answer that took long has begun before the server knew how it would end.
   const said = kind.includes("json") ? await answer.json().catch(() => { throw new Refused("offline"); }) : await answer.text();
   if (typeof said?.error === "string") throw new Refused(said.error);
   if (pressed === mine) pressed = undefined;
   return said;
+}
+
+/** Why an answer is none, if it is none. The server never sends a page here, so that is the sign-in of a proxy in front of it. */
+async function check(answer: Response) {
+  if (!answer.ok) {
+    const { error, askPassword, retryAfter }: { error?: string; askPassword?: boolean; retryAfter?: number } = await answer.json().catch(() => ({}));
+    throw new Refused(error ?? (answer.status >= 502 ? "offline" : "internal"), askPassword, retryAfter);
+  }
+  if (answer.headers.get("content-type")?.includes("html")) throw new Refused("offline");
+}
+
+/** Fetches a file whole, under the name the server gives it. */
+export async function load(path: string): Promise<{ name: string; file: Blob }> {
+  const lost = () => { throw new Refused("offline"); };
+  const answer = await reach(`/api/${path}`).catch(lost);
+  await check(answer);
+  const name = answer.headers.get("content-disposition")?.match(/filename="(.+)"/)?.[1] ?? path;
+  return { name, file: await answer.blob().catch(lost) };
 }
