@@ -8,7 +8,7 @@ import { INCOME, firstWith } from "./data.ts";
 import { Glyph } from "./glyph.tsx";
 import { state } from "./state.ts";
 import { open, setKi, tell } from "./store.ts";
-import { Action, Facts, Picture, go } from "./ui.tsx";
+import { Action, Facts, Picture, nav } from "./ui.tsx";
 
 const Screen = (props: { title: string; glyph?: string; foot: JSX.Element; children: JSX.Element }) => (
   <div class="start glim-hue">
@@ -16,6 +16,9 @@ const Screen = (props: { title: string; glyph?: string; foot: JSX.Element; child
     <div class="start-foot">{props.foot}</div>
   </div>
 );
+
+/** Nothing leads back here once the questions are answered. */
+const leave = (to: string) => { nav.replaced = true; location.replace(`#/${to}`); };
 
 /** What an empty server asks before there is anything to show. */
 export function Start() {
@@ -34,11 +37,11 @@ export function Start() {
   };
   const toggle = (name: string) => setLife(life().includes(name) ? life().filter((n) => n !== name) : [...life(), name]);
   const begin = () => run(async () => { if (await tell({ do: "start", categories: firstWith(life()) })) setStep("ki"); });
-  const withoutKi = () => run(async () => { if (await setKi({ on: false })) go("uebersicht"); });
+  const withoutKi = () => run(async () => { if (await setKi({ on: false })) leave("uebersicht"); });
   const withKi = () => {
     // Going to another page closes every window, so this one waits until that is done.
     addEventListener("hashchange", () => open({ kind: "ki-connect" }), { once: true });
-    go("einstellungen/ki");
+    leave("einstellungen/ki");
   };
   return (
     <Switch>
@@ -48,7 +51,7 @@ export function Start() {
         </Screen>
       </Match>
       <Match when={step() === "bank"}>
-        <ConnectSteps done={connected} frame={(p) => <Screen title={p().title!} foot={p().foot ?? <Action label="Zurück" glyph="IconBack" wide onClick={() => setStep("hello")} />}>{p().body}</Screen>} />
+        <ConnectSteps done={connected} frame={(p) => <Screen title={p().title!} foot={p().foot ?? <Action label="Zurück" glyph="IconBack" wide onClick={() => (p().back ?? (() => setStep("hello")))()} />}>{p().body}</Screen>} />
       </Match>
       <Match when={step() === "found"}>
         <Screen title="Das habe ich gefunden" foot={<Action label="Stimmt so" glyph="IconCheck" main wide onClick={() => setStep("life")} />}>

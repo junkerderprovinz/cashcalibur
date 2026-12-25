@@ -98,7 +98,7 @@ function App(props: { width: Width }) {
   onCleanup(() => removeEventListener("hashchange", moved));
   createEffect(on(place, (at) => { view.scrollTop = places.get(at) ?? 0; }));
   arrive(() => view, key);
-  createEffect(() => { if (!state.categories.length && top() !== "start") location.replace("#/start"); });
+  createEffect(() => { if (!state.categories.length && top() !== "start") { nav.replaced = true; location.replace("#/start"); } });
 
   const tab = () => HOME_OF[top()] ?? top();
   // How far the light of the bar has to slide, counted from the tab before.
@@ -110,8 +110,8 @@ function App(props: { width: Width }) {
   const full = () => top() === "fragen" || top() === "rueckblick";
   const title = () => {
     if (top() === "einstellungen") return (!wide() && settingName(sub())) || "Einstellungen";
-    if (top() === "konto") return accountName(sub()!);
-    if (top() === "projekte" && sub()) return state.projects.find((p) => p.id === sub())?.name ?? "";
+    if (top() === "konto") return accountName(sub()!) || "Konten";
+    if (top() === "projekte" && sub()) return state.projects.find((p) => p.id === sub())?.name ?? BELOW.projekte();
     return sub() ?? BELOW[top()]?.() ?? NAV[tabAt(tab())]?.[1] ?? "";
   };
   const up = () => (deep() ? (top() === "konto" ? "vermoegen" : top()) : (HOME_OF[top()] ?? "uebersicht"));
