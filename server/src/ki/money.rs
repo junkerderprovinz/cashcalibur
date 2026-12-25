@@ -23,7 +23,7 @@ impl Money {
     }
 
     /// The sign the page shows for it, so that an example tapped there is understood.
-    pub fn sign(&self) -> &str {
+    fn sign(&self) -> &str {
         match self.currency.as_str() {
             "EUR" => "€",
             "USD" => "$",

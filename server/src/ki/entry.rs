@@ -100,7 +100,7 @@ fn heard(money: &Money, sentence: &str, today: Date) -> Option<Said> {
         if plain == "ein" && ends && !shop.is_empty() {
             break;
         }
-        if word.starts_with(|c: char| c.is_ascii_digit()) || word.starts_with(money.sign()) || money.is_name(&plain) || RECEIVED.contains(&plain.as_str()) {
+        if word.starts_with(|c: char| c.is_ascii_digit()) || word.contains(['€', '$', '£']) || money.is_name(&plain) || RECEIVED.contains(&plain.as_str()) {
             continue;
         }
         if shop.is_empty() && before.contains(&plain.as_str()) {
@@ -231,6 +231,8 @@ mod tests {
             let said = heard(&Money { currency: currency.into(), german: true }, sentence, TODAY).unwrap();
             assert_eq!((said.amount, said.shop.as_deref()), (Some(1200), Some("Bäcker")), "{sentence}");
         }
+        let foreign = heard(&Money { currency: "CHF".into(), german: true }, "Trag beim Bäcker 12 € ein", TODAY).unwrap();
+        assert_eq!((foreign.amount, foreign.shop.as_deref()), (None, Some("Bäcker")));
     }
 
     #[test]
