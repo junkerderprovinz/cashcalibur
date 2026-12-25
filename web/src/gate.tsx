@@ -24,7 +24,7 @@ export function SignIn() {
   const inside = async (said: SignInAnswer) => { if (said.ok) await enter(); return said; };
   return (
     <SignInCard
-      class="gate" logo={<Mark />} appName="CoinTriumph" text={CARD} autoFocus reset minPassword={offer()?.minPassword}
+      class="gate" logo={<Mark />} appName="CoinRealm" text={CARD} autoFocus reset minPassword={offer()?.minPassword}
       onSignIn={(typed) => card.onSignIn(typed).then(inside)} onPasskeyOffer={offer()?.passkeys ? (signal) => card.onPasskeyOffer(signal).then(inside) : undefined}
       onAskCode={card.onAskCode} onSetPassword={card.onSetPassword}
       step={<Show when={removed()}>{(gone) => <ResetDone removed={gone()} />}</Show>}
@@ -44,7 +44,7 @@ export function Moved() {
   onCleanup(() => clearInterval(again));
   return (
     <SignInCard
-      class="gate" logo={<Mark />} appName="CoinTriumph" autoFocus note="CoinTriumph läuft jetzt auf einem anderen Server und kann deine Daten dort noch nicht öffnen. Gib einmal dein Passwort ein oder einen der Codes, die du dir unter Verschlüsselung gesichert hast."
+      class="gate" logo={<Mark />} appName="CoinRealm" autoFocus note="CoinRealm läuft jetzt auf einem anderen Server und kann deine Daten dort noch nicht öffnen. Gib einmal dein Passwort ein oder einen der Codes, die du dir unter Verschlüsselung gesichert hast."
       text={{ ...CARD, password: "Passwort oder Wiederherstellungscode", signIn: "Daten öffnen", signingIn: "Wird geöffnet" }} labelKeys={{ signIn: "unlock" }} onSignIn={({ password }) => unlock(password)}
     />
   );
@@ -52,7 +52,7 @@ export function Moved() {
 /** Where the link of an invitation leads. The password chosen here belongs to the invited person alone. */
 export const Invitation = (props: { code: string }) => (
   <SignInCard
-    class="gate" logo={<Mark />} appName="CoinTriumph" autoFocus note="Such dir ein Passwort aus. Damit meldest du dich künftig an." text={{ ...CARD, signIn: "Einladung annehmen" }}
+    class="gate" logo={<Mark />} appName="CoinRealm" autoFocus note="Such dir ein Passwort aus. Damit meldest du dich künftig an." text={{ ...CARD, signIn: "Einladung annehmen" }}
     onSignIn={({ password }) => ask<{ short?: boolean }>("POST", "invitation", { code: props.code, password, device: device() }).then(async ({ short }) => {
       await enter();
       go("uebersicht");
@@ -82,7 +82,7 @@ export function Offline() {
 export const Stranger = () => (
   <Start
     glyph="IconTabSecurity" title="Hier fehlt noch ein Passwort."
-    said={`Öffne CoinTriumph einmal über die Adresse in deinem Heimnetz, zum Beispiel über die IP des Servers, und setz unter Einstellungen > Sperre ein Passwort. Danach geht es auch unter ${location.hostname}.`}
+    said={`Öffne CoinRealm einmal über die Adresse in deinem Heimnetz, zum Beispiel über die IP des Servers, und setz unter Einstellungen > Sperre ein Passwort. Danach geht es auch unter ${location.hostname}.`}
   ><Again /></Start>
 );
 
@@ -114,7 +114,7 @@ export function Curtain() {
   return (
     <Show when={shut() && state.lock}>
       <Portal>
-        <Start class="curtain" glyph="IconTabSecurity" title="CoinTriumph ist gesperrt.">
+        <Start class="curtain" glyph="IconTabSecurity" title="CoinRealm ist gesperrt.">
           <Action label="Entsperren" glyph="IconCheck" main wide onClick={() => void lift()} /><Action label="Mit Passwort anmelden" glyph="IconKey" wide onClick={() => void byPassword()} />
         </Start>
       </Portal>

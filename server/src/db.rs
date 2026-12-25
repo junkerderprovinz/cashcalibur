@@ -100,7 +100,7 @@ fn prepare(mut db: Connection) -> anyhow::Result<Connection> {
     db.create_scalar_function("fold", 1, flags, |c| Ok(c.get::<Option<String>>(0)?.map(|t| t.to_lowercase())))?;
     let done: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
     if done > newest() {
-        bail!("the database was written by a newer version of CoinTriumph");
+        bail!("the database was written by a newer version of CoinRealm");
     }
     for (version, sql) in (1i64..).zip(MIGRATIONS).skip(done as usize) {
         let tx = db.transaction()?;

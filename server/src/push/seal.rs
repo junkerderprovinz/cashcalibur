@@ -18,7 +18,7 @@ use crate::secrets::random;
 
 const RECORD: u32 = 4096;
 /// Tells a push service whom to ask when something goes wrong.
-const CONTACT: &str = "https://github.com/junkerderprovinz/cointriumph";
+const CONTACT: &str = "https://github.com/junkerderprovinz/coinrealm";
 
 /// What browsers know this server by.
 #[derive(Serialize, Deserialize)]

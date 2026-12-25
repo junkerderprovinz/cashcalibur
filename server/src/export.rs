@@ -23,7 +23,7 @@ pub async fn table(State(app): State<App>, Extension(who): Extension<Who>) -> Re
         let cell = |i: usize| r.get::<_, String>(i).map(|text| if i == 2 { text } else { harmless(text) });
         out.write_record((0..7).map(cell).collect::<rusqlite::Result<Vec<_>>>()?)?;
     }
-    let name = format!("cointriumph-{}.csv", app.today());
+    let name = format!("coinrealm-{}.csv", app.today());
     Ok(download("text/csv; charset=utf-8", &name, out.into_inner()?))
 }
 

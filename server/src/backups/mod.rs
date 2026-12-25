@@ -37,7 +37,7 @@ const OWN: [&str; 3] = [KEY, push::KEY, auth::RECOVERY_KEY];
 const SETTINGS: &str = "backups";
 const LAST: &str = "backups_last";
 const STAGING: &str = "staging-";
-const NAME: &str = "cointriumph-%Y-%m-%d-%H%M%S.backup";
+const NAME: &str = "coinrealm-%Y-%m-%d-%H%M%S.backup";
 
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default)]

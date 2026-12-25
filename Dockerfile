@@ -18,13 +18,13 @@ COPY --from=web /src/web/dist ./web/dist
 RUN touch server/src/main.rs server/src/lib.rs && cargo build --release --locked
 
 FROM debian:stable-slim@sha256:a64d9dbf633e2a2503afac76be521dc25d9b5765150b30d31a3914d4ae969cab
-LABEL org.opencontainers.image.title="cointriumph" \
+LABEL org.opencontainers.image.title="coinrealm" \
       org.opencontainers.image.description="A calm, self-hosted finance tracker" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
 RUN apt-get update && apt-get -y upgrade && apt-get install -y --no-install-recommends ca-certificates tzdata && rm -rf /var/lib/apt/lists/*
-COPY --from=build /src/target/release/cointriumph /usr/local/bin/cointriumph
+COPY --from=build /src/target/release/coinrealm /usr/local/bin/coinrealm
 ENV DATA_DIR=/config PORT=4480
 VOLUME /config
 EXPOSE 4480
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 CMD ["/usr/local/bin/cointriumph", "healthcheck"]
-ENTRYPOINT ["/usr/local/bin/cointriumph"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 CMD ["/usr/local/bin/coinrealm", "healthcheck"]
+ENTRYPOINT ["/usr/local/bin/coinrealm"]

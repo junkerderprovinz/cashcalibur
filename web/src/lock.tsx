@@ -21,7 +21,7 @@ function Encryption(props: { hueIndex: number }) {
     void refetch();
     return made.codes;
   };
-  return <Show when={key.latest}>{(k) => <EncryptionCard encryption={k()} passwordSet={state.locked} onNewCodes={make} notify={say} text={KEY} app="CoinTriumph" hueIndex={props.hueIndex} />}</Show>;
+  return <Show when={key.latest}>{(k) => <EncryptionCard encryption={k()} passwordSet={state.locked} onNewCodes={make} notify={say} text={KEY} app="CoinRealm" hueIndex={props.hueIndex} />}</Show>;
 }
 
 export function Lock() {

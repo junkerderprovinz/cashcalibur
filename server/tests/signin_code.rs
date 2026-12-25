@@ -38,7 +38,7 @@ async fn setting_it_up_takes_the_first_code_and_ends_the_other_sessions() {
     let secret = setup["secret"].as_str().unwrap();
     assert_eq!(secret.len(), 32);
     let uri = setup["uri"].as_str().unwrap();
-    assert!(uri.starts_with("otpauth://totp/CoinTriumph") && uri.contains(&format!("secret={secret}")), "{uri}");
+    assert!(uri.starts_with("otpauth://totp/CoinRealm") && uri.contains(&format!("secret={secret}")), "{uri}");
     assert_eq!(owner.barred("POST", "me/totp/confirm", code(&totp(secret, 7))).await, no(401, "wrongCode"));
     assert_eq!(owner.signin("GET", "me", Value::Null).await["twoFactor"], false);
 

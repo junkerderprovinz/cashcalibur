@@ -6,7 +6,7 @@ export interface Look {
   accent: string; colours: "off" | "on" | "reactive"; palette: string[]; rotate: boolean; disco: boolean;
   shape: Shape; light: Light; glyphs: GlyphStyle; layout: Layout; density: Density; labels: LabelMode; motion: Motion;
 }
-const KEY = "cointriumph-look";
+const KEY = "coinrealm-look";
 const DEFAULT: Look = {
   theme: "dark", oled: false, strength: DEFAULT_TONE_STRENGTH, accent: DEFAULT_ACCENT, colours: "off", palette: RAINBOW, rotate: false, disco: false,
   shape: DEFAULT_SHAPE, light: DEFAULT_LIGHT, glyphs: DEFAULT_GLYPHS, layout: DEFAULT_LAYOUT, density: DEFAULT_DENSITY, labels: "textGlyph", motion: "wild",

@@ -69,14 +69,14 @@ const [server, putServer] = fields<Server>({
   rev: 0, today: new Date().toLocaleDateString("sv"), currency: "EUR", person: { name: "", owner: true }, bookings: [], accounts: [], banks: [], categories: [], contracts: [], candidates: [], rules: [], goals: [], loans: [], projects: [], positions: [], coins: {}, upcoming: [], worth: [], partner: null, backups: undefined, locked: false,
   ...NO_PREFS, ki: NO_KI,
 });
-const device = (key: string) => localStorage.getItem(`cointriumph-${key}`);
+const device = (key: string) => localStorage.getItem(`coinrealm-${key}`);
 const [view, set] = fields<View>({ stage: "loading", sheet: null, toast: null, picked: [], filter: {}, find: "", off: [], archive: false, chat: [], range: null, focus: null, head: (device("head") as HeadId | null) ?? "weg", hide: device("hide") === "true", lock: device("lock") === "true" });
 
 /** Everything the pages show. Reading a field in a component keeps that place up to date, so it is never taken apart up front. */
 export const state = Object.defineProperties({}, { ...Object.getOwnPropertyDescriptors(server), ...Object.getOwnPropertyDescriptors(view) }) as Readonly<Server & View>;
 export { set };
 export function setOnDevice(patch: Partial<Pick<View, "head" | "hide" | "lock">>) {
-  for (const [key, value] of Object.entries(patch)) localStorage.setItem(`cointriumph-${key}`, String(value));
+  for (const [key, value] of Object.entries(patch)) localStorage.setItem(`coinrealm-${key}`, String(value));
   set(patch);
 }
 

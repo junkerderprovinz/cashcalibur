@@ -40,7 +40,7 @@ pub use refusal::Refusal;
 use session::find;
 pub use session::{enter, is_in, must_be_fresh, sweep};
 
-const NAME: &str = "CoinTriumph";
+const NAME: &str = "CoinRealm";
 const OWNER: i64 = 1;
 const LARGEST: usize = 64 << 10;
 

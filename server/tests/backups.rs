@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::http::StatusCode;
-use cointriumph::clockwork;
+use coinrealm::clockwork;
 use common::{Client, FORM, form, named, totp};
 use jiff::civil::{DateTime, datetime};
 use serde_json::{Value, json};
@@ -82,7 +82,7 @@ async fn a_backup_moves_to_another_server() {
     let client = household().await;
     client.change_password("", WORD).await;
     let file = copy(&client).await;
-    assert!(file.starts_with(b"CoinTriumph backup\n"));
+    assert!(file.starts_with(b"CoinRealm backup\n"));
 
     let other = Client::on_disk();
     assert_eq!(turned_down(&other, "", &file).await, "backup_locked");
@@ -233,7 +233,7 @@ async fn kept_copies_are_listed_fetched_restored_and_deleted() {
     client.ok("POST", &format!("/backups/{name}/restore"), json!({})).await;
     assert_eq!(client.state().await["accounts"].as_array().unwrap().len(), 1);
 
-    for wrong in ["holiday.txt", "..%2fcointriumph.db", "cointriumph-2020-01-01-000000.backup"] {
+    for wrong in ["holiday.txt", "..%2fcoinrealm.db", "coinrealm-2020-01-01-000000.backup"] {
         assert_eq!(client.raw("GET", &format!("/backups/{wrong}"), vec![]).await.0, StatusCode::NOT_FOUND, "{wrong}");
         assert_eq!(client.raw("DELETE", &format!("/backups/{wrong}"), vec![]).await.0, StatusCode::NOT_FOUND, "{wrong}");
     }
@@ -308,7 +308,7 @@ async fn a_restart_clears_what_a_crash_left_behind() {
     let client = household().await;
     let folder: Arc<_> = client.folder.clone().unwrap();
     std::fs::create_dir(folder.path().join("staging-x")).unwrap();
-    std::fs::write(folder.path().join("staging-x/cointriumph.db"), "half").unwrap();
+    std::fs::write(folder.path().join("staging-x/coinrealm.db"), "half").unwrap();
     drop(client);
     let client = Client::in_folder(folder.clone());
     assert!(!folder.path().join("staging-x").exists());
@@ -321,7 +321,8 @@ async fn an_unlocked_copy_holds_no_secret_in_any_corner() {
     client.act(json!({ "do": "ki", "patch": { "key": "sk-very-secret" } })).await;
     let sealed: Vec<u8> = client.app.db().query_row("SELECT value FROM secret", [], |r| r.get(0)).unwrap();
     let file = copy(&client).await;
-    let start = 19 + 4 + u32::from_be_bytes(file[19..23].try_into().unwrap()) as usize;
+    let magic = b"CoinRealm backup\n".len();
+    let start = magic + 4 + u32::from_be_bytes(file[magic..magic + 4].try_into().unwrap()) as usize;
     let mut plain = vec![];
     std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(&file[start..]), &mut plain).unwrap();
     assert!(has(&plain, b"Kamera") && has(&plain, PHOTO));
@@ -384,7 +385,7 @@ async fn a_backup_that_swells_without_end_is_turned_down() {
     let start = file.windows(2).position(|w| w == [0x1f, 0x8b]).unwrap();
     let mut packed = flate2::write::GzEncoder::new(file[..start].to_vec(), flate2::Compression::fast());
     let mut head = tar::Header::new_gnu();
-    head.set_path("cointriumph.db").unwrap();
+    head.set_path("coinrealm.db").unwrap();
     head.set_size(200 << 20);
     head.set_cksum();
     packed.write_all(head.as_bytes()).unwrap();

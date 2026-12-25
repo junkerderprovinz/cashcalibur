@@ -11,7 +11,7 @@ use axum::body::Body;
 use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, Request, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use cointriumph::app::App;
+use coinrealm::app::App;
 use http_body_util::BodyExt;
 use jiff::civil::{Date, date};
 use serde_json::{Value, json};

@@ -19,7 +19,7 @@ pub struct Outside {
 
 impl Default for Outside {
     fn default() -> Outside {
-        let client = || Client::builder().timeout(Duration::from_secs(60)).user_agent("CoinTriumph");
+        let client = || Client::builder().timeout(Duration::from_secs(60)).user_agent("CoinRealm");
         // A proxy would look names up itself, past the resolver.
         let guarded = client().dns_resolver(PublicOnly).redirect(Policy::none()).no_proxy().build();
         Outside { client: client().build().unwrap_or_default(), guarded: guarded.expect("a client that loads no files"), instead: None }

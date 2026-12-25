@@ -26,8 +26,8 @@ use crate::error::Result;
 use crate::ids::Id;
 
 const MINUTES: i64 = 5;
-const LOGIN: Cookie = Cookie { name: "cointriumph-passkey", path: "/api/signin/v1/login/passkey", seconds: MINUTES * 60 };
-const NEW: Cookie = Cookie { name: "cointriumph-passkey", path: "/api/signin/v1/me/passkeys", seconds: MINUTES * 60 };
+const LOGIN: Cookie = Cookie { name: "coinrealm-passkey", path: "/api/signin/v1/login/passkey", seconds: MINUTES * 60 };
+const NEW: Cookie = Cookie { name: "coinrealm-passkey", path: "/api/signin/v1/me/passkeys", seconds: MINUTES * 60 };
 const LONGEST_NAME: usize = 64;
 
 /// The challenges that were answered, by when they are out of time anyway.

@@ -13,7 +13,7 @@ use crate::db;
 use crate::error::{Error, Result};
 use crate::secrets::{Stretch, random};
 
-const MAGIC: &[u8] = b"CoinTriumph backup\n";
+const MAGIC: &[u8] = b"CoinRealm backup\n";
 const FORMAT: u32 = 1;
 const PIECE: usize = 64 << 10;
 const SEALED: usize = PIECE + 16;

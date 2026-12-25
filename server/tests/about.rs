@@ -1,11 +1,11 @@
 mod common;
 
 use axum::http::StatusCode;
-use cointriumph::log;
+use coinrealm::log;
 use common::{Client, Fake};
 use serde_json::{Value, json};
 
-const LATEST: &str = "GET /repos/junkerderprovinz/cointriumph/releases/latest";
+const LATEST: &str = "GET /repos/junkerderprovinz/coinrealm/releases/latest";
 
 #[tokio::test]
 async fn a_newer_release_is_known_once_somebody_looked() {

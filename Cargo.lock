@@ -571,7 +571,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "cointriumph"
+name = "coinrealm"
 version = "0.1.0"
 dependencies = [
  "aead-stream",

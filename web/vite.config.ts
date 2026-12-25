@@ -1,7 +1,7 @@
 import { defineConfig } from "vitest/config";
 import solid from "vite-plugin-solid";
 
-const server = process.env.COINTRIUMPH_SERVER ?? "http://127.0.0.1:8080";
+const server = process.env.COINREALM_SERVER ?? "http://127.0.0.1:8080";
 
 export default defineConfig({
   plugins: [solid()],

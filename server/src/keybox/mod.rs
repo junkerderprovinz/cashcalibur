@@ -140,7 +140,7 @@ impl Keybox {
             return Ok(keybox);
         };
         if file.version != VERSION {
-            bail!("{} was written by a newer version of CoinTriumph", path.display());
+            bail!("{} was written by a newer version of CoinRealm", path.display());
         }
         let key = file.key.or_else(|| {
             let seal = file.machine.as_ref()?;
@@ -376,7 +376,7 @@ fn clear_unfinished(path: &Path) -> anyhow::Result<()> {
 }
 
 fn mac(key: &Key, text: &str) -> Key {
-    let tag = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, key), format!("cointriumph {text}").as_bytes());
+    let tag = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, key), format!("coinrealm {text}").as_bytes());
     let mut out = [0; 32];
     out.copy_from_slice(tag.as_ref());
     out
