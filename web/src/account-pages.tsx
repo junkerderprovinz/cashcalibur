@@ -5,14 +5,14 @@ import { AccountCard, AccountHead, AccountLine } from "./accounts.tsx";
 import { fetched } from "./bank-times.ts";
 import { thisMonth, today } from "./calendar.ts";
 import { CoinTile } from "./coins.tsx";
-import { total, type Account } from "./data.ts";
+import type { Account } from "./data.ts";
 import { Dividends } from "./dividends.tsx";
 import { ahead } from "./forecast.ts";
 import { coins, euros, longDay, money, monthName, relativeDay, shortDay, signed } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { daysIn } from "./periods.ts";
 import { state } from "./state.ts";
-import { active, closeWithout, inMonth, open, placeOf, positionsOf, prefer, showBookings, synced, typeOf, worthOf } from "./store.ts";
+import { active, bankOf, closeWithout, effect, inMonth, open, placeOf, positionsOf, prefer, showBookings, synced, typeOf, worthOf } from "./store.ts";
 import { Action, BookingRow, CategoryTile, Curve, Facts, Hero, Limited, Row, Seg, SheetFrame } from "./ui.tsx";
 import { WealthPager } from "./wealth.tsx";
 
@@ -69,7 +69,6 @@ function Coins(props: { a: Account }) {
 }
 
 const mineOf = (id: string) => state.bookings.filter((b) => b.account === id);
-const bankOf = (a: Account) => state.banks.find((b) => b.name === a.bank);
 const lastFetch = (a: Account) => { const bank = bankOf(a); return bank && `abgerufen ${fetched(bank)}`; };
 const Latest = (props: { id: string }) => (
   <Card title="Zuletzt" hueIndex={0}>
@@ -121,7 +120,7 @@ function MoneyPage(props: { a: Account }) {
   const recent = createMemo(() => mineOf(props.a.id));
   const points = createMemo(() => {
     const list = [...inMonth(thisMonth()), ...state.upcoming.filter((u) => u.day.startsWith(thisMonth()))].filter((b) => b.account === props.a.id);
-    const till = (day: string) => total(list.filter((b) => b.day <= day));
+    const till = (day: string) => list.reduce((sum, b) => (b.day <= day ? sum + effect(props.a, b) : sum), 0);
     const before = props.a.balance - till(today());
     return Array.from({ length: daysIn(thisMonth()) }, (_, i) => {
       const day = `${thisMonth()}-${String(i + 1).padStart(2, "0")}`;

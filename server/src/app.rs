@@ -41,6 +41,7 @@ pub struct Inner {
     /// Password checks run one at a time, so guessing in parallel gains nothing.
     pub sign_in_turn: Arc<tokio::sync::Mutex<()>>,
     pub fints: ways::fints::Desk,
+    pub claimed: ways::simplefin::Claimed,
     /// Held while files in the data folder are written, copied or cleared away.
     pub files: tokio::sync::Mutex<()>,
     changed: broadcast::Sender<i64>,
@@ -97,6 +98,7 @@ impl App {
             door: auth::Door::default(),
             sign_in_turn: Arc::default(),
             fints: ways::fints::Desk::default(),
+            claimed: ways::simplefin::Claimed::default(),
             files: tokio::sync::Mutex::new(()),
             changed: broadcast::channel(16).0,
             sessions: watch::Sender::default(),

@@ -37,8 +37,9 @@ fn entry(node: &Node) -> Option<Entry> {
         purpose: memo.filter(|_| name.is_some()).unwrap_or_default().to_owned(),
         iban: node.text("BANKACCTTO/ACCTID").or(node.text("CCACCTTO/ACCTID")).map(account),
         amount,
-        raw: None,
         reference: node.text("FITID").map(|id| safe_reference(id, day, amount)),
+        nameless: name.is_none(),
+        ..Entry::default()
     })
 }
 

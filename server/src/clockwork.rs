@@ -4,6 +4,7 @@ use std::future::Future;
 use std::time::Duration;
 
 use jiff::{Timestamp, ZonedDateTime};
+use rusqlite::params;
 
 use crate::app::App;
 use crate::auth;
@@ -78,11 +79,12 @@ async fn fetch_banks(app: App) {
 fn due(app: &App) -> Result<Vec<String>> {
     let db = app.db();
     let mut read = db.prepare(
-        "SELECT name FROM bank WHERE (due_at IS NULL OR julianday(due_at) <= julianday(?))
+        "SELECT name FROM bank WHERE (due_at IS NULL OR julianday(due_at) <= julianday(?1))
          AND (access IS NOT NULL OR way = 'address')
-         AND (way <> 'fints' OR trouble IS NULL OR trouble IN ('service_down', 'product_missing'))",
+         AND (way <> 'fints' OR trouble IS NULL OR trouble IN ('service_down', 'service_busy', 'product_missing', 'currency_unknown')
+              OR trouble IN ('bank_refused', 'service_unclear') AND refusals < ?2)",
     )?;
-    Ok(read.query_map([Timestamp::now()], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    Ok(read.query_map(params![Timestamp::now(), ways::fints::TRIES], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
 
 #[cfg(test)]

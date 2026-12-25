@@ -5,20 +5,26 @@ use std::collections::BTreeMap;
 use aws_lc_rs::hmac;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use jiff::Timestamp;
 use jiff::civil::Date;
+use jiff::{SignedDuration, Timestamp};
 use reqwest::Url;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use super::{Delivered, Delivery, Holding, secret, standing, titled};
+use super::{Delivered, Delivery, Holding, Past, Reach, secret, standing, titled};
+use crate::calendar::days_between;
 use crate::error::Result;
 use crate::import::{day, decimal, in_cents};
 use crate::intake::{Entry, Statement};
 use crate::outside::{self, Outside};
 
 const API: &str = "https://api.snaptrade.com";
+
+/// How often to look whether the service has read all of a broker's history, and
+/// for how many days.
+const LOOK: SignedDuration = SignedDuration::from_hours(1);
+const PATIENCE: i32 = 3;
 
 /// What counts as income or cost in an account with shares. Buying and selling
 /// only turns one part of it into another.
@@ -55,12 +61,25 @@ struct Account {
     masked_account_number: Option<String>,
     is_paper: Option<bool>,
     net_value: Option<Net>,
+    #[serde(default)]
+    sync_status: Status,
 }
 
 #[derive(Deserialize)]
 struct Net {
-    amount: f64,
-    currency: String,
+    amount: Option<f64>,
+    currency: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+struct Status {
+    transactions: Option<Reading>,
+}
+
+#[derive(Deserialize)]
+struct Reading {
+    /// Missing where the broker does not say.
+    initial_sync_completed: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -150,42 +169,54 @@ impl Service<'_> {
     }
 }
 
-pub async fn fetch(outside: &Outside, access: &Value, since: Option<Date>) -> Result<Delivery> {
+pub async fn fetch(outside: &Outside, access: &Value, reach: &Reach, today: Date) -> Result<Delivery> {
     let key = hmac::Key::new(hmac::HMAC_SHA256, secret(access, "key").as_bytes());
     let service = Service { outside, client: secret(access, "client"), key };
     let connections: Vec<Connection> = service.get("/authorizations", &[]).await?;
     let accounts: Results<Account> = service.get("/accounts/all", &[]).await?;
-    let mut delivery = Delivery { trouble: connections.iter().any(|c| c.disabled).then_some("access_expired"), ..Delivery::default() };
-    for account in accounts.results {
-        if account.is_paper == Some(true) || matches!(account.status.as_deref(), Some("closed" | "archived")) {
-            continue;
-        }
+    let mut accounts = accounts.results;
+    accounts.retain(|a| a.is_paper != Some(true) && !matches!(a.status.as_deref(), Some("closed" | "archived")));
+    let reading = |a: &Account| a.sync_status.transactions.as_ref().is_some_and(|t| t.initial_sync_completed == Some(false));
+    let unread = accounts.iter().any(reading);
+    let first = access["reading"].as_str().and_then(day).unwrap_or(today);
+    let wait = unread && days_between(first, today) < PATIENCE;
+    let mut kept = access.clone();
+    kept["reading"] = json!(unread.then_some(first));
+    let mut delivery = Delivery {
+        access: Some(kept),
+        more: wait.then_some(LOOK),
+        trouble: connections.iter().any(|c| c.disabled).then_some("access_expired"),
+        listed: Some(accounts.iter().map(|a| a.id.clone()).collect()),
+        ..Delivery::default()
+    };
+    for account in accounts {
+        let past = reach.past(&account.id, None)?;
+        let gaps = wait && reading(&account);
         let broker = connections.iter().find(|c| c.id == account.connection_id).map_or("SnapTrade", |c| c.brokerage.name.as_str());
         let name = account.display_name.clone().or(account.masked_account_number.clone()).unwrap_or_else(|| broker.to_owned());
         let name = titled(broker, &name, connections.len() > 1);
-        delivery.accounts.push(if account.kind == "investment" {
-            invested(&service, account, name, since).await?
-        } else {
-            plain(&service, account, name, since).await?
-        });
+        let account = if account.kind == "investment" { invested(&service, account, name, past).await } else { plain(&service, account, name, past).await };
+        delivery.add(account.map(|a| Delivered { gaps, ..a }))?;
     }
-    Ok(delivery)
+    delivery.checked()
 }
 
-async fn plain(service: &Service<'_>, account: Account, name: String, since: Option<Date>) -> Result<Delivered> {
-    let entries: Vec<Entry> = service.transactions(&account.id, since).await?.into_iter().filter_map(entry).collect();
-    let currency = account.net_value.as_ref().map_or("USD", |n| &n.currency).to_owned();
-    let balance = account.net_value.and_then(|n| standing(&entries, in_cents(n.amount)));
+async fn plain(service: &Service<'_>, account: Account, name: String, past: Past) -> Result<Delivered> {
+    let entries: Vec<Entry> = service.transactions(&account.id, past.since).await?.into_iter().filter_map(entry).collect();
+    let net = account.net_value;
+    let balance = net.as_ref().and_then(|n| n.amount).and_then(|amount| standing(&entries, in_cents(amount)));
+    let currency = net.and_then(|n| n.currency).or(past.currency).unwrap_or_else(|| "USD".into());
     Ok(Delivered { reference: account.id, name, currency, statement: Statement { entries, balance, ..Statement::default() }, ..Delivered::default() })
 }
 
-async fn invested(service: &Service<'_>, account: Account, name: String, since: Option<Date>) -> Result<Delivered> {
+async fn invested(service: &Service<'_>, account: Account, name: String, past: Past) -> Result<Delivered> {
     let balances: Balances = service.get(&format!("/accounts/{}/balances/v2", account.id), &[]).await?;
     let positions: Results<Position> = service.get(&format!("/accounts/{}/positions/all", account.id), &[]).await?;
-    let transactions = service.transactions(&account.id, since).await?;
+    let transactions = service.transactions(&account.id, past.since).await?;
     let known = balances.cash.is_some();
     let cash = balances.cash.unwrap_or_default();
-    let currency = account.net_value.map(|n| n.currency).or(cash.first().map(|c| c.currency.clone())).unwrap_or_else(|| "USD".into());
+    let currency = account.net_value.and_then(|n| n.currency).or(past.currency);
+    let currency = currency.or(cash.first().map(|c| c.currency.clone())).unwrap_or_else(|| "USD".into());
     let mut entries: BTreeMap<String, Vec<Entry>> = BTreeMap::new();
     for t in transactions.into_iter().filter(|t| COUNTED.contains(&t.kind.as_str())) {
         let priced = t.priced_in.as_ref().and_then(|p| p.code.clone()).unwrap_or_else(|| currency.clone());
@@ -228,7 +259,7 @@ fn holding(p: Position) -> Option<Holding> {
         name: p.instrument.description.unwrap_or_else(|| sign.clone()),
         isin: sign,
         pieces: number(p.units)?,
-        price: number(p.price)?,
+        price: number(p.price),
         paid: number(p.cost_basis),
     })
 }

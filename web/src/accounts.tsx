@@ -5,8 +5,7 @@ import type { Account } from "./data.ts";
 import { euros, money } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { grow } from "./grow.ts";
-import { state } from "./state.ts";
-import { synced, worthOf } from "./store.ts";
+import { bankOf, synced, worthOf } from "./store.ts";
 import { Picture } from "./ui.tsx";
 
 const BankMark = (props: { look: Look }) => <Show when={props.look.mark} fallback={<Glyph name="IconBank" size={22} />}>{(code) => <Svg code={code()} class="account-mark" />}</Show>;
@@ -35,7 +34,6 @@ export const AccountChip = (props: { a: Account; on: boolean; onClick: () => voi
 );
 
 export function AccountCard(props: { a: Account }) {
-  const bank = () => state.banks.find((b) => b.name === props.a.bank);
   const hand = () => props.a.bank === null;
   const name = () => (props.a.archived ? (hand() ? "Archiviert" : `${props.a.name}, archiviert`) : hand() ? "Von Hand geführt" : props.a.name);
   return (
@@ -46,7 +44,7 @@ export function AccountCard(props: { a: Account }) {
         <span>
           <span class="account-name">{name()}</span>
           <Show when={!hand() && !props.a.archived}>
-            <span class="account-state"><Glyph name={synced(props.a) ? "IconSync" : "IconPencil"} size={12} /><Show when={bank()} fallback="nicht mehr verbunden">{(b) => (soon(b()) ? `Zugriff ${soon(b())}` : isCut(b()) ? "Zugriff fehlt" : fetched(b()))}</Show></span>
+            <span class="account-state"><Glyph name={synced(props.a) ? "IconSync" : "IconPencil"} size={12} /><Show when={bankOf(props.a)} fallback="nicht mehr verbunden">{(b) => (soon(b()) ? `Zugriff ${soon(b())}` : isCut(b()) ? "Zugriff fehlt" : fetched(b()))}</Show></span>
           </Show>
         </span>
         <span class="account-sum glim-num">{money(worthOf(props.a))}</span>

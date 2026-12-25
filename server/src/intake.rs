@@ -30,7 +30,11 @@ pub struct Entry {
     pub amount: i64,
     /// The amount in the currency of the account, where that is not the main one.
     pub raw: Option<i64>,
+    /// What `raw` is counted in.
+    pub currency: Option<String>,
     pub reference: Option<String>,
+    /// Nobody is named on the other side, and `payee` is the bank's own text.
+    pub nameless: bool,
 }
 
 #[derive(Debug, Default)]
@@ -88,9 +92,9 @@ pub fn take(db: &Connection, account: Id, statement: &Statement, origin: &Origin
             }
             Met::Takes(here) => {
                 db.execute(
-                    "UPDATE booking SET own = 0, source = ?1, day = ?2, name = ?3, payee_key = ?4, purpose = ?5, iban = ?6, raw = ?7, bank_ref = ?8,
-                            category_id = coalesce(category_id, ?9)
-                     WHERE id = ?10 OR split_of = ?10",
+                    "UPDATE booking SET own = 0, source = ?1, day = ?2, name = ?3, payee_key = ?4, purpose = ?5, iban = ?6, raw = ?7, currency = ?8, nameless = ?9,
+                            bank_ref = ?10, category_id = coalesce(category_id, ?11)
+                     WHERE id = ?12 OR split_of = ?12",
                     params![
                         source,
                         entry.day,
@@ -99,6 +103,8 @@ pub fn take(db: &Connection, account: Id, statement: &Statement, origin: &Origin
                         entry.purpose,
                         entry.iban,
                         entry.raw,
+                        entry.currency,
+                        entry.nameless,
                         entry.reference,
                         sorter.place(&payee.name, entry.amount),
                         here.id
@@ -113,8 +119,8 @@ pub fn take(db: &Connection, account: Id, statement: &Statement, origin: &Origin
             }
             Met::Nobody => {
                 db.execute(
-                    "INSERT INTO booking (account_id, day, name, payee_key, purpose, iban, amount, raw, category_id, bank_ref, source)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO booking (account_id, day, name, payee_key, purpose, iban, amount, raw, currency, nameless, category_id, bank_ref, source)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     params![
                         account,
                         entry.day,
@@ -124,6 +130,8 @@ pub fn take(db: &Connection, account: Id, statement: &Statement, origin: &Origin
                         entry.iban,
                         entry.amount,
                         entry.raw,
+                        entry.currency,
+                        entry.nameless,
                         sorter.place(&payee.name, entry.amount),
                         entry.reference,
                         source
@@ -235,6 +243,7 @@ struct Here {
     day: Date,
     amount: i64,
     key: String,
+    nameless: bool,
     own: bool,
     from_app: bool,
     sorted: bool,
@@ -270,7 +279,10 @@ fn meet(db: &Connection, account: Id, entries: &[Entry], payees: &[Payee], app: 
     for same_payee in [true, false] {
         for (i, entry) in entries.iter().enumerate() {
             let (Met::Nobody, Some(list)) = (&met[i], alike.get_mut(&spot(entry))) else { continue };
-            let fits = |h: &Here| h.key == payees[i].key || !same_payee && (app || h.from_app);
+            // Every format puts the bank's own text together in its own way, so
+            // no key of a payee stands for it.
+            let same = |h: &Here| if entry.nameless { h.nameless } else { h.key == payees[i].key };
+            let fits = |h: &Here| same(h) || !same_payee && (app || h.from_app);
             if let Some(at) = list.iter().position(fits) {
                 let here = list.remove(at);
                 met[i] = if here.from_app && !app { Met::Takes(here) } else { Met::Known };
@@ -305,11 +317,11 @@ fn around(db: &Connection, account: Id, entries: &[Entry]) -> Result<Vec<Here>> 
     let days = || entries.iter().map(|e| e.day);
     let (Some(first), Some(last)) = (days().min(), days().max()) else { return Ok(vec![]) };
     let mut read = db.prepare(
-        "SELECT id, day, coalesce(raw, split_sum, amount), payee_key, own, source IS NOT NULL, category_id IS NOT NULL FROM booking
+        "SELECT id, day, coalesce(raw, split_sum, amount), payee_key, nameless, own, source IS NOT NULL, category_id IS NOT NULL FROM booking
          WHERE account_id = ? AND day BETWEEN ? AND ? AND NOT fix AND (split_of IS NULL OR split_of = id) ORDER BY day, id",
     )?;
     let list = read.query_map(params![account, days_later(first, -LATE), days_later(last, LATE)], |r| {
-        Ok(Here { id: r.get(0)?, day: r.get(1)?, amount: r.get(2)?, key: r.get(3)?, own: r.get(4)?, from_app: r.get(5)?, sorted: r.get(6)? })
+        Ok(Here { id: r.get(0)?, day: r.get(1)?, amount: r.get(2)?, key: r.get(3)?, nameless: r.get(4)?, own: r.get(5)?, from_app: r.get(6)?, sorted: r.get(7)? })
     })?;
     Ok(list.collect::<rusqlite::Result<_>>()?)
 }

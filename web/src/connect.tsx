@@ -15,7 +15,7 @@ import { farDay } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { sentence } from "./refusals.ts";
 import { state } from "./state.ts";
-import { close, closeWithout, fetchNow, open, say, tell } from "./store.ts";
+import { accountsAt, close, closeWithout, fetchNow, open, say, tell } from "./store.ts";
 import { STATES, SURE, buttons, useSure, useTest } from "./sure.ts";
 import { Tiles, type Choice } from "./tiles.tsx";
 import { Action, Facts, SheetFrame, go, type FrameParts } from "./ui.tsx";
@@ -89,14 +89,13 @@ async function cut(b: Bank) {
 }
 /** A public address needs no access, so there is nothing to renew. */
 const mayRenew = (b: Bank) => b.via !== "address" && (isCut(b) || !!soon(b));
-const accountsOf = (b: Bank) => state.accounts.filter((a) => a.bank === b.name && !a.archived);
 const wayGlyph = (b: Bank) => <Glyph name={b.via === "enable" ? "IconBank" : b.via === "fints" ? "IconLink" : "IconBitcoin"} size={32} />;
 const markOf = (b: Bank): TileMark | JSX.Element => exchangeMark(b.name) ?? bankTile(b.name) ?? (WAY_MARKS as Record<string, TileMark | undefined>)[b.via] ?? wayGlyph(b);
 
 export function BankRow(props: { bank: Bank }) {
   const { test, run } = useTest("Alles gut");
   const { sure, press } = useSure(() => void cut(props.bank));
-  const n = () => accountsOf(props.bank).length;
+  const n = () => accountsAt(props.bank.name).length;
   const status = () => {
     const b = props.bank;
     if (sure()) return SURE;
@@ -124,7 +123,7 @@ function BankDetails(props: { bank: Bank }) {
   const { busy, run } = useBusy();
   const facts = (): [string, JSX.Element][] => [
     ["Zuletzt abgerufen", fetched(props.bank)], ["Verbunden über", viaOf(props.bank).replace(/^(einen|die|das) /, "").replace(/^ö/, "Ö")],
-    ...(props.bank.until ? [["Zugriff erlaubt bis", farDay(props.bank.until)] as [string, JSX.Element]] : []), ["Konten", accountsOf(props.bank).map((a) => a.name).join(", ")],
+    ...(props.bank.until ? [["Zugriff erlaubt bis", farDay(props.bank.until)] as [string, JSX.Element]] : []), ["Konten", accountsAt(props.bank.name).map((a) => a.name).join(", ")],
   ];
   const drop = () => run(async () => { if (await cut(props.bank)) close(); });
   return (
@@ -132,7 +131,7 @@ function BankDetails(props: { bank: Bank }) {
       <Facts list={facts()} />
       <div class="stack">
         <Show when={props.bank.trouble}>{(code) => <p class="note warn">{sentence(code())}</p>}</Show>
-        <Show when={props.bank.loading}><p class="note">Ältere Buchungen kommen noch, das kann ein paar Minuten dauern.</p></Show>
+        <Show when={props.bank.loading}><p class="note">Ältere Buchungen kommen noch. Das kann eine Weile dauern.</p></Show>
         <Show when={mayRenew(props.bank)}><Action label="Zugriff erneuern" glyph="IconRetry" main wide onClick={() => open({ kind: "connect", way: props.bank.via, bank: props.bank.name })} /></Show>
         <Action label="Jetzt abrufen" glyph="IconRefresh" wide disabled={busy()} onClick={() => void run(() => fetchNow(props.bank.name))} />
         <Action label="Verbindung trennen" ask="Wirklich trennen?" glyph="IconUnlink" wide disabled={busy()} onClick={() => void drop()} />

@@ -3,12 +3,12 @@
 
 use std::collections::VecDeque;
 
-use jiff::Timestamp;
 use jiff::civil::Date;
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Delivered, Delivery, day_in};
+use super::{Delivered, Delivery, Reach, day_in};
 use crate::calendar::start_of;
 use crate::error::{Error, Result};
 use crate::intake::{Entry, Statement};
@@ -20,6 +20,11 @@ const DAY: i64 = 24 * 60 * 60;
 const YEAR: i64 = 365 * DAY;
 /// The longest time one statement may cover.
 const MONTH: i64 = 31 * DAY;
+/// A purchase can be held for weeks, and a statement shows it on the day it was
+/// made. A day less than a month, so that one statement does.
+const HELD: i64 = 30 * DAY;
+/// The service answers once a minute.
+const PAUSE: SignedDuration = SignedDuration::from_secs(61);
 /// As many bookings as one statement holds.
 const FULL: usize = 500;
 
@@ -94,19 +99,25 @@ struct Item {
     counter_name: Option<String>,
 }
 
-pub async fn fetch(outside: &Outside, access: &Value, since: Option<Date>) -> Result<Delivery> {
+pub async fn fetch(outside: &Outside, access: &Value, reach: &Reach) -> Result<Delivery> {
     let mut access: Access = serde_json::from_value(access.clone())?;
     let mut delivery = Delivery::default();
     if access.left.is_empty() {
         let info: Info = match outside::json(outside.get(&format!("{API}/personal/client-info")).header("X-Token", &access.token)).await {
             // It was asked less than a minute ago.
-            Err(Error::Upstream("service_busy")) if since.is_some() => return Ok(delivery),
+            Err(Error::Upstream("service_busy")) if reach.bank.is_some() => return Ok(delivery),
             other => other?,
         };
         let now = Timestamp::now().as_second();
         access.accounts = known(info, now, &mut delivery.trouble);
-        access.left = windows(&access.accounts, since.map_or(now - YEAR, |day| start_of(day).as_second()), now);
+        let mut from = vec![];
+        for account in &access.accounts {
+            let since = reach.since(&account.id, account.iban.as_deref())?;
+            from.push((account, since.map_or(now - YEAR, |day| start_of(day).as_second().min(now - HELD))));
+        }
+        access.left = windows(&from, now);
         delivery.accounts = access.accounts.iter().map(|a| delivered(a, vec![])).collect();
+        delivery.listed = delivery.trouble.is_none().then(|| access.accounts.iter().map(|a| a.id.clone()).collect());
     }
     if let Some(window) = access.left.pop_front() {
         let url = format!("{API}/personal/statement/{}/{}/{}", window.account, window.from, window.to);
@@ -132,7 +143,14 @@ pub async fn fetch(outside: &Outside, access: &Value, since: Option<Date>) -> Re
             Err(e) => return Err(e),
         }
     }
-    delivery.more = !access.left.is_empty();
+    if access.left.is_empty() {
+        let rest: Vec<&Known> = access.accounts.iter().filter(|a| delivery.accounts.iter().all(|new| new.reference != a.id)).collect();
+        delivery.accounts.extend(rest.into_iter().map(|a| delivered(a, vec![])));
+    } else {
+        delivery.more = Some(PAUSE);
+        // The round only counts once all of it is here.
+        delivery.accounts.iter_mut().for_each(|a| a.gaps = true);
+    }
     delivery.access = Some(serde_json::to_value(access)?);
     Ok(delivery)
 }
@@ -158,11 +176,11 @@ fn known(info: Info, at: i64, trouble: &mut Option<&'static str>) -> Vec<Known> 
 }
 
 /// The newest month of every account goes first.
-fn windows(accounts: &[Known], from: i64, mut to: i64) -> VecDeque<Window> {
+fn windows(accounts: &[(&Known, i64)], mut to: i64) -> VecDeque<Window> {
     let mut list = VecDeque::new();
-    while to > from {
-        let start = from.max(to - MONTH);
-        list.extend(accounts.iter().map(|a| Window { account: a.id.clone(), from: start, to }));
+    while accounts.iter().any(|(_, from)| to > *from) {
+        let start = to - MONTH;
+        list.extend(accounts.iter().filter(|(_, from)| to > *from).map(|(a, from)| Window { account: a.id.clone(), from: start.max(*from), to }));
         to = start;
     }
     list
@@ -185,7 +203,15 @@ fn entry(i: Item) -> Option<Entry> {
         Some(name) => (name, i.description),
         None => (i.description, String::new()),
     };
-    Some(Entry { day: day(i.time)?, payee, purpose: i.comment.unwrap_or(about), iban: i.counter_iban, amount: i.amount, reference: Some(i.id), raw: None })
+    Some(Entry {
+        day: day(i.time)?,
+        payee,
+        purpose: i.comment.unwrap_or(about),
+        iban: i.counter_iban,
+        amount: i.amount,
+        reference: Some(i.id),
+        ..Entry::default()
+    })
 }
 
 fn day(seconds: i64) -> Option<Date> {

@@ -99,8 +99,9 @@ fn statement(section: Section) -> Result<Statement> {
             read.balance = Some((days_later(day, -1), amount));
             continue;
         }
-        let (payee, purpose) = if r.payee.is_empty() { (r.memo, String::new()) } else { (r.payee, r.memo) };
-        read.entries.push(Entry { day, payee, purpose, amount, ..Entry::default() });
+        let nameless = r.payee.is_empty();
+        let (payee, purpose) = if nameless { (r.memo, String::new()) } else { (r.payee, r.memo) };
+        read.entries.push(Entry { day, payee, purpose, amount, nameless, ..Entry::default() });
     }
     if read.entries.is_empty() { Err(Error::Invalid("file_empty")) } else { Ok(read) }
 }

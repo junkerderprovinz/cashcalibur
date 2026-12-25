@@ -19,6 +19,11 @@ pub struct Booking {
     day: String,
     name: String,
     amount: i64,
+    /// As the bank has it, where that is not in the main currency.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    raw: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    currency: Option<String>,
     category: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     sub: Option<String>,
@@ -73,11 +78,18 @@ fn read(r: &Row) -> rusqlite::Result<Booking> {
         })
     };
     let pair = |a: &str, b: &str| -> rusqlite::Result<Option<(Id, Id)>> { Ok(r.get::<_, Option<Id>>(a)?.zip(r.get(b)?)) };
+    let split = pair("split_of", "split_sum")?.map(|(id, sum)| Split { id, sum: sum.0 });
+    let amount = r.get("amount")?;
+    // Every part keeps the raw sum of the whole.
+    let share = split.as_ref().map_or(1.0, |s| amount as f64 / s.sum as f64);
+    let raw = r.get::<_, Option<i64>>("raw")?.map(|raw| (raw as f64 * share).round() as i64);
     Ok(Booking {
         id: r.get("id")?,
         day: r.get("day")?,
         name: r.get("name")?,
-        amount: r.get("amount")?,
+        amount,
+        raw,
+        currency: r.get("currency")?,
         category: r.get("category")?,
         sub: r.get("sub")?,
         account: r.get("account_id")?,
@@ -91,7 +103,7 @@ fn read(r: &Row) -> rusqlite::Result<Booking> {
         own: r.get("own")?,
         fix: r.get("fix")?,
         route: pair("route_from", "route_to")?,
-        split: pair("split_of", "split_sum")?.map(|(id, sum)| Split { id, sum: sum.0 }),
+        split,
         refund_of: link("refund_of", "no_refund")?,
         project: link("project_id", "no_project")?,
         receipt: r.get::<_, Option<String>>("receipt")?.is_some(),
@@ -323,8 +335,8 @@ pub fn split(db: &Connection, id: Id, parts: &[Part]) -> Result {
     )?;
     for part in parts {
         db.execute(
-            "INSERT INTO booking (account_id, day, name, payee_key, purpose, iban, own, settled, source, split_of, split_sum, amount, category_id)
-             SELECT account_id, day, name, payee_key, purpose, iban, own, settled, source, split_of, split_sum, ?, ? FROM booking WHERE id = ?",
+            "INSERT INTO booking (account_id, day, name, payee_key, purpose, iban, raw, currency, own, settled, source, split_of, split_sum, amount, category_id)
+             SELECT account_id, day, name, payee_key, purpose, iban, raw, currency, own, settled, source, split_of, split_sum, ?, ? FROM booking WHERE id = ?",
             params![amount.signum() * part.amount, part.place.id(db)?, id],
         )?;
     }

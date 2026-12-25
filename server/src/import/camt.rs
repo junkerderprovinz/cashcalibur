@@ -90,7 +90,8 @@ fn entry(node: &Node, details: Option<&Node>, amount: i64) -> Option<Entry> {
         amount,
         reference: node.text("AcctSvcrRef").filter(|r| *r != "NONREF").map(str::to_owned),
         purpose,
-        raw: None,
+        nameless: name.is_none(),
+        ..Entry::default()
     })
 }
 

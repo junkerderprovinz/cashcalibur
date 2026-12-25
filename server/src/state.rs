@@ -16,7 +16,7 @@ use crate::app::App;
 use crate::auth::{self, Caller, Who};
 use crate::error::{Error, Result};
 use crate::ids::Id;
-use crate::{accounts, backups, bookings, categories, contracts, goals, loans, people, prices, projects, rates, recurring, rules};
+use crate::{accounts, backups, bookings, categories, contracts, goals, loans, people, prices, projects, rates, recurring, rules, ways};
 
 /// What a client shows. Bookings come as changes since the revision it knows,
 /// the rest is small enough to come whole.
@@ -60,6 +60,7 @@ struct Person {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Bank {
     name: String,
     via: String,
@@ -68,6 +69,8 @@ struct Bank {
     trouble: Option<String>,
     /// Older bookings are still on their way.
     loading: bool,
+    /// The app has given up on it until the user asks for it.
+    given_up: bool,
 }
 
 #[derive(Serialize)]
@@ -128,11 +131,12 @@ pub fn collect(app: &App, who: &Who, since: i64) -> Result<State> {
 
 fn banks(db: &Connection) -> Result<Vec<Bank>> {
     let mut read = db.prepare(
-        "SELECT name, way, valid_until, synced_at, trouble, loading FROM bank
+        "SELECT name, way, valid_until, synced_at, trouble, loading, refusals >= ? FROM bank
          WHERE (SELECT owner FROM temp.me) OR id IN (SELECT bank_id FROM account WHERE id IN temp.visible) ORDER BY id",
     )?;
-    let list =
-        read.query_map([], |r| Ok(Bank { name: r.get(0)?, via: r.get(1)?, until: r.get(2)?, synced: r.get(3)?, trouble: r.get(4)?, loading: r.get(5)? }))?;
+    let list = read.query_map([ways::fints::TRIES], |r| {
+        Ok(Bank { name: r.get(0)?, via: r.get(1)?, until: r.get(2)?, synced: r.get(3)?, trouble: r.get(4)?, loading: r.get(5)?, given_up: r.get(6)? })
+    })?;
     Ok(list.collect::<rusqlite::Result<_>>()?)
 }
 

@@ -11,7 +11,7 @@ import { send, state } from "./state.ts";
 import { attempt, say } from "./store.ts";
 import { SearchField } from "./tiles.tsx";
 import { Action, Row, Tile, Typing, steps, type FrameParts } from "./ui.tsx";
-import { forwardFoot, lookedFor, walk, type Way } from "./way.tsx";
+import { HandHint, forwardFoot, lookedFor, walk, type Way } from "./way.tsx";
 import { ask } from "./wire.ts";
 
 interface Found { code: string; name: string; city: string; address: boolean }
@@ -109,6 +109,7 @@ function signIn(name: string, leave: () => void, done: (name: string) => void, e
           <Show when={bank}><Field label="Anmeldename" glyph="IconAccounts" value={login()} onChange={setLogin} /></Show>
           <Field label="PIN" hint={knowsPin() ? "PIN, falls sie neu ist" : undefined} glyph="IconKey" secret value={pin()} onChange={setPin} />
           <Show when={asksAddress()}><Field label="FinTS-Adresse" glyph="IconServer" hint="FinTS-Adresse der Bank, etwa https://…" value={address()} onChange={setAddress} /></Show>
+          <Show when={bank}><HandHint /></Show>
         </div>
       ),
       foot: forwardFoot(leave, "Anmelden", "IconSignIn", () => void go(), () => busy() || !ready()),

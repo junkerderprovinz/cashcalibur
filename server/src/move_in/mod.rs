@@ -124,17 +124,15 @@ async fn open(app: &App, from: &str, file: Vec<u8>, choices: &Choices) -> Result
     if found.rows.iter().map(|r| &r.account).chain(found.openings.keys()).collect::<HashSet<_>>().len() > accounts::TOO_MANY {
         return Err(Error::Invalid("accounts_too_many"));
     }
-    let foreign = {
+    let mut currencies: BTreeSet<String> = found.rows.iter().filter_map(|r| r.currency.clone()).chain(found.openings.values().filter_map(|o| o.currency.clone())).collect();
+    {
         let db = app.db();
-        let mut currencies: BTreeSet<String> =
-            found.rows.iter().filter_map(|r| r.currency.clone()).chain(found.openings.values().filter_map(|o| o.currency.clone())).collect();
         if db.query_row("SELECT EXISTS (SELECT 1 FROM account)", [], |r| r.get(0))? {
             currencies.insert(rates::main(&db)?);
         }
-        currencies.len() > 1
-    };
-    if foreign {
-        rates::refresh(app).await?;
+    }
+    if currencies.len() > 1 {
+        rates::refresh(app, &currencies.iter().map(String::as_str).collect::<Vec<_>>()).await?;
     }
     Ok(Read::Found(found))
 }
@@ -327,7 +325,7 @@ fn run(db: &Connection, who: &Who, from: &str, found: &Found, choices: &Choices)
         // The bank itself knows better what a connected account holds.
         let balance = if by_hand(db, id)? { found.balances.get(&account.name).copied() } else { None };
         let factor = rates::factor(db, &currency)?;
-        let statement = converted(Statement { entries: entries.collect(), balance, ..Statement::default() }, factor);
+        let statement = converted(Statement { entries: entries.collect(), balance, ..Statement::default() }, &currency, factor);
         let taken = intake::take(db, id, &statement, &Origin::App(from.to_owned()))?;
         done.added += taken.added;
         done.known += taken.known;
@@ -377,7 +375,7 @@ fn create(db: &Connection, who: &Who, from: &str, name: &str, iban: Option<&str>
         "firefly" => "Firefly III",
         _ => "Konto",
     };
-    rates::settle(db, currency)?;
+    rates::settle(db, [currency].into_iter())?;
     let called = match called {
         Some(called) => called,
         None if name.is_empty() => free_name(db, title)?,

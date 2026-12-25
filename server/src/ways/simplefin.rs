@@ -1,23 +1,73 @@
 //! SimpleFIN Bridge for banks in the USA and Canada.
 
-use jiff::Timestamp;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
 use jiff::civil::Date;
+use jiff::{SignedDuration, Timestamp};
 use reqwest::{Method, Url};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{Delivered, Delivery, Fields, typed};
-use crate::calendar::{day_of, start_of};
+use super::{Delivered, Delivery, Fields, Reach, typed};
+use crate::app::App;
+use crate::auth::digest;
+use crate::calendar::{day_of, days_later, start_of};
 use crate::error::{Error, Result};
 use crate::import::decimal;
 use crate::intake::{Entry, Statement};
 use crate::outside::{self, Outside};
 
+/// The longest time the service answers for at once.
+const WINDOW: i32 = 89;
+
+/// How many of them to ask for in one fetch. The service takes no more than 24
+/// questions a day, and there are four fetches.
+const WINDOWS: usize = 6;
+
+/// How long an access waits to be written down.
+const LIFE: SignedDuration = SignedDuration::from_hours(1);
+
 #[derive(Deserialize)]
 struct Set {
+    #[serde(default, rename = "errlist")]
+    complaints: Vec<Complaint>,
     #[serde(default)]
     connections: Vec<Connection>,
     accounts: Vec<Account>,
+}
+
+impl Set {
+    fn concerned(&self, account: &Account) -> bool {
+        self.complaints.iter().any(|c| c.trouble().is_some() && c.concerns(account))
+    }
+}
+
+/// What is wrong with an account, with a bank, or with everything if it names
+/// neither.
+#[derive(Deserialize)]
+struct Complaint {
+    code: String,
+    conn_id: Option<String>,
+    account_id: Option<String>,
+}
+
+impl Complaint {
+    /// What the user can do about it. The rest of the general ones is about the
+    /// question and not about a bank.
+    fn trouble(&self) -> Option<&'static str> {
+        match self.code.as_str() {
+            "con.auth" | "gen.auth" => Some("access_expired"),
+            code if code.starts_with("con.") || code.starts_with("act.") => Some("service_down"),
+            _ => None,
+        }
+    }
+
+    fn concerns(&self, account: &Account) -> bool {
+        match (&self.account_id, &self.conn_id) {
+            (Some(id), _) => *id == account.id,
+            (None, bank) => bank.is_none() || *bank == account.connection,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -50,14 +100,42 @@ struct Transaction {
     pending: bool,
 }
 
+/// The access of the last setup token. The service hands it out only once, so a
+/// first fetch that fails must not lose it.
+#[derive(Default)]
+pub struct Claimed(Mutex<Option<Claim>>);
+
+struct Claim {
+    token: Vec<u8>,
+    access: Value,
+    at: Timestamp,
+}
+
+impl Claimed {
+    fn slot(&self) -> MutexGuard<'_, Option<Claim>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn clear(&self) {
+        *self.slot() = None;
+    }
+}
+
 /// A setup token is the address, in base64, that hands out the real access
 /// once.
-pub async fn open(outside: &Outside, fields: &Fields) -> Result<Value> {
+pub async fn open(app: &App, fields: &Fields) -> Result<Value> {
+    let typed = typed(fields, "token")?;
+    let token = digest(typed);
+    if let Some(claim) = app.claimed.slot().as_ref().filter(|c| c.token == token && Timestamp::now().duration_since(c.at) < LIFE) {
+        return Ok(claim.access.clone());
+    }
     let wrong = || Error::Invalid("token_wrong");
-    let claim = decode(typed(fields, "token")?).ok_or_else(wrong)?;
-    let claim = outside.typed(Method::POST, &claim).map_err(|_| wrong())?;
+    let claim = decode(typed).ok_or_else(wrong)?;
+    let claim = app.outside.typed(Method::POST, &claim).map_err(|_| wrong())?;
     let access = outside::text(claim.header("content-length", "0")).await?;
-    Ok(Value::String(access.trim().to_owned()))
+    let access = Value::String(access.trim().to_owned());
+    *app.claimed.slot() = Some(Claim { token, access: access.clone(), at: Timestamp::now() });
+    Ok(access)
 }
 
 fn decode(token: &str) -> Option<String> {
@@ -65,17 +143,73 @@ fn decode(token: &str) -> Option<String> {
     String::from_utf8(base64::engine::general_purpose::STANDARD.decode(token).ok()?).ok()
 }
 
-pub async fn fetch(outside: &Outside, access: &Value, since: Option<Date>) -> Result<Delivery> {
+struct Bridge<'a> {
+    outside: &'a Outside,
+    address: String,
+    user: String,
+    password: Option<String>,
+}
+
+impl Bridge<'_> {
+    async fn ask(&self, from: Date, to: Option<Date>) -> Result<Set> {
+        let seconds = |day: Date| start_of(day).as_second().to_string();
+        let mut query = vec![("version", "2".to_owned()), ("start-date", seconds(from))];
+        query.extend(to.map(|day| ("end-date", seconds(day))));
+        let request = self.outside.typed(Method::GET, &self.address).map_err(|_| Error::Upstream("access_refused"))?;
+        outside::json(request.query(&query).basic_auth(&self.user, self.password.as_ref())).await
+    }
+}
+
+pub async fn fetch(outside: &Outside, access: &Value, reach: &Reach) -> Result<Delivery> {
     let mut url = Url::parse(access.as_str().unwrap_or_default()).map_err(|_| Error::Upstream("access_refused"))?;
     let (user, password) = (url.username().to_owned(), url.password().map(str::to_owned));
     // The credentials go into a header instead of an address that may be logged.
     let _ = (url.set_username(""), url.set_password(None));
-    let since = since.map_or(0, |day| start_of(day).as_second());
-    let query = [("version", "2".to_owned()), ("start-date", since.to_string())];
-    let request = outside.typed(Method::GET, &format!("{}/accounts", url.as_str().trim_end_matches('/'))).map_err(|_| Error::Upstream("access_refused"))?;
-    let set: Set = outside::json(request.query(&query).basic_auth(user, password)).await?;
-    let accounts = set.accounts.into_iter().map(|a| delivered(a, &set.connections)).collect();
-    Ok(Delivery { accounts, ..Delivery::default() })
+    let bridge = Bridge { outside, address: format!("{}/accounts", url.as_str().trim_end_matches('/')), user, password };
+
+    let edge = days_later(day_of(Timestamp::now()), -WINDOW);
+    let mut from = reach.oldest()?.map_or(edge, |day| day.max(edge));
+    let mut set = bridge.ask(from, None).await?;
+    // An older time only helps an account that can be read.
+    let healthy: Vec<&str> = set.accounts.iter().filter(|a| !set.concerned(a)).map(|a| a.id.as_str()).collect();
+    let start = if healthy.is_empty() { Some(from) } else { reach.earliest(healthy)? };
+    let mut failed = None;
+    for _ in 1..WINDOWS {
+        if start.is_some_and(|start| start >= from) {
+            break;
+        }
+        let to = from;
+        from = days_later(to, -WINDOW).max(start.unwrap_or(Date::MIN));
+        let older = match bridge.ask(from, Some(to)).await {
+            Err(Error::Upstream(code)) => {
+                failed = Some(code);
+                break;
+            }
+            other => other?,
+        };
+        set.complaints.extend(older.complaints);
+        let mut fresh = false;
+        for account in older.accounts {
+            let Some(known) = set.accounts.iter_mut().find(|a| a.id == account.id) else { continue };
+            let new: Vec<_> = account.transactions.into_iter().filter(|t| known.transactions.iter().all(|k| k.id != t.id)).collect();
+            fresh |= !new.is_empty();
+            known.transactions.extend(new);
+        }
+        // Without a day to go back to, the history ends where nothing is left.
+        if start.is_none() && !fresh {
+            break;
+        }
+    }
+
+    for complaint in &set.complaints {
+        tracing::warn!("SimpleFIN complains: {}", complaint.code);
+    }
+    let codes: Vec<&str> = set.complaints.iter().filter_map(Complaint::trouble).collect();
+    let trouble = codes.iter().find(|code| **code == "access_expired").or(codes.first()).copied().or(failed);
+    let gaps: Vec<bool> = set.accounts.iter().map(|a| failed.is_some() || set.concerned(a)).collect();
+    let listed = trouble.is_none().then(|| set.accounts.iter().map(|a| a.id.clone()).collect());
+    let accounts = set.accounts.into_iter().zip(gaps).map(|(a, gaps)| Delivered { gaps, ..delivered(a, &set.connections) }).collect();
+    Delivery { accounts, trouble, listed, ..Delivery::default() }.checked()
 }
 
 fn delivered(account: Account, connections: &[Connection]) -> Delivered {

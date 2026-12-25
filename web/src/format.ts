@@ -2,12 +2,12 @@ import { state } from "./state.ts";
 import { thisMonth } from "./calendar.ts";
 
 const made = new Map<string, Intl.NumberFormat>();
-function inCurrency(digits: number) {
-  const key = state.currency + digits;
-  if (!made.has(key)) made.set(key, new Intl.NumberFormat("de-DE", { style: "currency", currency: state.currency, maximumFractionDigits: digits, minimumFractionDigits: digits, signDisplay: "negative" }));
+function inCurrency(digits: number, currency = state.currency) {
+  const key = currency + digits;
+  if (!made.has(key)) made.set(key, new Intl.NumberFormat("de-DE", { style: "currency", currency, maximumFractionDigits: digits, minimumFractionDigits: digits, signDisplay: "negative" }));
   return made.get(key)!;
 }
-const sum = (n: number, digits: number) => inCurrency(digits).format(n);
+const sum = (n: number, digits: number, currency?: string) => inCurrency(digits, currency).format(n);
 /** The sign of the main currency, and its name for screen readers. */
 export const currencySign = () => inCurrency(0).formatToParts(0).find((p) => p.type === "currency")!.value;
 export const currencyName = () => new Intl.DisplayNames("de-DE", { type: "currency" }).of(state.currency)!;
@@ -18,6 +18,7 @@ const past = (iso: string, o: Intl.DateTimeFormatOptions): Intl.DateTimeFormatOp
 
 const mask = (s: string) => (state.hide ? s.replace(/[\d.,]*\d/, "•••") : s).replace("-", "\u2212");
 export const money = (n: number) => mask(sum(n, 2));
+export const foreign = (n: number, currency: string) => mask(sum(n, 2, currency));
 export const euros = (n: number) => mask(sum(n, 0));
 /** Names the cents only where there are some. */
 export const exact = (n: number) => (Number.isInteger(n) ? euros : money)(n);

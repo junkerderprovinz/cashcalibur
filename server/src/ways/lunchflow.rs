@@ -6,13 +6,16 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::{Delivered, Delivery, Holding, secret, standing, titled};
-use crate::error::Result;
+use super::{Delivered, Delivery, Holding, Reach, secret, standing, titled};
+use crate::error::{Error, Result};
 use crate::import::in_cents;
 use crate::intake::{Entry, Statement};
 use crate::outside::{self, Outside};
 
 const API: &str = "https://www.lunchflow.app/api/v1";
+
+/// The bank wants a new login first.
+const EXPIRED: Error = Error::Upstream("access_expired");
 
 #[derive(Deserialize)]
 struct Accounts {
@@ -65,7 +68,7 @@ struct Holdings {
 struct Position {
     security: Security,
     quantity: f64,
-    price: f64,
+    price: Option<f64>,
     currency: String,
 }
 
@@ -77,27 +80,24 @@ struct Security {
     isin: Option<String>,
 }
 
-pub async fn fetch(outside: &Outside, access: &Value, since: Option<Date>) -> Result<Delivery> {
+pub async fn fetch(outside: &Outside, access: &Value, reach: &Reach) -> Result<Delivery> {
     let key = secret(access, "key");
     let list: Accounts = outside::json(outside.get(&format!("{API}/accounts")).header("x-api-key", key)).await?;
     let several = list.accounts.iter().any(|a| a.institution_name != list.accounts[0].institution_name);
-    let mut delivery = Delivery::default();
+    let mut delivery = Delivery { listed: Some(list.accounts.iter().map(|a| a.id.to_string()).collect()), ..Delivery::default() };
     for account in list.accounts {
-        let one = if account.status.as_deref().is_none_or(|s| s == "ACTIVE") { delivered(outside, key, &account, since, several).await? } else { None };
-        match one {
-            Some(account) => delivery.accounts.push(account),
-            None => delivery.trouble = Some("access_expired"),
-        }
+        let since = reach.since(&account.id.to_string(), None)?;
+        let active = account.status.as_deref().is_none_or(|s| s == "ACTIVE");
+        delivery.add(if active { delivered(outside, key, &account, since, several).await } else { Err(EXPIRED) })?;
     }
-    Ok(delivery)
+    delivery.checked()
 }
 
-/// None when the bank wants a new login first.
-async fn delivered(outside: &Outside, key: &str, account: &Account, since: Option<Date>, several: bool) -> Result<Option<Delivered>> {
+async fn delivered(outside: &Outside, key: &str, account: &Account, since: Option<Date>, several: bool) -> Result<Delivered> {
     let from = since.map(|day| ("from", day.to_string()));
     let list: Option<Transactions> = get(outside, key, &format!("{}/transactions", account.id), from.as_slice()).await?;
     let balance: Option<Balance> = get(outside, key, &format!("{}/balance", account.id), &[]).await?;
-    let Some((list, balance)) = list.zip(balance.map(|b| b.balance)) else { return Ok(None) };
+    let Some((list, balance)) = list.zip(balance.map(|b| b.balance)) else { return Err(EXPIRED) };
     let holdings: Option<Holdings> = get(outside, key, &format!("{}/holdings", account.id), &[]).await?;
     let entries: Vec<Entry> = list.transactions.into_iter().filter(|t| t.is_pending != Some(true)).map(entry).collect();
     let cash = balance.amount - holdings.as_ref().map_or(0.0, |h| h.total_value);
@@ -116,7 +116,7 @@ async fn delivered(outside: &Outside, key: &str, account: &Account, since: Optio
             new.lay(&currency).push(holding);
         }
     }
-    Ok(Some(new))
+    Ok(new)
 }
 
 fn entry(t: Transaction) -> Entry {

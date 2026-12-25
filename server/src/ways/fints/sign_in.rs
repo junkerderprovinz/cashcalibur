@@ -12,7 +12,6 @@ use fints_client::SessionState;
 use fints_client::jobs::{self, TanChallenge, TanKind};
 use fints_client::types::{Blz, TanMedia, TanMediumName, TanMethod, UserId};
 use jiff::Timestamp;
-use jiff::civil::Date;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -26,7 +25,8 @@ use crate::app::App;
 use crate::auth::Who;
 use crate::commands::Answer;
 use crate::error::{Error, Result};
-use crate::ways::{Delivery, Fields, arrive, keep, reach, typed};
+use crate::ids::Id;
+use crate::ways::{Delivery, Fields, Reach, arrive, keep, typed};
 use crate::{outside, secrets, settings};
 
 /// How long signing in may take, from the first question to the last booking.
@@ -272,24 +272,19 @@ pub struct Start {
 struct Plan {
     access: Access,
     name: String,
-    /// Set for a bank that is already connected.
-    known: Option<Known>,
-}
-
-struct Known {
-    since: Option<Date>,
+    reach: Reach,
     /// When a backup was last put in place, for `arrive`.
     restored: i64,
     /// The state from the last time, for the method and the device.
-    state: Option<SessionState>,
+    last: Option<SessionState>,
 }
 
 impl Plan {
     fn new(app: &App, start: Start) -> Result<Plan> {
         let fields = &start.fields;
         if let Some(name) = start.again {
-            let sql = "SELECT access, trouble, synced_at, (SELECT fresh_from FROM person WHERE owner) FROM bank WHERE name = ? AND way = 'fints'";
-            let (sealed, trouble, synced, restored): (Option<Vec<u8>>, Option<String>, Option<Timestamp>, i64) =
+            let sql = "SELECT id, access, trouble, (SELECT fresh_from FROM person WHERE owner) FROM bank WHERE name = ? AND way = 'fints'";
+            let (bank, sealed, trouble, restored): (Id, Option<Vec<u8>>, Option<String>, i64) =
                 app.db().query_row(sql, [&name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
             let mut access: Access = app.vault.unseal(&sealed.ok_or(Error::Upstream("access_missing"))?)?;
             match (typed(fields, "pin"), trouble.as_deref()) {
@@ -301,8 +296,8 @@ impl Plan {
             if let Ok(address) = typed(fields, "address") {
                 access.address = outside::public(address)?.into();
             }
-            let state = access.state.take().filter(|_| !start.choose).and_then(|s| SessionState::from_json(&s).ok());
-            return Ok(Plan { access, name, known: Some(Known { since: reach(synced), restored, state }) });
+            let last = access.state.take().filter(|_| !start.choose).and_then(|s| SessionState::from_json(&s).ok());
+            return Ok(Plan { access, name, reach: Reach { app: app.clone(), bank: Some(bank) }, restored, last });
         }
         let bank = Banks::read(app.dir.as_deref())?.pick(typed(fields, "bank")?).ok_or(Error::Invalid("bank_unknown"))?;
         let (login, pin) = (typed(fields, "login")?.to_owned(), typed(fields, "pin")?.to_owned());
@@ -312,16 +307,17 @@ impl Plan {
         }
         let address = outside::public(address)?.into();
         let name = start.name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| bank.name.clone());
-        Ok(Plan { access: Access { code: bank.code, name: bank.name, bic: bank.bic, address, login, pin, state: None }, name, known: None })
+        let access = Access { code: bank.code, name: bank.name, bic: bank.bic, address, login, pin, state: None };
+        Ok(Plan { access, name, reach: Reach { app: app.clone(), bank: None }, restored: 0, last: None })
     }
 
     async fn run(self, app: &App, who: &Who, user: &mut User) -> Result<String> {
-        let Some(known) = self.known else {
-            let mut delivery = sign_in(app, self.access, None, None, user).await?;
+        if self.reach.bank.is_none() {
+            let mut delivery = sign_in(app, self.access, None, &self.reach, user).await?;
             let access = delivery.access.take().unwrap_or_default();
             return keep(app, who, "fints", &self.name, access, delivery).await;
-        };
-        let done = async { arrive(app, &self.name, known.restored, sign_in(app, self.access, known.state, known.since, user).await?).await };
+        }
+        let done = async { arrive(app, &self.name, self.restored, sign_in(app, self.access, self.last, &self.reach, user).await?).await };
         if let Err(e) = done.await {
             // Anything else leaves the stored PIN as good or bad as it was.
             if needs_user(e.code()).is_some() {
@@ -333,7 +329,7 @@ impl Plan {
     }
 }
 
-async fn sign_in(app: &App, mut access: Access, last: Option<SessionState>, since: Option<Date>, user: &mut User) -> Result<Delivery> {
+async fn sign_in(app: &App, mut access: Access, last: Option<SessionState>, reach: &Reach, user: &mut User) -> Result<Delivery> {
     let client = access.client(app)?;
     let fresh = SessionState::new(&Blz::new(&access.code), &UserId::new(&access.login));
     let mut state = jobs::synchronise(&client, &access.credentials(), &fresh).await.map_err(refused)?.value;
@@ -347,7 +343,7 @@ async fn sign_in(app: &App, mut access: Access, last: Option<SessionState>, sinc
             state = state.with_tan_medium(&TanMediumName::new(device));
         }
     }
-    read(app, access, &state, since, Some(user)).await
+    read(app, access, &state, reach, Some(user)).await
 }
 
 /// The methods the user has. A bank that knows several versions of the protocol

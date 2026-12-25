@@ -61,7 +61,8 @@ async fn coins(app: &App, more: Vec<String>) -> Result {
     if signs.is_empty() {
         return Ok(());
     }
-    if let Err(e) = rates::refresh(app).await {
+    let used: Vec<&str> = signs.iter().map(String::as_str).collect();
+    if let Err(e) = rates::refresh(app, &used).await {
         tracing::warn!("rates for prices: {}", e.code());
     }
     let (main, money) = {
@@ -127,14 +128,14 @@ pub async fn refresh_shares(app: &App) -> Result {
         return Ok(());
     }
     if main != "EUR" {
-        rates::refresh(app).await?;
+        rates::refresh(app, &[]).await?;
     }
     let mut found = vec![];
     for slot in (0..FILES).map(|back| newest - back * SLOT).take_while(|slot| *slot > read) {
         let at = Timestamp::from_second(slot)?;
         for (isin, price) in trades(app, at, &wanted).await? {
             wanted.remove(&isin);
-            found.push((isin, day_of(at), price));
+            found.push((isin, at, price));
         }
         if wanted.is_empty() {
             break;
@@ -146,13 +147,13 @@ pub async fn refresh_shares(app: &App) -> Result {
     }
     app.write(&Who::owner(), |db| {
         let factor = rates::factor(db, "EUR")?;
-        for (isin, day, price) in found {
+        for (isin, at, price) in found {
             let price = price * factor;
             // Bonds are traded in percent and a split changes what a piece is.
             // Then the bank knows better.
-            let sql = "UPDATE holding SET price = ?1 WHERE isin = ?2 AND (price <= 0 OR ?1 BETWEEN price / 2 AND price * 2)";
-            if db.execute(sql, params![price, isin])? > 0 {
-                note(db, &isin, day, price)?;
+            let sql = "UPDATE holding SET price = ?1, traded_at = ?3 WHERE isin = ?2 AND (price <= 0 OR ?1 BETWEEN price / 2 AND price * 2)";
+            if db.execute(sql, params![price, isin, at])? > 0 {
+                note(db, &isin, day_of(at), price)?;
             }
         }
         remember_worth(db, app.today())

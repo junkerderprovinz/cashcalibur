@@ -162,7 +162,7 @@ pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, press:
                         }
                         None => options.name.clone().unwrap_or_default(),
                     };
-                    rates::settle(db, &currency)?;
+                    rates::settle(db, [currency.as_str()].into_iter())?;
                     let id = accounts::add(db, &name, statement.iban.as_deref())?;
                     db.execute("UPDATE account SET currency = ? WHERE id = ?", params![currency, id])?;
                     id
@@ -178,7 +178,7 @@ pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, press:
                 let sql = "INSERT OR IGNORE INTO moved_in VALUES (?, ?, ?)";
                 db.execute(sql, params![source(first.unwrap_or(account)), title, account])?;
             }
-            let taken = intake::take(db, account, &converted(statement, rates::factor(db, &currency)?), &Origin::File)?;
+            let taken = intake::take(db, account, &converted(statement, &currency, rates::factor(db, &currency)?), &Origin::File)?;
             let done = done.get_or_insert(Done { account, taken: Taken::default() });
             done.taken.added += taken.added;
             done.taken.known += taken.known;
@@ -199,10 +199,7 @@ async fn have_rates(app: &App, list: &[Statement]) -> Result {
         }
     }
     if used.len() > 1 {
-        rates::refresh(app).await?;
-        if used.contains("UAH") {
-            rates::hryvnia(app).await?;
-        }
+        rates::refresh(app, &used.iter().map(String::as_str).collect::<Vec<_>>()).await?;
     }
     Ok(())
 }

@@ -88,9 +88,9 @@ function LimitsCard() {
 
 const FEW = 3;
 /** Banks that let nobody in any more, or soon will not. */
-const ending = () => state.banks.filter((b) => isCut(b) || (b.until && daysBetween(today(), b.until) <= 7));
+const ending = () => state.banks.filter((b) => isCut(b) || b.givenUp || (b.until && daysBetween(today(), b.until) <= 7));
 function ends(b: Bank) {
-  if (isCut(b)) return sentence(b.trouble!);
+  if (isCut(b) || b.givenUp) return sentence(b.trouble!);
   const days = daysBetween(today(), b.until!);
   return days < 0 ? "Zugriff ist abgelaufen" : `Zugriff läuft ${days === 0 ? "heute" : days === 1 ? "morgen" : `in ${days} Tagen`} ab`;
 }

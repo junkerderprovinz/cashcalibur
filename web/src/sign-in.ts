@@ -18,9 +18,13 @@ const PAUSE = 2000;
 export function useSignIn(done: (name: string) => void, failed: (code: string) => void) {
   const [question, setQuestion] = createSignal<Question>();
   let open = "";
+  /** Goes up with every stop, so an answer that comes later is known to be for nobody. */
+  let run = 0;
+  // The server refuses this when the sign-in has already ended by itself.
+  const end = (id: string) => ask("DELETE", `fints/${id}`).catch(() => {});
   const stop = () => {
-    // The server refuses this when the sign-in has already ended by itself.
-    if (open) ask("DELETE", `fints/${open}`).catch(() => {});
+    run++;
+    if (open) end(open);
     open = "";
     setQuestion();
   };
@@ -38,8 +42,10 @@ export function useSignIn(done: (name: string) => void, failed: (code: string) =
     }
   }
   async function follow(coming: Promise<Question>, id?: string) {
+    const mine = run;
     try {
       let q = await coming;
+      if (mine !== run && !id) return void end(q.id);
       if (id && open !== id) return;
       open = q.id;
       for (setQuestion(q); waits(q); ) {
@@ -51,7 +57,7 @@ export function useSignIn(done: (name: string) => void, failed: (code: string) =
       open = "";
       done(q.name);
     } catch (e) {
-      if (id && open !== id) return;
+      if (mine !== run || (id && open !== id)) return;
       open = "";
       setQuestion();
       failed((e as Refused).code);

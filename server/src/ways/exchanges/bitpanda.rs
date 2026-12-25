@@ -41,7 +41,7 @@ pub async fn fetch(outside: &Outside, login: &Login) -> Result<Delivery> {
                     isin: asset["isin"].as_str().filter(|i| !i.is_empty()).unwrap_or(symbol).to_owned(),
                     name: asset["name"].as_str().unwrap_or(symbol).to_owned(),
                     pieces: amount,
-                    price: number(&position["currency_balance"]["value"]) / amount,
+                    price: Some(number(&position["currency_balance"]["value"]) / amount),
                     paid: (paid > 0.0).then_some(paid),
                 });
             }

@@ -192,9 +192,11 @@ fn table(above: &[Vec<String>], rows: &[Vec<String>], columns: &Columns, list: &
             return Err(Error::Invalid("currency_mixed"));
         }
         let other = if amount < 0 { columns.paid_to } else { columns.paid_by };
-        let (payee, purpose, inside) = named(cell(other).or(cell(columns.payee)), cell(columns.purpose));
+        let name = cell(other).or(cell(columns.payee));
+        let (payee, purpose, inside) = named(name, cell(columns.purpose));
+        let nameless = name.is_none() && cell(columns.purpose).unwrap_or_default() == payee;
         let iban = cell(columns.iban).and_then(iban).or(inside);
-        statement.entries.push(Entry { day, payee, purpose, iban, amount, ..Entry::default() });
+        statement.entries.push(Entry { day, payee, purpose, iban, amount, nameless, ..Entry::default() });
         balances.push(cell(columns.balance).and_then(cents));
     }
     let alone = found.len() == 1;
