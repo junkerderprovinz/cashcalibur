@@ -1,6 +1,6 @@
 import { signInCardHandlers, type SignInAnswer, type SignInRemoved } from "@glimstone/core";
 import { Button, SignInCard } from "@glimstone/solid";
-import { Show, createResource, createSignal, onCleanup, onMount } from "solid-js";
+import { Show, createResource, createSignal, onCleanup, onMount, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 import { CARD, REFUSED, afterReset } from "./access-words.ts";
 import { signIn, unlock } from "./access.ts";
@@ -56,23 +56,28 @@ export const Invitation = (props: { code: string }) => (
   />
 );
 
+const Again = () => <Action label="Noch einmal versuchen" glyph="IconRefresh" main wide onClick={() => void sync()} />;
+const Start = (props: { class?: string; glyph: string; title: string; said?: string; children: JSX.Element }) => (
+  <div class={`app ${props.class ?? ""}`}>
+    <div class="start glim-hue">
+      <div class="start-body"><span class="mark"><Glyph name={props.glyph} size={36} /></span><h1>{props.title}</h1><Show when={props.said}><p class="said">{props.said}</p></Show></div>
+      <div class="start-foot">{props.children}</div>
+    </div>
+  </div>
+);
+
 export function Offline() {
   const again = setInterval(() => void sync(), AGAIN);
   onCleanup(() => clearInterval(again));
-  return (
-    <div class="start glim-hue">
-      <div class="start-body"><span class="mark"><Glyph name="IconCloud" size={36} /></span><h1>Der Server antwortet nicht.</h1><p class="said">Läuft er, und bist du in seinem Netz?</p></div>
-      <div class="start-foot"><Action label="Noch einmal versuchen" glyph="IconRefresh" main wide onClick={() => void sync()} /></div>
-    </div>
-  );
+  return <Start glyph="IconCloud" title="Der Server antwortet nicht." said="Läuft er, und bist du in seinem Netz?"><Again /></Start>;
 }
 
 /** Without a password the server only answers under addresses that nobody outside can point at it. */
 export const Stranger = () => (
-  <div class="start glim-hue">
-    <div class="start-body"><span class="mark"><Glyph name="IconTabSecurity" size={36} /></span><h1>Hier fehlt noch ein Passwort.</h1><p class="said">Öffne CoinTriumph einmal über die Adresse in deinem Heimnetz, zum Beispiel über die IP des Servers, und setz unter Einstellungen &gt; Sperre ein Passwort. Danach geht es auch unter {location.hostname}.</p></div>
-    <div class="start-foot"><Action label="Noch einmal versuchen" glyph="IconRefresh" main wide onClick={() => void sync()} /></div>
-  </div>
+  <Start
+    glyph="IconTabSecurity" title="Hier fehlt noch ein Passwort."
+    said={`Öffne CoinTriumph einmal über die Adresse in deinem Heimnetz, zum Beispiel über die IP des Servers, und setz unter Einstellungen > Sperre ein Passwort. Danach geht es auch unter ${location.hostname}.`}
+  ><Again /></Start>
 );
 
 const AWAY = 60_000;
@@ -96,10 +101,11 @@ export function Curtain() {
   };
   return (
     <Show when={shut() && state.lock}>
-      <Portal><div class="app curtain"><div class="start glim-hue">
-        <div class="start-body"><span class="mark"><Glyph name="IconTabSecurity" size={36} /></span><h1>CoinTriumph ist gesperrt.</h1></div>
-        <div class="start-foot"><Action label="Entsperren" glyph="IconCheck" main wide onClick={() => void lift()} /><Action label="Mit Passwort anmelden" glyph="IconKey" wide onClick={() => void byPassword()} /></div>
-      </div></div></Portal>
+      <Portal>
+        <Start class="curtain" glyph="IconTabSecurity" title="CoinTriumph ist gesperrt.">
+          <Action label="Entsperren" glyph="IconCheck" main wide onClick={() => void lift()} /><Action label="Mit Passwort anmelden" glyph="IconKey" wide onClick={() => void byPassword()} />
+        </Start>
+      </Portal>
     </Show>
   );
 }
