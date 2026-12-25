@@ -326,6 +326,7 @@ async fn joining_accounts_matches_foreign_money_by_what_the_bank_counts() {
 async fn the_balance_of_the_bank_outlasts_what_is_left_over_after_joining() {
     let (c, checking, giro) = kept_twice(&[("Bäcker", -4500, "2026-12-04")], json!([payment("t1", 4, "-45.90", "Bäcker GmbH")])).await;
     let later = c.act(json!({ "do": "addBooking", "account": giro, "name": "Eis", "amount": -300, "day": "2026-12-22" })).await;
+    c.act(json!({ "do": "balance", "account": giro, "balance": 40000 })).await;
     c.act(json!({ "do": "joinAccount", "id": checking, "with": giro })).await;
     let balance = async || c.account("Giro").await["balance"].clone();
     assert_eq!(balance().await, 49700);

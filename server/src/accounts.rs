@@ -174,6 +174,11 @@ pub fn join(db: &Connection, who: &Who, id: Id, by_hand: Id) -> Result {
     let sql = "SELECT stated_day, opening + coalesce((SELECT sum(amount) FROM booking WHERE account_id = a.id AND day <= stated_day), 0)
                FROM account a WHERE id = ? AND stated_day IS NOT NULL";
     let stated: Option<(Date, i64)> = db.query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+    if let Some((day, _)) = stated {
+        // The balance of the bank stands in for a later correction as well.
+        db.execute("DELETE FROM booking WHERE account_id = ? AND fix AND day > ?", params![by_hand, day])?;
+        db.execute("UPDATE booking SET settled = 0 WHERE account_id = ? AND day > ?", params![by_hand, day])?;
+    }
     let mut before = goals::Before::of(db)?;
     for (booking, known) in pairs(db, id, by_hand)? {
         absorb(db, booking, known)?;
