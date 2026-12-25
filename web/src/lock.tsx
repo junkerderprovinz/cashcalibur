@@ -1,5 +1,5 @@
 import type { EncryptionKey, SignInTileCard } from "@glimstone/core";
-import { ConnectionRow, EncryptionCard, FieldRow, SignInTile, Toggle } from "@glimstone/solid";
+import { Button, ConnectionRow, EncryptionCard, SignInTile, Toggle } from "@glimstone/solid";
 import { Show, createResource, onCleanup } from "solid-js";
 import { KEY, SHARING, TILE } from "./access-words.ts";
 import { confirmed, signIn } from "./access.ts";
@@ -38,20 +38,18 @@ export function Lock() {
     if (!(await canAsk())) return say("Das klappt nur über https und auf einem Gerät, das dich erkennt.");
     if (await remember(state.person.name)) setOnDevice({ lock: true });
   };
-  const waiting = () => (state.locked ? undefined : TILE.needsPassword.title);
   return (
     <SignInTile
       api={signIn} text={!state.person.owner ? INVITED : others().length ? SHARING : TILE} lang="de" providers={NO_SERVICES} cards={CARDS} notify={say} hueStart={4}
       ways={
         <ConnectionRow
-          name={FINGER} mark={<Glyph name="IconPhone" size={32} />} status="Gilt nur auf diesem Gerät. CoinRealm fragt beim Öffnen nach deinem Finger oder deinem Gesicht."
-          control={<Toggle label={FINGER} hideLabel checked={state.lock} refused={waiting()} onChange={lock} />}
+          name={FINGER} mark={<Glyph name="IconFingerprint" size={32} />} status="Gilt nur auf diesem Gerät. CoinRealm fragt beim Öffnen nach deinem Finger oder deinem Gesicht."
+          control={<Toggle label={FINGER} hideLabel checked={state.lock} onChange={lock} />}
           text={{ test: "Prüfen", edit: "Bearbeiten", remove: TILE.remove }}
         />
       }
+      addWays={<Button label={FINGER} labelKey={null} glyph={<Glyph name="IconFingerprint" />} disabled title={TILE.needsPassword.title} />}
       belowSignIn={<Show when={state.person.owner}><Encryption hueIndex={5} /></Show>}
-    >
-      <FieldRow label="Beträge verbergen"><Toggle checked={state.hide} onChange={(hide) => setOnDevice({ hide })} /></FieldRow>
-    </SignInTile>
+    />
   );
 }
