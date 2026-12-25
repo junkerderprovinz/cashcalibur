@@ -3,9 +3,12 @@
 
 use serde_json::{Value, json};
 
-use super::{Amounts, Login, ask_coded, list, millis, optional};
+use super::{Amounts, Codes, Login, ask_coded, list, millis, optional};
 use crate::error::Result;
 use crate::outside::Outside;
+
+/// <https://exchange-developer.crypto.com/exchange/v1/docs/api/rest-common-api-reference>
+const CODES: Codes = Codes { field: "code", good: "0", busy: &["42901"], down: &["40102", "40801", "50001"] };
 
 pub async fn balances(outside: &Outside, login: &Login) -> Result<Amounts> {
     let mut all = list(&signed(outside, login, "private/user-balance").await?, "/result/data/0/position_balances", "instrument_name", &["quantity"])?;
@@ -18,5 +21,5 @@ async fn signed(outside: &Outside, login: &Login, method: &str) -> Result<Value>
     let nonce = millis();
     let signature = login.hex256(&format!("{method}{nonce}{}{nonce}", login.key));
     let body = json!({ "id": nonce, "method": method, "api_key": login.key, "params": {}, "nonce": nonce, "sig": signature });
-    ask_coded(outside.post(&format!("https://api.crypto.com/exchange/v1/{method}")).json(&body), "code", "0", &["42901"]).await
+    ask_coded(outside.post(&format!("https://api.crypto.com/exchange/v1/{method}")).json(&body), &CODES).await
 }

@@ -4,7 +4,7 @@ import { thisMonth } from "./calendar.ts";
 const made = new Map<string, Intl.NumberFormat>();
 function inCurrency(digits: number, currency = state.currency) {
   const key = currency + digits;
-  if (!made.has(key)) made.set(key, new Intl.NumberFormat("de-DE", { style: "currency", currency, maximumFractionDigits: digits, minimumFractionDigits: digits, signDisplay: "negative" }));
+  if (!made.has(key)) made.set(key, new Intl.NumberFormat("de-DE", { style: "currency", currency, maximumFractionDigits: digits, minimumFractionDigits: Math.min(digits, 2), signDisplay: "negative" }));
   return made.get(key)!;
 }
 const sum = (n: number, digits: number, currency?: string) => inCurrency(digits, currency).format(n);
@@ -22,6 +22,8 @@ export const foreign = (n: number, currency: string) => mask(sum(n, 2, currency)
 export const euros = (n: number) => mask(sum(n, 0));
 /** Names the cents only where there are some. */
 export const exact = (n: number) => (Number.isInteger(n) ? euros : money)(n);
+/** A price below one shows its first four digits that are not zero, since a coin can cost a fraction of a cent. */
+export const price = (n: number) => mask(sum(n, n > 0 && n < 1 ? 3 - Math.floor(Math.log10(n)) : 2));
 export const signed = (n: number) => (n > 0 ? "+" : "") + money(n);
 export const coins = (n: number, sign: string) => `${mask(n.toLocaleString("de-DE", { maximumFractionDigits: 8 }))} ${sign}`;
 export const longDay = (iso: string) => fmt(iso, past(iso, { weekday: "long", day: "numeric", month: "long" }));

@@ -13,6 +13,7 @@ import { Glyph } from "./glyph.tsx";
 import { HEADS } from "./heads.tsx";
 import { MORE, type HomeCard } from "./more-cards.tsx";
 import { monthRange } from "./periods.ts";
+import { doubts } from "./prices.ts";
 import { sentence } from "./refusals.ts";
 import { setOnDevice, state, type CardId, type HeadId } from "./state.ts";
 import { active, due, ideaOf, linkRefund, open, openComing, payday, placeOf, prefer, refundIdea, showBookings, sortBooking, spentOn, tell, worthOf } from "./store.ts";
@@ -38,6 +39,7 @@ function WorthCard() {
         <button type="button" class="worth" aria-label={`Mein Vermögen, ${money(all())}`} onClick={() => go("vermoegen")}>
           <span class="worth-head"><b class="glim-num"><Rolling value={all()} format={money} bare /></b><span class="chev" aria-hidden="true"><Glyph name="IconForward" size={14} /></span></span>
           <span class="sb">{compared()}</span>
+          <For each={doubts(active())}>{(line) => <span class="sb">{line}</span>}</For>
           <Show when={all() > 0 && last()}><Spark values={[...state.worth.map((w) => w.value), all()]} /></Show>
         </button>
       </Show>

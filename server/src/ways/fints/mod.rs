@@ -5,7 +5,7 @@ mod banks;
 mod media;
 mod sign_in;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use base64::Engine;
@@ -212,11 +212,17 @@ impl Talk<'_> {
         let step = jobs::holdings(&mut self.dialog, &info.account().map_err(refused)?, None).await;
         let Some(Completed { value, notices }) = self.allowed(step).await? else { return Ok(None) };
         let empty = notices.iter().any(|n| n.kind() == Some(Kind::NotAvailable));
-        let currency = value.iter().find_map(currency_of).unwrap_or("EUR").to_owned();
+        // The order of the list says nothing about the depot itself.
+        let currencies: BTreeSet<&str> = value.iter().filter_map(currency_of).collect();
+        let currency = if currencies.contains("EUR") { "EUR" } else { currencies.first().copied().unwrap_or("EUR") };
         // An answer without a single share that does not say so was not
         // understood, and must not sell everything.
-        let holdings = (!value.is_empty() || empty).then(|| holdings(&value, &currency));
-        Ok(Some(Delivered { kind: Some("depot"), currency, holdings, ..Delivered::default() }))
+        let own = (!value.is_empty() || empty).then(|| holdings(value.iter().filter(|h| currency_of(h).is_none_or(|c| c == currency)), currency));
+        let mut depot = Delivered { kind: Some("depot"), currency: currency.to_owned(), holdings: own, ..Delivered::default() };
+        for other in currencies.into_iter().filter(|c| *c != currency) {
+            depot.lay(other).extend(holdings(value.iter().filter(|h| currency_of(h) == Some(other)), other));
+        }
+        Ok(Some(depot))
     }
 
     /// An order the bank does not carry out for one account leaves the others
@@ -315,7 +321,7 @@ fn currency_of(holding: &SecurityHolding) -> Option<&str> {
 
 /// A bank lists a share once for every place it is kept at, so these are added
 /// up.
-fn holdings(list: &[SecurityHolding], currency: &str) -> Vec<Holding> {
+fn holdings<'a>(list: impl Iterator<Item = &'a SecurityHolding>, currency: &str) -> Vec<Holding> {
     struct Sum {
         name: String,
         pieces: f64,
@@ -326,10 +332,6 @@ fn holdings(list: &[SecurityHolding], currency: &str) -> Vec<Holding> {
     }
     let mut sums: BTreeMap<String, Sum> = BTreeMap::new();
     for h in list {
-        if currency_of(h).is_some_and(|c| c != currency) {
-            tracing::warn!("left out a holding in another currency than its depot");
-            continue;
-        }
         let number = |d: &dyn std::fmt::Display| d.to_string().parse::<f64>().unwrap_or_default();
         let pieces = number(&h.quantity);
         if pieces <= 0.0 {

@@ -209,15 +209,6 @@ CREATE TABLE holding (
     UNIQUE (account_id, isin)
 ) STRICT;
 
--- What a coin or a share cost at the end of a day, by its sign or its ISIN and
--- in the main currency. The row of today follows every new price.
-CREATE TABLE course (
-    what  TEXT NOT NULL,
-    day   TEXT NOT NULL,
-    price REAL NOT NULL,
-    PRIMARY KEY (what, day)
-) STRICT;
-
 -- What coins and shares were worth at the end of a month, in cents. The row of
 -- the running month follows every fetch.
 CREATE TABLE worth (

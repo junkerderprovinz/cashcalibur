@@ -570,13 +570,11 @@ async fn shares_in_other_currencies_do_not_decide_the_main_one() {
 }
 
 #[tokio::test]
-async fn a_new_share_without_a_price_has_no_course_yet() {
+async fn a_new_share_without_a_price_is_worth_nothing_yet() {
     let fake = outside().await;
     depot(&fake, json!([share("SAP", "10", Value::Null, "EUR")]));
     let c = connect(&fake, "snaptrade", json!({ "client": "PERS-1", "key": "secret" })).await;
     assert_eq!(c.state().await["positions"][0]["price"], 0.0);
-    let days: i64 = c.app.db().query_row("SELECT count(*) FROM course", [], |r| r.get(0)).unwrap();
-    assert_eq!(days, 0);
 }
 
 #[tokio::test]

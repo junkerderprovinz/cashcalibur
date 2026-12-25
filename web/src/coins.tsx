@@ -12,12 +12,12 @@ export function CoinTile(props: { sign: string }) {
 
 const B58 = "[1-9A-HJ-NP-Za-km-z]";
 const CHAINS: [sign: string, bank: string, shape: RegExp][] = [
-  ["BTC", "Bitcoin-Adresse", new RegExp(`^(bc1[0-9a-z]{20,}|[13]${B58}{25,34}|[xyz]pub${B58}{60,})$`)],
+  ["BTC", "Bitcoin-Adresse", new RegExp(`^(bc1[0-9a-z]{20,}|BC1[0-9A-Z]{20,}|[13]${B58}{25,34}|[xyz]pub${B58}{60,})$`)],
   ["ETH", "Ethereum-Adresse", /^0x[0-9a-fA-F]{40}$/],
-  ["LTC", "Litecoin-Adresse", new RegExp(`^(ltc1[0-9a-z]{20,}|[LM]${B58}{25,34})$`)],
+  ["LTC", "Litecoin-Adresse", new RegExp(`^(ltc1[0-9a-z]{20,}|LTC1[0-9A-Z]{20,}|[LM]${B58}{25,34})$`)],
   ["SOL", "Solana-Adresse", new RegExp(`^${B58}{32,44}$`)],
 ];
-/** Which coin an address belongs to, read from its shape. */
+/** Which coin an address belongs to, read from its shape. QR codes often hold it in capitals, which Solana would take for its own. */
 export function chainOf(text: string) {
   const hit = CHAINS.find(([, , shape]) => shape.test(text.trim()));
   return hit && { sign: hit[0], bank: hit[1] };

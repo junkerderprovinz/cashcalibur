@@ -266,6 +266,9 @@ pub struct Connect {
     way: String,
     /// What the bank is called here.
     name: String,
+    /// The access is a new one for the bank of that name.
+    #[serde(default)]
+    renew: bool,
     fields: Fields,
 }
 
@@ -273,22 +276,28 @@ pub async fn connect(State(app): State<App>, Extension(who): Extension<Who>, Jso
     who.must_own()?;
     let access = open(&app, &new.way, new.fields).await?;
     let delivery = fetch(&app, &new.way, &access, &Reach { app: app.clone(), bank: None }).await?;
-    let name = keep(&app, &who, &new.way, &new.name, access, delivery).await?;
+    let name = keep(&app, &who, &new.way, &new.name, new.renew, access, delivery).await?;
     app.claimed.clear();
     Answer::new(&app, &who, new.since, json!(name))
 }
 
 /// Writes a new connection down with what it delivered. Returns the name it
 /// got.
-async fn keep(app: &App, who: &Who, way: &str, name: &str, access: Value, delivery: Delivery) -> Result<String> {
+async fn keep(app: &App, who: &Who, way: &str, name: &str, renew: bool, access: Value, delivery: Delivery) -> Result<String> {
     ready(app, &delivery).await?;
     app.write(who, |db| {
-        let (bank, name) = place(db, way, name, &delivery.accounts, |bank| match way {
-            // Addresses need no login, so they all lie together.
-            "address" => Ok(true),
-            "fints" if let Some(same) = fints::same_login(app, db, bank, &access)? => Ok(same),
-            _ => belong(db, bank, &delivery.accounts),
-        })?;
+        let nameless = exchanges::nameless(way);
+        let same = if nameless && !renew { opened_by(app, db, way, &access)? } else { None };
+        let (bank, name) = match same {
+            Some(bank) => bank,
+            None => place(db, way, name, &delivery.accounts, |bank| match way {
+                // Addresses need no login, so they all lie together.
+                "address" => Ok(true),
+                "fints" if let Some(same) = fints::same_login(app, db, bank, &access)? => Ok(same),
+                _ if nameless => Ok(renew || lacks_access(db, bank)?),
+                _ => belong(db, bank, &delivery.accounts),
+            })?,
+        };
         db.execute("DELETE FROM no_account WHERE bank_id = ?", [bank])?;
         db.execute("UPDATE bank SET access = ? WHERE id = ?", params![app.vault.seal(&access)?, bank])?;
         for account in &delivery.accounts {
@@ -350,6 +359,23 @@ fn belong(db: &Connection, bank: Id, accounts: &[Delivered]) -> Result<bool> {
              FROM account WHERE bank_id = ?1)"
     );
     Ok(db.query_row(&sql, params![bank, references(accounts)?, ibans], |r| r.get(0))?)
+}
+
+/// The bank that was connected with this very key.
+fn opened_by(app: &App, db: &Connection, way: &str, access: &Value) -> Result<Option<(Id, String)>> {
+    let mut read = db.prepare("SELECT id, name, access FROM bank WHERE way = ? AND access IS NOT NULL")?;
+    for bank in read.query_map([way], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, Vec<u8>>(2)?)))? {
+        let (id, name, old) = bank?;
+        if app.vault.unseal::<Value>(&old)?["key"] == access["key"] {
+            return Ok(Some((id, name)));
+        }
+    }
+    Ok(None)
+}
+
+/// A bank from a backup comes without its key and takes the next one.
+fn lacks_access(db: &Connection, bank: Id) -> Result<bool> {
+    Ok(db.query_row("SELECT access IS NULL FROM bank WHERE id = ?", [bank], |r| r.get(0))?)
 }
 
 /// The account here that a bank calls by a reference. Several logins at one bank
@@ -462,7 +488,10 @@ pub fn start_over(app: &App, db: &Connection) -> Result {
     for (bank, access) in banks {
         let mut access: Fields = app.vault.unseal(&access)?;
         access.remove("left");
-        db.execute("UPDATE bank SET access = ?, due_at = ? WHERE id = ?", params![app.vault.seal(&access)?, Timestamp::now() + SignedDuration::from_secs(61), bank])?;
+        db.execute(
+            "UPDATE bank SET access = ?, due_at = ? WHERE id = ?",
+            params![app.vault.seal(&access)?, Timestamp::now() + SignedDuration::from_secs(61), bank],
+        )?;
     }
     Ok(())
 }
@@ -539,7 +568,9 @@ fn take(app: &App, db: &Connection, bank: Id, mut new: Delivered) -> Result<Opti
         // Another login brings it already.
         Some(id) if elsewhere(db, bank, id)? => return Ok(None),
         // A depot that never held anything.
-        None if new.holdings.as_ref().is_some_and(Vec::is_empty) && new.statement.balance.is_none() => return Ok(None),
+        None if new.holdings.as_ref().is_some_and(Vec::is_empty) && new.foreign.iter().all(|f| f.holdings.is_empty()) && new.statement.balance.is_none() => {
+            return Ok(None);
+        }
         _ => {}
     }
     let main = rates::main(db)?;
@@ -585,7 +616,7 @@ fn take(app: &App, db: &Connection, bank: Id, mut new: Delivered) -> Result<Opti
     show_accounts(db)?;
     intake::take(db, id, &statement, &Origin::Bank)?;
     if let Some(holdings) = holdings {
-        hold(db, id, holdings, app.today())?;
+        hold(db, id, holdings)?;
     }
     if let Some(coins) = new.coins {
         db.execute("DELETE FROM coin WHERE account_id = ?", [id])?;
@@ -640,7 +671,7 @@ fn joined(holdings: Vec<Holding>) -> Vec<Holding> {
     list
 }
 
-fn hold(db: &Connection, account: Id, holdings: Vec<Holding>, today: Date) -> Result {
+fn hold(db: &Connection, account: Id, holdings: Vec<Holding>) -> Result {
     let holdings = joined(holdings);
     let kept: Vec<String> = holdings.iter().map(|h| h.isin.clone()).collect();
     db.execute("DELETE FROM holding WHERE account_id = ? AND isin NOT IN (SELECT value FROM json_each(?))", params![account, serde_json::to_string(&kept)?])?;
@@ -650,15 +681,11 @@ fn hold(db: &Connection, account: Id, holdings: Vec<Holding>, today: Date) -> Re
     let sql = format!(
         "INSERT INTO holding (account_id, isin, name, pieces, price, paid) VALUES (?1, ?2, ?3, ?4, coalesce(?5, 0), ?6)
          ON CONFLICT (account_id, isin) DO UPDATE SET name = excluded.name, pieces = excluded.pieces, paid = coalesce(excluded.paid, paid),
-                price = iif({traded}, price, ?5), traded_at = iif({traded}, traded_at, NULL)
-         RETURNING price"
+                price = iif({traded}, price, ?5), traded_at = iif({traded}, traded_at, NULL)"
     );
     let mut hold = db.prepare(&sql)?;
     for h in holdings {
-        let price: f64 = hold.query_row(params![account, h.isin, h.name, h.pieces, h.price, h.paid, Timestamp::now()], |r| r.get(0))?;
-        if price > 0.0 {
-            prices::note(db, &h.isin, today, price)?;
-        }
+        hold.execute(params![account, h.isin, h.name, h.pieces, h.price, h.paid, Timestamp::now()])?;
     }
     tie_payouts(db)
 }

@@ -7,7 +7,7 @@ use axum::response::sse::{Event, KeepAlive};
 use axum::response::{IntoResponse, Sse};
 use futures_util::stream;
 use jiff::civil::Date;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tokio::sync::broadcast::error::RecvError;
@@ -16,7 +16,7 @@ use crate::app::App;
 use crate::auth::{self, Caller, Who};
 use crate::error::{Error, Result};
 use crate::ids::Id;
-use crate::{accounts, backups, bookings, categories, contracts, goals, loans, people, prices, projects, rates, recurring, rules, ways};
+use crate::{accounts, backups, bookings, categories, contracts, goals, loans, people, projects, rates, recurring, rules, ways};
 
 /// What a client shows. Bookings come as changes since the revision it knows,
 /// the rest is small enough to come whole.
@@ -77,8 +77,6 @@ struct Bank {
 struct Coin {
     name: String,
     price: f64,
-    /// The last price of an earlier day.
-    before: Option<f64>,
     at: String,
 }
 
@@ -118,7 +116,7 @@ pub fn collect(app: &App, who: &Who, since: i64) -> Result<State> {
         loans: loans::list(&db)?,
         projects: projects::list(&db)?,
         positions: accounts::positions(&db, today)?,
-        coins: coins(&db, today)?,
+        coins: coins(&db)?,
         upcoming: recurring::upcoming(&db, today)?,
         worth: accounts::worth(&db, today)?,
         partner: people::partner(&db, who)?,
@@ -140,14 +138,9 @@ fn banks(db: &Connection) -> Result<Vec<Bank>> {
     Ok(list.collect::<rusqlite::Result<_>>()?)
 }
 
-fn coins(db: &Connection, today: Date) -> Result<BTreeMap<String, Coin>> {
-    let mut before = db.prepare(prices::BEFORE)?;
+fn coins(db: &Connection) -> Result<BTreeMap<String, Coin>> {
     let mut read = db.prepare("SELECT sign, name, price, at FROM coin_price WHERE sign IN (SELECT sign FROM coin WHERE account_id IN temp.visible)")?;
-    let list = read.query_map([], |r| {
-        let sign: String = r.get(0)?;
-        let before = before.query_row(params![sign, today], |b| b.get(0)).optional()?;
-        Ok((sign, Coin { name: r.get(1)?, price: r.get(2)?, before, at: r.get(3)? }))
-    })?;
+    let list = read.query_map([], |r| Ok((r.get(0)?, Coin { name: r.get(1)?, price: r.get(2)?, at: r.get(3)? })))?;
     Ok(list.collect::<rusqlite::Result<_>>()?)
 }
 

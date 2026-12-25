@@ -636,7 +636,9 @@ async fn with_bank(fake: &Fake, way: &str, fields: Value) -> Client {
 }
 
 fn synced(client: &Client, at: &str) {
-    client.app.db().execute("UPDATE bank SET synced_at = ?", [at]).unwrap();
+    for table in ["bank", "account"] {
+        client.app.db().execute(&format!("UPDATE {table} SET synced_at = ?"), [at]).unwrap();
+    }
 }
 
 #[tokio::test]

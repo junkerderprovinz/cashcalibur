@@ -23,7 +23,7 @@ use aws_lc_rs::hmac;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use jiff::Timestamp;
-use reqwest::RequestBuilder;
+use reqwest::{RequestBuilder, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -48,13 +48,37 @@ struct Login {
     name: String,
 }
 
+const WAYS: [&str; 17] = [
+    "binance",
+    "bitfinex",
+    "bitget",
+    "bitpanda",
+    "bitstamp",
+    "bitvavo",
+    "btcde",
+    "bybit",
+    "coinbase",
+    "crypto_com",
+    "gate",
+    "gemini",
+    "htx",
+    "kraken",
+    "kucoin",
+    "okx",
+    "poloniex",
+];
+
+/// Whether a delivery leaves open whose it is. The accounts of an exchange are
+/// called the same for everybody, so only the key tells two users apart.
+pub fn nameless(way: &str) -> bool {
+    WAYS.contains(&way)
+}
+
 pub fn open(way: &str, fields: &Fields) -> Result<Value> {
-    let secret = match way {
-        "bitpanda" => "",
-        "binance" | "bitfinex" | "bitget" | "bitstamp" | "bitvavo" | "btcde" | "bybit" | "coinbase" | "crypto_com" | "gate" | "gemini" | "htx" | "kraken"
-        | "kucoin" | "okx" | "poloniex" => typed(fields, "secret")?,
-        _ => return Err(Error::Invalid("way_unknown")),
-    };
+    if !WAYS.contains(&way) {
+        return Err(Error::Invalid("way_unknown"));
+    }
+    let secret = if way == "bitpanda" { "" } else { typed(fields, "secret")? };
     let usable = match way {
         "coinbase" => coinbase::pair(secret).is_some(),
         "kraken" => kraken::decoded(secret).is_some(),
@@ -137,23 +161,44 @@ fn millis() -> i64 {
 /// what an exchange objects to.
 async fn ask(request: RequestBuilder) -> Result<Value> {
     let response = outside::reach(request).await?;
-    match response.status().as_u16() {
-        200..=299 => response.json().await.map_err(|_| UNCLEAR),
+    accept(response.status())?;
+    response.json().await.map_err(|_| UNCLEAR)
+}
+
+fn accept(status: StatusCode) -> Result {
+    match status.as_u16() {
+        200..=299 => Ok(()),
         418 | 429 => Err(BUSY),
         400..=499 => Err(REFUSED),
         _ => Err(DOWN),
     }
 }
 
-/// Some exchanges answer everything with a 200 and put how it went into the
-/// body.
-async fn ask_coded(request: RequestBuilder, field: &str, good: &str, busy: &[&str]) -> Result<Value> {
-    let answer = ask(request).await?;
-    let code = answer[field].as_str().map_or_else(|| answer[field].to_string(), str::to_owned);
+/// How an exchange says in the body how it went.
+struct Codes {
+    field: &'static str,
+    good: &'static str,
+    busy: &'static [&'static str],
+    /// Errors that pass by themselves, such as a timeout inside the exchange.
+    down: &'static [&'static str],
+}
+
+/// Reads the code before the status, since some exchanges send a timeout with
+/// the status of a wrong key, or with a 200.
+async fn ask_coded(request: RequestBuilder, codes: &Codes) -> Result<Value> {
+    let response = outside::reach(request).await?;
+    let status = response.status();
+    let Ok(answer) = response.json::<Value>().await else {
+        accept(status)?;
+        return Err(UNCLEAR);
+    };
+    let code = answer[codes.field].as_str().map_or_else(|| answer[codes.field].to_string(), str::to_owned);
     match code.as_str() {
-        c if c == good => Ok(answer),
-        c if busy.contains(&c) => Err(BUSY),
+        c if codes.busy.contains(&c) => Err(BUSY),
+        c if codes.down.contains(&c) => Err(DOWN),
+        c if status.is_success() && c == codes.good => Ok(answer),
         _ => {
+            accept(status)?;
             tracing::warn!("an exchange answered {code}");
             Err(REFUSED)
         }

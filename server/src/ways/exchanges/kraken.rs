@@ -37,7 +37,16 @@ pub async fn balances(outside: &Outside, login: &Login) -> Result<Amounts> {
 /// What is staked has an ending, such as `ETH.F`, or `DOT28.S` when it is bound
 /// for 28 days.
 fn sign(name: &str) -> &str {
-    name.split_once('.').map_or(name, |(sign, _)| sign.trim_end_matches(|c: char| c.is_ascii_digit()))
+    let (whole, bare) = name.split_once('.').map_or((name, name), |(sign, _)| (sign, sign.trim_end_matches(|c: char| c.is_ascii_digit())));
+    match (whole, bare) {
+        // Kraken left the first Terra chain its signs. Everywhere else LUNA is
+        // the second one.
+        // <https://support.kraken.com/articles/6548163943956-luna-and-ust-updates-on-kraken->
+        ("LUNA2", _) => "LUNA",
+        (_, "LUNA") => "LUNC",
+        (_, "UST") => "USTC",
+        _ => bare,
+    }
 }
 
 fn signature(secret: &str, path: &str, nonce: &str, body: &str) -> Option<String> {

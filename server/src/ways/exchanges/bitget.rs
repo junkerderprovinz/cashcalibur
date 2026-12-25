@@ -1,8 +1,12 @@
 use serde_json::Value;
 
-use super::{Amounts, Login, ask_coded, list, millis, optional};
+use super::{Amounts, Codes, Login, ask_coded, list, millis, optional};
 use crate::error::{Error, Result};
 use crate::outside::Outside;
+
+/// <https://www.bitget.com/docs/uta/faq> names those that come while Bitget is
+/// updated.
+const CODES: Codes = Codes { field: "code", good: "00000", busy: &["429"], down: &["40008", "40015", "40725", "40808", "45001"] };
 
 /// An account is either unified or classic, and each kind has its own
 /// addresses.
@@ -32,5 +36,5 @@ async fn signed(outside: &Outside, login: &Login, path: &str) -> Result<Value> {
         .header("ACCESS-SIGN", login.base256(&format!("{at}GET{path}")))
         .header("ACCESS-TIMESTAMP", at)
         .header("ACCESS-PASSPHRASE", &login.passphrase);
-    ask_coded(request, "code", "00000", &[]).await
+    ask_coded(request, &CODES).await
 }

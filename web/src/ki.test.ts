@@ -17,7 +17,7 @@ let reply: object;
 async function fill(lines: Line[], more: object = {}) {
   const bookings = lines.map(([day, name, amount, category = null], i) => ({ id: String(i + 1), day, name, amount, category, account: "1" }));
   reply = {
-    rev: ++rev, full: true, gone: [], today: "2026-12-24", currency: "EUR", person: { name: "", owner: true }, bookings, prefs: {}, ki: {},
+    rev: ++rev, full: true, gone: [], today: "2026-12-24", currency: "EUR", person: { id: "1", name: "", owner: true }, bookings, prefs: {}, ki: {},
     accounts: [{ id: "1", name: "Girokonto", bank: "Von Hand", balance: 100000 }], banks: [], contracts: [], candidates: [], rules: [], goals: [], loans: [], projects: [], positions: [], coins: {}, upcoming: [], worth: [], partner: null, locked: false,
     categories: [{ name: "Lebensmittel", art: null, hue: 1, limit: null, subs: [] }, { name: "Einkommen", kind: "in", art: null, hue: 3, limit: null, subs: [] }],
     ...more,

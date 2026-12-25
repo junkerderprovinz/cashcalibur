@@ -321,7 +321,16 @@ fn around(db: &Connection, account: Id, entries: &[Entry]) -> Result<Vec<Here>> 
          WHERE account_id = ? AND day BETWEEN ? AND ? AND NOT fix AND (split_of IS NULL OR split_of = id) ORDER BY day, id",
     )?;
     let list = read.query_map(params![account, days_later(first, -LATE), days_later(last, LATE)], |r| {
-        Ok(Here { id: r.get(0)?, day: r.get(1)?, amount: r.get(2)?, key: r.get(3)?, nameless: r.get(4)?, own: r.get(5)?, from_app: r.get(6)?, sorted: r.get(7)? })
+        Ok(Here {
+            id: r.get(0)?,
+            day: r.get(1)?,
+            amount: r.get(2)?,
+            key: r.get(3)?,
+            nameless: r.get(4)?,
+            own: r.get(5)?,
+            from_app: r.get(6)?,
+            sorted: r.get(7)?,
+        })
     })?;
     Ok(list.collect::<rusqlite::Result<_>>()?)
 }

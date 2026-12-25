@@ -124,7 +124,8 @@ async fn open(app: &App, from: &str, file: Vec<u8>, choices: &Choices) -> Result
     if found.rows.iter().map(|r| &r.account).chain(found.openings.keys()).collect::<HashSet<_>>().len() > accounts::TOO_MANY {
         return Err(Error::Invalid("accounts_too_many"));
     }
-    let mut currencies: BTreeSet<String> = found.rows.iter().filter_map(|r| r.currency.clone()).chain(found.openings.values().filter_map(|o| o.currency.clone())).collect();
+    let mut currencies: BTreeSet<String> =
+        found.rows.iter().filter_map(|r| r.currency.clone()).chain(found.openings.values().filter_map(|o| o.currency.clone())).collect();
     {
         let db = app.db();
         if db.query_row("SELECT EXISTS (SELECT 1 FROM account)", [], |r| r.get(0))? {

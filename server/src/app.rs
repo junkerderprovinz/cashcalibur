@@ -19,7 +19,7 @@ use crate::keybox::{self, Keybox};
 use crate::outside::Outside;
 use crate::patience::Late;
 use crate::secrets::Vault;
-use crate::{about, backups, commands, db, export, import, ki, move_in, patience, prices, push, receipts, state, ways, web};
+use crate::{about, backups, commands, db, export, import, ki, move_in, patience, push, receipts, state, ways, web};
 
 pub const DATABASE: &str = "coinrealm.db";
 pub const KEY_FILE: &str = "key";
@@ -198,7 +198,6 @@ impl App {
             .route("/banks/{name}/fetch", post(ways::fetch_now).layer(middleware::from_fn(patience::keep)))
             .route("/fints", get(ways::fints::about).put(ways::fints::product).post(ways::fints::start))
             .route("/fints/{id}", post(ways::fints::answer).delete(ways::fints::stop))
-            .route("/course/{of}", get(prices::course))
             .route("/enable", get(ways::enable::look).put(ways::enable::set_up).delete(ways::enable::forget))
             .route("/enable/banks", get(ways::enable::banks))
             .route("/enable/start", post(ways::enable::start))

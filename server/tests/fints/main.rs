@@ -275,6 +275,51 @@ async fn a_depot_brings_its_shares() {
 }
 
 #[tokio::test]
+async fn a_depot_brings_shares_in_every_currency() {
+    let fund = ":35B:ISIN LU0635178014\r\nBEISPIEL MSCI EM\r\n:93B::AGGR//UNIT/10,\r\n:19A::HOLD//EUR400,";
+    let share =
+        ":35B:ISIN US0000000001\r\nACME CORP\r\n:90B::MRKT//ACTU/USD200,\r\n:93B::AGGR//UNIT/50,\r\n:19A::HOLD//USD10000,\r\n:70E::HOLD//1STK\r\n2150,+USD";
+    for list in [[fund, share], [share, fund]] {
+        let bank = Bank::start().await;
+        {
+            let mut desk = bank.desk();
+            desk.accounts = vec![bank::DEPOT];
+            desk.holdings = Some(bank::depot(&list));
+        }
+        let c = client(&bank).await;
+        let rates = json!({ "asked": "2026-12-22", "per_euro": { "USD": 1.25 } });
+        c.app.db().execute("INSERT INTO setting VALUES ('rates', ?)", [rates.to_string()]).unwrap();
+        assert_eq!(start(&c, typed()).await["step"], "done");
+        let state = c.state().await;
+        let position = |name: &str| {
+            let p = named(&state["positions"], name);
+            json!([p["pieces"], p["price"], p["paid"]])
+        };
+        assert_eq!((position("BEISPIEL MSCI EM"), position("ACME CORP")), (json!([10.0, 40.0, null]), json!([50.0, 160.0, 120.0])));
+        assert_eq!((&state["currency"], &state["banks"][0]["trouble"]), (&json!("EUR"), &Value::Null));
+    }
+}
+
+#[tokio::test]
+async fn a_depot_that_sold_all_but_its_foreign_shares_still_comes() {
+    let bank = Bank::start().await;
+    {
+        let mut desk = bank.desk();
+        desk.accounts = vec![bank::DEPOT];
+        desk.holdings = Some(bank::depot(&[
+            ":35B:ISIN LU0635178014\r\nBEISPIEL MSCI EM\r\n:93B::AGGR//UNIT/0,\r\n:19A::HOLD//EUR0,",
+            ":35B:ISIN US0000000001\r\nACME CORP\r\n:93B::AGGR//UNIT/50,\r\n:19A::HOLD//USD10000,",
+        ]));
+    }
+    let c = client(&bank).await;
+    let rates = json!({ "asked": "2026-12-22", "per_euro": { "USD": 1.25 } });
+    c.app.db().execute("INSERT INTO setting VALUES ('rates', ?)", [rates.to_string()]).unwrap();
+    assert_eq!(start(&c, typed()).await["step"], "done");
+    let positions = &c.state().await["positions"];
+    assert_eq!((positions.as_array().unwrap().len(), &positions[0]["price"]), (1, &json!(160.0)));
+}
+
+#[tokio::test]
 async fn an_order_the_bank_turns_down_leaves_the_rest_alone() {
     let bank = Bank::start().await;
     bank.desk().accounts = vec![bank::DEPOT, bank::GIRO];

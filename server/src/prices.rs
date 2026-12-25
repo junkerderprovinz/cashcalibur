@@ -3,17 +3,13 @@
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 
-use axum::Json;
-use axum::extract::{Extension, Path, State};
 use flate2::read::GzDecoder;
-use jiff::civil::Date;
 use jiff::{Timestamp, ToSpan};
 use rusqlite::{Connection, params};
 use serde::Deserialize;
 
 use crate::app::App;
 use crate::auth::Who;
-use crate::calendar::{day_of, days_later};
 use crate::error::{Error, Result};
 use crate::ways::remember_worth;
 use crate::{outside, rates, settings};
@@ -28,9 +24,6 @@ const SLOT: i64 = 15 * 60;
 const DELAY: i64 = 30 * 60;
 /// How many files to go back for a share that is seldom traded.
 const FILES: i64 = 12;
-
-/// The last price of an earlier day, unless that was long ago.
-pub const BEFORE: &str = "SELECT price FROM course WHERE what = ?1 AND day < ?2 AND day >= date(?2, '-7 days') ORDER BY day DESC LIMIT 1";
 
 /// Asks for the coins again once their prices are half an hour old.
 pub async fn refresh_coins(app: &App) -> Result {
@@ -51,7 +44,6 @@ struct Market {
     symbol: String,
     name: String,
     current_price: Option<f64>,
-    price_change_percentage_24h: Option<f64>,
 }
 
 /// Asks once for everything somebody holds and for `more`.
@@ -73,45 +65,36 @@ async fn coins(app: &App, more: Vec<String>) -> Result {
     signs.retain(|s| money.iter().all(|m| m.0 != *s));
     // CoinGecko has no prices in these two.
     let quote = if matches!(main.as_str(), "RON" | "ISK") { "EUR" } else { &main };
-    let markets: Vec<Market> = if signs.is_empty() {
-        vec![]
+    let markets: Result<Vec<Market>> = if signs.is_empty() {
+        Ok(vec![])
     } else {
         let mut symbols: Vec<String> = signs.iter().map(|s| s.to_lowercase()).collect();
         symbols.sort();
         let query = [("vs_currency", quote.to_lowercase()), ("symbols", symbols.join(",")), ("include_tokens", "top".into()), ("per_page", "250".into())];
-        outside::json(app.outside.get(COINS).query(&query)).await?
+        outside::json(app.outside.get(COINS).query(&query)).await
     };
     app.write(&Who::owner(), |db| {
-        let (today, factor) = (app.today(), rates::factor(db, quote)?);
+        let factor = rates::factor(db, quote)?;
         for (sign, price) in money {
-            price_coin(db, &sign, &sign, price, today)?;
+            price_coin(db, &sign, &sign, price)?;
         }
         let mut done = HashSet::new();
-        for market in markets {
+        for market in markets.iter().flatten() {
             let sign = market.symbol.to_uppercase();
             let Some(price) = market.current_price.map(|p| p * factor) else { continue };
             // The larger coin comes first where two share a sign.
             if !signs.contains(&sign) || !done.insert(sign.clone()) {
                 continue;
             }
-            price_coin(db, &sign, &market.name, price, today)?;
-            if let Some(percent) = market.price_change_percentage_24h.filter(|p| *p > -100.0) {
-                let before = price / (1.0 + percent / 100.0);
-                db.execute("INSERT OR IGNORE INTO course VALUES (?, ?, ?)", params![sign, days_later(today, -1), before])?;
-            }
+            price_coin(db, &sign, &market.name, price)?;
         }
-        remember_worth(db, today)
-    })
+        remember_worth(db, app.today())
+    })?;
+    markets.map(drop)
 }
 
-fn price_coin(db: &Connection, sign: &str, name: &str, price: f64, today: Date) -> Result {
+fn price_coin(db: &Connection, sign: &str, name: &str, price: f64) -> Result {
     db.execute("INSERT OR REPLACE INTO coin_price VALUES (?, ?, ?, ?)", params![sign, name, price, Timestamp::now()])?;
-    note(db, sign, today, price)
-}
-
-/// Keeps what something cost on a day. The last price of a day stays.
-pub fn note(db: &Connection, what: &str, day: Date, price: f64) -> Result {
-    db.execute("INSERT OR REPLACE INTO course VALUES (?, ?, ?)", params![what, day, price])?;
     Ok(())
 }
 
@@ -152,9 +135,7 @@ pub async fn refresh_shares(app: &App) -> Result {
             // Bonds are traded in percent and a split changes what a piece is.
             // Then the bank knows better.
             let sql = "UPDATE holding SET price = ?1, traded_at = ?3 WHERE isin = ?2 AND (price <= 0 OR ?1 BETWEEN price / 2 AND price * 2)";
-            if db.execute(sql, params![price, isin, at])? > 0 {
-                note(db, &isin, day_of(at), price)?;
-            }
+            db.execute(sql, params![price, isin, at])?;
         }
         remember_worth(db, app.today())
     })
@@ -180,17 +161,4 @@ async fn trades(app: &App, end: Timestamp, wanted: &HashSet<String>) -> Result<H
         }
     }
     Ok(last.into_iter().map(|(isin, (_, price))| (isin, price)).collect())
-}
-
-/// What a coin or a share the user holds has cost, day by day.
-pub async fn course(State(app): State<App>, Extension(who): Extension<Who>, Path(what): Path<String>) -> Result<Json<Vec<(Date, f64)>>> {
-    let db = app.read(&who)?;
-    let held = "SELECT EXISTS (SELECT 1 FROM coin WHERE sign = ?1 AND account_id IN temp.visible)
-                    OR EXISTS (SELECT 1 FROM holding WHERE isin = ?1 AND account_id IN temp.visible)";
-    if !db.query_row(held, [&what], |r| r.get(0))? {
-        return Err(Error::NotFound);
-    }
-    let mut read = db.prepare("SELECT day, price FROM course WHERE what = ? ORDER BY day")?;
-    let days = read.query_map([&what], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
-    Ok(Json(days))
 }

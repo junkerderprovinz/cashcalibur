@@ -1,8 +1,12 @@
 use serde_json::Value;
 
-use super::{Amounts, Login, ask, list, millis, optional};
+use super::{Amounts, Codes, Login, ask_coded, list, millis, optional};
 use crate::error::Result;
 use crate::outside::Outside;
+
+/// Only errors have a code.
+/// <https://github.com/binance/binance-spot-api-docs/blob/master/errors.md>
+const CODES: Codes = Codes { field: "code", good: "null", busy: &["-1003"], down: &["-1001", "-1007", "-1008", "-1021"] };
 
 pub async fn balances(outside: &Outside, login: &Login) -> Result<Amounts> {
     let get = |path, query| signed(outside, login, "GET", path, query);
@@ -24,5 +28,5 @@ async fn signed(outside: &Outside, login: &Login, method: &str, path: &str, quer
     let query = format!("{query}timestamp={}", millis());
     let url = format!("https://api.binance.com{path}?{query}&signature={}", login.hex256(&query));
     let request = if method == "POST" { outside.post(&url) } else { outside.get(&url) };
-    ask(request.header("X-MBX-APIKEY", &login.key)).await
+    ask_coded(request.header("X-MBX-APIKEY", &login.key), &CODES).await
 }

@@ -56,11 +56,13 @@ export interface Category { id?: string; name: string; limit: number | null; art
 /** What an account is, for the split of the wealth. */
 export type AccountKind = "giro" | "sparen" | "depot" | "krypto" | "bar";
 /** An account without a bank is kept by hand. */
-/** `bank` stays when the bank no longer brings the account and `connected` is off. `rates` says what one unit of the other currencies in it is worth. */
+/** `bank` keeps its name where the bank has stopped bringing the account, with `connected` off. `rates` says what one unit of the other currencies in it is worth. */
 export interface Account { id: string; name: string; bank: string | null; connected: boolean; balance: number; rates?: Record<string, number>; kind?: AccountKind; coins?: [sign: string, amount: number][]; address?: string; art?: Art; archived?: boolean }
 /** `via` is a way or the exchange it comes from, `until` the day the user has to allow the access again. While `loading`, older bookings are still on their way.
  *  A bank that is `givenUp` has refused so often that the server waits for the user. */
 export interface Bank { name: string; via: string; until: string | null; synced: string | null; trouble: string | null; loading?: boolean; givenUp?: boolean }
+/** A second login at the same bank gets a number behind the name. */
+export const plainName = (bank: string) => bank.replace(/ \d+$/, "");
 /** `api` is a key of an exchange that may only read, `address` a wallet looked up by what is public about it. */
 export type BankWay = "enable" | "fints" | "api" | "address" | "simplefin" | "lunchflow" | "snaptrade" | "akahu" | "pluggy" | "up" | "monobank";
 export interface Coin { name: string; price: number; at: string }

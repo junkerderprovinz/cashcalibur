@@ -15,7 +15,7 @@ export function byRoute(route: Route, way: Way): () => FrameParts {
   const [typed, setTyped] = createSignal(route.fields.map(() => ""));
   const { busy, run } = useBusy();
   const go = () => run(async () => {
-    const name = await connectBank(route.id, way.bank ?? route.name, Object.fromEntries(FIELDS[route.id].map((key, i) => [key, typed()[i].trim()])));
+    const name = await connectBank(route.id, route.name, Object.fromEntries(FIELDS[route.id].map((key, i) => [key, typed()[i].trim()])), way.bank);
     if (name) way.done(name);
   });
   const parts = {
@@ -93,7 +93,7 @@ function withKey(x: Exchange, way: Way, back: () => void): FrameParts {
   const go = () => run(async () => {
     // A field of one line runs the frame of a PEM key together with what is inside it.
     const bare = secret().replace(/-----[^-]+-----/g, "").trim();
-    const name = await connectBank(x.id, way.bank ?? x.name, { key: key().trim(), secret: bare, passphrase: phrase().trim(), name: "Börsenkonto" });
+    const name = await connectBank(x.id, x.name, { key: key().trim(), secret: bare, passphrase: phrase().trim(), name: "Börsenkonto" }, way.bank);
     if (name) way.done(name);
   });
   return {
