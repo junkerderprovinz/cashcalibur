@@ -82,6 +82,20 @@ async fn the_prices_of_all_coins_come_with_one_request_every_half_hour() {
 }
 
 #[tokio::test]
+async fn money_on_an_exchange_counts_while_the_prices_of_coins_are_away() {
+    let fake = Fake::start().await;
+    fake.answer(
+        "GET /accounts/balances",
+        json!([{ "balances": [{ "currency": "EUR", "available": "250", "hold": "0" }, { "currency": "BTC", "available": "1", "hold": "0" }] }]),
+    );
+    fake.answers(COINS, &[(500, Value::Null)]);
+    let c = Client::with(&fake);
+    c.ok("POST", "/banks", json!({ "since": 0, "way": "poloniex", "name": "Poloniex", "fields": { "key": "my-key", "secret": "my-secret" } })).await;
+    let coins = &c.state().await["coins"];
+    assert_eq!((&coins["EUR"]["price"], &coins["BTC"]), (&json!(1.0), &Value::Null));
+}
+
+#[tokio::test]
 async fn shares_follow_the_last_trade() {
     let fake = Fake::start().await;
     wallet(&fake);

@@ -64,13 +64,13 @@ async fn coins(app: &App, more: Vec<String>) -> Result {
     signs.retain(|s| money.iter().all(|m| m.0 != *s));
     // CoinGecko has no prices in these two.
     let quote = if matches!(main.as_str(), "RON" | "ISK") { "EUR" } else { &main };
-    let markets: Vec<Market> = if signs.is_empty() {
-        vec![]
+    let markets: Result<Vec<Market>> = if signs.is_empty() {
+        Ok(vec![])
     } else {
         let mut symbols: Vec<String> = signs.iter().map(|s| s.to_lowercase()).collect();
         symbols.sort();
         let query = [("vs_currency", quote.to_lowercase()), ("symbols", symbols.join(",")), ("include_tokens", "top".into()), ("per_page", "250".into())];
-        outside::json(app.outside.get(COINS).query(&query)).await?
+        outside::json(app.outside.get(COINS).query(&query)).await
     };
     app.write(&Who::owner(), |db| {
         let factor = rates::factor(db, quote)?;
@@ -78,7 +78,7 @@ async fn coins(app: &App, more: Vec<String>) -> Result {
             price_coin(db, &sign, &sign, price)?;
         }
         let mut done = HashSet::new();
-        for market in markets {
+        for market in markets.iter().flatten() {
             let sign = market.symbol.to_uppercase();
             let Some(price) = market.current_price.map(|p| p * factor) else { continue };
             // The larger coin comes first where two share a sign.
@@ -88,7 +88,8 @@ async fn coins(app: &App, more: Vec<String>) -> Result {
             price_coin(db, &sign, &market.name, price)?;
         }
         remember_worth(db, app.today())
-    })
+    })?;
+    markets.map(drop)
 }
 
 fn price_coin(db: &Connection, sign: &str, name: &str, price: f64) -> Result {
