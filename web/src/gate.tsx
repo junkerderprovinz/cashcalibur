@@ -13,7 +13,7 @@ import { Action, go } from "./ui.tsx";
 /** Set while somebody is here because of an invitation that counts no more. */
 const [usedLink, setUsedLink] = createSignal(false);
 
-const Mark = () => <Glyph name="IconWallet" size={96} />;
+const Mark = () => <img src="/icons/logo.svg" alt="" width="96" height="96" />;
 export function SignIn() {
   const [offer] = createResource(async () => { const said = await signIn.options(); return said.ok ? said.value : undefined; });
   const [removed, setRemoved] = createSignal<SignInRemoved>();
