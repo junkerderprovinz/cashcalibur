@@ -16,7 +16,7 @@ use crate::app::App;
 use crate::auth::{self, Caller, Who};
 use crate::error::{Error, Result};
 use crate::ids::Id;
-use crate::{accounts, backups, bookings, categories, contracts, goals, loans, people, projects, rates, recurring, rules, ways};
+use crate::{accounts, backups, bookings, categories, contracts, goals, loans, people, projects, rates, recurring, rules, shares, ways};
 
 /// What a client shows. Bookings come as changes since the revision it knows,
 /// the rest is small enough to come whole.
@@ -39,7 +39,7 @@ pub struct State {
     goals: Vec<goals::Goal>,
     loans: Vec<loans::Loan>,
     projects: Vec<projects::Project>,
-    positions: Vec<accounts::Position>,
+    positions: Vec<shares::Position>,
     coins: BTreeMap<String, Coin>,
     upcoming: Vec<recurring::Expected>,
     worth: Vec<accounts::Worth>,
@@ -115,7 +115,7 @@ pub fn collect(app: &App, who: &Who, since: i64) -> Result<State> {
         goals: goals::list(&db)?,
         loans: loans::list(&db)?,
         projects: projects::list(&db)?,
-        positions: accounts::positions(&db, today)?,
+        positions: shares::positions(&db, today)?,
         coins: coins(&db)?,
         upcoming: recurring::upcoming(&db, today)?,
         worth: accounts::worth(&db, today)?,

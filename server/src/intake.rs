@@ -6,13 +6,13 @@ use jiff::civil::Date;
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
-use crate::accounts::{set_balance, tie_payouts};
+use crate::accounts::set_balance;
 use crate::calendar::{days_between, days_later};
 use crate::error::Result;
 use crate::ids::Id;
 use crate::payee::Payee;
 use crate::sorting::Sorter;
-use crate::{contracts, goals, places, projects};
+use crate::{contracts, goals, places, projects, shares};
 
 /// Days between a payment and the bank having it.
 const LATE: i32 = 4;
@@ -155,7 +155,7 @@ pub fn take(db: &Connection, account: Id, statement: &Statement, origin: &Origin
     }
     tie_transfers(db)?;
     contracts::link(db)?;
-    tie_payouts(db)?;
+    shares::tie(db)?;
     for fresh in &taken.fresh {
         if !fresh.sorted {
             let sql = "UPDATE booking SET category_id = c.category_id FROM contract c

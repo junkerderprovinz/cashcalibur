@@ -38,6 +38,7 @@ mod recurring;
 mod rules;
 mod secrets;
 mod settings;
+mod shares;
 mod sorting;
 mod state;
 mod ways;

@@ -156,6 +156,9 @@ CREATE TABLE account (
     typed_day TEXT,
     -- The day of the last balance that a statement or a correction gave.
     stated_day TEXT,
+    -- What its coins and shares were worth when they first came, and the day.
+    first_worth INTEGER,
+    first_day TEXT,
     archived  INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 
@@ -201,6 +204,7 @@ CREATE TABLE holding (
     account_id INTEGER NOT NULL REFERENCES account ON DELETE CASCADE,
     isin       TEXT NOT NULL,
     name       TEXT NOT NULL,
+    -- None once it is sold. The row stays for its bookings.
     pieces     REAL NOT NULL,
     price      REAL NOT NULL,
     paid       REAL,
@@ -338,7 +342,11 @@ CREATE TABLE booking (
     no_refund        INTEGER NOT NULL DEFAULT 0,
     project_id       INTEGER REFERENCES project ON DELETE SET NULL,
     no_project       INTEGER NOT NULL DEFAULT 0,
+    -- The share it is a payout of, and the pieces there were when it came.
     holding_id       INTEGER REFERENCES holding ON DELETE SET NULL,
+    held             REAL,
+    -- The share that was bought or sold with it.
+    trade_id         INTEGER REFERENCES holding ON DELETE SET NULL,
     receipt          TEXT,
     bank_ref         TEXT,
     -- Whether the assistant has looked at it.
@@ -353,6 +361,7 @@ CREATE INDEX booking_category ON booking (category_id);
 CREATE INDEX booking_contract ON booking (contract_id);
 CREATE INDEX booking_refund ON booking (refund_of) WHERE refund_of IS NOT NULL;
 CREATE INDEX booking_split ON booking (split_of) WHERE split_of IS NOT NULL;
+CREATE INDEX booking_holding ON booking (holding_id) WHERE holding_id IS NOT NULL;
 CREATE INDEX booking_rev ON booking (rev);
 
 -- What the assistant wrote about facts that are still the same. key is a hash
