@@ -356,3 +356,86 @@ async fn a_changed_payment_stays_with_a_contract_the_bank_calls_differently() {
     assert_eq!(c.booking("Klavierlehrer").await["contract"], "Klavierlehrer");
     assert_eq!(c.state().await["contracts"][0]["amount"], 8000);
 }
+
+async fn corrections(c: &Client) -> Vec<Value> {
+    let all = c.bookings().await;
+    all.into_iter().filter(|b| b["fix"] == true).collect()
+}
+
+async fn delete(c: &Client, id: &Value) {
+    c.act(json!({ "do": "deleteBooking", "id": id })).await;
+}
+
+#[tokio::test]
+async fn without_its_correction_an_account_has_the_balance_from_before() {
+    let c = Client::new().await;
+    read(&c, "Giro", &["01.10.2026;Kiosk;-1,00;"]).await;
+    let kino = add(&c, "Kino", -2000, "2026-12-10", "Freizeit", "").await;
+    let goal = json!({ "name": "Rad", "art": "fahrrad", "target": 90000, "monthly": 0, "account": c.account("Giro").await["id"], "feeds": [] });
+    c.act(json!({ "do": "putGoal", "goal": goal })).await;
+    let before = c.state().await;
+    set_balance(&c, "Giro", 70000).await;
+    delete(&c, &corrections(&c).await[0]["id"]).await;
+    let after = c.state().await;
+    for part in ["accounts", "worth", "goals"] {
+        assert_eq!(after[part], before[part], "{part}");
+    }
+    delete(&c, &kino).await;
+    assert_eq!(balance(&c).await, 100000, "no balance holds the payment any more");
+}
+
+#[tokio::test]
+async fn a_later_correction_outlasts_the_one_before_it() {
+    let c = Client::new().await;
+    read(&c, "Giro", &["01.10.2026;Kiosk;-1,00;"]).await;
+    set_balance(&c, "Giro", 70000).await;
+    let first = corrections(&c).await[0]["id"].clone();
+    set_balance(&c, "Giro", 80000).await;
+    delete(&c, &first).await;
+    let left = corrections(&c).await;
+    assert_eq!((balance(&c).await, left.len(), &left[0]["amount"]), (80000, 1, &json!(-20000)));
+    assert_eq!(worth(&c, "2026-11").await, 100000);
+}
+
+#[tokio::test]
+async fn the_correction_before_holds_its_payments_again() {
+    let c = Client::new().await;
+    let known = add(&c, "Kino", -2000, "2026-12-10", "Freizeit", "").await;
+    set_balance(&c, "Giro", 70000).await;
+    let missed = add(&c, "Eis", -300, "2026-12-11", "Freizeit", "").await;
+    set_balance(&c, "Giro", 60000).await;
+    let last = corrections(&c).await.into_iter().find(|b| b["amount"] == -9700).unwrap();
+    delete(&c, &last["id"]).await;
+    assert_eq!(balance(&c).await, 69700);
+    delete(&c, &missed).await;
+    assert_eq!(balance(&c).await, 70000);
+    delete(&c, &known).await;
+    assert_eq!(balance(&c).await, 70000);
+}
+
+#[tokio::test]
+async fn a_statement_keeps_its_balance_without_a_correction_around_it() {
+    let c = Client::new().await;
+    let known = add(&c, "Hotel", -20000, "2026-12-05", "Freizeit", "").await;
+    read(&c, "Giro", &["10.12.2026;Kiosk;-1,00;800,00"]).await;
+    set_balance(&c, "Giro", 70000).await;
+    delete(&c, &corrections(&c).await[0]["id"]).await;
+    assert_eq!(balance(&c).await, 80000);
+    delete(&c, &known).await;
+    assert_eq!(balance(&c).await, 80000);
+
+    set_balance(&c, "Giro", 70000).await;
+    let wrong = corrections(&c).await[0]["id"].clone();
+    read(&c, "Giro", &["22.12.2026;Kiosk;-2,00;750,00"]).await;
+    delete(&c, &wrong).await;
+    assert_eq!(balance(&c).await, 75000);
+}
+
+#[tokio::test]
+async fn a_correction_cannot_be_edited() {
+    let c = Client::new().await;
+    set_balance(&c, "Giro", 70000).await;
+    let fix = &corrections(&c).await[0];
+    let edit = json!({ "do": "editBooking", "id": fix["id"], "account": fix["account"], "name": "Kino", "amount": 500, "day": "2026-12-20" });
+    assert_eq!(c.refused(edit).await, "correction_fixed");
+}

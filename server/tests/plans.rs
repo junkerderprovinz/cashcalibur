@@ -379,7 +379,10 @@ async fn a_salary_stays_expected_whatever_counts_as_spending() {
     let before = c.state().await["upcoming"].clone();
     assert!(before.to_string().contains("Muster GmbH"), "{before}");
     let salary = c.booking("Muster GmbH").await["id"].clone();
+    let sort = |category: &str| json!({ "do": "sort", "id": salary, "place": { "category": category }, "always": false });
+    c.act(sort("Freizeit")).await;
     c.act(json!({ "do": "patchBooking", "id": salary, "aside": true })).await;
+    c.act(sort("Einkommen")).await;
     assert_eq!(c.state().await["upcoming"], before);
 }
 

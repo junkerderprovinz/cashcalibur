@@ -201,8 +201,11 @@ pub fn change(db: &Connection, new: Change) -> Result {
         db.execute("UPDATE booking SET art = ? WHERE id = ?", params![art, id])?;
     }
     if let Some(aside) = new.aside {
-        if db.query_row("SELECT refund_of IS NOT NULL FROM booking WHERE id = ?", [id], |r| r.get(0))? {
-            return Err(Error::Invalid("refund_follows"));
+        let sql = "SELECT refund_of IS NOT NULL, EXISTS (SELECT 1 FROM category WHERE id = category_id AND kind IS NOT NULL) FROM booking WHERE id = ?";
+        match db.query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?)))? {
+            (true, _) => return Err(Error::Invalid("refund_follows")),
+            (_, true) => return Err(Error::Invalid("no_spending")),
+            _ => {}
         }
         db.execute("UPDATE booking SET aside = ? WHERE id = ?", params![aside, id])?;
     }
@@ -231,6 +234,9 @@ pub struct Edit {
 pub fn edit(db: &Connection, new: Edit) -> Result {
     let id = new.id;
     must_be_own(db, id)?;
+    if db.query_row("SELECT fix FROM booking WHERE id = ?", [id], |r| r.get(0))? {
+        return Err(Error::Invalid("correction_fixed"));
+    }
     accounts::must_see(db, new.account)?;
     let name = new.name.trim();
     if name.is_empty() {
@@ -316,7 +322,12 @@ pub fn remove(db: &Connection, id: Id) -> Result {
     let sql = "SELECT contract_id, coalesce(split_sum, amount) FROM booking WHERE id = (SELECT coalesce(split_of, id) FROM booking WHERE id = ?)";
     let (contract, amount) = db.query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
     goals::take_back(db, db.query_row("SELECT coalesce(split_of, id) FROM booking WHERE id = ?", [id], |r| r.get(0))?)?;
+    let sql = "SELECT account_id FROM booking WHERE id = ? AND fix AND NOT settled";
+    let corrected: Option<Id> = db.query_row(sql, [id], |r| r.get(0)).optional()?;
     db.execute("DELETE FROM booking WHERE id = ?1 OR split_of = (SELECT split_of FROM booking WHERE id = ?1)", [id])?;
+    if let Some(account) = corrected {
+        accounts::take_back_correction(db, account)?;
+    }
     drop_empty_corrections(db)?;
     contracts::put_right(db, contract, amount)?;
     Ok(())

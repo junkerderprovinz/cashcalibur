@@ -296,6 +296,18 @@ pub fn correct(db: &Connection, id: Id, balance: i64, today: Date) -> Result {
     Ok(())
 }
 
+/// Goes back to the balance that was stated before a correction that is gone.
+/// What only that one had taken in changes the balance again.
+pub fn take_back_correction(db: &Connection, id: Id) -> Result {
+    let sql = "UPDATE booking AS b SET settled = 0 WHERE account_id = ? AND settled = 2
+               AND NOT EXISTS (SELECT 1 FROM booking WHERE account_id = b.account_id AND fix AND id > b.id AND day >= b.day)";
+    db.execute(sql, [id])?;
+    let sql =
+        "UPDATE account SET (stated_day, stated_after) = (SELECT max(day), max(id) FROM booking WHERE account_id = ?1 AND (fix OR settled = 1)) WHERE id = ?1";
+    db.execute(sql, [id])?;
+    Ok(())
+}
+
 /// Moves the opening so that the account holds `balance` at the end of `day`.
 pub fn set_balance(db: &Connection, id: Id, balance: i64, day: Date) -> Result {
     db.execute(
