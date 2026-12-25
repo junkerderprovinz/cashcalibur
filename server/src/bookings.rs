@@ -166,6 +166,9 @@ pub fn add(db: &Connection, new: New, today: Date) -> Result<Id> {
         params![new.account, new.day.unwrap_or(today), name, Payee::of(name, "").key, new.amount, category, contract, new.note],
     )?;
     let id = Id(db.last_insert_rowid());
+    if contract.is_none() {
+        contracts::link(db)?;
+    }
     projects::gather(db, id)?;
     Ok(id)
 }
@@ -250,7 +253,8 @@ pub fn edit(db: &Connection, new: Edit) -> Result {
          WHERE id = ?5 OR split_of = ?6",
         params![new.account, new.day, name, Payee::of(name, "").key, id, whole],
     )?;
-    unsettle(db, id, -1)
+    unsettle(db, id, -1)?;
+    contracts::link(db)
 }
 
 /// Takes a booking out of the balance a statement gave, so that the balance

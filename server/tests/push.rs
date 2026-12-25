@@ -138,7 +138,71 @@ async fn a_higher_price_and_scarce_money() {
     let rent = json!({ "name": "Miete", "amount": 105000, "day": 28, "category": "Wohnen", "from": "2026-12" });
     client.act(json!({ "do": "putContract", "contract": rent })).await;
     tell(&client).await;
-    assert_eq!(phone.got(&fake)[1]["values"], json!({ "left": 100000 - 105000, "until": "2027-01-01", "currency": "EUR" }));
+    assert_eq!(phone.got(&fake)[1]["values"], json!({ "left": 100000 - 105000, "until": "2026-12-31", "currency": "EUR" }));
+}
+
+#[tokio::test]
+async fn scarce_money_is_told_once_while_the_salary_is_late() {
+    let fake = Fake::start().await;
+    fake.answer("POST /send/phone", json!({}));
+    let client = Client::with(&fake).begun().await;
+    let phone = Browser::on(&client, "phone").await;
+    silence(&client, "low").await;
+    client.import("Giro", &["20.09.2026;Muster GmbH;2.000,00", "20.10.2026;Muster GmbH;2.000,00", "20.11.2026;Muster GmbH;2.000,00"]).await;
+    client.act(json!({ "do": "balance", "account": client.account("Giro").await["id"], "balance": -5000 })).await;
+    for day in 21..=24 {
+        clockwork::tell(&client.app, datetime(2026, 12, day, 12, 0, 0, 0)).await.unwrap();
+    }
+    let got = phone.got(&fake);
+    assert_eq!(got.iter().map(|m| &m["values"]).collect::<Vec<_>>(), [&json!({ "left": -5000, "until": "2026-12-22", "currency": "EUR" })]);
+    clockwork::tell(&client.app, datetime(2027, 1, 2, 12, 0, 0, 0)).await.unwrap();
+    assert_eq!(phone.got(&fake)[1]["values"]["until"], "2027-01-20", "the next payday is another one");
+}
+
+#[tokio::test]
+async fn scarce_money_is_that_of_the_account_the_salary_arrives_on() {
+    let fake = Fake::start().await;
+    fake.answer("POST /send/phone", json!({}));
+    let client = Client::with(&fake);
+    client.act(json!({ "do": "start", "categories": common::categories() })).await;
+    for (name, balance) in [("Alt", 500000), ("Gehaltskonto", 7000), ("Haushalt", 1000)] {
+        client.act(json!({ "do": "addAccount", "name": name, "balance": balance, "kind": "giro" })).await;
+    }
+    let phone = Browser::on(&client, "phone").await;
+    silence(&client, "low").await;
+    client.import("Gehaltskonto", &["28.09.2026;Muster GmbH;2.000,00", "28.10.2026;Muster GmbH;2.000,00", "28.11.2026;Muster GmbH;2.000,00"]).await;
+    let contract = |name: &str| json!({ "do": "putContract", "contract": { "name": name, "amount": 89000, "day": 24, "from": "2026-11" } });
+    client.import("Haushalt", &["24.11.2026;Kita;-890,00"]).await;
+    client.act(contract("Kita")).await;
+    tell(&client).await;
+    assert_eq!(phone.got(&fake), Vec::<Value>::new(), "the other account pays that itself");
+    client.act(contract("Miete")).await;
+    tell(&client).await;
+    assert_eq!(phone.got(&fake)[0]["values"], json!({ "left": 7000 - 89000, "until": "2026-12-28", "currency": "EUR" }));
+}
+
+#[tokio::test]
+async fn a_price_that_only_seems_higher_is_no_news() {
+    let fake = Fake::start().await;
+    fake.answer("POST /send/phone", json!({}));
+    let client = Client::with(&fake).begun().await;
+    let phone = Browser::on(&client, "phone").await;
+    silence(&client, "price").await;
+    let lines: Vec<String> =
+        ["10", "11", "12"].iter().flat_map(|m| [format!("15.{m}.2026;Mobilfunk;-10,00"), format!("15.{m}.2026;Mobilfunk;-12,00")]).collect();
+    client.import("Giro", &lines.iter().map(String::as_str).collect::<Vec<_>>()).await;
+    client.import("Giro", &["08.11.2026;Miete;-890,00"]).await;
+    for (name, amount) in [("Mobilfunk", 1200), ("Miete", 89000)] {
+        client.act(json!({ "do": "putContract", "contract": { "name": name, "amount": amount, "day": 15, "from": "2026-10" } })).await;
+    }
+    let rent = client.booking("Miete").await["id"].clone();
+    client.act(json!({ "do": "split", "id": rent, "parts": [{ "category": "Freizeit", "amount": 9000 }] })).await;
+    client.import("Giro", &["08.12.2026;Miete;-890,00"]).await;
+    tell(&client).await;
+    assert_eq!(phone.got(&fake), Vec::<Value>::new());
+    client.import("Giro", &["08.01.2027;Miete;-910,00"]).await;
+    clockwork::tell(&client.app, datetime(2027, 1, 8, 12, 0, 0, 0)).await.unwrap();
+    assert_eq!(phone.got(&fake)[0]["values"], json!({ "contract": "Miete", "amount": 91000, "before": 89000, "currency": "EUR" }));
 }
 
 #[tokio::test]

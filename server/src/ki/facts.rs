@@ -4,16 +4,18 @@
 use std::collections::HashMap;
 
 use jiff::civil::Date;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use super::money::Money;
 use super::plain::{DIGITS, Plain};
 use crate::calendar::{days_between, month, months_later};
+use crate::contracts::Contract;
 use crate::error::Result;
+use crate::free::Free;
 use crate::payee::words;
-use crate::{contracts, rates, recurring};
+use crate::{contracts, rates};
 
 /// How many finished months say what is usual.
 const PAST: i32 = 5;
@@ -63,17 +65,6 @@ struct Told {
     about: String,
     /// The name without what has to stay here.
     name: String,
-}
-
-/// What is left until the next salary.
-struct Free {
-    left: i64,
-    due: i64,
-    days: i64,
-    per_day: i64,
-    /// What will be there on payday if spending goes on as it did this month.
-    at_payday: i64,
-    payday: Option<Date>,
 }
 
 struct Months {
@@ -180,32 +171,40 @@ impl Facts {
     pub fn all(db: &Connection, german: bool, today: Date, question: &str) -> Result<Facts> {
         let mut facts = Facts::new(db, german)?;
         facts.say("today", today.to_string());
-        let free = free(db, today)?;
-        facts.free(&free);
+        let contracts = contracts::list(db, today)?;
+        let at_payday = facts.free(db, &contracts, today)?;
         for wish in facts.money.sums(question) {
             let named = facts.money.text(wish);
             facts.known.push(wish);
-            facts.sum(&format!("left on payday after paying {named}"), free.at_payday - wish);
+            facts.sum(&format!("left on payday after paying {named}"), at_payday - wish);
         }
         facts.savings(db)?;
         facts.categories(db, today, question)?;
-        facts.contracts(db)?;
+        facts.contracts(contracts);
         facts.payees(db, today, question)?;
         facts.goals(db)?;
         facts.latest(db)?;
         Ok(facts)
     }
 
-    fn free(&mut self, free: &Free) {
-        match free.payday {
-            Some(day) => self.say("next payday", day.to_string()),
+    /// Returns what will be there on payday if spending goes on as it did this
+    /// month.
+    fn free(&mut self, db: &Connection, contracts: &[Contract], today: Date) -> Result<i64> {
+        let free = Free::of(db, contracts, today)?;
+        let sql = "SELECT -coalesce(sum(amount), 0) FROM spending WHERE account_id IN temp.visible AND contract_id IS NULL AND day >= ? AND day <= ?";
+        let spent: i64 = db.query_row(sql, params![today.first_of_month(), today], |r| r.get(0))?;
+        let days = i64::from(days_between(today, free.until));
+        let at_payday = free.left - spent * days / i64::from(today.day());
+        match free.salary {
+            Some(salary) => self.say("next payday", salary.day.to_string()),
             None => self.say("next payday", "unknown, so the end of the month counts"),
         }
-        self.say("days until payday", free.days);
+        self.say("days until payday", days);
         self.sum("contracts still due until payday", free.due);
         self.sum("free until payday", free.left);
-        self.sum("free per day until payday", free.per_day);
-        self.sum("left on payday if spending goes on like this month", free.at_payday);
+        self.sum("free per day until payday", free.left / days.max(1));
+        self.sum("left on payday if spending goes on like this month", at_payday);
+        Ok(at_payday)
     }
 
     fn savings(&mut self, db: &Connection) -> Result {
@@ -250,8 +249,8 @@ impl Facts {
         Ok(())
     }
 
-    fn contracts(&mut self, db: &Connection) -> Result {
-        for c in contracts::list(db)? {
+    fn contracts(&mut self, contracts: Vec<Contract>) {
+        for c in contracts {
             let row = Row { kind: "contract", name: c.name, amount: c.amount, category: c.category, month: None };
             let mut about = match c.every {
                 1 => "contract, taken every month".to_owned(),
@@ -270,7 +269,6 @@ impl Facts {
             }
             self.row(about, row);
         }
-        Ok(())
     }
 
     /// Where the most went lately, and whom the question names.
@@ -355,22 +353,4 @@ impl Facts {
 fn about(question: &str, name: &str) -> bool {
     let asked = words(question);
     words(name).iter().any(|w| w.chars().count() > 2 && asked.contains(w))
-}
-
-fn free(db: &Connection, today: Date) -> Result<Free> {
-    let sql = "SELECT a.opening + coalesce((SELECT sum(amount) FROM booking WHERE account_id = a.id), 0) FROM account a
-               WHERE a.id IN temp.visible AND NOT a.archived AND coalesce(a.kind, 'giro') NOT IN ('sparen', 'depot', 'krypto')
-               ORDER BY a.kind IS 'giro' DESC, a.id LIMIT 1";
-    let balance: i64 = db.query_row(sql, [], |r| r.get(0)).optional()?.unwrap_or(0);
-    let upcoming = recurring::upcoming(db, today)?;
-    let payday = upcoming.iter().find(|e| e.amount > 0).map(|e| e.day);
-    let until = payday.unwrap_or(today.last_of_month());
-    let due: Vec<_> = upcoming.iter().filter(|e| e.amount < 0 && (e.day < until || payday.is_none())).collect();
-    let aside = recurring::put_aside(db, &due)?;
-    let due: i64 = due.iter().map(|e| -e.amount).sum();
-    let sql = "SELECT -coalesce(sum(amount), 0) FROM spending WHERE account_id IN temp.visible AND contract_id IS NULL AND day >= ? AND day <= ?";
-    let spent: i64 = db.query_row(sql, params![today.first_of_month(), today], |r| r.get(0))?;
-    let days = i64::from(days_between(today, until));
-    let left = balance - due - aside;
-    Ok(Free { left, due, days, per_day: left / days.max(1), at_payday: left - spent * days / i64::from(today.day()), payday })
 }
