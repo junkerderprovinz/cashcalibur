@@ -142,11 +142,12 @@ pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, Query(
             // A file can hold several accounts, and they must not run together.
             let own = called(&statement);
             let another = first.is_some() && own.is_some() && own != leading.as_deref();
+            let account = known.or(first.filter(|_| !another));
             let currency = match &statement.currency {
                 Some(currency) => currency.clone(),
-                None => rates::main(db)?,
+                None => usual_currency(db, account)?,
             };
-            let account = match known.or(first.filter(|_| !another)) {
+            let account = match account {
                 Some(id) => id,
                 None => {
                     who.must_own()?;
@@ -170,7 +171,7 @@ pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, Query(
                 db.execute("UPDATE account SET iban = coalesce(iban, ?) WHERE id = ?", (&statement.iban, account))?;
             }
             if let Some(title) = &statement.title {
-                let sql = "INSERT OR REPLACE INTO moved_in VALUES (?, ?, ?)";
+                let sql = "INSERT OR IGNORE INTO moved_in VALUES (?, ?, ?)";
                 db.execute(sql, params![source(first.unwrap_or(account)), title, account])?;
             }
             let taken = intake::take(db, account, &converted(statement, rates::factor(db, &currency)?))?;
@@ -199,6 +200,13 @@ async fn have_rates(app: &App, list: &[Statement]) -> Result {
         }
     }
     Ok(())
+}
+
+/// The currency of a file that names none. What an account is kept in is only
+/// sure where foreign money has come in before.
+fn usual_currency(db: &Connection, account: Option<Id>) -> Result<String> {
+    let sql = "SELECT currency FROM account WHERE id = ?1 AND EXISTS (SELECT 1 FROM booking WHERE account_id = ?1 AND raw IS NOT NULL)";
+    db.query_row(sql, [account], |r| r.get(0)).optional()?.map_or_else(|| rates::main(db), Ok)
 }
 
 /// The last four characters of an account number.

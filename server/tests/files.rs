@@ -226,6 +226,18 @@ async fn a_foreign_statement_is_converted() {
 }
 
 #[tokio::test]
+async fn a_file_that_names_no_currency_has_that_of_its_account() {
+    let fake = Fake::start().await;
+    fake.answer_text("GET /stats/eurofxref/eurofxref-daily.xml", FRANCS);
+    let c = Client::with(&fake).begun().await;
+    c.file("name=Schweiz", include_bytes!("statements/swiss.xml")).await;
+    let id = c.account("Schweiz").await["id"].as_str().unwrap().to_owned();
+    let again = c.file(&format!("account={id}"), b"Datum;Name;Betrag\n02.12.2026;Bergbahn;-100,00\n03.12.2026;Kiosk;-8,00\n").await;
+    assert_eq!((&again["added"], &again["known"]), (&json!(1), &json!(1)));
+    assert_eq!(c.booking("Kiosk").await["amount"], -1000);
+}
+
+#[tokio::test]
 async fn a_currency_without_a_rate_is_turned_down() {
     let fake = Fake::start().await;
     fake.answer_text("GET /stats/eurofxref/eurofxref-daily.xml", FRANCS);
