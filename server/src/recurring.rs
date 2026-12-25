@@ -53,6 +53,7 @@ impl Candidate {
             remind_from: None,
             papers: None,
             account: Some(self.account),
+            with: None,
         })
     }
 }

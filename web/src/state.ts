@@ -8,7 +8,7 @@ import { Refused, ask, readReply, toCents, type Reply } from "./wire.ts";
 export type Sheet =
   | { kind: "free" } | { kind: "add"; monthly?: boolean; account?: string } | { kind: "connect"; way?: string; bank?: string; landed?: Landed } | { kind: "ki-connect"; edit?: boolean } | { kind: "category"; id?: string; assign?: string } | { kind: "sort-in"; id: string; hits: Hit[] } | { kind: "ki-month"; month: string } | { kind: "filter" } | { kind: "bulk" } | { kind: "widget" } | { kind: "range" } | { kind: "cards" } | { kind: "news" } | { kind: "goal"; id?: string; feed?: string } | { kind: "rule" | "loan" | "project"; id?: string } | { kind: "import" } | { kind: "invite" } | { kind: "backups" } | { kind: "unlock"; from: File | string }
   | { kind: "settle"; from: string; to: string }
-  | { kind: "settled" | "coming" | "person" | "booking" | "contract" | "limit" | "position" | "bank" | "account" | "balance" | "cancel" | "notice" | "collect"; id: string };
+  | { kind: "settled" | "coming" | "person" | "booking" | "contract" | "limit" | "position" | "bank" | "account" | "balance" | "cancel" | "notice" | "shared" | "collect"; id: string };
 /** A bank that has just been allowed, and the number of the newest account from before. */
 export interface Landed { bank: string; known: number }
 export type HeadId = "weg" | "glas" | "kreis";

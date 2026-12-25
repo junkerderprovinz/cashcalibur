@@ -105,5 +105,6 @@
     {"day": "2026-12-01", "name": "Hausverwaltung Lindenhof", "amounts": [33000, 30000, 26000]},
     {"day": "2026-12-18", "name": "Markthalle Süd"}
   ],
+  "common_contracts": [{"name": "Hausverwaltung Lindenhof", "amounts": [33000, 30000, 26000]}],
   "settled": [{"from": "Luis", "amount": 10000}]
 }

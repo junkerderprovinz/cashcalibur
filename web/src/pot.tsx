@@ -2,14 +2,15 @@ import { For, Show, createEffect, createMemo, createSignal, untrack, type Access
 import { createStore } from "solid-js/store";
 import { Card } from "@glimstone/solid";
 import { useBusy } from "./busy.ts";
-import type { Booking, Expense, Settlement, Transfer } from "./data.ts";
+import type { Booking, Contract, Expense, Portion, Settlement, Transfer } from "./data.ts";
 import { AmountInput, Field, Options, amountOnly } from "./fields.tsx";
 import { asTyped, currencySign, farMonth, money, shortDay, toNumber } from "./format.ts";
 import { arrived, byMonth, evenly, giveLine, givenLine, inOrder, isAbout, isEven, members, nameFor, owes, standingLine, transfers, withWhom } from "./pot.ts";
+import { over } from "./rhythm.ts";
 import { state } from "./state.ts";
-import { bookingOf, close, closeWithout, isMine, kindOf, nameOfBooking, open, say, stillPaid, tell } from "./store.ts";
+import { bookingOf, close, closeWithout, held, isMine, kindOf, nameOfBooking, open, say, stillPaid, tell } from "./store.ts";
 import { Portrait } from "./things.tsx";
-import { Action, BookingTile, Hero, Limited, Row, Seg, SheetFrame, Shut, Tile, accountName, go, saveFoot, type FrameParts } from "./ui.tsx";
+import { Action, BookingTile, Hero, Limited, Row, Seg, SheetFrame, Shut, Tile, accountName, go, saveFoot, useWidth, type FrameParts } from "./ui.tsx";
 
 const ART = "z-hand";
 const Who = (props: { id: string }) => <Tile text={nameFor(props.id).charAt(0).toUpperCase()} />;
@@ -19,26 +20,82 @@ const isMe = (id: string) => id === state.person.id;
 const expenseOf = (b: Booking) => state.pot?.expenses.find((e) => e.booking === b.id && e.with);
 /** Whether the user has paid this themselves, so that they can share it. */
 const isShareable = (b: Booking) => !!state.pot && b.amount < 0 && !b.route && !b.fix && !kindOf(b.category) && state.accounts.some((a) => a.id === b.account && isMine(a)) && (stillPaid(b) > 0 || !!expenseOf(b));
-function sharedLine(e: Expense | undefined) {
-  if (!e) return "Aus";
-  const parts = e.with!.map((p) => p.amount);
-  return `${people(parts.length)}, ${isEven(parts) ? `je ${money(Math.min(...parts))}` : e.mine ? `du trägst ${money(e.mine)}` : "du trägst nichts"}`;
+/** Only whoever holds the account it is paid from can share a contract, and only while there is a debit to come. */
+const isShareableContract = (c: Contract) => !!state.pot && !over(c) && (!c.account || state.accounts.some((a) => a.id === c.account && isMine(a)));
+function sharedLine(portions: Portion[] | undefined) {
+  if (!portions) return "Aus";
+  const parts = portions.map((p) => p.amount);
+  const mine = portions.find((p) => isMe(p.person))?.amount;
+  return `${people(parts.length)}, ${isEven(parts) ? `je ${money(Math.min(...parts))}` : mine ? `du trägst ${money(mine)}` : "du trägst nichts"}`;
 }
-export const PotRow = (props: { b: Booking; onClick: () => void }) => <Show when={isShareable(props.b)}><Row class="at-pot" name="Für alle" sub={sharedLine(expenseOf(props.b))} tile={<Tile art={ART} />} onClick={() => props.onClick()} /></Show>;
+export const PotRow = (props: { b: Booking; onClick: () => void }) => <Show when={isShareable(props.b)}><Row class="at-pot" name="Für alle" sub={sharedLine(expenseOf(props.b)?.with)} tile={<Tile art={ART} />} onClick={() => props.onClick()} /></Show>;
+export const ContractPotRow = (props: { c: Contract }) => <Show when={isShareableContract(props.c)}><div class="rows"><Row class="at-pot" name="Für alle" sub={sharedLine(props.c.with)} tile={<Tile art={ART} />} onClick={() => open({ kind: "shared", id: props.c.name })} /></div></Show>;
 
 /** The step in a booking's window that says who bears it. */
 export function potStep(b: Accessor<Booking>, done: () => void): FrameParts {
+  return portionParts({
+    before: expenseOf(b())?.with, sum: () => stillPaid(b()), turn: Number(b().id), leave: done,
+    said: () => (stillPaid(b()) === -b().amount ? "So teilt ihr euch den Betrag" : "So viel ist nach der Erstattung noch übrig"),
+    save: async (chosen) => {
+      if (!(await tell({ do: "putCommon", id: b().id, with: chosen }))) return;
+      done();
+      say(`${nameOfBooking(b())} ist auf ${people(chosen.length)} verteilt.`);
+    },
+    undo: async () => {
+      if (!(await tell({ do: "deleteCommon", id: b().id }))) return;
+      done();
+      say(`${nameOfBooking(b())} zählt wieder ganz für dich.`);
+    },
+  });
+}
+
+/** Says who bears the debits of a contract from the next one on. */
+export function SharedContractWindow(props: { name: string }) {
+  const name = untrack(() => props.name);
+  const contract = held(() => state.contracts, name);
+  closeWithout(contract);
+  const width = useWidth();
+  const leave = () => (width() === "phone" ? open({ kind: "contract", id: name }) : close());
+  const parts = untrack(() => portionParts({
+    before: contract()?.with, sum: () => contract()?.amount ?? 0, turn: Number(contract()?.id), leave,
+    said: () => "So teilt ihr euch jede Abbuchung",
+    note: "Das gilt ab der nächsten Abbuchung. Einen einzelnen Monat änderst du bei seiner Buchung.",
+    save: async (chosen) => {
+      if (!(await tell({ do: "putCommonContract", name, with: chosen }))) return;
+      leave();
+      say(`${name} wird ab der nächsten Abbuchung auf ${people(chosen.length)} verteilt.`);
+    },
+    undo: async () => {
+      if (!(await tell({ do: "deleteCommonContract", name }))) return;
+      leave();
+      say(`${name} zahlst du ab der nächsten Abbuchung wieder allein.`);
+    },
+  }));
+  return <SheetFrame title={parts.title!} at={parts.at} back={width() === "phone" ? leave : undefined} foot={parts.foot}>{parts.body}</SheetFrame>;
+}
+
+interface Splitting {
+  before: Portion[] | undefined;
+  sum: Accessor<number>;
+  /** Where the odd cents start. */
+  turn: number;
+  said: Accessor<string>;
+  note?: string;
+  leave: () => void;
+  save: (chosen: { person: string; amount?: number }[]) => Promise<void>;
+  undo: () => Promise<void>;
+}
+/** Asks who bears how much of a sum. */
+function portionParts({ before, sum, turn: first, said, note, leave, save, undo }: Splitting): FrameParts {
   const { busy, run } = useBusy();
-  const before = expenseOf(b())?.with;
   const everybody = members();
   const [way, setWay] = createSignal(before && !isEven(before.map((p) => p.amount)) ? "own" : "even");
   const [on, setOn] = createSignal(before ? before.map((p) => p.person) : everybody.map((p) => p.id));
   const [typed, setTyped] = createStore<Record<string, string>>(Object.fromEntries((before ?? []).map((p) => [p.person, asTyped(p.amount)])));
-  const left = () => stillPaid(b());
   const among = () => everybody.filter((p) => on().includes(p.id));
-  const evenOf = (id: string) => evenly(left(), among().length, Number(b().id))[among().findIndex((p) => p.id === id)];
+  const evenOf = (id: string) => evenly(sum(), among().length, first)[among().findIndex((p) => p.id === id)];
   const own = () => everybody.map((p) => ({ person: p.id, amount: toNumber(typed[p.id] ?? "") || 0 }));
-  const rest = () => Math.round((left() - own().reduce((s, p) => s + p.amount, 0)) * 100) / 100;
+  const rest = () => Math.round((sum() - own().reduce((s, p) => s + p.amount, 0)) * 100) / 100;
   const turn = (id: string) => setOn(on().includes(id) ? on().filter((x) => x !== id) : [...on(), id]);
   const change = (to: string) => {
     if (to === "own") setTyped(Object.fromEntries(everybody.map((p) => [p.id, on().includes(p.id) ? asTyped(evenOf(p.id)) : ""])));
@@ -47,29 +104,18 @@ export function potStep(b: Accessor<Booking>, done: () => void): FrameParts {
   };
   const chosen = () => (way() === "own" ? own().filter((p) => p.amount > 0) : among().map((p) => ({ person: p.id })));
   const alone = () => chosen().every((p) => isMe(p.person));
-  const save = () => run(async () => {
-    const n = chosen().length;
-    if (!(await tell({ do: "putCommon", id: b().id, with: chosen() }))) return;
-    done();
-    say(`${nameOfBooking(b())} ist auf ${people(n)} verteilt.`);
-  });
-  const undo = () => run(async () => {
-    if (!(await tell({ do: "deleteCommon", id: b().id }))) return;
-    done();
-    say(`${nameOfBooking(b())} zählt wieder ganz für dich.`);
-  });
   return {
-    title: "Für alle", at: "pot", back: done,
+    title: "Für alle", at: "pot", back: leave,
     foot: (
       <>
-        <Show when={before}><Action label="Aufheben" glyph="IconUndo" class="away" disabled={busy()} onClick={undo} /></Show>
-        <Action label="Abbrechen" glyph="IconClose" onClick={done} />
-        <Action label={before ? "Speichern" : "Teilen"} glyph={before ? "IconSave" : "IconCheck"} main disabled={busy() || alone() || (way() === "own" && rest() !== 0)} onClick={save} />
+        <Show when={before}><Action label="Aufheben" glyph="IconUndo" class="away" disabled={busy()} onClick={() => run(undo)} /></Show>
+        <Action label="Abbrechen" glyph="IconClose" onClick={leave} />
+        <Action label={before ? "Speichern" : "Teilen"} glyph={before ? "IconSave" : "IconCheck"} main disabled={busy() || alone() || (way() === "own" && rest() !== 0)} onClick={() => run(() => save(chosen()))} />
       </>
     ),
     body: (
       <div class="stack">
-        <div class="head"><p class="big glim-num">{money(left())}</p><p class="quiet">{left() === -b().amount ? "So teilt ihr euch den Betrag" : "So viel ist nach der Erstattung noch übrig"}</p></div>
+        <div class="head"><p class="big glim-num">{money(sum())}</p><p class="quiet">{said()}</p></div>
         <Seg label="Wie geteilt wird" items={[["even", "Gleichmäßig"], ["own", "Eigene Beträge"]]} value={way()} onChange={change} />
         <Show when={way() === "even"} fallback={
           <>
@@ -90,6 +136,7 @@ export function potStep(b: Accessor<Booking>, done: () => void): FrameParts {
           </div>
           <Show when={alone()}><p class="quiet center">Schalte noch jemanden dazu, dann könnt ihr teilen.</p></Show>
         </Show>
+        <Show when={note}><p class="from">{note}</p></Show>
       </div>
     ),
   };

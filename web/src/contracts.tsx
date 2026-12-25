@@ -9,6 +9,7 @@ import { daysBetween, euros, farDay, farMonth, longDay, money, monthName, monthS
 import { Glyph } from "./glyph.tsx";
 import { noticeOf, spellMonths, termEnd } from "./notice.ts";
 import { usePane } from "./pane.ts";
+import { ContractPotRow } from "./pot.tsx";
 import { hearNews } from "./push.ts";
 import { RHYTHMS, dayOpen, foundRhythm, monthAfter, nextDebit, over, rhythmOf } from "./rhythm.ts";
 import { state } from "./state.ts";
@@ -147,6 +148,7 @@ function Body(props: { c: Contract }) {
       <Show when={props.c.before}>{(before) => <p class="note">Kostet seit {monthName(since(props.c))} {money(Math.abs(props.c.amount - before().amount))} {props.c.amount > before().amount ? "mehr" : "weniger"}.</p>}</Show>
       <Show when={monthly(props.c)}><Prices c={props.c} /></Show>
       <Facts list={facts()} />
+      <ContractPotRow c={props.c} />
       <Show when={loan()}>{(l) => <div class="rows"><Row name="Zum Kredit" sub="Restschuld, Zinsen und Einmalzahlung" tile={<Tile art={l().art} />} onClick={() => open({ kind: "loan", id: l().id })} /></div>}</Show>
       <Show when={!loan() && props.c.until}>{(until) => <p class="note ok" role="status">{over(props.c) ? `Gekündigt. Der Vertrag endete im ${farMonth(until())}.` : `Gekündigt. Der Vertrag endet im ${farMonth(until())}.`}</p>}</Show>
       <Show when={!monthly(props.c) && bookings().length > 0}><h3 class="cap">Bisher abgebucht</h3><Facts list={bookings().slice(0, 4).map((b) => [longDay(b.day).replace(/^\S+ /, ""), money(-(b.split?.sum ?? b.amount))])} /></Show>

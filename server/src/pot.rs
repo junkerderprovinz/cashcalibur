@@ -11,12 +11,18 @@ use serde::{Deserialize, Serialize};
 use crate::accounts;
 use crate::auth::Who;
 use crate::bookings;
+use crate::calendar::days_later;
+use crate::contracts;
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::places;
 
 /// What a booking `b` comes to once refunds are taken off.
 const LEFT: &str = "max(0, -b.amount - coalesce((SELECT sum(amount) FROM booking WHERE refund_of = b.id), 0))";
+
+/// Whether a booking `b` is money spent.
+const SPENT: &str = "b.amount < 0 AND b.route_from IS NULL AND NOT b.fix
+    AND NOT EXISTS (SELECT 1 FROM category WHERE id = b.category_id AND kind IS NOT NULL)";
 
 #[derive(Serialize)]
 pub struct Pot {
@@ -45,7 +51,7 @@ struct Expense {
 }
 
 #[derive(Serialize)]
-struct Portion {
+pub struct Portion {
     person: Id,
     amount: i64,
 }
@@ -182,14 +188,23 @@ fn must_have_paid(db: &Connection, booking: Id) -> Result {
 
 pub fn put(db: &Connection, booking: Id, with: &[Share], today: Date) -> Result {
     must_have_paid(db, booking)?;
-    let sql = format!(
-        "SELECT {LEFT}, b.amount < 0 AND b.route_from IS NULL AND NOT b.fix AND NOT EXISTS (SELECT 1 FROM category WHERE id = b.category_id AND kind IS NOT NULL)
-         FROM booking b WHERE b.id = ?"
-    );
+    let sql = format!("SELECT {LEFT}, {SPENT} FROM booking b WHERE b.id = ?");
     let (left, spent): (i64, bool) = db.query_row(&sql, [booking], |r| Ok((r.get(0)?, r.get(1)?)))?;
     if !spent {
         return Err(Error::Invalid("no_spending"));
     }
+    let weights = weights(db, with, left)?;
+    db.execute("INSERT OR IGNORE INTO common (booking_id, added) VALUES (?, ?)", params![booking, today])?;
+    let common: Id = db.query_row("SELECT id FROM common WHERE booking_id = ?", [booking], |r| r.get(0))?;
+    db.execute("DELETE FROM portion WHERE common_id = ?", [common])?;
+    for (person, weight) in weights {
+        db.execute("INSERT INTO portion (common_id, person_id, weight, amount) VALUES (?, ?, ?, 0)", params![common, person, weight])?;
+    }
+    spread(db, common, booking, left)
+}
+
+/// Checks who is to bear a sum. An even split weighs everybody the same.
+fn weights(db: &Connection, with: &[Share], sum: i64) -> Result<BTreeMap<Id, i64>> {
     let mut portions = BTreeMap::new();
     for share in with {
         let here = db.query_row("SELECT owner OR password IS NOT NULL FROM person WHERE id = ?", [share.person], |r| r.get::<_, bool>(0))?;
@@ -198,22 +213,87 @@ pub fn put(db: &Connection, booking: Id, with: &[Share], today: Date) -> Result 
         }
     }
     let typed: Vec<i64> = portions.values().flatten().copied().collect();
-    if !typed.is_empty() && (typed.len() < portions.len() || typed.iter().any(|a| *a < 0) || typed.iter().sum::<i64>() != left) {
+    if !typed.is_empty() && (typed.len() < portions.len() || typed.iter().any(|a| *a < 0) || typed.iter().sum::<i64>() != sum) {
         return Err(Error::Invalid("portions_off"));
     }
     portions.retain(|_, amount| *amount != Some(0));
-    let others = "SELECT EXISTS (SELECT 1 FROM json_each(?) WHERE value <> (SELECT person_id FROM temp.me))";
-    let ids: Vec<i64> = portions.keys().map(|id| id.0).collect();
-    if !db.query_row(others, [serde_json::to_string(&ids)?], |r| r.get(0))? {
+    let me: Id = db.query_row("SELECT person_id FROM temp.me", [], |r| r.get(0))?;
+    if portions.keys().all(|id| *id == me) {
         return Err(Error::Invalid("nobody_else"));
     }
-    db.execute("INSERT OR IGNORE INTO common (booking_id, added) VALUES (?, ?)", params![booking, today])?;
-    let common: Id = db.query_row("SELECT id FROM common WHERE booking_id = ?", [booking], |r| r.get(0))?;
-    db.execute("DELETE FROM portion WHERE common_id = ?", [common])?;
-    for (person, amount) in portions {
-        db.execute("INSERT INTO portion (common_id, person_id, weight, amount) VALUES (?, ?, ?, 0)", params![common, person, amount.unwrap_or(1)])?;
+    Ok(portions.into_iter().map(|(person, amount)| (person, amount.unwrap_or(1))).collect())
+}
+
+/// Has every debit of a contract shared from the next one on.
+pub fn put_contract(db: &Connection, name: &str, with: &[Share], today: Date) -> Result {
+    let contract = must_pay(db, name)?;
+    let price = db.query_row("SELECT price FROM temp.seen_contract WHERE id = ?", [contract], |r| r.get(0))?;
+    let weights = weights(db, with, price)?;
+    let since = contracts::last_debit(db, contract)?.map_or(days_later(today, -1), |last| last.day);
+    let sql = "INSERT INTO standing (contract_id, payer_id, since, seen)
+               SELECT ?1, person_id, ?2, (SELECT coalesce(max(id), 0) FROM booking WHERE contract_id = ?1) FROM temp.me WHERE true
+               ON CONFLICT DO UPDATE SET since = excluded.since, seen = excluded.seen RETURNING id";
+    let standing: i64 = db.query_row(sql, params![contract, since], |r| r.get(0))?;
+    db.execute("DELETE FROM standing_portion WHERE standing_id = ?", [standing])?;
+    for (person, weight) in weights {
+        db.execute("INSERT INTO standing_portion VALUES (?, ?, ?)", params![standing, person, weight])?;
     }
-    spread(db, common, booking, left)
+    Ok(())
+}
+
+pub fn remove_contract(db: &Connection, name: &str) -> Result {
+    let contract = must_pay(db, name)?;
+    db.execute("DELETE FROM standing WHERE contract_id = ? AND payer_id = (SELECT person_id FROM temp.me)", [contract])?;
+    Ok(())
+}
+
+/// One without a debit so far is paid by whoever has made it.
+fn must_pay(db: &Connection, name: &str) -> Result<i64> {
+    let contract = contracts::find(db, name)?;
+    if let Some(last) = contracts::last_debit(db, contract)? {
+        accounts::must_hold(db, last.account)?;
+    }
+    Ok(contract)
+}
+
+/// How this person has the debits of a contract shared, at its current price.
+pub fn of_contract(db: &Connection, contract: i64, price: i64) -> Result<Option<Vec<Portion>>> {
+    let mut read = db.prepare_cached(
+        "SELECT p.person_id, p.weight, s.payer_id FROM standing s JOIN standing_portion p ON p.standing_id = s.id
+         WHERE s.contract_id = ? AND s.payer_id = (SELECT person_id FROM temp.me) ORDER BY p.person_id",
+    )?;
+    let list = read.query_map([contract], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<(Id, i64, Id)>>>()?;
+    if list.iter().all(|(person, _, payer)| person == payer) {
+        return Ok(None);
+    }
+    let weights: Vec<i64> = list.iter().map(|p| p.1).collect();
+    Ok(Some(list.iter().zip(split(price, &weights, contract)).map(|(p, amount)| Portion { person: p.0, amount }).collect()))
+}
+
+/// Shares the new debits of the contracts that are shared.
+pub fn share_debits(db: &Connection, today: Date) -> Result {
+    let mut read = db.prepare_cached(&format!(
+        "SELECT s.id, b.id, {LEFT} FROM standing s JOIN booking b ON b.contract_id = s.contract_id AND b.id > s.seen AND b.day > s.since
+             JOIN account a ON a.id = b.account_id AND a.holder = s.payer_id
+         WHERE {SPENT} AND NOT EXISTS (SELECT 1 FROM common WHERE booking_id = b.id)
+           AND EXISTS (SELECT 1 FROM standing_portion WHERE standing_id = s.id AND person_id <> s.payer_id)"
+    ))?;
+    let new = read.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<(i64, Id, i64)>>>()?;
+    for (standing, booking, left) in new {
+        db.execute("INSERT INTO common (booking_id, added) VALUES (?, ?)", params![booking, today])?;
+        let common = Id(db.last_insert_rowid());
+        let sql = "INSERT INTO portion (common_id, person_id, weight, amount) SELECT ?, person_id, weight, 0 FROM standing_portion WHERE standing_id = ?";
+        db.execute(sql, params![common, standing])?;
+        spread(db, common, booking, left)?;
+    }
+    db.execute("UPDATE standing SET seen = max(seen, coalesce((SELECT max(id) FROM booking WHERE contract_id = standing.contract_id), 0))", [])?;
+    Ok(())
+}
+
+/// Keeps the split when two contracts become one.
+pub fn united(db: &Connection, stays: i64, goes: i64) -> Result {
+    db.execute("UPDATE OR IGNORE standing SET contract_id = ? WHERE contract_id = ?", [stays, goes])?;
+    Ok(())
 }
 
 /// Gives everybody their part of what an expense comes to.

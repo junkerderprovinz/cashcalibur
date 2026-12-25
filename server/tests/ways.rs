@@ -418,6 +418,26 @@ async fn joining_accounts_leaves_one_contract_of_two_for_the_same_debits() {
 }
 
 #[tokio::test]
+async fn joining_accounts_keeps_a_contract_shared() {
+    let rents = json!([
+        payment("t0", -76, "-900.00", "Hausverwaltung"),
+        payment("t1", -46, "-900.00", "Hausverwaltung"),
+        payment("t2", -15, "-900.00", "Hausverwaltung")
+    ]);
+    let (c, checking, giro) = kept_twice(&[("Miete", -90000, "2026-11-15")], rents).await;
+    let c = c.locked("correct horse").await;
+    let mara = c.invites("Mara", &[]).await;
+    c.act(json!({ "do": "putContract", "contract": { "name": "Miete", "amount": 90000, "day": 15, "from": "2026-11" } })).await;
+    c.act(json!({ "do": "takeCandidate", "name": "Hausverwaltung" })).await;
+    let both = json!([{ "person": c.id().await }, { "person": mara.id().await }]);
+    c.act(json!({ "do": "putCommonContract", "name": "Hausverwaltung", "with": both })).await;
+    c.act(json!({ "do": "joinAccount", "id": checking, "with": giro })).await;
+    let contracts = c.state().await["contracts"].clone();
+    assert_eq!((contracts.as_array().unwrap().len(), &contracts[0]["with"][1]["amount"]), (1, &json!(45000)));
+    assert_eq!(mara.state().await["pot"]["expenses"], json!([]));
+}
+
+#[tokio::test]
 async fn joining_accounts_pairs_payments_of_one_price_by_their_payee() {
     let of_bank = json!([payment("t1", 8, "-10.99", "Video-Abo"), payment("t2", 10, "-10.99", "Musik-Abo")]);
     let (c, checking, giro) = kept_twice(&[("Musik-Abo", -1099, "2026-12-08"), ("Video-Abo", -1099, "2026-12-10")], of_bank).await;

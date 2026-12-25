@@ -202,6 +202,13 @@ enum Command {
     DeleteCommon {
         id: Id,
     },
+    PutCommonContract {
+        name: String,
+        with: Vec<pot::Share>,
+    },
+    DeleteCommonContract {
+        name: String,
+    },
     Settle(pot::Given),
     SettledWith {
         id: Id,
@@ -320,6 +327,8 @@ fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Valu
 
         Command::PutCommon { id, with } => nothing(pot::put(db, id, &with, today)?),
         Command::DeleteCommon { id } => nothing(pot::remove(db, id)?),
+        Command::PutCommonContract { name, with } => nothing(pot::put_contract(db, &name, &with, today)?),
+        Command::DeleteCommonContract { name } => nothing(pot::remove_contract(db, &name)?),
         Command::Settle(given) => json!(pot::settle(db, who, &given, today)?),
         Command::SettledWith { id, booking } => nothing(pot::settled_with(db, who, id, booking)?),
         Command::Unsettle { id } => nothing(pot::unsettle(db, who, id)?),

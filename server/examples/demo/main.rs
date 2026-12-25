@@ -93,6 +93,10 @@ async fn fill(app: &App) -> anyhow::Result<()> {
         let with: Vec<Value> = people.iter().enumerate().map(|(i, person)| json!({ "person": person.to_string(), "amount": expense["amounts"][i] })).collect();
         act(&router, json!({ "do": "putCommon", "id": id.to_string(), "with": with })).await?;
     }
+    for contract in list(&plans["common_contracts"]) {
+        let with: Vec<Value> = people.iter().enumerate().map(|(i, person)| json!({ "person": person.to_string(), "amount": contract["amounts"][i] })).collect();
+        act(&router, json!({ "do": "putCommonContract", "name": contract["name"], "with": with })).await?;
+    }
     for payment in list(&plans["settled"]) {
         let from: i64 = app.db().query_row("SELECT id FROM person WHERE name = ?", [payment["from"].as_str()], |r| r.get(0))?;
         act(&router, json!({ "do": "settle", "from": from.to_string(), "to": "1", "amount": payment["amount"] })).await?;

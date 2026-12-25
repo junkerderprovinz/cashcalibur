@@ -10,6 +10,7 @@ use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::payee::Payee;
 use crate::places::{self, Place};
+use crate::pot::{self, Portion};
 use crate::recurring::{self, Candidate};
 
 /// `amount` is what one debit takes, `every` how many months lie between two,
@@ -61,6 +62,9 @@ pub struct Contract {
     pub papers: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none", skip_deserializing)]
     pub account: Option<Id>,
+    /// Who bears how much of every debit, for whoever has it shared alone.
+    #[serde(skip_serializing_if = "Option::is_none", skip_deserializing)]
+    pub with: Option<Vec<Portion>>,
 }
 
 fn monthly() -> i32 {
@@ -121,18 +125,19 @@ pub fn list(db: &Connection, today: Date) -> Result<Vec<Contract>> {
             remind_from: r.get(12)?,
             papers: papers.map(|p| serde_json::from_str(&p)).transpose()?,
             account: last.map(|l| l.account),
+            with: pot::of_contract(db, id, amount)?,
         });
     }
     Ok(list)
 }
 
-struct Last {
-    day: Date,
-    account: Id,
+pub struct Last {
+    pub day: Date,
+    pub account: Id,
     archived: bool,
 }
 
-fn last_debit(db: &Connection, id: i64) -> Result<Option<Last>> {
+pub fn last_debit(db: &Connection, id: i64) -> Result<Option<Last>> {
     let sql = "SELECT b.day, b.account_id, a.archived FROM temp.seen_booking b JOIN account a ON a.id = b.account_id
                WHERE b.contract_id = ? ORDER BY b.day DESC, b.id DESC LIMIT 1";
     Ok(db.query_row(sql, [id], |r| Ok(Last { day: r.get(0)?, account: r.get(1)?, archived: r.get(2)? })).optional()?)
@@ -405,6 +410,7 @@ pub fn unite(db: &Connection, first: i64, second: i64) -> Result {
         [stays, goes],
     )?;
     db.execute("UPDATE booking SET contract_id = ? WHERE contract_id = ?", [stays, goes])?;
+    pot::united(db, stays, goes)?;
     db.execute("DELETE FROM contract WHERE id = ?", [goes])?;
     settle_price(db, Some(stays))
 }

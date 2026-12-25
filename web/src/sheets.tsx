@@ -16,7 +16,7 @@ import { LoanWindow } from "./loan-pages.tsx";
 import { RangeWindow } from "./monthline.tsx";
 import { MoveInWindow } from "./move-in.tsx";
 import { InviteWindow, PersonWindow } from "./people.tsx";
-import { SettleWindow, SettledWindow } from "./pot.tsx";
+import { SettleWindow, SettledWindow, SharedContractWindow } from "./pot.tsx";
 import { CollectWindow, ProjectWindow } from "./projects.tsx";
 import { RuleWindow } from "./rules.tsx";
 import { News } from "./settings.tsx";
@@ -62,6 +62,7 @@ function windowOf(sheet: Sheet): JSX.Element {
     case "settled": return <SettledWindow id={sheet.id} />;
     case "cancel": return <CancelWindow name={sheet.id} />;
     case "notice": return <NoticeWindow name={sheet.id} />;
+    case "shared": return <SharedContractWindow name={sheet.id} />;
     case "collect": return <CollectWindow id={sheet.id} />;
     case "position": return <PositionSheet id={sheet.id} />;
     case "bank": return <BankSheet name={sheet.id} />;

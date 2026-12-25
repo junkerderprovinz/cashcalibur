@@ -332,3 +332,127 @@ async fn a_common_expense_stays_when_the_bank_brings_its_booking() {
     assert_eq!((&taken["id"], &taken["others"]), (&id, &json!(1500)));
     assert_eq!(mine(&mara, "Luna Gastro Gmbh").await, 1500);
 }
+
+/// The owner pays the rent, which is a contract, and has it shared from here on.
+async fn shared_rent(owner: &Client, people: &[&Client]) {
+    owner.import("Giro", &["01.10.2026;Hausverwaltung;-900,00", "01.11.2026;Hausverwaltung;-900,00", "01.12.2026;Hausverwaltung;-900,00"]).await;
+    rent_as_contract(owner).await;
+    owner.act(json!({ "do": "putCommonContract", "name": "Miete", "with": with(people).await })).await;
+}
+
+async fn rent_as_contract(owner: &Client) {
+    owner.act(json!({ "do": "takeCandidate", "name": "Hausverwaltung" })).await;
+    let mut contract = rent(owner).await;
+    contract["name"] = json!("Miete");
+    owner.act(json!({ "do": "putContract", "was": "Hausverwaltung", "contract": contract })).await;
+}
+
+async fn rent(who: &Client) -> Value {
+    who.state().await["contracts"][0].clone()
+}
+
+/// Day and own part of every shared expense, the latest first.
+async fn parts(who: &Client) -> Vec<(String, i64)> {
+    let list = pot(who).await["expenses"].as_array().unwrap().clone();
+    list.iter().map(|e| (e["day"].as_str().unwrap().to_owned(), e["mine"].as_i64().unwrap())).collect()
+}
+
+#[tokio::test]
+async fn a_shared_contract_shares_every_debit_from_then_on() {
+    let [owner, mara, kim] = flat().await;
+    shared_rent(&owner, &[&owner, &mara, &kim]).await;
+    assert_eq!(parts(&mara).await, []);
+    let part = |person: &str| json!({ "person": person, "amount": 30000 });
+    assert_eq!(rent(&owner).await["with"], json!([part("1"), part("2"), part("3")]));
+
+    owner.import("Giro", &["02.01.2027;Hausverwaltung;-900,00", "03.01.2027;Bio-Eck Supermarkt;-20,00", "01.09.2026;Hausverwaltung;-900,00"]).await;
+    assert_eq!(parts(&mara).await, [("2027-01-02".to_owned(), 30000)]);
+    assert_eq!(debts(&kim).await, ["2>1 30000", "3>1 30000"]);
+    assert_eq!(owner.booking("Hausverwaltung").await["others"], 60000);
+}
+
+#[tokio::test]
+async fn a_new_price_is_shared_in_the_same_proportion() {
+    let [owner, mara, _] = flat().await;
+    shared_rent(&owner, &[&owner, &mara]).await;
+    let put =
+        |mine: i64| json!({ "do": "putCommonContract", "name": "Miete", "with": [{ "person": "1", "amount": mine }, { "person": "2", "amount": 30000 }] });
+    assert_eq!(owner.refused(put(50000)).await, "portions_off");
+    owner.act(put(60000)).await;
+    owner.import("Giro", &["01.01.2027;Hausverwaltung;-960,00"]).await;
+    assert_eq!(parts(&mara).await, [("2027-01-01".to_owned(), 32000)]);
+    assert_eq!(rent(&owner).await["with"], json!([{ "person": "1", "amount": 64000 }, { "person": "2", "amount": 32000 }]));
+}
+
+#[tokio::test]
+async fn a_single_month_can_differ_from_its_contract() {
+    let [owner, mara, _] = flat().await;
+    shared_rent(&owner, &[&owner, &mara]).await;
+    owner.import("Giro", &["01.01.2027;Hausverwaltung;-900,00"]).await;
+    let id = owner.booking("Hausverwaltung").await["id"].clone();
+    owner.act(json!({ "do": "deleteCommon", "id": id })).await;
+    owner.act(json!({ "do": "patchBooking", "id": id, "note": "Mara war weg" })).await;
+    assert_eq!(parts(&mara).await, []);
+
+    owner.import("Giro", &["01.02.2027;Hausverwaltung;-900,00"]).await;
+    assert_eq!(parts(&mara).await, [("2027-02-01".to_owned(), 45000)]);
+}
+
+#[tokio::test]
+async fn a_contract_that_is_no_longer_shared_leaves_the_past_alone() {
+    let [owner, mara, _] = flat().await;
+    shared_rent(&owner, &[&owner, &mara]).await;
+    owner.import("Giro", &["01.01.2027;Hausverwaltung;-900,00"]).await;
+    owner.act(json!({ "do": "deleteCommonContract", "name": "Miete" })).await;
+    owner.import("Giro", &["01.02.2027;Hausverwaltung;-900,00"]).await;
+    assert_eq!((parts(&mara).await, rent(&owner).await["with"].clone()), (vec![("2027-01-01".to_owned(), 45000)], Value::Null));
+}
+
+#[tokio::test]
+async fn only_whoever_pays_a_contract_shares_it() {
+    let [owner, mara, kim] = flat().await;
+    let all = with(&[&owner, &mara]).await;
+    shared_rent(&owner, &[&owner, &mara]).await;
+    let put = |with: &Value| json!({ "do": "putCommonContract", "name": "Miete", "with": with });
+    assert_eq!(kim.refused(put(&all)).await, "not_found");
+    assert_eq!(owner.refused(put(&with(&[&owner]).await)).await, "nobody_else");
+    owner.share("Giro", &[&mara]).await;
+    assert_eq!(mara.refused(put(&all)).await, "holder_only");
+    assert_eq!(mara.refused(json!({ "do": "deleteCommonContract", "name": "Miete" })).await, "holder_only");
+    assert_eq!(rent(&mara).await["with"], Value::Null);
+}
+
+#[tokio::test]
+async fn the_rest_shares_a_contract_once_somebody_has_moved_out() {
+    let [owner, mara, _] = flat().await;
+    let kim = owner.invites("Lou", &[]).await;
+    shared_rent(&owner, &[&owner, &mara, &kim]).await;
+    owner.act(json!({ "do": "dropPerson", "person": kim.id().await })).await;
+    owner.import("Giro", &["01.01.2027;Hausverwaltung;-900,00"]).await;
+    assert_eq!(parts(&mara).await, [("2027-01-01".to_owned(), 45000)]);
+
+    owner.act(json!({ "do": "dropPerson", "person": "2" })).await;
+    assert_eq!(rent(&owner).await["with"], Value::Null);
+    owner.import("Giro", &["01.02.2027;Hausverwaltung;-900,00"]).await;
+    assert_eq!(owner.booking("Hausverwaltung").await["others"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_debit_entered_by_hand_is_shared_once_when_the_bank_brings_it() {
+    let [owner, mara, _] = flat().await;
+    shared_rent(&owner, &[&owner, &mara]).await;
+    let giro = owner.account("Giro").await["id"].clone();
+    owner.act(json!({ "do": "addBooking", "account": giro, "name": "Miete Januar", "amount": -90000, "contract": "Miete", "day": "2027-01-01" })).await;
+    assert_eq!(parts(&mara).await, [("2027-01-01".to_owned(), 45000)]);
+    owner.import("Giro", &["02.01.2027;Hausverwaltung;-900,00"]).await;
+    assert_eq!(parts(&mara).await, [("2027-01-02".to_owned(), 45000)]);
+}
+
+#[tokio::test]
+async fn a_contract_can_be_shared_before_its_first_debit() {
+    let [owner, mara, _] = flat().await;
+    owner.act(json!({ "do": "putContract", "contract": { "name": "Strom", "amount": 8400, "day": 23, "from": "2026-12" } })).await;
+    owner.act(json!({ "do": "putCommonContract", "name": "Strom", "with": with(&[&owner, &mara]).await })).await;
+    owner.import("Giro", &["23.11.2026;Strom;-84,00", "23.12.2026;Strom;-84,00"]).await;
+    assert_eq!(parts(&mara).await, [("2026-12-23".to_owned(), 4200)]);
+}

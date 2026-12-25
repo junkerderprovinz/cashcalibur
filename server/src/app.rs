@@ -19,7 +19,7 @@ use crate::keybox::{self, Keybox};
 use crate::outside::Outside;
 use crate::patience::Late;
 use crate::secrets::Vault;
-use crate::{about, backups, commands, db, export, import, ki, move_in, patience, push, receipts, state, ways, web};
+use crate::{about, backups, commands, db, export, import, ki, move_in, patience, pot, push, receipts, state, ways, web};
 
 pub const DATABASE: &str = "coinrealm.db";
 pub const KEY_FILE: &str = "key";
@@ -163,6 +163,7 @@ impl App {
         let tx = db.transaction()?;
         let rev: i64 = tx.query_row("UPDATE clock SET rev = rev + 1 RETURNING rev", [], |r| r.get(0))?;
         let out = change(&tx)?;
+        pot::share_debits(&tx, self.today())?;
         tx.commit()?;
         self.announce(rev);
         Ok(out)
