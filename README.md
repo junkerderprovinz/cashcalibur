@@ -16,7 +16,7 @@ There is no published image yet, so build it from this folder:
 
 ```sh
 docker build -t coinrealm .
-docker run -d --name coinrealm -p 4480:4480 -v ./config:/config coinrealm
+docker run -d --name coinrealm -p 4480:4480 -e TZ=Europe/Berlin -v ./config:/config coinrealm
 ```
 
 Then open `http://<your server>:4480`. Everything it stores is in `/config`, encrypted with the file `key` in there. Without that file only a backup brings your data back, so keep the two together and the folder private.
@@ -25,15 +25,18 @@ Then open `http://<your server>:4480`. Everything it stores is in `/config`, enc
 | --- | --- | --- |
 | `PORT` | `4480` | Port the server listens on |
 | `DATA_DIR` | `/config` | Folder for the database, receipts and backups |
+| `TZ` | `UTC` | Your time zone. It decides when a new day begins and when the nightly backup runs |
 | `ALLOWED_HOSTS` | | Host names, separated by commas, that may open the app while it has no password |
 | `TRUSTED_PROXY` | | IP addresses or networks of your reverse proxy, separated by commas. The app needs them to tell visitors apart |
 | `FINTS_PRODUCT` | | Your FinTS product number. You can also enter it in the settings. |
+
+Backups go to `/config/backups` every night. To use another folder, map it into the container before you enter it in the settings.
 
 ## With or without a password
 
 You can use CoinRealm at home without a password. Until you set one, it only answers under an IP address or a local name such as `server.local` or `server.fritz.box`, which stops other websites from reaching it through your browser. Anyone in your network can still open it, though.
 
-Set a password under Einstellungen > Sperre before you make it reachable from outside. That also encrypts new backups and seals the file `key`, so that a copy of `/config` opens only with the password. If you move the folder to another machine, CoinRealm asks for the password or a recovery code once. On Windows and other machines CoinRealm cannot identify, the key stays readable.
+Set a password under Einstellungen > Sperre before you make it reachable from outside. That also encrypts the backups, including those already in the backup folder, and seals the file `key`, so that a copy of `/config` opens only with the password. If you move the folder to another machine, CoinRealm asks for the password or a recovery code once. On Windows and other machines CoinRealm cannot identify, the key stays readable.
 
 To use a domain without a password, list it in `ALLOWED_HOSTS`.
 
