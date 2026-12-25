@@ -10,7 +10,7 @@ export interface Reply {
 }
 
 /** Sums travel as cents. Prices of shares and coins do not, they have more digits than that. */
-const SUMS = new Set(["amount", "balance", "limit", "target", "saved", "monthly", "sum", "pay", "budget", "value", "opening"]);
+const SUMS = new Set(["amount", "balance", "limit", "target", "saved", "monthly", "sum", "pay", "budget", "value", "opening", "raw"]);
 const WITH_SUMS = ["bookings", "accounts", "categories", "contracts", "candidates", "goals", "loans", "projects", "upcoming", "worth"] as const;
 
 function sums<T>(value: T, turn: (n: number) => number): T {

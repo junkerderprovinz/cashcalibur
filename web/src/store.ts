@@ -171,7 +171,14 @@ export const typeOf = (a: Account): AccountKind => a.kind ?? (a.coins ? "krypto"
 /** The wealth by the kind of account. An overdrawn one has no share. */
 export const worthByKind = () => KINDS.map(([kind, name, tint]) => ({ kind, name, tint, sum: active().filter((a) => typeOf(a) === kind).reduce((s, a) => s + worthOf(a), 0) })).filter((k) => k.sum > 0);
 /** A connected bank delivers its bookings itself, so nothing is entered there by hand. */
-export const synced = (a: Account) => state.banks.some((b) => b.name === a.bank);
+export const synced = (a: Account) => a.connected;
+export const bankOf = (a: Account) => (a.connected ? state.banks.find((b) => b.name === a.bank) : undefined);
+export const accountsAt = (bank: string) => active().filter((a) => a.connected && a.bank === bank);
+/** What a booking does to the balance of its account. Foreign money counts at the rate the balance has, so the past does not move with the rate. */
+export function effect(a: Account, b: Pick<Booking, "amount" | "raw" | "currency">) {
+  const rate = b.currency && a.rates?.[b.currency];
+  return b.raw !== undefined && rate ? Math.round(b.raw * rate * 100) / 100 : b.amount;
+}
 /** Where a contract or an expected booking belongs: the same place as its newest booking. */
 export const placeOf = (b: { name: string; category: string | null; sub?: string }): { category: string | null; sub?: string } => index.newest().get(b.name) ?? b;
 

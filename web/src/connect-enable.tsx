@@ -9,7 +9,7 @@ import { sentence } from "./refusals.ts";
 import { attempt } from "./store.ts";
 import { SearchField } from "./tiles.tsx";
 import { Action, Row, Typing, type FrameParts } from "./ui.tsx";
-import { forwardFoot, lookedFor, walk, type Way } from "./way.tsx";
+import { HandHint, forwardFoot, lookedFor, walk, type Way } from "./way.tsx";
 import { ask, type Refused } from "./wire.ts";
 
 const RETURN = `${location.origin}/api/enable/return`;
@@ -28,7 +28,7 @@ function toBank(name: string, back: () => void, what: Parameters<typeof leaveFor
   const go = () => run(async () => setGone(await leaveFor(what)));
   return {
     title: name, back,
-    body: <div class="stack"><p class="said">Du meldest dich gleich bei deiner Bank an und erlaubst das Lesen. Überweisen kann die App nicht.</p><Show when={BANK_LIMITS[name]?.text}>{(text) => <p class="note">{text()}</p>}</Show></div>,
+    body: <div class="stack"><p class="said">Du meldest dich gleich bei deiner Bank an und erlaubst das Lesen. Überweisen kann die App nicht.</p><Show when={BANK_LIMITS[name]?.text}>{(text) => <p class="note">{text()}</p>}</Show><Show when={"bank" in what}><HandHint /></Show></div>,
     foot: forwardFoot(back, "Zur Bank", "IconExternalLink", () => void go(), () => busy() || gone()),
   };
 }

@@ -6,11 +6,11 @@ import { total, type Account, type Art } from "./data.ts";
 import { Field, SymbolButton, euroInput } from "./fields.tsx";
 import { money, plainAmount, toNumber } from "./format.ts";
 import { actAll, set, state } from "./state.ts";
-import { active, attempt, close, say, synced, tell, typeOf, worthOf } from "./store.ts";
+import { accountsAt, attempt, close, say, synced, tell, typeOf, worthOf } from "./store.ts";
 import { Action, Row, SheetFrame, Tile, nav, saveFoot, steps } from "./ui.tsx";
 
 /** A bank without an account in use has nothing left to fetch, so its connection goes with the last one. */
-const cutBy = (a: Account) => (!a.archived && synced(a) && active().filter((x) => x.bank === a.bank).length === 1 ? a.bank : null);
+const cutBy = (a: Account) => (!a.archived && synced(a) && accountsAt(a.bank!).length === 1 ? a.bank : null);
 /** Takes an account out of use, together with what points at it. Resolves to whether it went through. */
 async function leave(a: Account, command: { do: string } & Record<string, unknown>) {
   const cut = cutBy(a);

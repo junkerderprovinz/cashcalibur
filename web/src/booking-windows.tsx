@@ -5,7 +5,7 @@ import { history, thisMonth, today } from "./calendar.ts";
 import { ArtGrid, CategoryPick, count } from "./categories.tsx";
 import { INCOME, perMonth, type Art, type Booking, type Rhythm } from "./data.ts";
 import { AmountInput, Field, SymbolButton } from "./fields.tsx";
-import { daysBetween, euros, longDay, money, monthName, monthShort, plainAmount, shortDay, signed, toNumber } from "./format.ts";
+import { daysBetween, euros, foreign, longDay, money, monthName, monthShort, plainAmount, shortDay, signed, toNumber } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { goalStep } from "./goals.tsx";
 import { told, type Said } from "./ki.ts";
@@ -16,7 +16,7 @@ import { attachReceipt, pickReceipt, readReceipt, smaller, useReceipt } from "./
 import { RHYTHMS } from "./rhythm.ts";
 import { fedBy, standingOf } from "./standing.ts";
 import { act, actAll, set, state, type Filter, type Place } from "./state.ts";
-import { active, attempt, bookingOf, close, closeWithout, due, free, ideaOf, kindOf, nameOfBooking, noteOf, open, patchBooking, payday, related, routeOf, ruleFor, say, sortBooking, synced, tell } from "./store.ts";
+import { accountsAt, active, attempt, bookingOf, close, closeWithout, due, free, ideaOf, kindOf, nameOfBooking, noteOf, open, patchBooking, payday, related, routeOf, ruleFor, say, sortBooking, synced, tell } from "./store.ts";
 import { Action, CategoryTile, Facts, Row, Seg, SheetFrame, Switch, Tile, Typing, accountName, go, steps, type FrameParts } from "./ui.tsx";
 import { Hearing, hears, useVoice } from "./voice.tsx";
 import { DateWheels } from "./wheels.tsx";
@@ -205,7 +205,7 @@ export function NoteField(props: { b: Booking }) {
   );
 }
 const Amount = (props: { b: Booking }) => (
-  <div class="head"><p class="big glim-num">{signed(props.b.amount)}</p><p class="quiet">{longDay(props.b.day)}, {routeOf(props.b) ?? accountName(props.b.account)}</p></div>
+  <div class="head"><p class="big glim-num">{signed(props.b.amount)}</p><p class="quiet">{longDay(props.b.day)}, {routeOf(props.b) ?? accountName(props.b.account)}{props.b.raw !== undefined && `, bei der Bank ${foreign(props.b.raw, props.b.currency!)}`}</p></div>
 );
 
 const list = (names: string[]) => new Intl.ListFormat("de").format(names);
@@ -250,7 +250,7 @@ export function ComingSheet(props: { id: string }) {
 const byHand = () => active().filter((a) => !synced(a) && !a.coins);
 /** Only accounts without a connection can be chosen, the others get their bookings from the bank. */
 export function AccountPick(props: { value: string | null; onPick: (id: string) => void }) {
-  const others = () => state.banks.map((b) => b.name).filter((name) => active().some((a) => a.bank === name && !a.coins));
+  const others = () => state.banks.map((b) => b.name).filter((name) => accountsAt(name).some((a) => !a.coins));
   return (
     <div class="labelled">
       <span class="cap">Konto</span>
