@@ -91,7 +91,7 @@ function LoanSteps(props: { old?: Accessor<Loan> }) {
   const form = () => setStep("form");
 
   const fields = () => ({ name: name().trim(), art: shown(), sum: toNumber(sum()), rate: toRate(rate()), pay: toNumber(pay()), from: from() });
-  let opened: ReturnType<typeof fields>;
+  const [opened, setOpened] = createSignal<ReturnType<typeof fields>>();
   const edit = () => {
     const l = loan!();
     setName(l.name);
@@ -100,12 +100,12 @@ function LoanSteps(props: { old?: Accessor<Loan> }) {
     setRate(String(l.rate).replace(".", ","));
     setPay(plainAmount(l.pay));
     setFrom(l.from);
-    opened = fields();
+    setOpened(fields());
     form();
   };
   const typed = createMemo(() => {
-    const now = step() === "view" ? undefined : loan?.();
-    const l = { id: own(), ...(now ? onlyChanges(opened, fields(), now) : fields()), extras: now?.extras ?? [] };
+    const [now, before] = [loan?.(), opened()];
+    const l = { id: own(), ...(now && before ? onlyChanges(before, fields(), now) : fields()), extras: now?.extras ?? [] };
     const filled = l.sum > 0 && l.pay > 0 && l.rate >= 0;
     const endless = filled && !covers(l.sum, l.rate, l.pay);
     return { l, endless, now: filled && !endless ? loanNow(l as Loan) : null };
