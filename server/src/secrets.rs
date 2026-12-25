@@ -4,6 +4,7 @@ use anyhow::Context;
 use argon2::{Algorithm, Argon2, Params, Version};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
+use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -91,9 +92,19 @@ pub fn random<const N: usize>() -> anyhow::Result<[u8; N]> {
     Ok(raw)
 }
 
-/// Opens what another server has sealed and seals it for this one.
-pub fn reseal(from: &Vault, to: &Vault, sealed: &[u8]) -> anyhow::Result<Vec<u8>> {
-    to.seal(&from.unseal::<serde_json::Value>(sealed)?)
+/// Seals the secrets and the bank access in a database with another key.
+pub fn reseal(db: &Connection, from: &Vault, to: &Vault) -> anyhow::Result<()> {
+    for (read, write) in [
+        ("SELECT key, value FROM secret", "UPDATE secret SET value = ?2 WHERE key = ?1"),
+        ("SELECT id, access FROM bank WHERE access IS NOT NULL", "UPDATE bank SET access = ?2 WHERE id = ?1"),
+    ] {
+        let mut read = db.prepare(read)?;
+        let sealed = read.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(Value, Vec<u8>)>>>()?;
+        for (key, sealed) in sealed {
+            db.execute(write, params![key, to.seal(&from.unseal::<serde_json::Value>(&sealed)?)?])?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
