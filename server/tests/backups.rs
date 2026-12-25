@@ -4,9 +4,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::http::StatusCode;
+use coinrealm::app::App;
 use coinrealm::clockwork;
-use common::{Client, FORM, form, named, totp};
-use jiff::civil::{DateTime, datetime};
+use common::{Client, FORM, Fake, form, named, totp};
+use jiff::civil::{DateTime, date, datetime};
 use serde_json::{Value, json};
 
 const PHOTO: &[u8] = b"\xff\xd8\xff\xe0 a photo";
@@ -63,7 +64,7 @@ async fn a_backup_brings_everything_back() {
     client.act(json!({ "do": "addAccount", "name": "Später" })).await;
     assert_eq!(receipts(&client), 0);
 
-    assert_eq!(restore(&client, "", &file).await, (StatusCode::OK, json!({})));
+    assert_eq!(restore(&client, "", &file).await.0, StatusCode::OK);
     let after = client.ok("GET", &format!("/state?since={known}"), Value::Null).await;
     assert_eq!(after["full"], true);
     assert!(after["rev"].as_i64().unwrap() > known);
@@ -89,7 +90,7 @@ async fn a_backup_moves_to_another_server() {
     assert_eq!(turned_down(&other, "ein falsches Wort", &file).await, "wrong_password");
     assert_eq!(other.ok("GET", "/session", Value::Null).await["fresh"], true);
 
-    assert_eq!(restore(&other, WORD, &file).await, (StatusCode::OK, json!({})));
+    assert_eq!(restore(&other, WORD, &file).await, (StatusCode::OK, json!({ "before": null })));
     assert_eq!(other.guest().raw("GET", "/state", vec![]).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(other.booking("Kamera").await["receipt"], true);
     assert_eq!(receipts(&other), 1);
@@ -103,7 +104,7 @@ async fn a_copy_opens_with_the_password_of_its_time() {
     let client = household().await;
     client.change_password("", WORD).await;
     let old = copy(&client).await;
-    assert_eq!(restore(&client, "", &old).await, (StatusCode::OK, json!({})));
+    assert_eq!(restore(&client, "", &old).await.0, StatusCode::OK);
 
     client.change_password(WORD, "ein neues Wort").await;
     assert_eq!(turned_down(&client, "", &old).await, "backup_locked");
@@ -238,7 +239,8 @@ async fn kept_copies_are_listed_fetched_restored_and_deleted() {
         assert_eq!(client.raw("DELETE", &format!("/backups/{wrong}"), vec![]).await.0, StatusCode::NOT_FOUND, "{wrong}");
     }
     client.ok("DELETE", &format!("/backups/{name}"), Value::Null).await;
-    assert_eq!(client.ok("GET", "/backups", Value::Null).await["list"], json!([]));
+    let left = client.ok("GET", "/backups", Value::Null).await["list"].clone();
+    assert!(left.as_array().unwrap().iter().all(|b| b["name"] != name));
 }
 
 async fn list(client: &Client) -> usize {
@@ -415,4 +417,256 @@ async fn an_old_copy_neither_drops_the_second_factor_nor_brings_one_along() {
     let moved = Client::on_disk();
     assert_eq!(restore(&moved, WORD, &after).await.0, StatusCode::OK);
     assert_eq!(moved.signin("GET", "me", Value::Null).await["twoFactor"], false);
+}
+
+async fn keep(client: &Client) -> String {
+    client.ok("POST", "/backups", Value::Null).await["name"].as_str().unwrap().to_owned()
+}
+
+async fn kept(client: &Client) -> Vec<Value> {
+    client.ok("GET", "/backups", Value::Null).await["list"].as_array().unwrap().clone()
+}
+
+#[tokio::test]
+async fn a_damaged_receipt_is_left_out_of_a_backup_and_named() {
+    let client = household().await;
+    let camera = client.booking("Kamera").await["id"].clone();
+    let receipt: String = client.app.db().query_row("SELECT receipt FROM booking WHERE receipt IS NOT NULL", [], |r| r.get(0)).unwrap();
+    let account = client.account("Giro").await["id"].clone();
+    let shoes = client.act(json!({ "do": "addBooking", "account": account, "name": "Schuhe", "amount": -8000 })).await;
+    client.raw("PUT", &format!("/bookings/{}/receipt", shoes.as_str().unwrap()), PHOTO.to_vec()).await;
+    let path = folder(&client).join("receipts").join(receipt);
+    let whole = std::fs::read(&path).unwrap();
+
+    for damaged in [&whole[..0], &whole[..whole.len() - 1]] {
+        std::fs::write(&path, damaged).unwrap();
+        let other = Client::on_disk();
+        assert_eq!(restore(&other, "", &copy(&client).await).await.0, StatusCode::OK);
+        assert_eq!(other.booking("Kamera").await["receipt"], Value::Null);
+        assert_eq!(other.booking("Schuhe").await["receipt"], true);
+        assert_eq!(receipts(&other), 1);
+    }
+
+    look(&client, datetime(2026, 12, 1, 12, 0, 0, 0)).await;
+    look(&client, datetime(2026, 12, 2, 3, 5, 0, 0)).await;
+    let all = client.ok("GET", "/backups", Value::Null).await;
+    assert_eq!((all["list"].as_array().unwrap().len(), &all["trouble"], &all["lost"]), (1, &Value::Null, &json!([camera])));
+
+    client.raw("PUT", &format!("/bookings/{}/receipt", camera.as_str().unwrap()), PHOTO.to_vec()).await;
+    look(&client, datetime(2026, 12, 3, 3, 5, 0, 0)).await;
+    assert_eq!(client.ok("GET", "/backups", Value::Null).await["lost"], json!([]));
+}
+
+/// Whether anybody can read a file of the backup folder.
+fn readable(folder: &std::path::Path) -> bool {
+    std::fs::read_dir(folder).unwrap().any(|f| {
+        let bytes = std::fs::read(f.unwrap().path()).unwrap();
+        has(&bytes, b"\"lock\":null") || has(&bytes, b"SQLite format 3")
+    })
+}
+
+#[tokio::test]
+async fn a_first_password_seals_the_backups_from_before() {
+    let client = household().await;
+    let (first, second) = (keep(&client).await, keep(&client).await);
+    let backups = folder(&client).join("backups");
+    assert!(readable(&backups));
+
+    client.change_password("", WORD).await;
+    assert!(!readable(&backups));
+    let list = kept(&client).await;
+    assert_eq!(list.iter().map(|b| &b["name"]).collect::<Vec<_>>(), [&json!(second), &json!(first)]);
+    assert!(list.iter().all(|b| b["sealed"] == true));
+
+    let other = Client::on_disk();
+    let (_, file) = client.raw("GET", &format!("/backups/{first}"), vec![]).await;
+    assert_eq!(turned_down(&other, "", &file).await, "backup_locked");
+    assert_eq!(restore(&other, WORD, &file).await.0, StatusCode::OK);
+    assert_eq!(other.booking("Kamera").await["receipt"], true);
+}
+
+#[tokio::test]
+async fn a_password_from_a_backup_seals_the_backups_that_are_here() {
+    let client = household().await;
+    client.change_password("", WORD).await;
+    let file = copy(&client).await;
+
+    let other = household().await;
+    keep(&other).await;
+    assert_eq!(restore(&other, WORD, &file).await.0, StatusCode::OK);
+    assert!(!readable(&folder(&other).join("backups")));
+    assert_eq!(kept(&other).await.len(), 2);
+}
+
+#[tokio::test]
+async fn a_restore_leaves_the_partner_the_password_of_today() {
+    let client = household().await;
+    client.change_password("", WORD).await;
+    let code = client.act(json!({ "do": "invite", "name": "Kim", "sees": [] })).await;
+    let invited = copy(&client).await;
+    let kim = client.accept(&code, "ein anderes Wort").await;
+    let joined = copy(&client).await;
+    kim.change_password("ein anderes Wort", "kims neues Wort").await;
+    let secret = kim.signin("POST", "me/totp", json!({})).await["secret"].as_str().unwrap().to_owned();
+    kim.signin("POST", "me/totp/confirm", json!({ "code": totp(&secret, 0) })).await;
+
+    for file in [joined, invited] {
+        assert_eq!(restore(&client, "", &file).await.0, StatusCode::OK);
+        assert_eq!(client.state().await["partner"]["joined"], true);
+        let phone = client.guest();
+        assert_eq!(phone.barred("POST", "login", json!({ "password": "ein anderes Wort" })).await, (401, "wrongPassword".into()));
+        assert_eq!(phone.signin("POST", "login", json!({ "password": "kims neues Wort" })).await, json!({ "step": "code" }));
+    }
+}
+
+#[tokio::test]
+async fn a_restore_shares_no_account_that_is_not_shared_any_more() {
+    let client = household().await;
+    client.change_password("", WORD).await;
+    client.act(json!({ "do": "addAccount", "name": "Tagesgeld" })).await;
+    let (giro, savings) = (client.account("Giro").await["id"].clone(), client.account("Tagesgeld").await["id"].clone());
+    let code = client.act(json!({ "do": "invite", "name": "Mara", "sees": [giro, savings] })).await;
+    client.accept(&code, "mara mag meer").await;
+    let file = copy(&client).await;
+
+    client.act(json!({ "do": "sees", "sees": [giro] })).await;
+    assert_eq!(restore(&client, "", &file).await.0, StatusCode::OK);
+    assert_eq!(client.state().await["partner"]["sees"], json!([giro]));
+    let seen = client.sign_in("mara mag meer").await.state().await["accounts"].clone();
+    assert_eq!((seen.as_array().unwrap().len(), &seen[0]["id"]), (1, &giro));
+}
+
+#[tokio::test]
+async fn a_restore_keeps_what_it_replaces() {
+    let client = household().await;
+    let old = copy(&client).await;
+    client.act(json!({ "do": "addAccount", "name": "Später" })).await;
+    let (_, answer) = restore(&client, "", &old).await;
+    assert!(client.state().await["accounts"].as_array().unwrap().iter().all(|a| a["name"] != "Später"));
+
+    let list = kept(&client).await;
+    assert_eq!((list.len(), &list[0]["name"]), (1, &answer["before"]));
+    client.ok("POST", &format!("/backups/{}/restore", answer["before"].as_str().unwrap()), json!({})).await;
+    client.account("Später").await;
+}
+
+#[tokio::test]
+async fn nothing_is_replaced_that_cannot_be_kept() {
+    let client = household().await;
+    let old = copy(&client).await;
+    client.act(json!({ "do": "addAccount", "name": "Später" })).await;
+    let gone = folder(&client).join("disk");
+    client.act(json!({ "do": "backups", "patch": { "plan": { "folder": gone } } })).await;
+    std::fs::write(&gone, "not a folder").unwrap();
+    assert_eq!(turned_down(&client, "", &old).await, "backup_before_failed");
+    client.account("Später").await;
+}
+
+#[tokio::test]
+async fn a_new_password_makes_a_backup_due() {
+    let client = household().await;
+    client.change_password("", WORD).await;
+    look(&client, datetime(2026, 12, 1, 12, 0, 0, 0)).await;
+    look(&client, datetime(2026, 12, 2, 3, 5, 0, 0)).await;
+    look(&client, datetime(2026, 12, 3, 3, 5, 0, 0)).await;
+    assert_eq!(list(&client).await, 1);
+
+    client.change_password(WORD, "ein neues Wort").await;
+    look(&client, datetime(2026, 12, 4, 3, 5, 0, 0)).await;
+    let all = kept(&client).await;
+    assert_eq!(all.len(), 2);
+    let (_, file) = client.raw("GET", &format!("/backups/{}", all[0]["name"].as_str().unwrap()), vec![]).await;
+    assert_eq!(restore(&Client::on_disk(), "ein neues Wort", &file).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn the_next_backup_clears_what_a_crash_left_of_one() {
+    let client = household().await;
+    let first = keep(&client).await;
+    let backups = folder(&client).join("backups");
+    std::fs::write(backups.join(".coinrealm-Ab12Cd"), "half").unwrap();
+    std::fs::write(backups.join("holiday.txt"), "not a backup").unwrap();
+    let second = keep(&client).await;
+    let mut names: Vec<_> = std::fs::read_dir(&backups).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
+    names.sort();
+    assert_eq!(names, [first, second, "holiday.txt".into()]);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_backup_is_as_open_as_the_files_beside_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let client = household().await;
+    let backups = folder(&client).join("backups");
+    let name = keep(&client).await;
+    std::fs::write(backups.join("holiday.txt"), "not a backup").unwrap();
+    let mode = |name: &str| backups.join(name).metadata().unwrap().permissions().mode();
+    assert_eq!(mode(&name), mode("holiday.txt"));
+}
+
+/// A server on disk that is connected to a bank at the fake.
+async fn with_bank(fake: &Fake, way: &str, fields: Value) -> Client {
+    let folder = Arc::new(tempfile::TempDir::new().unwrap());
+    let app = App::open(folder.path(), || date(2026, 12, 22)).unwrap().instead(&fake.url);
+    let client = Client::of(app, Some(folder)).begun().await;
+    client.ok("POST", "/banks", json!({ "since": 0, "way": way, "name": "Bank", "fields": fields })).await;
+    client
+}
+
+fn synced(client: &Client, at: &str) {
+    client.app.db().execute("UPDATE bank SET synced_at = ?", [at]).unwrap();
+}
+
+#[tokio::test]
+async fn a_fetch_from_before_a_restore_is_dropped() {
+    let fake = Fake::start().await;
+    let bookings = |name: &str| json!({ "transactions": [{ "id": name, "accountId": 7, "amount": -5, "currency": "EUR", "date": "2026-12-20", "merchant": name, "isPending": false }] });
+    fake.answer(
+        "GET /api/v1/accounts",
+        json!({ "accounts": [{ "id": 7, "name": "Checking", "institution_name": "Harbor", "currency": "EUR", "status": "ACTIVE" }] }),
+    );
+    fake.answer("GET /api/v1/accounts/7/transactions", bookings("Kiosk"));
+    fake.answer("GET /api/v1/accounts/7/balance", json!({ "balance": { "amount": 100, "currency": "EUR" } }));
+    fake.refuse("GET /api/v1/accounts/7/holdings", 501);
+    let client = with_bank(&fake, "lunchflow", json!({ "key": "k-1" })).await;
+    synced(&client, "2026-09-20T03:00:00Z");
+    let old = copy(&client).await;
+    synced(&client, "2026-12-21T03:00:00Z");
+    fake.answer("GET /api/v1/accounts/7/transactions", bookings("Bakery"));
+
+    let (held, asked) = (fake.hold().await, fake.asked().len());
+    let late = client.ok("POST", "/banks/Bank/fetch", json!({}));
+    let meanwhile = async {
+        while fake.asked().len() == asked {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        assert_eq!(restore(&client, "", &old).await.0, StatusCode::OK);
+        drop(held);
+    };
+    tokio::join!(late, meanwhile);
+    let state = client.state().await;
+    assert!(state["bookings"].as_array().unwrap().iter().all(|b| b["name"] != "Bakery"));
+    assert_eq!((&state["banks"][0]["synced"], &state["banks"][0]["trouble"]), (&json!("2026-09-20T03:00:00Z"), &Value::Null));
+
+    client.ok("POST", "/banks/Bank/fetch", json!({})).await;
+    assert_eq!(fake.last("GET /api/v1/accounts/7/transactions").query, "from=2026-09-06");
+    client.booking("Bakery").await;
+}
+
+#[tokio::test]
+async fn a_bank_that_was_still_loading_starts_over_after_a_restore() {
+    let fake = Fake::start().await;
+    let account = json!({ "id": "m1", "balance": 0, "creditLimit": 0, "type": "black", "currencyCode": 978, "maskedPan": [], "iban": null });
+    fake.answer("GET /personal/client-info", json!({ "accounts": [account] }));
+    fake.answer("GET /personal/statement/m1/*", json!([]));
+    let client = with_bank(&fake, "monobank", json!({ "token": "tok" })).await;
+    let old = copy(&client).await;
+    client.ok("POST", "/banks/Bank/fetch", json!({})).await;
+    assert_eq!(restore(&client, "", &old).await.0, StatusCode::OK);
+
+    client.ok("POST", "/banks/Bank/fetch", json!({})).await;
+    let asked: Vec<String> = fake.asked().into_iter().map(|a| a.what).collect();
+    let end = |statement: &str| statement.rsplit('/').next().unwrap().parse::<i64>().unwrap();
+    assert_eq!(asked.iter().filter(|a| a.ends_with("client-info")).count(), 2);
+    assert!(end(asked.last().unwrap()) >= end(&asked[1]), "the newest month comes first again");
 }

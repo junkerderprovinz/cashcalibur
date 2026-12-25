@@ -6,23 +6,29 @@ use jiff::Timestamp;
 use rusqlite::Connection;
 use tar::{Builder, Header};
 
-use super::file::{Key, Writer};
-use super::{KEY, OWN, settings};
+use super::file::{Head, Key, Writer};
+use super::{OWN, settings};
 use crate::app::{App, DATABASE, KEY_FILE};
-use crate::auth;
 use crate::error::Result;
+use crate::ids::Id;
 use crate::secrets::{Vault, random, reseal};
 use crate::{db, receipts};
 
-/// Writes a backup and returns the revision it holds. What is readable on the
-/// way stays in memory.
-pub fn write(app: &App, out: impl Write, made: Timestamp) -> Result<i64> {
-    let _files = app.files.blocking_lock();
-    let (copy, rev, key, access) = {
+/// What went into a backup.
+pub struct Packed {
+    /// The revision it holds.
+    pub rev: i64,
+    /// Bookings whose receipt could not be read and is missing in it.
+    pub lost: Vec<Id>,
+}
+
+/// Writes a backup, sealed with the key if there is one. What is readable on the
+/// way stays in memory. The caller holds `App::files`.
+pub fn write(app: &App, out: impl Write, made: Timestamp, key: Option<&Key>) -> Result<Packed> {
+    let (copy, rev, access) = {
         let mut db = app.db();
-        let key: Option<Key> = if auth::password_set(&db)? { app.vault.read(&db, KEY)? } else { None };
         let access = key.is_some() && settings(&db)?.carry;
-        (db::readable(&mut db)?, db.query_row("SELECT rev FROM clock", [], |r| r.get(0))?, key, access)
+        (db::readable(&mut db)?, db.query_row("SELECT rev FROM clock", [], |r| r.get(0))?, access)
     };
     let folder = app.folder(receipts::FOLDER)?;
     let mut copy = db::of_bytes(&copy)?;
@@ -32,19 +38,35 @@ pub fn write(app: &App, out: impl Write, made: Timestamp) -> Result<i64> {
     if access {
         reseal(&copy, &app.vault, &vault)?;
     }
-    let names = thin_out(&copy, access, |name| folder.join(name).exists())?;
+    thin_out(&copy, access)?;
 
-    let mut tar = Builder::new(GzEncoder::new(Writer::new(out, made, access, key.as_ref())?, Compression::default()));
-    add(&mut tar, DATABASE, &copy.serialize("main")?)?;
+    let mut tar = Builder::new(GzEncoder::new(Writer::new(out, Head::new(made, access), key)?, Compression::default()));
     if access {
         add(&mut tar, KEY_FILE, &vault.key)?;
     }
-    for name in names {
-        let receipt = app.vault.unseal_bytes(&std::fs::read(folder.join(&name))?, name.as_bytes())?;
-        add(&mut tar, &format!("{}/{name}", receipts::FOLDER), &receipt)?;
+    let mut lost = vec![];
+    for (booking, name) in named(&copy)? {
+        let opened = std::fs::read(folder.join(&name)).map_err(Into::into).and_then(|sealed| app.vault.unseal_bytes(&sealed, name.as_bytes()));
+        match opened {
+            Ok(receipt) => add(&mut tar, &format!("{}/{name}", receipts::FOLDER), &receipt)?,
+            Err(e) => {
+                tracing::warn!("the backup goes without {}/{name}, the receipt of booking {}: {e:#}", receipts::FOLDER, booking.0);
+                copy.execute("UPDATE booking SET receipt = NULL WHERE id = ?", [booking])?;
+                lost.push(booking);
+            }
+        }
     }
+    // Deleted rows would otherwise stay readable in the file.
+    copy.execute_batch("VACUUM")?;
+    // Comes last, since it names only the receipts that could be read.
+    add(&mut tar, DATABASE, &copy.serialize("main")?)?;
     tar.into_inner()?.finish()?.finish()?.flush()?;
-    Ok(rev)
+    Ok(Packed { rev, lost })
+}
+
+fn named(db: &Connection) -> Result<Vec<(Id, String)>> {
+    let mut read = db.prepare("SELECT id, receipt FROM booking WHERE receipt IS NOT NULL")?;
+    Ok(read.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
 }
 
 fn add(tar: &mut Builder<impl Write>, name: &str, bytes: &[u8]) -> Result {
@@ -55,9 +77,8 @@ fn add(tar: &mut Builder<impl Write>, name: &str, bytes: &[u8]) -> Result {
 }
 
 /// Takes out of the copy what only means something on this server, and the
-/// access to other services unless it is to go along. Returns the names of the
-/// receipts.
-fn thin_out(copy: &Connection, access: bool, there: impl Fn(&str) -> bool) -> Result<Vec<String>> {
+/// access to other services unless it is to go along.
+fn thin_out(copy: &Connection, access: bool) -> Result {
     copy.execute_batch(
         "PRAGMA foreign_keys = 1; DELETE FROM session; DELETE FROM invitation; DELETE FROM consent; DELETE FROM push;
          DELETE FROM second_factor; DELETE FROM recovery_code; DELETE FROM passkey;",
@@ -68,15 +89,7 @@ fn thin_out(copy: &Connection, access: bool, there: impl Fn(&str) -> bool) -> Re
     if !access {
         copy.execute_batch("DELETE FROM secret; UPDATE bank SET access = NULL;")?;
     }
-    let mut read = copy.prepare("SELECT receipt FROM booking WHERE receipt IS NOT NULL")?;
-    let names: Vec<String> = read.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-    let (names, lost): (Vec<_>, Vec<_>) = names.into_iter().partition(|name| there(name));
-    for name in lost {
-        copy.execute("UPDATE booking SET receipt = NULL WHERE receipt = ?", [name])?;
-    }
-    // Deleted rows would otherwise stay readable in the file.
-    copy.execute_batch("VACUUM")?;
-    Ok(names)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -99,13 +112,12 @@ mod tests {
         let key = Key::new("ein langes Wort").unwrap();
         {
             let db = app.db();
-            db.execute("UPDATE person SET password = 'a hash'", []).unwrap();
             lock_with(&app, &db, Some(&key)).unwrap();
             app.vault.write(&db, "ki", &"sk-made-up").unwrap();
             stored::write(&db, SETTINGS, &Settings { carry: true, ..Settings::default() }).unwrap();
         }
         let mut backup = vec![];
-        write(&app, &mut backup, Timestamp::now()).unwrap();
+        write(&app, &mut backup, Timestamp::now(), Some(&key)).unwrap();
 
         let mut backup = Cursor::new(backup);
         let (head, start) = file::head(&mut backup).unwrap();

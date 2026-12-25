@@ -11,6 +11,7 @@ use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use rusqlite::params;
 use serde_json::Value;
+use tokio::io::AsyncWriteExt;
 
 use crate::app::App;
 use crate::auth::Who;
@@ -58,7 +59,10 @@ pub async fn put(
     {
         let _files = app.files.lock().await;
         bookings::must_see(&*app.read(&who)?, id)?;
-        tokio::fs::write(app.folder(FOLDER)?.join(&name), app.vault.seal_bytes(&file, name.as_bytes())?).await?;
+        let mut out = tokio::fs::File::create(app.folder(FOLDER)?.join(&name)).await?;
+        out.write_all(&app.vault.seal_bytes(&file, name.as_bytes())?).await?;
+        // The booking names it only once it would outlast a power cut.
+        out.sync_all().await?;
         name_it(&app, &who, id, Some(&name))?;
     }
     tidy(&app).await?;

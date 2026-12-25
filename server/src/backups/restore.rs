@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::{BufReader, Read, copy, sink};
+use std::io::{BufReader, Read, Write, copy, sink};
 use std::path::Path;
 
 use anyhow::Context;
@@ -7,43 +7,58 @@ use axum::Json;
 use axum::http::header::SET_COOKIE;
 use axum::response::{AppendHeaders, IntoResponse, Response};
 use flate2::read::GzDecoder;
+use jiff::ZonedDateTime;
 use rusqlite::backup::Backup;
 use rusqlite::{Connection, OptionalExtension, params};
 use tempfile::TempDir;
 
 use super::file::{self, BROKEN, Key};
-use super::{KEY, LAST, OWN, SETTINGS, blocking, staging};
+use super::{KEY, LAST, OWN, SETTINGS, blocking, key, seal_kept, staging, store};
 use crate::app::{App, DATABASE, KEY_FILE};
 use crate::auth::{self, Caller};
 use crate::error::{Error, Result};
 use crate::secrets::{Vault, reseal};
-use crate::{db, keybox, receipts};
+use crate::{db, keybox, receipts, ways};
 
-/// Replaces everything with what is in a backup. The answer signs the owner in
-/// where the backup brought a password with it.
+/// Replaces everything with what is in a backup, after a backup of what was here.
+/// The answer names that one, and signs the owner in where a password came along.
 pub async fn run(app: App, file: File, password: Option<String>, caller: &Caller) -> Result<Response> {
     let _turn = app.sign_in_turn.lock().await;
     let session = caller.session();
     let inner = app.clone();
-    let taken = blocking(move || {
+    let (taken, before) = blocking(move || {
         let unpacked = unpack(&inner, file, password.as_deref())?;
         // Without a password here the one of the backup comes along.
-        let taken = if unpacked.key.is_some() && !auth::password_set(&inner.db())? { password } else { None };
+        let (key, taken) = if auth::password_set(&inner.db())? { (key(&inner)?, None) } else { (unpacked.key.clone(), password) };
+        let taken = taken.filter(|_| key.is_some());
         if let Some(password) = &taken {
             inner.keybox.announce(1, password)?;
         }
         let _files = inner.files.blocking_lock();
+        let used = "SELECT EXISTS (SELECT 1 FROM category) OR EXISTS (SELECT 1 FROM account)";
+        let used: bool = inner.db().query_row(used, [], |r| r.get(0))?;
+        let before = if used { Some(keep_first(&inner, key.as_ref())?) } else { None };
         put_in_place(&inner, unpacked, session)?;
-        Ok(taken)
+        Ok((taken, before))
     })
     .await?;
     if let Some(password) = &taken {
         keybox::password_used(&app, 1, password).await;
+        let app = app.clone();
+        tokio::task::spawn_blocking(move || seal_kept(&app)).await?;
     }
     keybox::password_gone(&app).await;
     receipts::tidy(&app).await?;
     let cookies = if taken.is_some() { auth::enter(&app, &app.db(), 1, "password", caller)? } else { vec![] };
-    Ok((AppendHeaders(cookies.into_iter().map(|c| (SET_COOKIE, c))), Json(serde_json::json!({}))).into_response())
+    Ok((AppendHeaders(cookies.into_iter().map(|c| (SET_COOKIE, c))), Json(serde_json::json!({ "before": before }))).into_response())
+}
+
+fn keep_first(app: &App, key: Option<&Key>) -> Result<String> {
+    let kept = store(app, ZonedDateTime::now().datetime(), key).map_err(|e| {
+        tracing::error!("keep what a restore replaces: {e:?}");
+        Error::Invalid("backup_before_failed")
+    });
+    Ok(kept?.0)
 }
 
 struct Unpacked {
@@ -109,7 +124,11 @@ fn read_out(body: &mut impl Read, seal: &Vault, to: &Path) -> Result<Found> {
         let mut bytes = vec![];
         entry.read_to_end(&mut bytes).map_err(|_| BROKEN)?;
         match name.strip_prefix(receipts::FOLDER).and_then(|n| n.strip_prefix('/')) {
-            Some(receipt) if receipts::is_name(receipt) => std::fs::write(to.join(&name), seal.seal_bytes(&bytes, receipt.as_bytes())?)?,
+            Some(receipt) if receipts::is_name(receipt) => {
+                let mut file = File::create(to.join(&name))?;
+                file.write_all(&seal.seal_bytes(&bytes, receipt.as_bytes())?)?;
+                file.sync_all()?;
+            }
             None if name == DATABASE => found.database = bytes,
             None if name == KEY_FILE => found.key = Some(bytes),
             _ => return Err(BROKEN),
@@ -159,6 +178,7 @@ fn put_in_place(app: &App, unpacked: Unpacked, session: Option<Vec<u8>>) -> Resu
     }
     let tx = new.transaction()?;
     take_access(app, &live, &tx, vault.as_ref())?;
+    ways::start_over(app, &tx)?;
     keep_own(app, &live, &tx, key.as_ref())?;
     tx.execute_batch("DELETE FROM session; DELETE FROM invitation; DELETE FROM consent; DELETE FROM push;")?;
     if let Some(session) = session {
@@ -237,12 +257,27 @@ fn keep_own(app: &App, live: &Connection, new: &Connection, key: Option<&Key>) -
         Some(key) if password.is_none() => app.vault.write(new, KEY, key)?,
         _ => {
             new.execute("UPDATE person SET password = ? WHERE owner", [password])?;
-            // Whoever has no access here any more gets none back.
-            let guest: Option<String> = live.query_row("SELECT password FROM person WHERE NOT owner", [], |r| r.get(0)).optional()?.flatten();
-            new.execute("UPDATE person SET password = NULL WHERE NOT owner AND password IS NOT ?", [guest])?;
+            keep_guest(live, new)?;
         }
     }
     keep_factors(live, new)
+}
+
+/// The other person signs in with the password of today and sees no account that
+/// is not shared any more. Whoever has no access here gets none back.
+fn keep_guest(live: &Connection, new: &Connection) -> Result {
+    let guest = "SELECT password, handle, (SELECT json_group_array(account_id) FROM sees WHERE person_id = person.id) FROM person WHERE NOT owner";
+    let guest: Option<(Option<String>, Vec<u8>, String)> = live.query_row(guest, [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
+    let Some((password, handle, sees)) = guest else {
+        new.execute("UPDATE person SET password = NULL WHERE NOT owner", [])?;
+        return Ok(());
+    };
+    new.execute("UPDATE person SET password = iif(handle = ?, ?, NULL) WHERE NOT owner", params![handle, password])?;
+    new.execute(
+        "DELETE FROM sees WHERE person_id = (SELECT id FROM person WHERE handle = ?) AND account_id NOT IN (SELECT value FROM json_each(?))",
+        params![handle, sees],
+    )?;
+    Ok(())
 }
 
 /// Second factors and passkeys stay with everybody whose password did.
