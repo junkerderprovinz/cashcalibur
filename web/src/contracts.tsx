@@ -115,7 +115,7 @@ function Body(props: { c: Contract }) {
     const { amount, saved } = props.c;
     const each = perMonth(props.c);
     if (!next()) return "Es kommt keine Abbuchung mehr, deshalb wird nichts mehr zurückgelegt.";
-    const ready = (saved ?? each) + each * between(thisMonth(), next()!.slice(0, 7));
+    const ready = (saved ?? each) + each * Math.max(0, between(thisMonth(), next()!.slice(0, 7)));
     const start = ready > amount - each / 2 ? `So liegt das Geld bereit, wenn die ${money(amount)} abgebucht werden.` : `Bis zur nächsten Abbuchung kommen so ${money(ready)} zusammen, ab dann immer die ganzen ${money(amount)}.`;
     return `${start} Dafür kannst du jeden Monat ${money(each)} weniger ausgeben.`;
   };
