@@ -115,6 +115,7 @@ export function AccountPage(props: { id: string }) {
 }
 
 const Later = (props: { a: Account }) => <Show when={later(props.a).length}><span class="hero-line">Buchungen für spätere Tage sind hier noch nicht dabei.</span></Show>;
+
 /** An account with money on it, day by day through the month or through the next three. */
 function MoneyPage(props: { a: Account }) {
   const [picked, setPicked] = createSignal<number | null>(null);

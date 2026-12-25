@@ -4,7 +4,7 @@ import { answer, booking } from "./fake-state.ts";
 
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 const { state, sync } = await import("./state.ts");
-const { ahead, monthOn } = await import("./forecast.ts");
+const { ahead, balanceToday, monthOn } = await import("./forecast.ts");
 
 const contract = (name: string, account?: string, more = {}) => ({ id: name, name, amount: 16943, day: 1, next: "2027-01-01", account, category: null, from: "2026-01", notice: "", remind: false, ...more });
 const account = (id: string, name: string) => ({ id, name, bank: null, balance: 100000, kind: "giro" });
@@ -39,6 +39,7 @@ test("a booking dated ahead leaves the account on its day and only once", async 
     upcoming: [expected("2026-12-27", "Abo", -900, { contract: "Abo" }), expected("2026-12-28", "Gehalt", 300000)],
     bookings: [booked("2027-01-02", "Hotel", -10000), booked("2026-12-28", "Werkstatt", -50000), booked("2026-12-20", "Markt", -1200)],
   });
+  expect(balanceToday(state.accounts[0])).toBe(1600);
   expect(on(monthOn(state.accounts[0]), "19", "20", "24", "26", "27", "28", "31")).toEqual([1612, 1600, 1600, 1600, 1591, 4091, 4091]);
   expect(on(ahead(state.accounts[0]), "24", "27", "28")).toEqual([1600, 1591, 1091]);
   expect(ahead(state.accounts[0]).find((d) => d.day === "2027-01-02")!.v).toBeCloseTo(991, 5);

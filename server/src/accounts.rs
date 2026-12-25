@@ -224,12 +224,12 @@ pub fn must_see(db: &Connection, id: Id) -> Result {
     if seen { Ok(()) } else { Err(Error::NotFound) }
 }
 
-/// Brings an account in line with what is really there and leaves a booking
-/// that says by how much it was off.
+/// Brings an account in line with what is really there today and leaves a
+/// booking that says by how much it was off.
 pub fn correct(db: &Connection, id: Id, balance: i64, today: Date) -> Result {
     must_see(db, id)?;
-    let sql = "SELECT ?1 - opening - coalesce((SELECT sum(amount) FROM booking WHERE account_id = ?2), 0) FROM account WHERE id = ?2";
-    let off: i64 = db.query_row(sql, params![balance, id], |r| r.get(0))?;
+    let sql = "SELECT ?1 - opening - coalesce((SELECT sum(amount) FROM booking WHERE account_id = ?2 AND day <= ?3), 0) FROM account WHERE id = ?2";
+    let off: i64 = db.query_row(sql, params![balance, id, today], |r| r.get(0))?;
     if off != 0 {
         let sql = "INSERT INTO booking (account_id, day, name, payee_key, amount, own, fix, aside) VALUES (?, ?, '', '', ?, 1, 1, 1)";
         db.execute(sql, params![id, today, off])?;

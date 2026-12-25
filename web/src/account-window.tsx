@@ -4,6 +4,7 @@ import { useBusy } from "./busy.ts";
 import { ArtGrid, count } from "./categories.tsx";
 import { total, type Account, type Art } from "./data.ts";
 import { Field, SymbolButton, euroInput } from "./fields.tsx";
+import { balanceToday } from "./forecast.ts";
 import { currencyName, currencySign, money, plainAmount, toNumber } from "./format.ts";
 import { whatGoes, whatStays } from "./leaving.ts";
 import { actAll, set, state } from "./state.ts";
@@ -108,7 +109,7 @@ export function BalanceWindow(props: { id: string }) {
   let input!: HTMLInputElement;
   const account = () => state.accounts.find((a) => a.id === props.id);
   closeWithout(account);
-  const balance = () => account()?.balance ?? 0;
+  const balance = () => { const a = account(); return a ? balanceToday(a) : 0; };
   const [value, setValue] = createSignal("");
   const { busy, run } = useBusy();
   const now = () => toNumber(value());

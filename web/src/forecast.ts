@@ -12,6 +12,7 @@ const DAYS = 90;
 /** What a bank has dated ahead. The balance holds it already. */
 export const later = (a: Account) => state.bookings.filter((b) => b.account === a.id && b.day > today());
 const effects = (a: Account, list: Parameters<typeof effect>[1][]) => list.reduce((sum, b) => sum + effect(a, b), 0);
+export const balanceToday = (a: Account) => a.balance - effects(a, later(a));
 /** The balance at the end of each day of the running month, with what is still expected. */
 export function monthOn(a: Account) {
   const first = `${thisMonth()}-01`;
@@ -50,7 +51,7 @@ export function ahead(a: Account): Ahead[] {
   const pay = payday();
   if (pay.amount && homeOf(pay.account) === id) known.push(...coming(pay, pay.day, pay.due, Number(pay.due.slice(8))));
   const dated = later(a);
-  let v = a.balance - effects(a, dated);
+  let v = balanceToday(a);
   const out: Ahead[] = [{ day: today(), v, list: [] }];
   for (let i = 1; i <= DAYS; i++) {
     const day = nextDayOf(today(), i);
