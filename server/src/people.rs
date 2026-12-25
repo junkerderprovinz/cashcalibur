@@ -128,6 +128,17 @@ pub fn share(db: &Connection, who: &Who, sees: &[Id]) -> Result {
     Ok(())
 }
 
+/// Has everybody start over who saw the account that bookings have left but does
+/// not see the one they went to.
+pub fn start_over(db: &Connection, left: Id, to: Id) -> Result {
+    db.execute(
+        "UPDATE person SET fresh_from = (SELECT rev FROM clock)
+         WHERE id IN (SELECT person_id FROM sees WHERE account_id = ?) AND id NOT IN (SELECT person_id FROM sees WHERE account_id = ?)",
+        [left, to],
+    )?;
+    Ok(())
+}
+
 pub fn drop_partner(db: &Connection, who: &Who) -> Result {
     who.must_own()?;
     db.execute("DELETE FROM person WHERE NOT owner", [])?;

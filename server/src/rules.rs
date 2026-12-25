@@ -4,10 +4,10 @@ use serde::Serialize;
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::places::Place;
-use crate::sorting::{learn, teach};
+use crate::sorting::{Sorter, holds, learn, teach};
 
-/// Who fills in a category by itself: every booking whose name contains `name`
-/// or one of the words in `also`.
+/// Who fills in a category by itself: every booking that has `name` or one of
+/// the words in `also` in its name.
 #[derive(Serialize)]
 pub struct Rule {
     id: Id,
@@ -32,8 +32,8 @@ pub fn list(db: &Connection) -> Result<Vec<Rule>> {
     Ok(list)
 }
 
-/// Saves a rule and, with `old`, applies it to the bookings there are. Returns
-/// how many of them moved.
+/// Saves a rule and, with `old`, applies it to the bookings there are, except
+/// those that a longer word sends elsewhere. Returns how many of them moved.
 pub fn put(db: &Connection, words: &[String], place: &Place, old: bool, was: Option<&str>) -> Result<usize> {
     let words: Vec<String> = words.iter().map(|w| w.trim().to_owned()).filter(|w| !w.is_empty()).collect();
     if words.is_empty() {
@@ -52,14 +52,18 @@ pub fn put(db: &Connection, words: &[String], place: &Place, old: bool, was: Opt
     if !old {
         return Ok(0);
     }
+    let keys: Vec<String> = words.iter().map(|w| w.to_lowercase()).collect();
+    let sorter = Sorter::new(db)?;
+    let mut read = db.prepare(
+        "SELECT id, fold(name) FROM temp.seen_booking
+         WHERE category_id IS NOT ? AND contract_id IS NULL AND route_from IS NULL AND refund_of IS NULL AND NOT fix",
+    )?;
+    let elsewhere = read.query_map([category], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(Id, String)>>>()?;
     let mut moved = 0;
-    for word in words {
-        moved += db.execute(
-            "UPDATE booking SET category_id = ?1
-             WHERE instr(fold(name), fold(?2)) AND category_id IS NOT ?1 AND account_id IN temp.visible
-               AND contract_id IS NULL AND route_from IS NULL AND NOT fix",
-            params![category, word],
-        )?;
+    for (id, name) in elsewhere {
+        if keys.iter().any(|key| holds(&name, key)) && sorter.by_rule(&name) == Some(category) {
+            moved += db.execute("UPDATE booking SET category_id = ? WHERE id = ?", params![category, id])?;
+        }
     }
     Ok(moved)
 }

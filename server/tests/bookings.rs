@@ -158,7 +158,7 @@ async fn the_longest_word_of_the_rules_wins_and_a_word_has_one_place() {
     assert_eq!(c.booking("Werkstatt Peters").await["category"], "Wohnen");
 
     let changed = c.act(json!({ "do": "putRule", "words": ["Peters", "Garage"], "place": { "category": "Lebensmittel" }, "old": true })).await;
-    assert_eq!(changed, 2);
+    assert_eq!((&changed, &c.booking("Werkstatt Peters").await["category"]), (&json!(1), &json!("Wohnen")));
     let rules = c.state().await["rules"].clone();
     assert_eq!(rules.as_array().unwrap().len(), 2);
     assert_eq!(named(&rules, "Werkstatt Peters")["also"], Value::Null);
@@ -234,9 +234,9 @@ async fn correcting_the_balance_leaves_a_booking_that_is_no_spending() {
     assert_eq!((&all[0]["amount"], &all[0]["fix"], &all[0]["aside"]), (&json!(-4950), &json!(true), &json!(true)));
 }
 
-#[tokio::test]
-async fn transfers_between_own_accounts_know_their_way() {
-    let c = Client::new().await;
+/// Saves 300 euros from the account Konto on the account Sparbuch and returns
+/// the two.
+async fn transfer(c: &Client) -> (Value, Value) {
     let camt = |iban: &str, other: &str, side: &str, party: &str| {
         format!(
             "<Document><BkToCstmrStmt><Stmt><Acct><Id><IBAN>{iban}</IBAN></Id></Acct><Ntry><Amt Ccy=\"EUR\">300.00</Amt><CdtDbtInd>{side}</CdtDbtInd>\
@@ -245,9 +245,15 @@ async fn transfers_between_own_accounts_know_their_way() {
         )
     };
     let (giro, savings) = ("DE02120300000000202051", "DE89370400440532013000");
-    c.file("name=Sparbuch", camt(savings, giro, "CRDT", "Dbtr").as_bytes()).await;
     c.file("name=Konto", camt(giro, savings, "DBIT", "Cdtr").as_bytes()).await;
-    let (from, to) = (c.account("Konto").await["id"].clone(), c.account("Sparbuch").await["id"].clone());
+    c.file("name=Sparbuch", camt(savings, giro, "CRDT", "Dbtr").as_bytes()).await;
+    (c.account("Konto").await["id"].clone(), c.account("Sparbuch").await["id"].clone())
+}
+
+#[tokio::test]
+async fn transfers_between_own_accounts_know_their_way() {
+    let c = Client::new().await;
+    let (from, to) = transfer(&c).await;
     let all = c.bookings().await;
     assert_eq!(all.len(), 2);
     for b in all {
@@ -284,4 +290,152 @@ async fn an_amount_nobody_has_is_turned_down() {
     assert_eq!(serde_json::from_slice::<Value>(&answer).unwrap(), json!({ "error": "amount_too_large" }));
     c.act(json!({ "do": "balance", "account": giro, "balance": 9_000_000_000_000_i64 })).await;
     assert_eq!(c.account("Giro").await["balance"], 9_000_000_000_000_i64);
+}
+
+#[tokio::test]
+async fn a_transfer_from_before_never_points_at_a_later_account() {
+    let c = Client::new().await;
+    let (from, to) = transfer(&c).await;
+    c.act(json!({ "do": "deleteAccount", "id": to })).await;
+    let later = c.act(json!({ "do": "addAccount", "name": "Urlaub" })).await;
+    assert_ne!(later, to);
+    assert_eq!(c.booking("Alex").await["route"], json!([from, to]));
+}
+
+#[tokio::test]
+async fn a_nameless_booking_is_sorted_alone_and_leaves_no_rule() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    c.act(json!({ "do": "balance", "account": giro, "balance": 90000 })).await;
+    c.act(json!({ "do": "balance", "account": giro, "balance": 80000 })).await;
+    let ids: Vec<Value> = c.bookings().await.iter().map(|b| b["id"].clone()).collect();
+    for id in &ids {
+        c.act(json!({ "do": "patchBooking", "id": id, "aside": false, "fix": false })).await;
+    }
+    c.act(json!({ "do": "sort", "id": ids[0], "place": { "category": "Wohnen" }, "always": true })).await;
+    let all = c.bookings().await;
+    assert_eq!((&all[0]["category"], &all[1]["category"]), (&json!("Wohnen"), &Value::Null));
+    assert_eq!(c.state().await["rules"], json!([]));
+    c.import("Giro", &["22.12.2026;Peters;-5,00"]).await;
+    assert_eq!(c.booking("Peters").await["category"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_short_word_of_a_rule_stands_alone_in_a_name() {
+    let c = Client::new().await;
+    for (word, category) in [("OBI", "Wohnen"), ("Bäckerei", "Lebensmittel")] {
+        c.act(json!({ "do": "putRule", "words": [word], "place": { "category": category }, "old": false })).await;
+    }
+    c.import("Giro", &["01.12.2026;mobilcom-debitel;-20,00", "02.12.2026;Tobias Brandt;-5,00"]).await;
+    c.import("Giro", &["03.12.2026;OBI Markt 12;-9,00", "04.12.2026;Danke,Obi;-9,00", "05.12.2026;Stadtbäckerei Korn;-3,00"]).await;
+    for (name, category) in [
+        ("mobilcom-debitel", Value::Null),
+        ("Tobias Brandt", Value::Null),
+        ("OBI Markt 12", json!("Wohnen")),
+        ("Danke,Obi", json!("Wohnen")),
+        ("Stadtbäckerei Korn", json!("Lebensmittel")),
+    ] {
+        assert_eq!(c.booking(name).await["category"], category, "{name}");
+    }
+}
+
+#[tokio::test]
+async fn sorting_all_of_a_name_leaves_transfers_where_they_are() {
+    let c = Client::new().await;
+    transfer(&c).await;
+    c.import("Giro", &["20.12.2026;Alex;-20,00"]).await;
+    let kinds = async || c.bookings().await.iter().map(|b| b["category"].as_str().unwrap_or_default().to_owned()).collect::<Vec<_>>();
+    c.act(json!({ "do": "sort", "id": c.booking("Alex").await["id"], "place": { "category": "Freizeit" }, "always": true })).await;
+    assert_eq!(kinds().await, ["Freizeit", "Umbuchung", "Umbuchung"]);
+    c.act(json!({ "do": "sortIn", "hits": [{ "name": "Alex", "category": "Wohnen" }] })).await;
+    assert_eq!(kinds().await, ["Wohnen", "Umbuchung", "Umbuchung"]);
+}
+
+/// Shoes for 80 euros, of which 30 came back, linked with each other.
+async fn returned(c: &Client) -> (Value, Value) {
+    let giro = c.account("Giro").await["id"].clone();
+    let add = |name: &str, amount: i64, category: &str| json!({ "do": "addBooking", "account": giro, "name": name, "amount": amount, "category": category });
+    let paid = c.act(add("Schuhe", -8000, "Freizeit")).await;
+    let back = c.act(add("Rücksendung", 3000, "Einkommen")).await;
+    c.act(json!({ "do": "linkRefund", "id": back, "to": paid })).await;
+    (paid, back)
+}
+
+#[tokio::test]
+async fn a_linked_refund_is_only_sorted_with_its_purchase() {
+    let c = Client::new().await;
+    let (paid, back) = returned(&c).await;
+    let to = json!({ "category": "Wohnen" });
+    for always in [false, true] {
+        assert_eq!(c.refused(json!({ "do": "sort", "id": back, "place": to, "always": always })).await, "refund_follows");
+    }
+    assert_eq!(c.refused(json!({ "do": "sortMany", "ids": [back], "place": to })).await, "refund_follows");
+    assert_eq!(c.refused(json!({ "do": "patchBooking", "id": back, "aside": true })).await, "refund_follows");
+    let state = c.state().await;
+    assert_eq!((&named(&state["bookings"], "Rücksendung")["category"], &state["rules"]), (&json!("Freizeit"), &json!([])));
+
+    c.import("Giro", &["20.12.2026;Kiosk;-2,00"]).await;
+    assert_eq!(c.act(json!({ "do": "sortMany", "ids": [back, c.booking("Kiosk").await["id"]], "place": to })).await, 1);
+    assert_eq!(c.act(json!({ "do": "sortMany", "ids": [back, paid], "place": to })).await, 2);
+    c.act(json!({ "do": "unlinkRefund", "id": back })).await;
+    c.act(json!({ "do": "sort", "id": back, "place": { "category": "Freizeit" }, "always": false })).await;
+    assert_eq!(c.booking("Rücksendung").await["category"], "Freizeit");
+}
+
+#[tokio::test]
+async fn a_refund_of_the_same_name_goes_along_when_all_are_sorted() {
+    let c = Client::new().await;
+    c.import("Giro", DECEMBER).await;
+    let list = c.bookings().await;
+    let id = |amount: i64| list.iter().find(|b| b["amount"] == amount).unwrap()["id"].clone();
+    c.act(json!({ "do": "linkRefund", "id": id(2495), "to": id(-8347) })).await;
+    c.act(json!({ "do": "sort", "id": id(2495), "place": { "category": "Freizeit" }, "always": true })).await;
+    assert!(c.bookings().await.iter().filter(|b| b["name"] == "Supermarkt Süd").all(|b| b["category"] == "Freizeit"));
+}
+
+#[tokio::test]
+async fn a_refund_counts_only_while_its_purchase_does() {
+    let c = Client::new().await;
+    let (paid, back) = returned(&c).await;
+    let spent = || -> i64 { c.app.db().query_row("SELECT -coalesce(sum(amount), 0) FROM spending", [], |r| r.get(0)).unwrap() };
+    c.act(json!({ "do": "patchBooking", "id": paid, "aside": true })).await;
+    assert_eq!(spent(), 0);
+    c.act(json!({ "do": "patchBooking", "id": paid, "aside": false })).await;
+    assert_eq!(spent(), 5000);
+    c.act(json!({ "do": "patchBooking", "id": paid, "aside": true })).await;
+    c.act(json!({ "do": "unlinkRefund", "id": back })).await;
+    assert_eq!(c.booking("Rücksendung").await["aside"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_refund_is_on_its_own_again_once_its_purchase_is_gone() {
+    let c = Client::new().await;
+    let refund = async || {
+        let b = c.booking("Rücksendung").await;
+        (b["category"].clone(), b["refundOf"].clone())
+    };
+    let (paid, back) = returned(&c).await;
+    c.act(json!({ "do": "deleteBooking", "id": paid })).await;
+    assert_eq!(refund().await, (json!("Einkommen"), Value::Null));
+
+    let cash = c.act(json!({ "do": "addAccount", "name": "Bargeld" })).await;
+    let paid = c.act(json!({ "do": "addBooking", "account": cash, "name": "Schuhe", "amount": -8000, "category": "Freizeit" })).await;
+    c.act(json!({ "do": "linkRefund", "id": back, "to": paid })).await;
+    assert_eq!(refund().await, (json!("Freizeit"), paid));
+    c.act(json!({ "do": "deleteAccount", "id": cash })).await;
+    assert_eq!(refund().await, (json!("Einkommen"), Value::Null));
+}
+
+#[tokio::test]
+async fn parts_stay_out_of_the_spending_and_in_the_collection_of_the_whole() {
+    let c = Client::new().await;
+    c.import("Giro", &["19.12.2026;Filmpalast;-20,00"]).await;
+    let trip = json!({ "name": "Reise", "art": "reisen", "from": "2026-12-01", "to": "2026-12-31", "budget": null });
+    let trip = c.act(json!({ "do": "putProject", "project": trip })).await["id"].clone();
+    let id = c.booking("Filmpalast").await["id"].clone();
+    c.act(json!({ "do": "patchBooking", "id": id, "aside": true, "project": trip })).await;
+    c.act(json!({ "do": "split", "id": id, "parts": [{ "category": "Lebensmittel", "amount": 500 }] })).await;
+    let parts = c.bookings().await;
+    assert_eq!(parts.len(), 2);
+    assert!(parts.iter().all(|b| b["aside"] == true && b["project"] == trip), "{parts:?}");
 }

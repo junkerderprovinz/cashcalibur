@@ -137,6 +137,6 @@ fn elsewhere(db: &Connection, name: &str, category: Option<i64>, sub: Option<&st
     };
     // Without a subcategory every place within the category is right already.
     let sql = "SELECT count(*) FROM temp.seen_booking b LEFT JOIN category c ON c.id = b.category_id
-               WHERE b.name = ?1 AND (?2 IS NULL OR b.category_id IS NOT ?2 AND (?3 OR c.parent_id IS NOT ?2))";
+               WHERE b.name = ?1 AND b.route_from IS NULL AND NOT b.fix AND (?2 IS NULL OR b.category_id IS NOT ?2 AND (?3 OR c.parent_id IS NOT ?2))";
     Ok(db.query_row(sql, params![name, place, sub.is_some()], |r| r.get(0))?)
 }

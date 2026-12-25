@@ -1,6 +1,4 @@
-use std::collections::HashSet;
-
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -122,7 +120,7 @@ pub struct Hit {
 }
 
 /// Saves a category and says which bookings fit it since.
-pub fn put(db: &Connection, was: Option<&str>, new: Category) -> Result<Vec<Hit>> {
+pub fn put(db: &Connection, was: Option<&str>, new: Category, dropped: &[String]) -> Result<Vec<Hit>> {
     let old = was.map(|was| places::top(db, was)?.ok_or(Error::NotFound)).transpose()?;
     if new.name.trim().is_empty() || new.subs.iter().any(|s| s.name.trim().is_empty()) {
         return Err(Error::Invalid("name_missing"));
@@ -130,14 +128,10 @@ pub fn put(db: &Connection, was: Option<&str>, new: Category) -> Result<Vec<Hit>
     if places::top(db, &new.name)?.is_some_and(|id| Some(id) != old) {
         return Err(Error::Invalid("name_taken"));
     }
-    let mut names = HashSet::new();
-    if !new.subs.iter().all(|s| names.insert(s.name.trim().to_lowercase())) {
-        return Err(Error::Invalid("subcategory_twice"));
-    }
     let before = Sorter::new(db)?;
     let id = match old {
         Some(id) => {
-            update(db, id, &new)?;
+            update(db, id, &new, dropped)?;
             id
         }
         None => {
@@ -145,41 +139,53 @@ pub fn put(db: &Connection, was: Option<&str>, new: Category) -> Result<Vec<Hit>
             insert(db, Category { kind: None, ..new }, position)?
         }
     };
+    let twice = "SELECT count(*) > count(DISTINCT fold(name)) FROM category WHERE parent_id = ?";
+    if db.query_row(twice, [id], |r| r.get(0))? {
+        return Err(Error::Invalid("subcategory_twice"));
+    }
     look::open_again(db)?;
     fitting(db, id, &before)
 }
 
-fn update(db: &Connection, id: i64, new: &Category) -> Result {
+fn update(db: &Connection, id: i64, new: &Category, dropped: &[String]) -> Result {
     db.execute(
         "UPDATE category SET name = ?, art = ?, hue = ?, monthly_limit = ?, words = ? WHERE id = ?",
         params![new.name.trim(), new.art, shade(&new.hue), new.limit, new.words, id],
     )?;
     let kind: Option<String> = db.query_row("SELECT kind FROM category WHERE id = ?", [id], |r| r.get(0))?;
-    let mut read = db.prepare("SELECT id, fold(name) FROM category WHERE parent_id = ?")?;
-    let there = read.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(i64, String)>>>()?;
-    let of = |sub: &Sub| sub.was.as_ref().and_then(|w| there.iter().find(|t| t.1 == w.to_lowercase())).map(|t| t.0);
-    let kept: Vec<i64> = new.subs.iter().filter_map(of).collect();
-    for (sub, _) in there.iter().filter(|t| !kept.contains(&t.0)) {
-        must_see_all(db, *sub)?;
-        move_all(db, *sub, Some(id))?;
+    for name in dropped {
+        let Some(sub) = sub(db, id, name)? else { continue };
+        must_see_all(db, sub)?;
+        move_all(db, sub, Some(id))?;
         db.execute("DELETE FROM category WHERE id = ?", [sub])?;
     }
-    for (i, sub) in (0i64..).zip(&new.subs) {
-        match of(sub) {
+    // Another device may have added some since, which come after these.
+    db.execute("UPDATE category SET position = position + ? WHERE parent_id = ?", params![new.subs.len() as i64, id])?;
+    let known = new.subs.iter().map(|s| s.was.as_deref().map_or(Ok(None), |was| sub(db, id, was))).collect::<Result<Vec<_>>>()?;
+    for (i, (part, known)) in (0i64..).zip(new.subs.iter().zip(known)) {
+        match known {
             Some(known) => {
-                db.execute("UPDATE category SET name = ?, art = ?, position = ? WHERE id = ?", params![sub.name.trim(), sub.art, i, known])?;
+                db.execute("UPDATE category SET name = ?, art = ?, position = ? WHERE id = ?", params![part.name.trim(), part.art, i, known])?;
             }
-            None => insert_sub(db, id, kind.as_deref(), sub, i)?,
+            // Renamed or deleted on another device.
+            None if part.was.as_ref() == Some(&part.name) => {}
+            None => insert_sub(db, id, kind.as_deref(), part, i)?,
         }
     }
     Ok(())
+}
+
+fn sub(db: &Connection, category: i64, name: &str) -> Result<Option<i64>> {
+    let sql = "SELECT id FROM category WHERE parent_id = ? AND fold(name) = fold(?)";
+    Ok(db.query_row(sql, params![category, name], |r| r.get(0)).optional()?)
 }
 
 /// Somebody invited cannot move what they do not see.
 fn must_see_all(db: &Connection, category: i64) -> Result {
     let sql = "WITH family AS (SELECT id FROM category WHERE id = ?1 OR parent_id = ?1)
                SELECT EXISTS (SELECT 1 FROM booking WHERE category_id IN family AND account_id NOT IN temp.visible)
-                   OR EXISTS (SELECT 1 FROM contract WHERE category_id IN family AND id NOT IN (SELECT id FROM temp.seen_contract))";
+                   OR EXISTS (SELECT 1 FROM contract WHERE category_id IN family AND id NOT IN (SELECT id FROM temp.seen_contract))
+                   OR EXISTS (SELECT 1 FROM rule WHERE category_id IN family AND id NOT IN (SELECT id FROM temp.seen_rule))";
     if db.query_row(sql, [category], |r| r.get(0))? { Err(Error::OwnerOnly) } else { Ok(()) }
 }
 
@@ -202,8 +208,8 @@ fn fitting(db: &Connection, category: i64, before: &Sorter) -> Result<Vec<Hit>> 
          WHERE b.amount < 0 AND b.contract_id IS NULL AND b.route_from IS NULL AND NOT b.fix AND (c.kind IS NULL OR c.kind = 'save') ORDER BY b.name",
     )?;
     let mut elsewhere = db.prepare(
-        "SELECT count(*), (SELECT c.name FROM temp.seen_booking x JOIN category c ON c.id = x.category_id WHERE x.name = ?1 AND x.category_id <> ?2 ORDER BY x.day DESC LIMIT 1)
-         FROM temp.seen_booking WHERE name = ?1 AND category_id IS NOT ?2",
+        "SELECT count(*), (SELECT c.name FROM temp.seen_booking x JOIN category c ON c.id = x.category_id WHERE x.name = ?1 AND x.category_id <> ?2 AND x.route_from IS NULL ORDER BY x.day DESC LIMIT 1)
+         FROM temp.seen_booking WHERE name = ?1 AND category_id IS NOT ?2 AND route_from IS NULL AND NOT fix",
     )?;
     let mut hits = vec![];
     for name in names.query_map([], |r| r.get::<_, String>(0))? {
@@ -223,7 +229,8 @@ fn fitting(db: &Connection, category: i64, before: &Sorter) -> Result<Vec<Hit>> 
 pub fn sort_in(db: &Connection, hits: &[Hit]) -> Result {
     for hit in hits {
         let category = hit.place.id(db)?;
-        db.execute("UPDATE booking SET category_id = ? WHERE name = ? AND account_id IN temp.visible", params![category, hit.name])?;
+        let all = "UPDATE booking SET category_id = ? WHERE name = ? AND account_id IN temp.visible AND route_from IS NULL AND NOT fix";
+        db.execute(all, params![category, hit.name])?;
         if db.query_row("SELECT EXISTS (SELECT 1 FROM rule_word WHERE key = fold(?))", [&hit.name], |r| r.get(0))? {
             learn(db, std::slice::from_ref(&hit.name), category, "du")?;
         }
@@ -260,8 +267,10 @@ pub fn remove(db: &Connection, name: &str, to: Option<To>) -> Result<Moved> {
     must_see_all(db, id)?;
     let mut read = db.prepare("SELECT id FROM category WHERE id = ?1 OR parent_id = ?1")?;
     let family = read.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?;
-    let mut read = db.prepare("SELECT id, name, amount FROM booking WHERE category_id IN (SELECT id FROM category WHERE id = ?1 OR parent_id = ?1)")?;
-    let bookings = read.query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<(i64, String, i64)>>>()?;
+    let mut read =
+        db.prepare("SELECT id, name, purpose, amount FROM booking WHERE category_id IN (SELECT id FROM category WHERE id = ?1 OR parent_id = ?1)")?;
+    let bookings =
+        read.query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<Vec<(i64, String, String, i64)>>>()?;
     let mut moved = Moved { all: bookings.len(), open: 0 };
     if let Some(To::Place(place)) = &to {
         let to = place.id(db)?;
@@ -277,8 +286,8 @@ pub fn remove(db: &Connection, name: &str, to: Option<To>) -> Result<Moved> {
         Some(To::Place(_)) => {}
         Some(To::Word(Word::Auto)) => {
             let sorter = Sorter::new(db)?;
-            for (booking, name, amount) in bookings {
-                let place = sorter.place(&name, amount);
+            for (booking, name, purpose, amount) in bookings {
+                let place = sorter.place(&name, &purpose, amount);
                 db.execute("UPDATE booking SET category_id = ? WHERE id = ?", params![place, booking])?;
                 moved.open += usize::from(place.is_none());
             }

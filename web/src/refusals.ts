@@ -23,6 +23,8 @@ const SENTENCES: Record<string, string> = {
   subscription_unclear: "Dieser Browser nimmt gerade keine Mitteilungen an. Versuch es später noch einmal.",
   split_refunded: "Von dieser Buchung kam schon Geld zurück. Lass mindestens so viel übrig.",
   refund_too_much: "So viel wurde dafür gar nicht bezahlt.",
+  refund_follows: "Eine Erstattung zählt immer dort, wo ihr Einkauf zählt.",
+  rule_taken: "Für eines der Stichwörter gibt es schon eine Regel. Ändern kann sie nur, wer CoinRealm eingerichtet hat.",
   service_down: "Der Dienst ist gerade nicht erreichbar.",
   service_busy: "Der Dienst ist gerade überlastet. Versuch es in ein paar Minuten noch einmal.",
   fetches_used: "Die Bank erlaubt heute keinen weiteren Abruf. Die App holt den Rest später von selbst.",

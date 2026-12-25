@@ -18,7 +18,7 @@ async fn names_are_unique_whatever_their_case() {
 async fn a_removed_subcategory_leaves_its_bookings_with_the_category() {
     let c = Client::new().await;
     c.import("Giro", &["01.12.2026;Hausverwaltung Lindenhof;-890,00"]).await;
-    c.act(json!({ "do": "putCategory", "was": "Wohnen", "category": { "name": "Wohnen", "hue": "#336699", "subs": [{ "name": "Internet", "was": "Internet" }] } })).await;
+    c.act(json!({ "do": "putCategory", "was": "Wohnen", "category": { "name": "Wohnen", "hue": "#336699", "subs": [{ "name": "Internet", "was": "Internet" }] }, "dropped": ["Miete"] })).await;
     let b = c.booking("Hausverwaltung Lindenhof").await;
     assert_eq!((&b["category"], &b["sub"]), (&json!("Wohnen"), &Value::Null));
     assert_eq!(named(&c.state().await["categories"], "Wohnen")["hue"], "#336699");
@@ -29,7 +29,7 @@ async fn an_idea_follows_its_category_to_where_the_bookings_go() {
     let c = Client::new().await;
     c.import("Giro", &["01.12.2026;Zirkus Bellini;-30,00"]).await;
     c.app.db().execute("UPDATE booking SET looked = 1, idea_id = (SELECT id FROM category WHERE name = 'Kino')", []).unwrap();
-    c.act(json!({ "do": "putCategory", "was": "Freizeit", "category": { "name": "Freizeit", "hue": 1, "subs": [] } })).await;
+    c.act(json!({ "do": "putCategory", "was": "Freizeit", "category": { "name": "Freizeit", "hue": 1, "subs": [] }, "dropped": ["Kino"] })).await;
     assert_eq!(c.booking("Zirkus Bellini").await["idea"], json!({ "category": "Freizeit" }));
     c.act(json!({ "do": "deleteCategory", "name": "Freizeit", "to": { "category": "Wohnen" } })).await;
     assert_eq!(c.booking("Zirkus Bellini").await["idea"], json!({ "category": "Wohnen" }));
@@ -110,4 +110,26 @@ async fn categories_rules_and_contracts_are_the_same_ones_under_a_new_name() {
         assert!(id.is_string(), "{what}: {id}");
         assert_eq!(named(&after[what], is)["id"], id, "{what}");
     }
+}
+
+#[tokio::test]
+async fn a_window_from_before_leaves_the_subcategories_of_another_device_alone() {
+    let c = Client::new().await;
+    let subs = async || {
+        let list = named(&c.state().await["categories"], "Freizeit")["subs"].clone();
+        list.as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+    };
+    let put = |subs: Value, dropped: Value| json!({ "do": "putCategory", "was": "Freizeit", "category": { "name": "Freizeit", "hue": 1, "subs": subs }, "dropped": dropped });
+    let cinema = json!({ "name": "Kino", "was": "Kino" });
+    c.act(put(json!([{ "name": "Theater" }, cinema]), json!([]))).await;
+    c.import("Giro", &["01.12.2026;Schauspiel;-30,00"]).await;
+    c.act(json!({ "do": "sort", "id": c.booking("Schauspiel").await["id"], "place": { "category": "Freizeit", "sub": "Theater" }, "always": false })).await;
+
+    c.act(put(json!([cinema, { "name": "Zoo" }]), json!([]))).await;
+    assert_eq!(subs().await, ["Kino", "Zoo", "Theater"]);
+    assert_eq!(c.booking("Schauspiel").await["sub"], "Theater");
+    c.act(put(json!([{ "name": "Film", "was": "Kino" }]), json!([]))).await;
+    c.act(put(json!([cinema]), json!(["Zoo"]))).await;
+    assert_eq!(subs().await, ["Film", "Theater"]);
+    assert_eq!(c.refused(put(json!([{ "name": "theater", "was": "Film" }]), json!([]))).await, "subcategory_twice");
 }

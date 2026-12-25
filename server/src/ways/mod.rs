@@ -31,6 +31,7 @@ use crate::commands::Answer;
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::intake::{self, Entry, Origin, Statement};
+use crate::sorting::Sorter;
 use crate::{prices, rates};
 
 /// How far a fetch reaches back behind the last one, for bookings a bank
@@ -673,6 +674,7 @@ fn joined(holdings: Vec<Holding>) -> Vec<Holding> {
 
 fn hold(db: &Connection, account: Id, holdings: Vec<Holding>) -> Result {
     let holdings = joined(holdings);
+    let before = Sorter::new(db)?;
     let kept: Vec<String> = holdings.iter().map(|h| h.isin.clone()).collect();
     db.execute("DELETE FROM holding WHERE account_id = ? AND isin NOT IN (SELECT value FROM json_each(?))", params![account, serde_json::to_string(&kept)?])?;
     // The last trade is newer than what a bank says for about a day. A price
@@ -684,8 +686,14 @@ fn hold(db: &Connection, account: Id, holdings: Vec<Holding>) -> Result {
                 price = iif({traded}, price, ?5), traded_at = iif({traded}, traded_at, NULL)"
     );
     let mut hold = db.prepare(&sql)?;
+    let mut new = 0;
     for h in holdings {
+        // Some services only know a ticker, which is part of many a word.
+        new += db.execute("INSERT OR IGNORE INTO share SELECT ?1 WHERE length(?1) = 12", [&h.isin])?;
         hold.execute(params![account, h.isin, h.name, h.pieces, h.price, h.paid, Timestamp::now()])?;
+    }
+    if new > 0 {
+        intake::sort_trades(db, &before)?;
     }
     tie_payouts(db)
 }
