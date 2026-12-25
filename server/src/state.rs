@@ -166,6 +166,9 @@ pub async fn events(Shared(app): Shared<App>, caller: Caller) -> Result<impl Int
                 _ = endings.changed() => None,
             };
             if !auth::is_in(&app, &caller) {
+                // The page asks at once whether it is out, and by then the
+                // answer to a new password has to be there with its cookie.
+                let _turn = app.sign_in_turn.lock().await;
                 return None;
             }
             if let Some(rev) = rev {

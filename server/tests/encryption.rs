@@ -2,7 +2,7 @@
 
 mod common;
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -82,10 +82,14 @@ fn opens_with(client: &Client, password: &str) -> bool {
 
 /// The server as it starts in a folder from another machine.
 fn moved(folder: &Path) -> Router {
+    moved_behind(folder, "")
+}
+
+fn moved_behind(folder: &Path, proxies: &str) -> Router {
     let keybox = on(folder, "server-two");
     assert!(keybox.state().locked);
     let dir = folder.to_owned();
-    locked::router(keybox.clone(), move || Ok(start(&dir, keybox.clone()).router()))
+    locked::router(keybox.clone(), proxies, move || Ok(start(&dir, keybox.clone()).router())).unwrap()
 }
 
 async fn ask(router: &Router, method: &str, path: &str, origin: &str, body: Value) -> (StatusCode, Value) {
@@ -104,9 +108,20 @@ async fn open_with(router: &Router, secret: &str) -> (StatusCode, Value) {
 }
 
 fn a_try(host: u8, secret: &str) -> Request<Body> {
+    a_try_from([192, 0, 2, host], secret)
+}
+
+fn a_try_from(address: impl Into<IpAddr>, secret: &str) -> Request<Body> {
     let request = Request::post("/api/start-secret").header("content-type", "application/json").header("host", "home").header("origin", "http://home");
-    let request = request.extension(ConnectInfo(SocketAddr::from(([192, 0, 2, host], 50000))));
+    let request = request.extension(ConnectInfo(SocketAddr::new(address.into(), 50000)));
     request.body(Body::from(json!({ "secret": secret }).to_string())).unwrap()
+}
+
+/// A try that a proxy hands on for somebody else.
+fn passed_on(from: &str, secret: &str) -> Request<Body> {
+    let mut request = a_try(7, secret);
+    request.headers_mut().insert("x-forwarded-for", from.parse().unwrap());
+    request
 }
 
 /// The answers to wrong tries that arrive together: how many were wrong and how
@@ -227,13 +242,27 @@ async fn one_address_does_not_keep_the_others_out() {
 async fn everybody_behind_a_proxy_shares_all_places_but_one() {
     let folder = folder_of("server-one").await;
     let router = moved(folder.path());
-    let through_proxy = |_| {
-        let mut one = a_try(7, "ein falsches Wort");
-        one.headers_mut().insert("x-forwarded-for", "198.51.100.4".parse().unwrap());
-        one
-    };
-    let (proxy, owner) = tokio::join!(at_once(&router, (0..8).map(through_proxy)), open_with(&router, WORD));
+    let flood = (0..8).map(|n| passed_on(&format!("198.51.100.{n}"), "ein falsches Wort"));
+    let (proxy, owner) = tokio::join!(at_once(&router, flood), open_with(&router, WORD));
     assert_eq!((proxy, owner.0), ((5, 3), StatusCode::OK));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_named_proxy_tells_who_has_a_place_already() {
+    let folder = folder_of("server-one").await;
+    let router = moved_behind(folder.path(), "192.0.2.7");
+    let flood = (0..8).map(|n| passed_on(&format!("198.51.100.{n}, 203.0.113.9"), "ein falsches Wort"));
+    let (stranger, owner) = tokio::join!(at_once(&router, flood), send(&router, passed_on("203.0.113.10", WORD)));
+    assert_eq!((stranger, owner.0), ((1, 7), StatusCode::OK));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_ipv6_network_has_one_place() {
+    let folder = folder_of("server-one").await;
+    let router = moved(folder.path());
+    let flood = (1..=8).map(|n| a_try_from([0x2001, 0xdb8, 1, 2, 0, 0, 0, n], "ein falsches Wort"));
+    let (stranger, owner) = tokio::join!(at_once(&router, flood), send(&router, a_try_from([0x2001, 0xdb8, 1, 3, 0, 0, 0, 1], WORD)));
+    assert_eq!((stranger, owner.0), ((1, 7), StatusCode::OK));
 }
 
 #[tokio::test(start_paused = true)]

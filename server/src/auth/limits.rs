@@ -37,7 +37,6 @@ struct Rule {
 }
 
 impl Key {
-    /// An IPv6 connection usually holds a whole /64.
     pub fn address(ip: IpAddr) -> Key {
         Key::Address(block(ip))
     }
@@ -64,7 +63,8 @@ impl Key {
     }
 }
 
-fn block(ip: IpAddr) -> IpAddr {
+/// What one connection holds, which for IPv6 is usually a whole /64.
+pub fn block(ip: IpAddr) -> IpAddr {
     match ip {
         IpAddr::V6(ip) => IpAddr::V6((ip.to_bits() >> 64 << 64).into()),
         v4 => v4,

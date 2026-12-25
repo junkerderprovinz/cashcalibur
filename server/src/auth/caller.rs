@@ -15,6 +15,21 @@ use serde::de::DeserializeOwned;
 use crate::app::App;
 use crate::error::Result;
 
+/// The address a request comes from.
+pub struct Source {
+    pub address: IpAddr,
+    /// A proxy nobody has named makes everybody look alike.
+    pub shared: bool,
+}
+
+impl Source {
+    pub fn of(proxies: &[IpNet], peer: SocketAddr, headers: &HeaderMap) -> Source {
+        let peer = peer.ip().to_canonical();
+        let address = behind(proxies, peer, headers);
+        Source { address, shared: address == peer && headers.contains_key("x-forwarded-for") }
+    }
+}
+
 /// Where a request comes from and what it brings along.
 pub struct Caller {
     headers: HeaderMap,
@@ -27,10 +42,9 @@ impl FromRequestParts<App> for Caller {
     type Rejection = Infallible;
 
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Caller, Infallible> {
-        let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip().to_canonical());
-        let address = peer.map(|p| behind(&app.proxies, p, &parts.headers));
-        let shared = address == peer && parts.headers.contains_key("x-forwarded-for");
-        Ok(Caller { address, origin: address.filter(|_| !shared), headers: parts.headers.clone() })
+        let source = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| Source::of(&app.proxies, c.0, &parts.headers));
+        let address = source.as_ref().map(|s| s.address);
+        Ok(Caller { address, origin: source.filter(|s| !s.shared).map(|s| s.address), headers: parts.headers.clone() })
     }
 }
 

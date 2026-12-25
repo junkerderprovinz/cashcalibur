@@ -278,6 +278,17 @@ async fn an_open_page_hears_nothing_more_once_its_session_has_ended() {
 }
 
 #[tokio::test]
+async fn news_end_only_after_a_password_is_dealt_with() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    let mut news = owner.news().await;
+    let turn = owner.app.sign_in_turn.clone().lock_owned().await;
+    owner.signin("DELETE", "me/sessions", Value::Null).await;
+    assert!(tokio::time::timeout(Duration::from_millis(200), news.next()).await.is_err(), "the page would ask before it has its new cookie");
+    drop(turn);
+    assert_eq!(news.next().await, None);
+}
+
+#[tokio::test]
 async fn a_page_from_before_the_password_hears_nothing_more_after_it() {
     let c = Client::new().await;
     let mut news = c.news().await;
