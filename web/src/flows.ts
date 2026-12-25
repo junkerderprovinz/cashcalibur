@@ -3,7 +3,7 @@ import { CASH } from "./catalog.ts";
 import { INCOME, total, type Booking } from "./data.ts";
 import { state } from "./state.ts";
 import { before, daysOfRange, monthCount, monthOf, monthRange, running, type Range } from "./periods.ts";
-import { bookingsIn, inMonth, kindOf, middle, placeOf, spending, spentIn, typeOf, usual } from "./store.ts";
+import { bookedIn, bookingsIn, contractOf, inMonth, kindOf, middle, placeOf, spending, spentIn, typeOf, usual } from "./store.ts";
 
 /** Days still to come count with what is due then, or the running month would look as if no salary came in. */
 function whole(r: Range) {
@@ -15,7 +15,7 @@ function whole(r: Range) {
 export interface Part { name: string | null; sum: number }
 /** `back` is what categories got back beyond their spending, `own` what had to come from savings. With the income they make up `spent`, `saved` and `left`. */
 export interface Flow { income: number; back: number; own: number; spent: Part[]; out: number; fixed: number; saved: number; left: number }
-export const spentAll = (r: Range) => -total(spending(bookingsIn(r)));
+export const spentAll = (r: Range) => -total(spending(bookedIn(r)));
 /** What was put aside, less what came back, as seen from the everyday accounts. A depot that buys counts as one of those, with its purchases as savings. */
 export function savedIn(list: Booking[]) {
   const buying = new Set(state.bookings.filter((b) => b.amount < 0 && kindOf(b.category) === "save").map((b) => b.account));
@@ -37,7 +37,7 @@ export function flowOf(r: Range): Flow {
   const income = total(list.filter((b) => b.category === INCOME));
   const out = -total(spending(list));
   const saved = savedIn(list);
-  const fixed = Math.max(0, Math.min(out, -total(spending(list).filter((b) => b.contract))));
+  const fixed = Math.max(0, Math.min(out, -total(spending(list).filter(contractOf))));
   const left = Math.round((income - out - saved) * 100) / 100;
   return { income, back, own: Math.max(0, -saved) + Math.max(0, -left), spent, out, fixed, saved, left };
 }
@@ -72,7 +72,7 @@ export function changes(r: Range) {
 
 /** Spending by day without contracts, which would drown every other day. */
 export function byDay(r: Range) {
-  const list = spending(bookingsIn(r)).filter((b) => !b.contract);
+  const list = spending(bookedIn(r)).filter((b) => !contractOf(b));
   return daysOfRange(r).map((day) => {
     const mine = list.filter((b) => b.day === day);
     return { day, sum: Math.max(0, -total(mine)), list: mine };

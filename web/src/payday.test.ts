@@ -71,7 +71,8 @@ describe("the free money", () => {
 });
 
 describe("the forecast", () => {
-  const events = (id = "1") => ahead(id).flatMap(({ day, list }) => list.map((e) => `${day} ${e.name} ${e.amount}`));
+  const on = (id: string) => ahead(state.state.accounts.find((a) => a.id === id)!);
+  const events = (id = "1") => on(id).flatMap(({ day, list }) => list.map((e) => `${day} ${e.name} ${e.amount}`));
 
   test("expects a late debit once tomorrow and then on its day", async () => {
     await fill({ contracts: [contract("Kita", "2026-12-16", 30000)] });
@@ -98,7 +99,7 @@ describe("the forecast", () => {
     const old = [4, 5, 6, 7, 8, 9].map((month) => booking(`2026-0${month}-02`, "Laden", -1000));
     const accounts = [{ id: "1", name: "Alt", kind: "giro", balance: 0 }, { id: "2", name: "Neu", kind: "giro", balance: 100000 }];
     await fill({ accounts, bookings: [booking("2026-11-20", "Laden", -30000, { account: "2" }), booking("2026-11-02", "Laden", -30000, { account: "2" }), ...old.reverse()] });
-    expect(ahead("2")[30].v).toBeCloseTo(1000 - 600);
+    expect(on("2")[30].v).toBeCloseTo(1000 - 600);
   });
   test("counts a transfer that is a contract once", async () => {
     const save = (day: string) => booking(day, "Bausparer", -10000, { contract: "Bausparer", route: ["1", "2"], category: "Umbuchung" });

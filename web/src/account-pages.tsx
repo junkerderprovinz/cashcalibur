@@ -7,13 +7,12 @@ import { thisMonth, today } from "./calendar.ts";
 import { CoinTile } from "./coins.tsx";
 import type { Account } from "./data.ts";
 import { Dividends } from "./dividends.tsx";
-import { ahead } from "./forecast.ts";
+import { ahead, later, monthOn } from "./forecast.ts";
 import { coins, euros, longDay, money, monthName, price, relativeDay, shortDay, signed } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
-import { daysIn } from "./periods.ts";
 import { doubts, worthText } from "./prices.ts";
 import { state } from "./state.ts";
-import { active, bankOf, closeWithout, effect, heldIn, homeOf, inMonth, open, placeOf, positionsOf, prefer, showBookings, synced, typeOf, worthOf } from "./store.ts";
+import { active, bankOf, closeWithout, dayOf, heldIn, open, placeOf, positionsOf, prefer, showBookings, synced, typeOf, worthOf } from "./store.ts";
 import { Action, BookingRow, CategoryTile, Curve, Facts, Hero, Limited, Row, Seg, SheetFrame } from "./ui.tsx";
 import { WealthPager } from "./wealth.tsx";
 
@@ -115,6 +114,7 @@ export function AccountPage(props: { id: string }) {
   );
 }
 
+const Later = (props: { a: Account }) => <Show when={later(props.a).length}><span class="hero-line">Buchungen für spätere Tage sind hier noch nicht dabei.</span></Show>;
 /** An account with money on it, day by day through the month or through the next three. */
 function MoneyPage(props: { a: Account }) {
   const [picked, setPicked] = createSignal<number | null>(null);
@@ -122,16 +122,7 @@ function MoneyPage(props: { a: Account }) {
   const now = () => Number(today().slice(8)) - 1;
   const at = () => picked() ?? now();
   const recent = createMemo(() => mineOf(props.a.id));
-  const points = createMemo(() => {
-    const list = [...inMonth(thisMonth()).filter((b) => b.account === props.a.id), ...state.upcoming.filter((u) => u.day.startsWith(thisMonth()) && homeOf(u.account) === props.a.id)];
-    const till = (day: string) => list.reduce((sum, b) => (b.day <= day ? sum + effect(props.a, b) : sum), 0);
-    const before = props.a.balance - till(today());
-    return Array.from({ length: daysIn(thisMonth()) }, (_, i) => {
-      const day = `${thisMonth()}-${String(i + 1).padStart(2, "0")}`;
-      const v = before + till(day);
-      return { v, label: shortDay(day), say: `${longDay(day)}, ${money(v)}`, list: list.filter((b) => b.day === day) };
-    });
-  });
+  const points = createMemo(() => monthOn(props.a).map(({ day, v, list }) => ({ v, label: shortDay(day), say: `${longDay(day)}, ${money(v)}`, list })));
   const here = () => points()[at()];
   const line = () => (at() === now() ? from(props.a) : here().list.length ? here().list.map((b) => b.name || "Korrektur").join(", ") : "Keine Buchung an diesem Tag");
   const looksAhead = () => typeOf(props.a) === "giro" && !props.a.archived && recent().length > 0;
@@ -142,7 +133,7 @@ function MoneyPage(props: { a: Account }) {
       <div class="stack">
         <Show when={!forward()} fallback={<Ahead a={props.a} choice={choice()} />}>
           <AccountHead a={props.a}>
-            <Hero label={at() === now() ? "Kontostand heute" : at() < now() ? `Am ${here().label}` : `Voraussichtlich am ${here().label}`} value={here().v} format={money}><span class="hero-line">{line()}</span></Hero>
+            <Hero label={at() === now() ? "Kontostand heute" : at() < now() ? `Am ${here().label}` : `Voraussichtlich am ${here().label}`} value={here().v} format={money}><span class="hero-line">{line()}</span><Show when={at() === now()}><Later a={props.a} /></Show></Hero>
           </AccountHead>
           {choice()}
           <Show when={recent().length > 0}><Curve points={points()} now={now()} at={at()} onPick={(i) => setPicked(i === now() ? null : i)} step label={`Tag im ${monthName(thisMonth())}`} /></Show>
@@ -153,7 +144,7 @@ function MoneyPage(props: { a: Account }) {
           <div class="pair"><Action label="Stand korrigieren" glyph="IconSliders" wide onClick={() => open({ kind: "balance", id: props.a.id })} /><Edit a={props.a} /></div>
         </Show>
       </div>
-      <Show when={!forward()} fallback={<BigOnes id={props.a.id} />}>
+      <Show when={!forward()} fallback={<BigOnes a={props.a} />}>
         <Show when={recent().length > 0} fallback={<p class="nothing">Auf diesem Konto gab es noch keine Buchungen.</p>}><Latest id={props.a.id} /></Show>
       </Show>
     </div>
@@ -162,7 +153,7 @@ function MoneyPage(props: { a: Account }) {
 
 /** The balance of the next three months, with its lowest point named. */
 function Ahead(props: { a: Account; choice: JSX.Element }) {
-  const days = createMemo(() => ahead(props.a.id));
+  const days = createMemo(() => ahead(props.a));
   const [at, setAt] = createSignal(0);
   const here = () => days()[at()];
   const low = createMemo(() => days().reduce((m, d) => (d.v < m.v ? d : m)));
@@ -171,6 +162,7 @@ function Ahead(props: { a: Account; choice: JSX.Element }) {
       <AccountHead a={props.a}>
         <Hero label={at() ? `Voraussichtlich am ${shortDay(here().day)}` : "Kontostand heute"} value={here().v} format={money}>
           <span class="hero-line">{at() === 0 ? `Am wenigsten sind es am ${shortDay(low().day)}, etwa ${euros(low().v)}` : here().list.length ? here().list.map((e) => e.name).join(", ") : "Keine feste Abbuchung an diesem Tag"}</span>
+          <Show when={at() === 0}><Later a={props.a} /></Show>
         </Hero>
       </AccountHead>
       {props.choice}
@@ -181,12 +173,11 @@ function Ahead(props: { a: Account; choice: JSX.Element }) {
   );
 }
 const BIG = 100;
-function BigOnes(props: { id: string }) {
-  const list = createMemo(() => ahead(props.id).flatMap((d) => d.list.filter((e) => e.amount <= -BIG).map((e) => ({ ...e, day: d.day }))));
-  const place = (name: string) => placeOf({ name, category: null });
+function BigOnes(props: { a: Account }) {
+  const list = createMemo(() => ahead(props.a).flatMap((d) => d.list.filter((e) => e.amount <= -BIG).map((e) => ({ ...e, day: d.day }))));
   return (
     <Card title="Größere Abbuchungen" hueIndex={3}>
-      <Limited items={list()} all="Alle anzeigen" first={6} render={(e) => <Row name={e.name} sub={shortDay(e.day)} tile={<CategoryTile name={place(e.name).category} sub={place(e.name).sub} />} value={money(-e.amount)} onClick={e.contract ? () => open({ kind: "contract", id: e.contract! }) : undefined} />} />
+      <Limited items={list()} all="Alle anzeigen" first={6} render={(e) => <Row name={e.name} sub={dayOf(e)} tile={<CategoryTile name={placeOf(e).category} sub={placeOf(e).sub} />} value={money(-e.amount)} onClick={e.contract ? () => open({ kind: "contract", id: e.contract! }) : undefined} />} />
       <Show when={!list().length}><EmptyState nested art="empty" title="In den nächsten drei Monaten kommt nichts Größeres." /></Show>
     </Card>
   );

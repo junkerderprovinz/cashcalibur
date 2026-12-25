@@ -10,7 +10,7 @@ import { DayLine, MonthLine, PeriodSelect, monthSteps, useDay } from "./monthlin
 import { isLong, monthCount, monthOf, running, when, type Range } from "./periods.ts";
 import { ProjectRow } from "./projects.tsx";
 import { WHOLE, state } from "./state.ts";
-import { bookingsIn, filterOf, held, open, openComing, payday, range, showBookings, shownRange, spending, spentIn, spentParts, usual } from "./store.ts";
+import { bookingsIn, filterOf, held, kindOf, open, openComing, payday, range, showBookings, shownRange, spending, spentIn, spentParts, usual } from "./store.ts";
 import { Swipes, type SwipePage } from "./swipe.tsx";
 import { Action, Bar, BookingRow, CategoryTile, Hero, Limited, Picture, Row, Tile, go, nav } from "./ui.tsx";
 
@@ -51,7 +51,11 @@ function SpendCards() {
   const most = createMemo(() => Math.max(...list().map((c) => Math.max(c.sum, c.often))));
   const under = (c: { sum: number; often: number }) => (isLong(shown()) ? `${euros(c.sum / monthCount(shown()))} im Monat` : c.often > 0 && c.sum - c.often >= 10 ? `${euros(c.sum - c.often)} mehr als sonst` : undefined);
   const income = createMemo(() => state.categories.filter((c) => c.kind === "in").flatMap((c) => [...c.subs.map((s) => s.name), null].map((sub) => ({ name: c.name, sub: sub ?? undefined, sum: spentIn(c.name, shown(), sub) }))).filter((x) => x.sum > 0).sort((a, b) => b.sum - a.sum));
-  const due = () => { const p = payday(); return running(shown()) && p.amount > 0 && p.day <= shown().to ? p : undefined; };
+  const coming = () => {
+    if (!running(shown())) return [];
+    const p = payday();
+    return [...bookingsIn(shown()).filter((b) => b.day > today() && kindOf(b.category) === "in"), ...(p.amount > 0 && p.day <= shown().to ? [p] : [])];
+  };
   const aside = createMemo(() => state.categories.filter((c) => c.kind && c.kind !== "in").map((c) => ({ name: c.name, sum: spentIn(c.name, shown()) })).filter((c) => c.sum > 0));
   const newest = createMemo(() => state.projects.toSorted((a, b) => b.from.localeCompare(a.from)));
   return (
@@ -66,9 +70,9 @@ function SpendCards() {
         </Show>
       </Card>
       <Card title="Einnahmen" hueIndex={3}>
-        <Show when={due() || income().length} fallback={<EmptyState nested art="empty" title="In dieser Zeit kam nichts herein." />}>
+        <Show when={coming().length || income().length} fallback={<EmptyState nested art="empty" title="In dieser Zeit kam nichts herein." />}>
           <div class="rows">
-            <Show when={due()}>{(p) => <Row name={p().sub ?? p().name} sub={`Kommt am ${shortDay(p().day)}`} value={euros(p().amount)} tile={<CategoryTile name={INCOME} sub={p().sub} />} onClick={() => openComing(p())} />}</Show>
+            <For each={coming()}>{(b) => <Row name={b.sub ?? b.name} sub={`Kommt am ${shortDay(b.day)}`} value={euros(b.amount)} tile={<CategoryTile name={b.category} sub={b.sub} />} onClick={() => ("due" in b ? openComing(b) : open({ kind: "booking", id: b.id }))} />}</For>
             <For each={income()}>{({ name, sub, sum }) => <Row name={sub ?? name} value={euros(sum)} tile={<CategoryTile name={name} sub={sub} />} onClick={() => showBookings({ category: name, sub: sub ?? WHOLE, ...filterOf(shown()) })} />}</For>
           </div>
         </Show>

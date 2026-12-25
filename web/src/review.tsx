@@ -9,7 +9,7 @@ import { still } from "./motion.ts";
 import { monthCount, type Range } from "./periods.ts";
 import { costOf } from "./projects.tsx";
 import { state } from "./state.ts";
-import { active, bookingsIn, inMonth, spending, spentParts, worthOf } from "./store.ts";
+import { active, bookingsIn, contractOf, inMonth, spending, spentParts, worthOf } from "./store.ts";
 import { Bar, Picture, go, hue } from "./ui.tsx";
 
 interface Slide { id: string; art: string; tint: Tint; over: string; big: string; text: string; more?: () => JSX.Element }
@@ -30,7 +30,7 @@ export function slides(year: string): Slide[] {
   const out = -total(spent);
   const months = history().filter((m) => m.startsWith(year) && m < thisMonth() && !isPartial(m)).map((m) => ({ m, sum: -total(spending(inMonth(m))) })).sort((a, b) => b.sum - a.sum);
   const cats = spentParts(all).flatMap(({ name, sum }) => state.categories.filter((c) => c.name === name).map((c) => ({ c, sum })));
-  const shops = [...Map.groupBy(spent.filter((b) => !b.contract && b.name && b.amount < 0), (b) => b.name)].sort((a, b) => b[1].length - a[1].length);
+  const shops = [...Map.groupBy(spent.filter((b) => !contractOf(b) && b.name && b.amount < 0), (b) => b.name)].sort((a, b) => b[1].length - a[1].length);
   const trips = state.projects.filter((p) => p.from.startsWith(year)).map((p) => ({ p, sum: costOf(p.id) })).sort((a, b) => b.sum - a.sum);
   const saved = Math.max(0, savedIn(list));
   const income = total(list.filter((b) => b.category === INCOME));

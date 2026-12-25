@@ -26,7 +26,7 @@ const since = (c: Contract) => monthAfter(c.before!.until, c.every);
 const dearer = (c: Contract) => !!c.before && c.amount > c.before.amount && months().includes(since(c));
 
 function PlaceTile(props: { b: Contract }) {
-  const place = () => placeOf(props.b);
+  const place = () => placeOf({ ...props.b, contract: props.b.id && props.b.name });
   return <CategoryTile name={place().category} sub={place().sub} />;
 }
 
