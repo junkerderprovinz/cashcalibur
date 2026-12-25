@@ -3,7 +3,7 @@ import { CASH } from "./catalog.ts";
 import { INCOME, total, type Booking } from "./data.ts";
 import { state } from "./state.ts";
 import { before, daysOfRange, monthCount, monthOf, monthRange, running, type Range } from "./periods.ts";
-import { bookingsIn, inMonth, kindOf, middle, placeOf, spending, spentIn, typeOf, usual } from "./store.ts";
+import { bookingsIn, inMonth, kindOf, middle, placeOf, spending, spentIn, usual } from "./store.ts";
 
 /** Days still to come count with what is due then, or the running month would look as if no salary came in. */
 function whole(r: Range) {
@@ -19,7 +19,7 @@ export const spentAll = (r: Range) => -total(spending(bookingsIn(r)));
 /** What was put aside, less what came back, as seen from the everyday accounts. A depot that buys counts as one of those, with its purchases as savings. */
 export function savedIn(list: Booking[]) {
   const buying = new Set(state.bookings.filter((b) => b.amount < 0 && kindOf(b.category) === "save").map((b) => b.account));
-  const keeps = new Map(state.accounts.map((a) => [a.id, ["sparen", "krypto", "depot"].includes(typeOf(a)) && !buying.has(a.id)]));
+  const keeps = new Map(state.accounts.map((a) => [a.id, ["sparen", "krypto", "depot"].includes(a.kind) && !buying.has(a.id)]));
   const aside = (b: Booking) => {
     if (keeps.get(b.account)) return false;
     if (kindOf(b.category) !== "move") return kindOf(b.category) === "save";

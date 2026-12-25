@@ -17,6 +17,13 @@ use crate::rates;
 /// More accounts than one file can sensibly hold.
 pub const TOO_MANY: usize = 200;
 
+/// The kind of an account `a`, guessed where nobody has said it.
+pub const KIND: &str = "coalesce(a.kind, CASE
+    WHEN EXISTS (SELECT 1 FROM coin WHERE account_id = a.id) THEN 'krypto'
+    WHEN EXISTS (SELECT 1 FROM holding WHERE account_id = a.id) THEN 'depot'
+    WHEN EXISTS (SELECT 1 FROM json_each('[\"spar\",\"tagesgeld\",\"festgeld\",\"rücklage\",\"notgroschen\"]') WHERE instr(fold(a.name), value)) THEN 'sparen'
+    WHEN a.bank_name IS NOT NULL THEN 'giro' ELSE 'bar' END)";
+
 #[derive(Serialize)]
 pub struct Account {
     id: Id,
@@ -28,8 +35,7 @@ pub struct Account {
     /// What one unit of the other currencies in it was worth at the last fetch.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     rates: BTreeMap<String, f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    kind: Option<String>,
+    kind: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     coins: Vec<(String, f64)>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -41,11 +47,11 @@ pub struct Account {
 
 pub fn list(db: &Connection) -> Result<Vec<Account>> {
     let mut coins = db.prepare("SELECT sign, amount FROM coin WHERE account_id = ? ORDER BY sign")?;
-    let mut read = db.prepare(
-        "SELECT a.id, a.name, a.bank_name, a.opening + coalesce(sum(b.amount), 0), a.kind, a.address, a.art, a.archived, a.bank_id IS NOT NULL, a.rates
+    let mut read = db.prepare(&format!(
+        "SELECT a.id, a.name, a.bank_name, a.opening + coalesce(sum(b.amount), 0), {KIND}, a.address, a.art, a.archived, a.bank_id IS NOT NULL, a.rates
          FROM account a LEFT JOIN booking b ON b.account_id = a.id
          WHERE a.id IN temp.visible GROUP BY a.id ORDER BY a.id",
-    )?;
+    ))?;
     let list = read.query_map([], |r| {
         let id: Id = r.get(0)?;
         let coins = coins.query_map([id], |c| Ok((c.get(0)?, c.get(1)?)))?.collect::<rusqlite::Result<_>>()?;

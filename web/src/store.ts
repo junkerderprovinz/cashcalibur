@@ -215,7 +215,7 @@ export const spentIn = (category: string | null, r: Range, sub?: string | null) 
 export const spentParts = (r: Range) => [...state.categories.filter((c) => !c.kind).map((c) => c.name), null].map((name) => ({ name, sum: spentIn(name, r) })).filter((p) => p.sum > 0).sort((a, b) => b.sum - a.sum);
 export const spentOn = (category: string | null, month: string, sub?: string | null) => spentIn(category, monthRange(month), sub);
 
-export const isDepot = (a: Account) => typeOf(a) === "depot";
+export const isDepot = (a: Account) => a.kind === "depot";
 export const positionsOf = (a: Account) => state.positions.filter((p) => p.account === a.id);
 /** What still lies in a depot, without the shares that were sold. */
 export const heldIn = (a: Account) => positionsOf(a).filter((p) => p.pieces);
@@ -224,9 +224,8 @@ export const coinPrice = (sign: string) => state.coins[sign]?.price ?? 0;
 export const coinsWorth = (a: Account) => (a.coins ?? []).reduce((s, [sign, n]) => s + n * coinPrice(sign), 0);
 export const worthOf = (a: Account) => a.balance + depotWorth(a) + coinsWorth(a);
 export const KINDS: [AccountKind, string, number][] = [["giro", "Girokonto", 5], ["sparen", "Sparen", 7], ["depot", "Depot", 3], ["krypto", "Krypto", 1], ["bar", "Bargeld", 6]];
-export const typeOf = (a: Account): AccountKind => a.kind ?? (a.coins ? "krypto" : positionsOf(a).length ? "depot" : /spar|tagesgeld|festgeld|rücklage|notgroschen/i.test(a.name) ? "sparen" : a.bank === null ? "bar" : "giro");
 /** The wealth by the kind of account. An overdrawn one has no share. */
-export const worthByKind = () => KINDS.map(([kind, name, tint]) => ({ kind, name, tint, sum: active().filter((a) => typeOf(a) === kind).reduce((s, a) => s + worthOf(a), 0) })).filter((k) => k.sum > 0);
+export const worthByKind = () => KINDS.map(([kind, name, tint]) => ({ kind, name, tint, sum: active().filter((a) => a.kind === kind).reduce((s, a) => s + worthOf(a), 0) })).filter((k) => k.sum > 0);
 /** A connected bank delivers its bookings itself, so nothing is entered there by hand. */
 export const synced = (a: Account) => a.connected;
 export const bankOf = (a: Account) => (a.connected ? state.banks.find((b) => b.name === a.bank) : undefined);
@@ -243,7 +242,7 @@ export const middle = (list: number[]): number | null => (list.length ? list.toS
 /** What a full month usually costs in a category: the median, so one holiday does not count as normal. Nothing while no month is over. */
 export const usual = (category: string) => middle(finished().map((m) => spentOn(category, m)));
 /** The account the salary arrives on, or whatever comes closest to it. */
-export const mainAccount = () => active().find((a) => a.id === payday().account) ?? active().find((a) => typeOf(a) === "giro") ?? active().find((a) => !isDepot(a) && !a.coins);
+export const mainAccount = () => active().find((a) => a.id === payday().account) ?? active().find((a) => a.kind === "giro") ?? active().find((a) => !isDepot(a) && a.kind !== "krypto");
 /** Where something comes from or goes to the next time: the account it was last booked on, or the main one where that is unknown or archived. */
 export const homeOf = (account?: string) => (active().find((a) => a.id === account) ?? mainAccount())?.id;
 /** What the main account has left until the salary. What goes off elsewhere is paid by the money there. */
