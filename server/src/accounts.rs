@@ -17,11 +17,12 @@ use crate::rates;
 /// More accounts than one file can sensibly hold.
 pub const TOO_MANY: usize = 200;
 
-/// The kind of an account `a`, guessed where nobody has said it.
+/// The kind of an account `a`, guessed where nobody has said it. A Sparkasse or
+/// a Sparda-Bank does not make it savings.
 pub const KIND: &str = "coalesce(a.kind, CASE
     WHEN EXISTS (SELECT 1 FROM coin WHERE account_id = a.id) THEN 'krypto'
     WHEN EXISTS (SELECT 1 FROM holding WHERE account_id = a.id) THEN 'depot'
-    WHEN EXISTS (SELECT 1 FROM json_each('[\"spar\",\"tagesgeld\",\"festgeld\",\"rücklage\",\"notgroschen\"]') WHERE instr(fold(a.name), value)) THEN 'sparen'
+    WHEN EXISTS (SELECT 1 FROM json_each('[\"spar\",\"tagesgeld\",\"festgeld\",\"rücklage\",\"notgroschen\"]') WHERE instr(replace(replace(fold(a.name), 'sparkasse', ''), 'sparda', ''), value)) THEN 'sparen'
     WHEN a.bank_name IS NOT NULL THEN 'giro' ELSE 'bar' END)";
 
 #[derive(Serialize)]

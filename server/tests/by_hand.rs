@@ -58,7 +58,15 @@ async fn move_in(c: &Client, from: &str, file: &str) -> Value {
 #[tokio::test]
 async fn an_account_nobody_has_named_a_kind_for_gets_the_likeliest() {
     let c = Client::new().await;
-    for (name, bank, kind) in [("Haushalt", None, "bar"), ("Mein Sparbuch", None, "sparen"), ("Karte", Some("Hafenbank"), "giro")] {
+    let likely = [
+        ("Haushalt", None, "bar"),
+        ("Mein Sparbuch", None, "sparen"),
+        ("Sparkasse", None, "bar"),
+        ("Sparda-Bank", Some("Hafenbank"), "giro"),
+        ("Sparkasse Tagesgeld", None, "sparen"),
+        ("Karte", Some("Hafenbank"), "giro"),
+    ];
+    for (name, bank, kind) in likely {
         c.act(json!({ "do": "addAccount", "name": name, "bank": bank })).await;
         assert_eq!(c.account(name).await["kind"], kind);
     }
