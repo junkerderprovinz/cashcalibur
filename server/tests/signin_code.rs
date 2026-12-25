@@ -1,0 +1,187 @@
+mod common;
+
+use common::{Client, Console, totp};
+use serde_json::{Value, json};
+
+const OWNERS: &str = "correct horse battery";
+
+fn no(status: u16, code: &str) -> (u16, String) {
+    (status, code.to_owned())
+}
+
+/// Turns the second factor on and returns its secret and the recovery codes.
+/// The code of this very moment is spent afterwards.
+async fn guarded(c: &Client) -> (String, Vec<String>) {
+    let secret = c.signin("POST", "me/totp", json!({})).await["secret"].as_str().unwrap().to_owned();
+    let answer = c.signin("POST", "me/totp/confirm", json!({ "code": totp(&secret, 0) })).await;
+    (secret, answer["codes"].as_array().unwrap().iter().map(|c| c.as_str().unwrap().to_owned()).collect())
+}
+
+/// A new device on which the password was right and the code is still missing.
+async fn halfway(c: &Client, password: &str) -> Client {
+    let device = c.guest();
+    assert_eq!(device.signin("POST", "login", json!({ "password": password })).await, json!({ "step": "code" }));
+    assert!(!device.is_in().await);
+    device
+}
+
+fn code(text: &str) -> Value {
+    json!({ "code": text })
+}
+
+#[tokio::test]
+async fn setting_it_up_takes_the_first_code_and_ends_the_other_sessions() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    let (phone, thief) = (owner.sign_in(OWNERS).await, owner.copy());
+    assert_eq!(owner.barred("POST", "me/totp/confirm", code("123456")).await, no(409, "setupExpired"));
+    let setup = owner.signin("POST", "me/totp", json!({})).await;
+    let secret = setup["secret"].as_str().unwrap();
+    assert_eq!(secret.len(), 32);
+    let uri = setup["uri"].as_str().unwrap();
+    assert!(uri.starts_with("otpauth://totp/CoinTriumph") && uri.contains(&format!("secret={secret}")), "{uri}");
+    assert_eq!(owner.barred("POST", "me/totp/confirm", code(&totp(secret, 7))).await, no(401, "wrongCode"));
+    assert_eq!(owner.signin("GET", "me", Value::Null).await["twoFactor"], false);
+
+    let codes = owner.signin("POST", "me/totp/confirm", code(&totp(secret, 0))).await["codes"].as_array().unwrap().clone();
+    assert_eq!(codes.len(), 10);
+    for code in &codes {
+        let (one, two) = code.as_str().unwrap().split_once('-').unwrap();
+        assert!([one, two].iter().all(|half| half.len() == 5 && half.chars().all(|c| c.is_ascii_alphanumeric() && !"ILOU".contains(c))), "{code}");
+    }
+    let me = owner.signin("GET", "me", Value::Null).await;
+    assert_eq!((&me["twoFactor"], &me["recoveryLeft"]), (&json!(true), &json!(10)));
+    assert!(!phone.is_in().await && !thief.is_in().await);
+}
+
+#[tokio::test]
+async fn the_password_alone_gets_nobody_in_any_more() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    let (secret, _) = guarded(&owner).await;
+    let device = halfway(&owner, OWNERS).await;
+    assert_eq!(device.barred("POST", "login/totp", code(&totp(&secret, 9))).await, no(401, "wrongCode"));
+    let answer = device.signin("POST", "login/totp", code(&totp(&secret, 1))).await;
+    assert_eq!(answer["visitor"]["account"], "1");
+    assert!(device.is_in().await);
+}
+
+#[tokio::test]
+async fn a_code_counts_once() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    let secret = owner.signin("POST", "me/totp", json!({})).await["secret"].as_str().unwrap().to_owned();
+    let first = totp(&secret, 0);
+    owner.signin("POST", "me/totp/confirm", code(&first)).await;
+    let device = halfway(&owner, OWNERS).await;
+    assert_eq!(device.barred("POST", "login/totp", code(&first)).await, no(401, "wrongCode"));
+
+    let (one, two) = (halfway(&owner, OWNERS).await, halfway(&owner, OWNERS).await);
+    let next = totp(&secret, 1);
+    let enter = async |c: &Client| c.send("POST", "/signin/v1/login/totp", code(&next)).await.0.is_success();
+    let (first, second) = tokio::join!(enter(&one), enter(&two));
+    assert!(first ^ second);
+}
+
+#[tokio::test]
+async fn a_recovery_code_stands_in_once() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    let (_, codes) = guarded(&owner).await;
+    let typed = format!(" {} ", codes[3].to_lowercase().replace('-', " "));
+    let device = halfway(&owner, OWNERS).await;
+    device.signin("POST", "login/totp", code(&typed)).await;
+    assert_eq!(device.signin("GET", "me", Value::Null).await["recoveryLeft"], 9);
+    assert_eq!(halfway(&owner, OWNERS).await.barred("POST", "login/totp", code(&codes[3])).await, no(401, "wrongCode"));
+
+    let new = owner.signin("POST", "me/totp/codes", json!({})).await["codes"].as_array().unwrap().clone();
+    assert_eq!(halfway(&owner, OWNERS).await.barred("POST", "login/totp", code(&codes[4])).await, no(401, "wrongCode"));
+    halfway(&owner, OWNERS).await.signin("POST", "login/totp", code(new[0].as_str().unwrap())).await;
+}
+
+#[tokio::test]
+async fn a_code_without_the_password_is_worth_nothing() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    let (secret, _) = guarded(&owner).await;
+    assert_eq!(owner.guest().barred("POST", "login/totp", code(&totp(&secret, 1))).await, no(401, "stepExpired"));
+
+    let device = halfway(&owner, OWNERS).await;
+    owner.change_password(OWNERS, "another long password").await;
+    assert_eq!(device.barred("POST", "login/totp", code(&totp(&secret, 1))).await, no(401, "stepExpired"));
+}
+
+#[tokio::test]
+async fn five_wrong_codes_and_the_right_one_has_to_wait() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    let (secret, _) = guarded(&owner).await;
+    for n in 0..5 {
+        let device = halfway(&owner, OWNERS).await;
+        assert_eq!(device.barred("POST", "login/totp", code(&totp(&secret, 20 + n))).await, no(401, "wrongCode"));
+    }
+    assert_eq!(halfway(&owner, OWNERS).await.barred("POST", "login/totp", code(&totp(&secret, 1))).await, no(429, "throttled"));
+    assert_eq!(owner.barred("DELETE", "me/totp", code(&totp(&secret, 1))).await, no(429, "throttled"));
+}
+
+#[tokio::test]
+async fn it_goes_off_with_a_code_and_not_without() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    let (secret, _) = guarded(&owner).await;
+    let thief = owner.copy();
+    assert_eq!(owner.barred("DELETE", "me/totp", code("")).await, no(401, "wrongCode"));
+    owner.signin("DELETE", "me/totp", code(&totp(&secret, 1))).await;
+    assert!(owner.is_in().await && !thief.is_in().await);
+    let me = owner.signin("GET", "me", Value::Null).await;
+    assert_eq!((&me["twoFactor"], &me["recoveryLeft"]), (&json!(false), &json!(0)));
+    owner.sign_in(OWNERS).await;
+    assert_eq!(owner.barred("POST", "me/totp/codes", json!({})).await, no(409, "twoFactorOff"));
+}
+
+#[tokio::test]
+async fn everybody_has_a_second_factor_of_their_own() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    let invite = owner.act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await;
+    let mara = owner.accept(&invite, "mara mag meer").await;
+    let (secret, codes) = guarded(&owner).await;
+    assert_eq!(mara.signin("GET", "me", Value::Null).await["twoFactor"], false);
+    let (hers, _) = guarded(&mara).await;
+    let device = halfway(&owner, "mara mag meer").await;
+    assert_eq!(device.barred("POST", "login/totp", code(&totp(&secret, 1))).await, no(401, "wrongCode"));
+    assert_eq!(device.barred("POST", "login/totp", code(&codes[0])).await, no(401, "wrongCode"));
+    let answer = device.signin("POST", "login/totp", code(&totp(&hers, 1))).await;
+    assert_eq!(answer["visitor"]["account"], "2");
+
+    // Whoever gets a new invitation may have lost the phone with it.
+    let again = owner.act(json!({ "do": "inviteAgain" })).await;
+    let mara = owner.accept(&again, "mara mag wald").await;
+    assert_eq!(mara.signin("GET", "me", Value::Null).await["twoFactor"], false);
+    owner.sign_in("mara mag wald").await;
+}
+
+#[tokio::test]
+async fn a_reset_and_a_removed_password_take_it_along() {
+    let console = Console::open();
+    let owner = Client::new().await.locked(OWNERS).await;
+    guarded(&owner).await;
+    let guest = owner.guest();
+    guest.signin("POST", "reset-code", json!({})).await;
+    let answer = guest.signin("POST", "reset", json!({ "code": console.codes()[0], "password": "brand new words" })).await;
+    assert_eq!(answer["removed"]["twoFactor"], true);
+    let owner = guest.sign_in("brand new words").await;
+
+    guarded(&owner).await;
+    owner.remove_password("brand new words").await;
+    let owner = owner.locked(OWNERS).await;
+    assert_eq!(owner.signin("GET", "me", Value::Null).await["twoFactor"], false);
+}
+
+#[tokio::test]
+async fn neither_the_secret_nor_the_codes_can_be_read_from_the_database() {
+    let owner = Client::on_disk().begun().await.locked(OWNERS).await;
+    let (secret, codes) = guarded(&owner).await;
+    let raw = data_encoding::BASE32_NOPAD.decode(secret.as_bytes()).unwrap();
+    let bare = codes[0].replace('-', "");
+    let hash = sha2::Digest::finalize(sha2::Digest::chain_update(<sha2::Sha256 as sha2::Digest>::new(), &bare));
+    let folder = owner.folder.as_ref().unwrap().path();
+    for file in ["cointriumph.db", "cointriumph.db-wal"] {
+        let bytes = std::fs::read(folder.join(file)).unwrap();
+        for hidden in [secret.as_bytes(), &raw, bare.as_bytes(), codes[0].as_bytes(), &hash] {
+            assert!(!bytes.windows(hidden.len()).any(|w| w == hidden), "{file}");
+        }
+    }
+}

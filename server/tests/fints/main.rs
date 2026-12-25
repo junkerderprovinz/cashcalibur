@@ -467,11 +467,9 @@ async fn only_the_owner_may_connect_a_bank() {
     let bank = Bank::start().await;
     let c = connected(&bank).await;
     let giro = c.account("Girokonto").await["id"].clone();
-    let token = c.ok("PUT", "/password", json!({ "current": "", "next": "correct horse" })).await["token"].as_str().unwrap().to_owned();
-    let owner = c.device(&token);
+    let owner = c.locked("correct horse").await;
     let link = owner.act(json!({ "do": "invite", "name": "Mara", "sees": [giro] })).await;
-    let accepted = c.ok("POST", "/invitation", json!({ "code": link, "password": "mara mag meer" })).await;
-    let mara = c.device(accepted["token"].as_str().unwrap());
+    let mara = c.accept(&link, "mara mag meer").await;
     let refused = (StatusCode::FORBIDDEN, json!({ "error": "owner_only" }));
     assert_eq!(mara.send("GET", "/fints", Value::Null).await, refused);
     assert_eq!(mara.send("PUT", "/fints", json!({ "product": "X" })).await, refused);

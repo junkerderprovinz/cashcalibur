@@ -128,8 +128,8 @@ pub fn share(db: &Connection, who: &Who, sees: &[Id]) -> Result {
     Ok(())
 }
 
-pub fn drop_partner(db: &Connection, who: &Who) -> Result {
+pub fn drop_partner(app: &App, db: &Connection, who: &Who) -> Result {
     who.must_own()?;
-    db.execute("DELETE FROM person WHERE NOT owner", [])?;
-    Ok(())
+    let gone: Option<i64> = db.query_row("DELETE FROM person WHERE NOT owner RETURNING id", [], |r| r.get(0)).optional()?;
+    gone.map_or(Ok(()), |id| auth::follow_password(app, db, id, None))
 }

@@ -20,6 +20,8 @@ CREATE TABLE person (
     name       TEXT NOT NULL,
     owner      INTEGER NOT NULL DEFAULT 0,
     password   TEXT,
+    -- What passkeys know the person by.
+    handle     BLOB NOT NULL DEFAULT (randomblob(16)),
     -- Clients that know an older revision start over.
     fresh_from INTEGER NOT NULL DEFAULT 0
 ) STRICT;
@@ -35,8 +37,38 @@ CREATE TABLE pref (
 CREATE TABLE session (
     token_hash BLOB PRIMARY KEY,
     person_id  INTEGER NOT NULL REFERENCES person ON DELETE CASCADE,
-    device     TEXT NOT NULL,
-    seen       TEXT NOT NULL
+    via        TEXT NOT NULL,
+    created    TEXT NOT NULL,
+    seen       TEXT NOT NULL,
+    -- When the person last proved who they are.
+    signed_at  TEXT NOT NULL,
+    address    TEXT,
+    agent      TEXT NOT NULL
+) STRICT;
+
+-- The secret of an authenticator app, sealed, and the latest step of time that
+-- one of its codes was taken for.
+CREATE TABLE second_factor (
+    person_id INTEGER PRIMARY KEY REFERENCES person ON DELETE CASCADE,
+    secret    BLOB NOT NULL,
+    step      INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE recovery_code (
+    person_id INTEGER NOT NULL REFERENCES person ON DELETE CASCADE,
+    mac       BLOB NOT NULL,
+    PRIMARY KEY (person_id, mac)
+) STRICT;
+
+CREATE TABLE passkey (
+    id         INTEGER PRIMARY KEY,
+    person_id  INTEGER NOT NULL REFERENCES person ON DELETE CASCADE,
+    name       TEXT NOT NULL,
+    host       TEXT NOT NULL,
+    credential BLOB NOT NULL UNIQUE,
+    public_key TEXT NOT NULL,
+    created    TEXT NOT NULL,
+    used       TEXT
 ) STRICT;
 
 CREATE TABLE invitation (
@@ -50,7 +82,7 @@ CREATE TABLE invitation (
 CREATE TABLE push (
     endpoint  TEXT PRIMARY KEY,
     person_id INTEGER NOT NULL REFERENCES person ON DELETE CASCADE,
-    session   BLOB REFERENCES session ON DELETE CASCADE,
+    session   BLOB REFERENCES session ON UPDATE CASCADE ON DELETE CASCADE,
     browser   BLOB NOT NULL,
     secret    BLOB NOT NULL
 ) STRICT;

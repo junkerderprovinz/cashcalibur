@@ -1,3 +1,4 @@
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -22,6 +23,7 @@ async fn main() -> anyhow::Result<()> {
         move || {
             let app = App::unlocked(&dir, keybox.clone(), || jiff::ZonedDateTime::now().date())?;
             let app = app.answering_to(&std::env::var("ALLOWED_HOSTS").unwrap_or_default());
+            let app = app.behind(&std::env::var("TRUSTED_PROXY").unwrap_or_default()).context("read TRUSTED_PROXY")?;
             tokio::spawn(clockwork::run(app.clone()));
             anyhow::Ok(app.router())
         }
@@ -34,7 +36,7 @@ async fn main() -> anyhow::Result<()> {
     }
     // Open pages keep a connection for news, which would hold up the exit.
     tokio::select! {
-        done = axum::serve(listener, router).into_future() => done?,
+        done = axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()).into_future() => done?,
         () = stopped() => {}
     }
     Ok(())

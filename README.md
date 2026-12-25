@@ -26,6 +26,7 @@ Then open `http://<your server>:4480`. Everything it stores is in `/config`, enc
 | `PORT` | `4480` | Port the server listens on |
 | `DATA_DIR` | `/config` | Folder for the database, receipts and backups |
 | `ALLOWED_HOSTS` | | Host names, separated by commas, that may open the app while it has no password |
+| `TRUSTED_PROXY` | | IP addresses or networks of your reverse proxy, separated by commas. The app needs them to tell visitors apart |
 | `FINTS_PRODUCT` | | Your FinTS product number. You can also enter it in the settings. |
 
 ## With or without a password

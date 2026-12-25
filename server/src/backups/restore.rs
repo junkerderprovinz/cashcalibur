@@ -4,8 +4,8 @@ use std::path::Path;
 
 use anyhow::Context;
 use axum::Json;
-use axum::http::HeaderMap;
-use axum::response::{IntoResponse, Response};
+use axum::http::header::SET_COOKIE;
+use axum::response::{AppendHeaders, IntoResponse, Response};
 use flate2::read::GzDecoder;
 use rusqlite::backup::Backup;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -14,16 +14,16 @@ use tempfile::TempDir;
 use super::file::{self, BROKEN, Key};
 use super::{KEY, LAST, OWN, SETTINGS, blocking, staging};
 use crate::app::{App, DATABASE, KEY_FILE};
-use crate::auth;
+use crate::auth::{self, Caller};
 use crate::error::{Error, Result};
 use crate::secrets::{Vault, reseal};
 use crate::{db, keybox, receipts};
 
-/// Replaces everything with what is in a backup. The answer holds a new
-/// session where the backup brought a password with it.
-pub async fn run(app: App, file: File, password: Option<String>, headers: &HeaderMap) -> Result<Response> {
+/// Replaces everything with what is in a backup. The answer signs the owner in
+/// where the backup brought a password with it.
+pub async fn run(app: App, file: File, password: Option<String>, caller: &Caller) -> Result<Response> {
     let _turn = app.sign_in_turn.lock().await;
-    let session = auth::session(headers);
+    let session = caller.session();
     let inner = app.clone();
     let taken = blocking(move || {
         let unpacked = unpack(&inner, file, password.as_deref())?;
@@ -43,7 +43,8 @@ pub async fn run(app: App, file: File, password: Option<String>, headers: &Heade
     keybox::password_gone(&app).await;
     receipts::tidy(&app).await?;
     let db = app.db();
-    if auth::who(&app, &db, headers)?.is_some() { Ok(Json(serde_json::json!({})).into_response()) } else { auth::enter(&db, 1, "", headers) }
+    let cookies = if auth::find(&app, &db, caller)?.is_some() { vec![] } else { auth::enter(&app, &db, 1, "password", caller)? };
+    Ok((AppendHeaders(cookies.into_iter().map(|c| (SET_COOKIE, c))), Json(serde_json::json!({}))).into_response())
 }
 
 struct Unpacked {
@@ -156,9 +157,9 @@ fn put_in_place(app: &App, unpacked: Unpacked, session: Option<Vec<u8>>) -> Resu
     keep_own(app, &live, &tx, key.as_ref())?;
     tx.execute_batch("DELETE FROM session; DELETE FROM invitation; DELETE FROM consent; DELETE FROM push;")?;
     if let Some(session) = session {
-        let row = "SELECT token_hash, person_id, device, seen FROM session WHERE token_hash = ? AND person_id = 1";
-        if let Some(row) = live.query_row(row, [session], |r| cells(r, 4)).optional()? {
-            tx.execute("INSERT INTO session (token_hash, person_id, device, seen) VALUES (?, ?, ?, ?)", rusqlite::params_from_iter(row))?;
+        let row = "SELECT token_hash, person_id, via, created, seen, signed_at, address, agent FROM session WHERE token_hash = ? AND person_id = 1";
+        if let Some(row) = live.query_row(row, [session], |r| cells(r, 8)).optional()? {
+            tx.execute("INSERT INTO session VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rusqlite::params_from_iter(row))?;
         }
     }
     let known: i64 = live.query_row("SELECT rev FROM clock", [], |r| r.get(0))?;
@@ -222,8 +223,8 @@ fn setting(db: &Connection, name: &str) -> Result<Option<String>> {
     Ok(db.query_row("SELECT value FROM setting WHERE key = ?", [name], |r| r.get(0)).optional()?)
 }
 
-/// What belongs to this server and not to the data stays: the passwords, the
-/// plan for backups and the keys only this server uses.
+/// What belongs to this server and not to the data stays: the passwords and all
+/// that goes with them, the plan for backups and the keys only this server uses.
 fn keep_own(app: &App, live: &Connection, new: &Connection, key: Option<&Key>) -> Result {
     for name in OWN {
         new.execute("DELETE FROM secret WHERE key = ?", [name])?;
@@ -232,7 +233,7 @@ fn keep_own(app: &App, live: &Connection, new: &Connection, key: Option<&Key>) -
             new.execute("INSERT INTO secret VALUES (?, ?)", params![name, here])?;
         }
     }
-    for name in [SETTINGS, LAST] {
+    for name in [SETTINGS, LAST, auth::ASK] {
         new.execute("DELETE FROM setting WHERE key = ?", [name])?;
         if let Some(here) = setting(live, name)? {
             new.execute("INSERT INTO setting VALUES (?, ?)", params![name, here])?;
@@ -241,15 +242,35 @@ fn keep_own(app: &App, live: &Connection, new: &Connection, key: Option<&Key>) -
     let password: Option<String> = live.query_row("SELECT password FROM person WHERE owner", [], |r| r.get(0))?;
     match key {
         // The backup's own password, which its reader has just proven to know.
-        Some(key) if password.is_none() => app.vault.write(new, KEY, key),
+        Some(key) if password.is_none() => app.vault.write(new, KEY, key)?,
         _ => {
             new.execute("UPDATE person SET password = ? WHERE owner", [password])?;
             // Whoever has no access here any more gets none back.
             let guest: Option<String> = live.query_row("SELECT password FROM person WHERE NOT owner", [], |r| r.get(0)).optional()?.flatten();
             new.execute("UPDATE person SET password = NULL WHERE NOT owner AND password IS NOT ?", [guest])?;
-            Ok(())
         }
     }
+    keep_factors(live, new)
+}
+
+/// Second factors and passkeys stay with everybody whose password did.
+fn keep_factors(live: &Connection, new: &Connection) -> Result {
+    new.execute_batch("DELETE FROM second_factor; DELETE FROM recovery_code; DELETE FROM passkey;")?;
+    let mut people = live.prepare("SELECT id, password, handle FROM person WHERE password IS NOT NULL")?;
+    let mut people = people.query([])?;
+    while let Some(person) = people.next()? {
+        let kept = new.execute("UPDATE person SET handle = ?3 WHERE id = ?1 AND password = ?2", rusqlite::params_from_iter(cells(person, 3)?))? > 0;
+        for table in ["second_factor", "recovery_code", "passkey"].iter().filter(|_| kept) {
+            let mut read = live.prepare(&format!("SELECT * FROM {table} WHERE person_id = ?"))?;
+            let count = read.column_count();
+            let insert = format!("INSERT INTO {table} VALUES ({})", vec!["?"; count].join(", "));
+            let mut rows = read.query([person.get::<_, i64>(0)?])?;
+            while let Some(row) = rows.next()? {
+                new.execute(&insert, rusqlite::params_from_iter(cells(row, count)?))?;
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

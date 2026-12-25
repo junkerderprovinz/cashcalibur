@@ -6,6 +6,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::http::{Extensions, HeaderMap, StatusCode, Version};
 use axum::routing::{get, post, put};
 use axum::{Router, middleware};
+use ipnet::IpNet;
 use jiff::civil::Date;
 use rusqlite::{Connection, params};
 use tokio::sync::broadcast;
@@ -35,8 +36,10 @@ pub struct Inner {
     pub dir: Option<PathBuf>,
     pub outside: Outside,
     pub hosts: Vec<String>,
+    pub proxies: Vec<IpNet>,
+    pub door: auth::Door,
     /// Password checks run one at a time, so guessing in parallel gains nothing.
-    pub sign_in_turn: tokio::sync::Mutex<()>,
+    pub sign_in_turn: Arc<tokio::sync::Mutex<()>>,
     pub fints: ways::fints::Desk,
     /// Held while files in the data folder are written, copied or cleared away.
     pub files: tokio::sync::Mutex<()>,
@@ -89,7 +92,9 @@ impl App {
             dir,
             outside: Outside::default(),
             hosts: vec![],
-            sign_in_turn: tokio::sync::Mutex::new(()),
+            proxies: vec![],
+            door: auth::Door::default(),
+            sign_in_turn: Arc::default(),
             fints: ways::fints::Desk::default(),
             files: tokio::sync::Mutex::new(()),
             changed: broadcast::channel(16).0,
@@ -112,6 +117,16 @@ impl App {
             inner.hosts = hosts.split(',').map(|h| h.trim().to_lowercase()).filter(|h| !h.is_empty()).collect();
         }
         self
+    }
+
+    /// Proxies in front of the app, separated by commas, whose word on where a
+    /// request comes from counts.
+    pub fn behind(mut self, proxies: &str) -> anyhow::Result<App> {
+        let proxies = auth::proxies(proxies)?;
+        if let Some(inner) = Arc::get_mut(&mut self.0) {
+            inner.proxies = proxies;
+        }
+        Ok(self)
     }
 
     pub fn today(&self) -> Date {
@@ -160,12 +175,8 @@ impl App {
     }
 
     pub fn router(self) -> Router {
-        let open = Router::new()
-            .route("/session", get(auth::status).post(auth::sign_in).delete(auth::sign_out))
-            .route("/invitation", post(auth::accept))
-            .route("/enable/return", get(ways::enable::back));
+        let open = Router::new().route("/session", get(auth::status)).route("/invitation", post(auth::accept)).route("/enable/return", get(ways::enable::back));
         let closed = Router::new()
-            .route("/password", put(auth::change_password))
             .route("/state", get(state::read))
             .route("/events", get(state::events))
             .route("/do", post(commands::run))
@@ -198,7 +209,7 @@ impl App {
         let gone = || async { Error::NotFound };
         let ready = |_: StatusCode, _: Version, _: &HeaderMap, about: &Extensions| about.get::<Late>().is_none();
         Router::new()
-            .nest("/api", open.merge(closed).fallback(gone))
+            .nest("/api", open.merge(closed).nest("/signin/v1", auth::routes(&self)).fallback(gone))
             .route("/health", get(|| async { "ok" }))
             .fallback(web::serve)
             .layer(middleware::from_fn(auth::same_site))

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use axum::http::StatusCode;
 use cointriumph::clockwork;
-use common::{Client, named};
+use common::{Client, named, totp};
 use jiff::civil::{DateTime, datetime};
 use serde_json::{Value, json};
 
@@ -28,13 +28,6 @@ async fn household() -> Client {
     let (status, _) = client.raw("PUT", &format!("/bookings/{}/receipt", id.as_str().unwrap()), PHOTO.to_vec()).await;
     assert_eq!(status, StatusCode::OK);
     client
-}
-
-async fn lock(client: &mut Client, current: &str, next: &str) {
-    let answer = client.ok("PUT", "/password", json!({ "current": current, "next": next })).await;
-    if let Some(token) = answer["token"].as_str() {
-        client.token = token.to_owned();
-    }
 }
 
 async fn copy(client: &Client) -> Vec<u8> {
@@ -86,8 +79,8 @@ async fn a_backup_brings_everything_back() {
 
 #[tokio::test]
 async fn a_backup_moves_to_another_server() {
-    let mut client = household().await;
-    lock(&mut client, "", WORD).await;
+    let client = household().await;
+    client.change_password("", WORD).await;
     let file = copy(&client).await;
     assert!(file.starts_with(b"CoinTriumph backup\n"));
 
@@ -96,10 +89,8 @@ async fn a_backup_moves_to_another_server() {
     assert_eq!(turned_down(&other, "ein falsches Wort", &file).await, "wrong_password");
     assert_eq!(other.ok("GET", "/session", Value::Null).await["fresh"], true);
 
-    let (status, answer) = restore(&other, WORD, &file).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(other.raw("GET", "/state", vec![]).await.0, StatusCode::UNAUTHORIZED);
-    let other = other.device(answer["token"].as_str().unwrap());
+    assert_eq!(restore(&other, WORD, &file).await, (StatusCode::OK, json!({})));
+    assert_eq!(other.guest().raw("GET", "/state", vec![]).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(other.booking("Kamera").await["receipt"], true);
     assert_eq!(receipts(&other), 1);
     assert!(other.app.keybox.state().recoverable, "the password that came along opens the key too");
@@ -109,28 +100,28 @@ async fn a_backup_moves_to_another_server() {
 
 #[tokio::test]
 async fn a_copy_opens_with_the_password_of_its_time() {
-    let mut client = household().await;
-    lock(&mut client, "", WORD).await;
+    let client = household().await;
+    client.change_password("", WORD).await;
     let old = copy(&client).await;
     assert_eq!(restore(&client, "", &old).await, (StatusCode::OK, json!({})));
 
-    lock(&mut client, WORD, "ein neues Wort").await;
+    client.change_password(WORD, "ein neues Wort").await;
     assert_eq!(turned_down(&client, "", &old).await, "backup_locked");
     assert_eq!(turned_down(&client, "ein neues Wort", &old).await, "wrong_password");
     assert_eq!(restore(&client, WORD, &old).await.0, StatusCode::OK);
     // Restoring an old copy leaves the password as it is.
-    client.ok("POST", "/session", json!({ "password": "ein neues Wort" })).await;
+    client.sign_in("ein neues Wort").await;
     assert_eq!(restore(&client, "", &copy(&client).await).await.0, StatusCode::OK);
 
-    lock(&mut client, "ein neues Wort", "").await;
+    client.remove_password("ein neues Wort").await;
     assert_eq!(restore(&client, "", &copy(&client).await).await.0, StatusCode::OK);
 }
 
 #[tokio::test]
 async fn damaged_files_change_nothing() {
-    let mut client = household().await;
+    let client = household().await;
     let open = copy(&client).await;
-    lock(&mut client, "", WORD).await;
+    client.change_password("", WORD).await;
     let sealed = copy(&client).await;
     let before = client.state().await;
 
@@ -156,7 +147,7 @@ async fn damaged_files_change_nothing() {
 
 #[tokio::test]
 async fn bank_access_goes_along_only_when_asked_for_and_locked() {
-    let mut client = household().await;
+    let client = household().await;
     client.act(json!({ "do": "ki", "patch": { "on": true, "key": "sk-very-secret" } })).await;
     assert_eq!(client.refused(json!({ "do": "backups", "patch": { "carry": true } })).await, "password_first");
     let file = copy(&client).await;
@@ -168,14 +159,14 @@ async fn bank_access_goes_along_only_when_asked_for_and_locked() {
     restore(&client, "", &file).await;
     assert_eq!(client.state().await["ki"]["hasKey"], true);
 
-    lock(&mut client, "", WORD).await;
+    client.change_password("", WORD).await;
     client.act(json!({ "do": "backups", "patch": { "carry": true } })).await;
     let file = copy(&client).await;
     let other = Client::on_disk();
-    let token = restore(&other, WORD, &file).await.1["token"].as_str().unwrap().to_owned();
-    assert_eq!(other.device(&token).state().await["ki"]["hasKey"], true);
+    restore(&other, WORD, &file).await;
+    assert_eq!(other.state().await["ki"]["hasKey"], true);
 
-    lock(&mut client, WORD, "").await;
+    client.remove_password(WORD).await;
     assert_eq!(client.state().await["backups"]["carry"], false);
 }
 
@@ -191,12 +182,11 @@ async fn a_bank_without_its_access_says_so_but_an_address_needs_none() {
 
 #[tokio::test]
 async fn restoring_signs_the_others_out() {
-    let mut client = household().await;
-    lock(&mut client, "", WORD).await;
-    let phone = client.ok("POST", "/session", json!({ "password": WORD })).await["token"].as_str().unwrap().to_owned();
+    let client = household().await;
+    client.change_password("", WORD).await;
+    let phone = client.sign_in(WORD).await;
     let code = client.act(json!({ "do": "invite", "name": "Kim", "sees": [] })).await;
-    let kim = client.ok("POST", "/invitation", json!({ "code": code, "password": "ein anderes Wort" })).await["token"].as_str().unwrap().to_owned();
-    let kim = client.device(&kim);
+    let kim = client.accept(&code, "ein anderes Wort").await;
     for (method, path) in [("GET", "/backup"), ("GET", "/backups"), ("POST", "/backups")] {
         assert_eq!(kim.raw(method, path, vec![]).await.0, StatusCode::FORBIDDEN);
     }
@@ -207,9 +197,9 @@ async fn restoring_signs_the_others_out() {
     assert_eq!(restore(&client, "", &file).await.0, StatusCode::OK);
     assert!(news.try_recv().is_ok());
     assert_eq!(client.raw("GET", "/state", vec![]).await.0, StatusCode::OK);
-    assert_eq!(client.device(&phone).raw("GET", "/state", vec![]).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(phone.raw("GET", "/state", vec![]).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(kim.raw("GET", "/state", vec![]).await.0, StatusCode::UNAUTHORIZED);
-    client.ok("POST", "/session", json!({ "password": "ein anderes Wort" })).await;
+    client.sign_in("ein anderes Wort").await;
 }
 
 #[tokio::test]
@@ -346,23 +336,22 @@ async fn a_backup_without_keys_leaves_the_assistant_where_it_is() {
 
 #[tokio::test]
 async fn a_backup_lets_nobody_back_in() {
-    let mut client = household().await;
-    lock(&mut client, "", WORD).await;
+    let client = household().await;
+    client.change_password("", WORD).await;
     let code = client.act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await;
-    let guest = client.device("");
-    guest.ok("POST", "/invitation", json!({ "code": code, "password": "mara mag meer" })).await;
+    client.accept(&code, "mara mag meer").await;
     let file = copy(&client).await;
     assert_eq!(restore(&client, "", &file).await.0, StatusCode::OK);
-    guest.ok("POST", "/session", json!({ "password": "mara mag meer" })).await;
+    client.sign_in("mara mag meer").await;
 
     client.act(json!({ "do": "dropPartner" })).await;
     assert_eq!(restore(&client, "", &file).await.0, StatusCode::OK);
-    assert_eq!(guest.send("POST", "/session", json!({ "password": "mara mag meer" })).await.1, json!({ "error": "wrong_password" }));
+    assert_eq!(client.guest().barred("POST", "login", json!({ "password": "mara mag meer" })).await, (401, "wrongPassword".into()));
     assert_eq!(client.state().await["partner"]["joined"], false);
 
     let moved = Client::on_disk();
     assert_eq!(restore(&moved, WORD, &file).await.0, StatusCode::OK);
-    moved.ok("POST", "/session", json!({ "password": "mara mag meer" })).await;
+    moved.sign_in("mara mag meer").await;
 }
 
 #[tokio::test]
@@ -392,4 +381,25 @@ async fn a_backup_that_swells_without_end_is_turned_down() {
         packed.write_all(&nothing).unwrap();
     }
     assert_eq!(turned_down(&client, "", &packed.finish().unwrap()).await, "backup_too_large");
+}
+
+#[tokio::test]
+async fn an_old_copy_neither_drops_the_second_factor_nor_brings_one_along() {
+    let client = household().await;
+    client.change_password("", WORD).await;
+    let before = copy(&client).await;
+    let secret = client.signin("POST", "me/totp", json!({})).await["secret"].as_str().unwrap().to_owned();
+    client.signin("POST", "me/totp/confirm", json!({ "code": totp(&secret, 0) })).await;
+    let after = copy(&client).await;
+
+    assert_eq!(restore(&client, "", &before).await.0, StatusCode::OK);
+    let me = client.signin("GET", "me", Value::Null).await;
+    assert_eq!((&me["twoFactor"], &me["recoveryLeft"]), (&json!(true), &json!(10)));
+    let phone = client.guest();
+    assert_eq!(phone.signin("POST", "login", json!({ "password": WORD })).await, json!({ "step": "code" }));
+    phone.signin("POST", "login/totp", json!({ "code": totp(&secret, 1) })).await;
+
+    let moved = Client::on_disk();
+    assert_eq!(restore(&moved, WORD, &after).await.0, StatusCode::OK);
+    assert_eq!(moved.signin("GET", "me", Value::Null).await["twoFactor"], false);
 }

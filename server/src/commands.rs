@@ -239,7 +239,7 @@ fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Valu
         Command::Invite { name, sees } => json!(people::invite(db, who, &name, &sees, today)?),
         Command::InviteAgain => json!(people::invite_again(db, who, today)?),
         Command::Sees { sees } => nothing(people::share(db, who, &sees)?),
-        Command::DropPartner => nothing(people::drop_partner(db, who)?),
+        Command::DropPartner => nothing(people::drop_partner(app, db, who)?),
 
         Command::All { commands } => commands.into_iter().map(|c| apply(app, db, who, c)).collect::<Result<Value>>()?,
     })

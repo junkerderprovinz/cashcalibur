@@ -6,6 +6,7 @@ use std::time::Duration;
 use jiff::{Timestamp, ZonedDateTime};
 
 use crate::app::App;
+use crate::auth;
 use crate::error::Result;
 use crate::{prices, receipts, ways};
 
@@ -43,6 +44,7 @@ async fn round<F: Future<Output = ()> + Send + 'static>(pause: Duration, turn: i
 }
 
 async fn chores(app: App) {
+    note("end old sessions", auth::sweep(&app));
     note("back up", back_up(&app, ZonedDateTime::now().datetime()).await);
     note("tell the news", tell(&app, ZonedDateTime::now().datetime()).await);
     note("clear old receipts", receipts::tidy(&app).await);

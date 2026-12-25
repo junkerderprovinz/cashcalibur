@@ -108,11 +108,9 @@ async fn a_foreign_account_is_shown_in_the_main_currency_and_counted_once() {
 #[tokio::test]
 async fn only_the_owner_connects() {
     let (c, _) = connected().await;
-    let token = c.ok("PUT", "/password", json!({ "current": "", "next": "correct horse" })).await["token"].as_str().unwrap().to_owned();
-    let owner = c.device(&token);
+    let owner = c.locked("correct horse").await;
     let code = owner.act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await;
-    let mara = c.ok("POST", "/invitation", json!({ "code": code, "password": "mara mag meer" })).await["token"].as_str().unwrap().to_owned();
-    let mara = c.device(&mara);
+    let mara = c.accept(&code, "mara mag meer").await;
     assert_eq!(mara.send("POST", "/banks/SimpleFIN/fetch", json!({ "since": 0 })).await.1, json!({ "error": "owner_only" }));
     assert_eq!(mara.state().await["banks"], json!([]));
 }

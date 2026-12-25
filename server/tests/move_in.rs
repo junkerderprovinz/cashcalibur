@@ -313,13 +313,11 @@ async fn foreign_money_is_converted() {
 
 #[tokio::test]
 async fn somebody_invited_moves_into_what_they_see() {
-    let mut client = Client::new().await;
-    client.token = client.ok("PUT", "/password", json!({ "next": "ein langes Wort" })).await["token"].as_str().unwrap().to_owned();
+    let client = Client::new().await.locked("ein langes Wort").await;
     let giro = client.account("Giro").await["id"].clone();
     client.act(json!({ "do": "addAccount", "name": "Haushalt" })).await;
     let code = client.act(json!({ "do": "invite", "name": "Kim", "sees": [giro] })).await;
-    let token = client.ok("POST", "/invitation", json!({ "code": code, "password": "ein anderes Wort" })).await["token"].clone();
-    let partner = client.device(token.as_str().unwrap());
+    let partner = client.accept(&code, "ein anderes Wort").await;
     assert_eq!(refused(&partner, "wallet", WALLET.as_bytes()).await, "owner_only");
     let file = "Tag;Name;Betrag\n30.11.2026;Kino;-10,00\n";
     take(&partner, "tabelle", json!({ "accounts": [{ "name": "", "to": giro }] }), file.as_bytes()).await;

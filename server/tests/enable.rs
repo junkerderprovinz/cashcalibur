@@ -268,10 +268,8 @@ async fn an_account_in_several_currencies_is_one() {
 #[tokio::test]
 async fn only_the_owner_sets_up_and_starts() {
     let set = Set::connected().await;
-    let token = set.c.ok("PUT", "/password", json!({ "current": "", "next": "correct horse" })).await["token"].as_str().unwrap().to_owned();
-    let code = set.c.device(&token).act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await;
-    let mara = set.c.ok("POST", "/invitation", json!({ "code": code, "password": "mara mag meer" })).await["token"].as_str().unwrap().to_owned();
-    let mara = set.c.device(&mara);
+    let code = set.c.locked("correct horse").await.act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await;
+    let mara = set.c.accept(&code, "mara mag meer").await;
     for (method, path, body) in [
         ("GET", "/enable", Value::Null),
         ("PUT", "/enable", json!({ "app": "a", "key": "b", "address": HOME })),

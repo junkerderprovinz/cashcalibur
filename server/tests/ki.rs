@@ -196,7 +196,7 @@ const STATEMENT: &str = "Datum;Name;Verwendungszweck;Betrag\n\
 async fn new_bookings_get_an_idea_and_a_note_in_the_background() {
     let (fake, c) = assisted().await;
     let giro = c.account("Giro Lina").await["id"].as_str().unwrap().to_owned();
-    let c = c.device(c.ok("PUT", "/password", json!({ "current": "", "next": "correct horse" })).await["token"].as_str().unwrap());
+    let c = c.locked("correct horse").await;
     c.act(json!({ "do": "invite", "name": "Lina", "sees": [giro] })).await;
     fake.answer(
         OLLAMA,
@@ -374,11 +374,9 @@ async fn the_partner_may_ask_but_only_about_accounts_they_see() {
     c.act(json!({ "do": "addAccount", "name": "Geheim", "balance": 77700 })).await;
     c.import("Giro Lina", &["01.12.2026;Kino am Ring;-10,00"]).await;
     c.import("Geheim", &["02.12.2026;Juwelier Gold;-300,00"]).await;
-    let token = c.ok("PUT", "/password", json!({ "current": "", "next": "correct horse" })).await["token"].as_str().unwrap().to_owned();
-    let owner = c.device(&token);
+    let owner = c.locked("correct horse").await;
     let link = owner.act(json!({ "do": "invite", "name": "Mara", "sees": [owner.account("Giro Lina").await["id"]] })).await;
-    let accepted = c.ok("POST", "/invitation", json!({ "code": link, "password": "mara mag meer" })).await;
-    let mara = c.device(accepted["token"].as_str().unwrap());
+    let mara = c.accept(&link, "mara mag meer").await;
 
     fake.answer(OLLAMA, says(json!({ "text": "Das weiß ich nicht.", "rows": [] })));
     mara.ok("POST", "/ki/ask", json!({ "question": "Was kostete der Juwelier?" })).await;

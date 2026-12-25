@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use axum::Json;
 use axum::body::Body;
 use axum::extract::{Extension, Multipart, Path as Named, State};
-use axum::http::{HeaderMap, header};
+use axum::http::header;
 use axum::response::{AppendHeaders, IntoResponse, Response};
 use futures_util::TryStreamExt;
 use jiff::civil::{DateTime, Time};
@@ -25,7 +25,7 @@ use tokio::io::AsyncWriteExt;
 use tokio_util::io::{ReaderStream, StreamReader};
 
 use crate::app::App;
-use crate::auth::{self, Who};
+use crate::auth::{self, Caller, Who};
 use crate::error::{Error, Result};
 use crate::{people, push, secrets, settings as stored};
 pub use file::Key;
@@ -33,7 +33,7 @@ pub use file::Key;
 /// The secret that seals backups the way the owner's password would.
 pub const KEY: &str = "backup_key";
 /// Secrets that belong to this server and stay out of every backup.
-const OWN: [&str; 2] = [KEY, push::KEY];
+const OWN: [&str; 3] = [KEY, push::KEY, auth::RECOVERY_KEY];
 const SETTINGS: &str = "backups";
 const LAST: &str = "backups_last";
 const STAGING: &str = "staging-";
@@ -303,16 +303,16 @@ pub async fn restore_kept(
     State(app): State<App>,
     Extension(who): Extension<Who>,
     Named(name): Named<String>,
-    headers: HeaderMap,
+    caller: Caller,
     Json(given): Json<Password>,
 ) -> Result<Response> {
     who.must_own()?;
     let file = File::open(find(&app, &name)?)?;
-    restore::run(app, file, given.password, &headers).await
+    restore::run(app, file, given.password, &caller).await
 }
 
 /// Takes a form with the password, if there is one, before the file.
-pub async fn restore_upload(State(app): State<App>, Extension(who): Extension<Who>, headers: HeaderMap, mut form: Multipart) -> Result<Response> {
+pub async fn restore_upload(State(app): State<App>, Extension(who): Extension<Who>, caller: Caller, mut form: Multipart) -> Result<Response> {
     who.must_own()?;
     let mut password = None;
     let broken = |_| Error::Invalid("form_unclear");
@@ -326,7 +326,7 @@ pub async fn restore_upload(State(app): State<App>, Extension(who): Extension<Wh
                 out.flush().await?;
                 let mut file = out.into_std().await;
                 file.seek(SeekFrom::Start(0))?;
-                return restore::run(app, file, password, &headers).await;
+                return restore::run(app, file, password, &caller).await;
             }
             _ => {}
         }

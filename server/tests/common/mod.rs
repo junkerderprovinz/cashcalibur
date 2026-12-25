@@ -1,11 +1,13 @@
 #![allow(dead_code)]
 
 use std::collections::HashMap;
+use std::io;
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::body::Body;
-use axum::extract::State;
+use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, Request, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use cointriumph::app::App;
@@ -14,11 +16,15 @@ use jiff::civil::{Date, date};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tower::ServiceExt;
+use tracing::subscriber::DefaultGuard;
 
+/// One browser on a server. It keeps cookies as browsers do.
 pub struct Client {
     pub app: App,
     router: Router,
-    pub token: String,
+    cookies: Mutex<Vec<Cookie>>,
+    /// Where its requests come from.
+    pub address: Option<IpAddr>,
     /// The data folder of a server that has one, deleted with it.
     pub folder: Option<Arc<TempDir>>,
 }
@@ -61,8 +67,13 @@ impl Client {
         Client::of(App::in_memory(|| date(2026, 12, 22)).unwrap().answering_to(hosts), None)
     }
 
+    /// A server that believes these proxies.
+    pub fn behind(proxies: &str) -> Client {
+        Client::of(App::in_memory(|| date(2026, 12, 22)).unwrap().behind(proxies).unwrap(), None)
+    }
+
     fn of(app: App, folder: Option<Arc<TempDir>>) -> Client {
-        Client { router: app.clone().router(), app, token: String::new(), folder }
+        Client { router: app.clone().router(), app, cookies: Mutex::default(), address: None, folder }
     }
 
     /// A server with a first set of categories and a giro account of 1,000 euros.
@@ -76,9 +87,74 @@ impl Client {
         self
     }
 
-    /// Another device on the same server.
-    pub fn device(&self, token: &str) -> Client {
-        Client { app: self.app.clone(), router: self.router.clone(), token: token.to_owned(), folder: self.folder.clone() }
+    /// Another device on the same server that nobody has signed in on.
+    pub fn guest(&self) -> Client {
+        Client { app: self.app.clone(), router: self.router.clone(), cookies: Mutex::default(), address: self.address, folder: self.folder.clone() }
+    }
+
+    /// A second browser with the same cookies, as after a theft.
+    pub fn copy(&self) -> Client {
+        Client { cookies: Mutex::new(self.cookies.lock().unwrap().clone()), ..self.guest() }
+    }
+
+    /// The same browser at another address.
+    pub fn from(self, address: &str) -> Client {
+        Client { address: Some(address.parse().unwrap()), ..self }
+    }
+
+    /// Sets the first password from a new device, which is signed in after it.
+    pub async fn locked(&self, password: &str) -> Client {
+        let device = self.guest();
+        device.signin("PUT", "me/password", json!({ "next": password })).await;
+        device
+    }
+
+    pub async fn change_password(&self, current: &str, next: &str) {
+        self.signin("PUT", "me/password", json!({ "current": current, "next": next })).await;
+    }
+
+    pub async fn remove_password(&self, current: &str) {
+        self.signin("DELETE", "me/password", json!({ "current": current })).await;
+    }
+
+    /// Signs in on a new device.
+    pub async fn sign_in(&self, password: &str) -> Client {
+        let device = self.guest();
+        let answer = device.signin("POST", "login", json!({ "password": password })).await;
+        assert!(answer["visitor"].is_object(), "{answer}");
+        device
+    }
+
+    /// Takes an invitation on a new device.
+    pub async fn accept(&self, code: &Value, password: &str) -> Client {
+        let device = self.guest();
+        device.ok("POST", "/invitation", json!({ "code": code, "password": password })).await;
+        device
+    }
+
+    /// A request to the sign-in that has to work.
+    pub async fn signin(&self, method: &str, path: &str, body: Value) -> Value {
+        self.ok(method, &format!("/signin/v1/{path}"), body).await
+    }
+
+    /// Status and code of a request to the sign-in that is turned down.
+    pub async fn barred(&self, method: &str, path: &str, body: Value) -> (u16, String) {
+        let (status, answer) = self.send(method, &format!("/signin/v1/{path}"), body).await;
+        assert!(!status.is_success(), "{method} {path}: {status} {answer}");
+        (status.as_u16(), answer["error"].as_str().unwrap_or_default().to_owned())
+    }
+
+    pub async fn is_in(&self) -> bool {
+        self.send("GET", "/state", Value::Null).await.0 == StatusCode::OK
+    }
+
+    pub fn cookie(&self, name: &str) -> Option<String> {
+        self.cookies.lock().unwrap().iter().find(|c| c.name == name).map(|c| c.value.clone())
+    }
+
+    /// Puts a cookie in by hand.
+    pub fn plant(&self, name: &str, value: &str) {
+        self.cookies.lock().unwrap().push(Cookie { name: name.to_owned(), value: value.to_owned(), path: "/".to_owned() });
     }
 
     pub async fn raw(&self, method: &str, path: &str, body: Vec<u8>) -> (StatusCode, Vec<u8>) {
@@ -96,11 +172,18 @@ impl Client {
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
-        if !self.token.is_empty() {
-            request = request.header("authorization", format!("Bearer {}", self.token));
+        let cookies = cookies_for(&self.cookies.lock().unwrap(), &format!("/api{path}"));
+        if !cookies.is_empty() {
+            request = request.header(header::COOKIE, cookies);
+        }
+        if let Some(address) = self.address {
+            request = request.extension(ConnectInfo(std::net::SocketAddr::from((address, 50000))));
         }
         let response = self.router.clone().oneshot(request.body(Body::from(body)).unwrap()).await.unwrap();
         let (head, body) = response.into_parts();
+        for set in head.headers.get_all(header::SET_COOKIE) {
+            keep(&mut self.cookies.lock().unwrap(), set.to_str().unwrap());
+        }
         (head.status, head.headers, body.collect().await.unwrap().to_bytes().to_vec())
     }
 
@@ -169,6 +252,78 @@ impl Client {
     pub async fn bookings(&self) -> Vec<Value> {
         self.state().await["bookings"].as_array().unwrap().clone()
     }
+}
+
+#[derive(Clone)]
+struct Cookie {
+    name: String,
+    value: String,
+    path: String,
+}
+
+fn cookies_for(all: &[Cookie], path: &str) -> String {
+    let path = path.split('?').next().unwrap();
+    let fits = |c: &&Cookie| c.path == "/" || path.strip_prefix(&c.path).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+    all.iter().filter(fits).map(|c| format!("{}={}", c.name, c.value)).collect::<Vec<_>>().join("; ")
+}
+
+fn keep(all: &mut Vec<Cookie>, set: &str) {
+    let (pair, rest) = set.split_once("; ").unwrap();
+    let (name, value) = pair.split_once('=').unwrap();
+    let path = rest.split("; ").find_map(|r| r.strip_prefix("Path=")).unwrap();
+    all.retain(|c| c.name != name || c.path != path);
+    if !rest.contains("Max-Age=0") {
+        all.push(Cookie { name: name.to_owned(), value: value.to_owned(), path: path.to_owned() });
+    }
+}
+
+/// What the server prints while this lives.
+pub struct Console {
+    lines: Arc<Mutex<Vec<u8>>>,
+    _guard: DefaultGuard,
+}
+
+struct Tape(Arc<Mutex<Vec<u8>>>);
+
+impl io::Write for Tape {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Console {
+    pub fn open() -> Console {
+        let lines = Arc::new(Mutex::new(vec![]));
+        let tape = lines.clone();
+        let printer = tracing_subscriber::fmt().with_ansi(false).with_writer(move || Tape(tape.clone())).finish();
+        Console { lines, _guard: tracing::subscriber::set_default(printer) }
+    }
+
+    pub fn text(&self) -> String {
+        String::from_utf8(self.lines.lock().unwrap().clone()).unwrap()
+    }
+
+    /// The reset codes printed so far, oldest first.
+    pub fn codes(&self) -> Vec<String> {
+        let shaped = |w: &&str| w.len() == 14 && w.split('-').count() == 3 && w.split('-').all(|part| part.len() == 4);
+        self.text().split_whitespace().map(|w| w.trim_end_matches(['.', ','])).filter(shaped).map(str::to_owned).collect()
+    }
+}
+
+/// The code an authenticator app shows, `ahead` steps of 30 seconds from now.
+pub fn totp(secret: &str, ahead: i64) -> String {
+    let secret = data_encoding::BASE32_NOPAD.decode(secret.as_bytes()).unwrap();
+    let step = jiff::Timestamp::now().as_second() / 30 + ahead;
+    let key = aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY, &secret);
+    let mac = aws_lc_rs::hmac::sign(&key, &step.to_be_bytes());
+    let from = (mac.as_ref()[19] & 15) as usize;
+    let number = u32::from_be_bytes(mac.as_ref()[from..from + 4].try_into().unwrap()) & 0x7fff_ffff;
+    format!("{:06}", number % 1_000_000)
 }
 
 pub fn named(list: &Value, name: &str) -> Value {
