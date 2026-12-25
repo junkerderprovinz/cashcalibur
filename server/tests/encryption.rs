@@ -2,11 +2,13 @@
 
 mod common;
 
+use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 
 use axum::Router;
 use axum::body::Body;
+use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode};
 use cointriumph::app::App;
 use cointriumph::keybox::{self, Keybox};
@@ -60,13 +62,31 @@ fn moved(folder: &Path) -> Router {
 
 async fn ask(router: &Router, method: &str, path: &str, origin: &str, body: Value) -> (StatusCode, Value) {
     let request = Request::builder().method(method).uri(path).header("content-type", "application/json").header("host", "home").header("origin", origin);
-    let answer = router.clone().oneshot(request.body(Body::from(body.to_string())).unwrap()).await.unwrap();
+    send(router, request.body(Body::from(body.to_string())).unwrap()).await
+}
+
+async fn send(router: &Router, request: Request<Body>) -> (StatusCode, Value) {
+    let answer = router.clone().oneshot(request).await.unwrap();
     let status = answer.status();
     (status, serde_json::from_slice(&answer.into_body().collect().await.unwrap().to_bytes()).unwrap_or(Value::Null))
 }
 
 async fn open_with(router: &Router, secret: &str) -> (StatusCode, Value) {
-    ask(router, "POST", "/api/start-secret", "http://home", json!({ "secret": secret })).await
+    send(router, a_try(1, secret)).await
+}
+
+fn a_try(host: u8, secret: &str) -> Request<Body> {
+    let request = Request::post("/api/start-secret").header("content-type", "application/json").header("host", "home").header("origin", "http://home");
+    let request = request.extension(ConnectInfo(SocketAddr::from(([192, 0, 2, host], 50000))));
+    request.body(Body::from(json!({ "secret": secret }).to_string())).unwrap()
+}
+
+/// The answers to wrong tries that arrive together: how many were wrong and how
+/// many came to a full house.
+async fn at_once(router: &Router, tries: impl Iterator<Item = Request<Body>>) -> (usize, usize) {
+    let answers = join_all(tries.map(|t| send(router, t))).await;
+    let count = |status, code| answers.iter().filter(|a| **a == (status, json!({ "error": code }))).count();
+    (count(StatusCode::FORBIDDEN, "start_secret"), count(StatusCode::TOO_MANY_REQUESTS, "start_busy"))
 }
 
 #[tokio::test]
@@ -152,11 +172,30 @@ async fn a_moved_folder_waits_for_the_password() {
 async fn too_many_tries_at_once_are_turned_away() {
     let folder = folder_of("server-one").await;
     let router = moved(folder.path());
-    let answers = join_all((0..8).map(|_| open_with(&router, "ein falsches Wort"))).await;
-    let count = |status| answers.iter().filter(|a| a.0 == status).count();
-    assert_eq!((count(StatusCode::FORBIDDEN), count(StatusCode::TOO_MANY_REQUESTS)), (6, 2));
-    assert!(answers.iter().any(|a| a.1["error"] == "start_busy"));
+    assert_eq!(at_once(&router, (1..=8).map(|host| a_try(host, "ein falsches Wort"))).await, (6, 2));
     assert_eq!(open_with(&router, WORD).await.0, StatusCode::OK);
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_address_does_not_keep_the_others_out() {
+    let folder = folder_of("server-one").await;
+    let router = moved(folder.path());
+    let flood = |host| (0..8).map(move |_| a_try(host, "ein falsches Wort"));
+    let (stranger, owner) = tokio::join!(at_once(&router, flood(7)), open_with(&router, WORD));
+    assert_eq!((stranger, owner.0), ((1, 7), StatusCode::OK));
+}
+
+#[tokio::test(start_paused = true)]
+async fn everybody_behind_a_proxy_shares_all_places_but_one() {
+    let folder = folder_of("server-one").await;
+    let router = moved(folder.path());
+    let through_proxy = |_| {
+        let mut one = a_try(7, "ein falsches Wort");
+        one.headers_mut().insert("x-forwarded-for", "198.51.100.4".parse().unwrap());
+        one
+    };
+    let (proxy, owner) = tokio::join!(at_once(&router, (0..8).map(through_proxy)), open_with(&router, WORD));
+    assert_eq!((proxy, owner.0), ((5, 3), StatusCode::OK));
 }
 
 #[tokio::test(start_paused = true)]

@@ -189,17 +189,7 @@ fn cells(r: &rusqlite::Row, count: usize) -> rusqlite::Result<Vec<rusqlite::type
 /// which must not go to the address of another.
 fn take_access(app: &App, live: &Connection, new: &Connection, from: Option<&Vault>) -> Result {
     if let Some(from) = from {
-        for (read, write) in [
-            ("SELECT key, value FROM secret", "UPDATE secret SET value = ?2 WHERE key = ?1"),
-            ("SELECT id, access FROM bank WHERE access IS NOT NULL", "UPDATE bank SET access = ?2 WHERE id = ?1"),
-        ] {
-            let mut read = new.prepare(read)?;
-            let sealed = read.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(rusqlite::types::Value, Vec<u8>)>>>()?;
-            for (key, sealed) in sealed {
-                new.execute(write, params![key, reseal(from, &app.vault, &sealed).map_err(|_| BROKEN)?])?;
-            }
-        }
-        return Ok(());
+        return reseal(new, from, &app.vault).map_err(|_| BROKEN);
     }
     let mut secrets = live.prepare("SELECT key, value FROM secret")?;
     let mut rows = secrets.query([])?;

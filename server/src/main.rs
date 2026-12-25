@@ -1,3 +1,4 @@
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -34,7 +35,7 @@ async fn main() -> anyhow::Result<()> {
     }
     // Open pages keep a connection for news, which would hold up the exit.
     tokio::select! {
-        done = axum::serve(listener, router).into_future() => done?,
+        done = axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()).into_future() => done?,
         () = stopped() => {}
     }
     Ok(())

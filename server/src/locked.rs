@@ -2,18 +2,18 @@
 //! another machine: the page, which asks for the password, and nothing of the
 //! app.
 
-use std::sync::{Arc, OnceLock};
+use std::net::{IpAddr, SocketAddr};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
-use axum::extract::{Request, State};
-use axum::http::{StatusCode, header};
+use axum::extract::{ConnectInfo, Request, State};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{Next, from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
-use tokio::sync::{Mutex, Semaphore};
 use tower::ServiceExt;
 use tower_http::compression::CompressionLayer;
 
@@ -33,14 +33,21 @@ struct Door {
     start: Box<dyn Fn() -> anyhow::Result<Router> + Send + Sync>,
     /// The app, once the key is open.
     app: OnceLock<Router>,
-    turn: Mutex<()>,
-    room: Semaphore,
+    turn: tokio::sync::Mutex<()>,
+    /// Where the tries come from that wait or have their turn.
+    tries: Mutex<Vec<IpAddr>>,
+}
+
+/// A place among the tries, free again however the try ends.
+struct Place {
+    door: Arc<Door>,
+    address: IpAddr,
 }
 
 /// Hands every request over to the app from the moment the key opens. `start`
 /// makes the app and runs on a thread that may block.
 pub fn router(keybox: Arc<Keybox>, start: impl Fn() -> anyhow::Result<Router> + Send + Sync + 'static) -> Router {
-    let door = Arc::new(Door { keybox, start: Box::new(start), app: OnceLock::new(), turn: Mutex::new(()), room: Semaphore::new(WAITING + 1) });
+    let door = Arc::new(Door { keybox, start: Box::new(start), app: OnceLock::new(), turn: tokio::sync::Mutex::default(), tries: Mutex::default() });
     let locked = || async { refuse(StatusCode::LOCKED, "start_locked") };
     let session = || async { Json(json!({ "fresh": false, "locked": true, "signedIn": false, "waitsForKey": true })) };
     let api = Router::new().route("/session", get(session).fallback(locked)).route("/start-secret", post(take).fallback(locked)).fallback(locked);
@@ -66,14 +73,16 @@ struct Try {
     secret: String,
 }
 
-async fn take(State(door): State<Arc<Door>>, Json(given): Json<Try>) -> Result<Response> {
+async fn take(State(door): State<Arc<Door>>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap, Json(given): Json<Try>) -> Result<Response> {
+    // Behind a proxy everybody has the same address. The last place stays for others.
+    let most = if headers.contains_key("x-forwarded-for") { WAITING } else { 1 };
+    let Some(place) = Place::find(door, peer.ip(), most) else {
+        return Ok(([(header::RETRY_AFTER, WAITING.to_string())], refuse(StatusCode::TOO_MANY_REQUESTS, "start_busy")).into_response());
+    };
     // Whoever hangs up early does not cut the pause short.
     tokio::spawn(async move {
-        let Ok(_room) = door.room.try_acquire() else {
-            return Ok(([(header::RETRY_AFTER, WAITING.to_string())], refuse(StatusCode::TOO_MANY_REQUESTS, "start_busy")).into_response());
-        };
-        let _turn = door.turn.lock().await;
-        let opening = door.clone();
+        let _turn = place.door.turn.lock().await;
+        let opening = place.door.clone();
         if tokio::task::spawn_blocking(move || opening.open(&given.secret)).await?? {
             return Ok(Json(json!({})).into_response());
         }
@@ -83,7 +92,33 @@ async fn take(State(door): State<Arc<Door>>, Json(given): Json<Try>) -> Result<R
     .await?
 }
 
+impl Place {
+    /// None if all places are taken or the address already has `most` of them.
+    fn find(door: Arc<Door>, address: IpAddr, most: usize) -> Option<Place> {
+        let mut tries = door.tries();
+        if tries.len() > WAITING || tries.iter().filter(|a| **a == address).count() >= most {
+            return None;
+        }
+        tries.push(address);
+        drop(tries);
+        Some(Place { door, address })
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let mut tries = self.door.tries();
+        if let Some(at) = tries.iter().position(|a| *a == self.address) {
+            tries.swap_remove(at);
+        }
+    }
+}
+
 impl Door {
+    fn tries(&self) -> MutexGuard<'_, Vec<IpAddr>> {
+        self.tries.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn open(&self, secret: &str) -> Result<bool> {
         if self.app.get().is_none() {
             if !self.keybox.unlock(secret)? {

@@ -11,6 +11,7 @@ use super::{KEY, OWN, settings};
 use crate::app::{App, DATABASE, KEY_FILE};
 use crate::auth;
 use crate::error::Result;
+use crate::secrets::{Vault, random, reseal};
 use crate::{db, receipts};
 
 /// Writes a backup and returns the revision it holds. What is readable on the
@@ -25,12 +26,18 @@ pub fn write(app: &App, out: impl Write, made: Timestamp) -> Result<i64> {
     };
     let folder = app.folder(receipts::FOLDER)?;
     let mut copy = db::of_bytes(&copy)?;
+    // The key of this server opens its receipts too, and a backup outlives the
+    // password it was made with.
+    let vault = Vault::with(random()?);
+    if access {
+        reseal(&copy, &app.vault, &vault)?;
+    }
     let names = thin_out(&copy, access, |name| folder.join(name).exists())?;
 
     let mut tar = Builder::new(GzEncoder::new(Writer::new(out, made, access, key.as_ref())?, Compression::default()));
     add(&mut tar, DATABASE, &copy.serialize("main")?)?;
     if access {
-        add(&mut tar, KEY_FILE, &app.vault.key)?;
+        add(&mut tar, KEY_FILE, &vault.key)?;
     }
     for name in names {
         let receipt = app.vault.unseal_bytes(&std::fs::read(folder.join(&name))?, name.as_bytes())?;
@@ -67,4 +74,49 @@ fn thin_out(copy: &Connection, access: bool, there: impl Fn(&str) -> bool) -> Re
     // Deleted rows would otherwise stay readable in the file.
     copy.execute_batch("VACUUM")?;
     Ok(names)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::io::{Cursor, Read};
+
+    use flate2::read::GzDecoder;
+    use jiff::civil::date;
+    use tempfile::TempDir;
+
+    use super::super::{SETTINGS, Settings, file, lock_with};
+    use super::*;
+    use crate::settings as stored;
+
+    #[test]
+    fn the_key_in_a_backup_opens_nothing_on_the_server() {
+        let folder = TempDir::new().unwrap();
+        let app = App::open(folder.path(), || date(2026, 12, 22)).unwrap();
+        let key = Key::new("ein langes Wort").unwrap();
+        {
+            let db = app.db();
+            db.execute("UPDATE person SET password = 'a hash'", []).unwrap();
+            lock_with(&app, &db, Some(&key)).unwrap();
+            app.vault.write(&db, "ki", &"sk-made-up").unwrap();
+            stored::write(&db, SETTINGS, &Settings { carry: true, ..Settings::default() }).unwrap();
+        }
+        let mut backup = vec![];
+        write(&app, &mut backup, Timestamp::now()).unwrap();
+
+        let mut backup = Cursor::new(backup);
+        let (head, start) = file::head(&mut backup).unwrap();
+        let body = file::body(backup, head.lock.as_ref().zip(Some(&key)), start).unwrap();
+        let mut found = HashMap::new();
+        for entry in tar::Archive::new(GzDecoder::new(body)).entries().unwrap() {
+            let mut entry = entry.unwrap();
+            let mut bytes = vec![];
+            entry.read_to_end(&mut bytes).unwrap();
+            found.insert(entry.path().unwrap().display().to_string(), bytes);
+        }
+        let packed = Vault::with(found[KEY_FILE].as_slice().try_into().unwrap());
+        assert_eq!(packed.read::<String>(&db::of_bytes(&found[DATABASE]).unwrap(), "ki").unwrap().as_deref(), Some("sk-made-up"));
+        let receipt = app.vault.seal_bytes(b"a photo", b"a.jpg").unwrap();
+        assert!(packed.unseal_bytes(&receipt, b"a.jpg").is_err());
+    }
 }
