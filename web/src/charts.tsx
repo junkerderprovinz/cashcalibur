@@ -3,17 +3,23 @@ import { Card, EmptyState } from "@glimstone/solid";
 import { finished, isPartial, today } from "./calendar.ts";
 import type { Tint } from "./data.ts";
 import { currencySign, euros, longDay, money, monthName, monthShort, shortDay } from "./format.ts";
-import { byDay, changes, course, flowOf, ordinary } from "./flows.ts";
+import { byDay, changes, course, flowOf, ordinary, spentAll } from "./flows.ts";
 import { DayLine, MonthLine, WEEK, leadOf, monthSteps, useDay } from "./monthline.tsx";
 import { isLong, monthCount, monthOf, monthsOf, nameOf, running, when, within, type Range } from "./periods.ts";
 import { state } from "./state.ts";
-import { bookingsIn, filterOf, payday, range, setFocus, showBookings, shownRange, spending } from "./store.ts";
+import { bookingsIn, filterOf, payday, range, setFocus, setRange, showBookings, shownRange, spending } from "./store.ts";
 import { BookingRow, CategoryTile, Hero, Tile, go, hue } from "./ui.tsx";
 
 const FIXED = 6;
 const DAILY = 1;
 const SAVED = 7;
-export const toCategory = (name: string | null, r: Range) => { if (name) go(`auswertung/${encodeURIComponent(name)}`); else showBookings({ category: "Ohne Kategorie", ...filterOf(r) }); };
+/** The page of a category adds up the chosen days, so these become the chosen ones where they differ. */
+export function toCategory(name: string | null, r: Range) {
+  if (!name) return showBookings({ category: "Ohne Kategorie", ...filterOf(r) });
+  const shown = shownRange();
+  if (r.from !== shown.from || r.to !== shown.to) setRange(r);
+  go(`auswertung/${encodeURIComponent(name)}`);
+}
 
 interface Stream { name: string; sum: number; tint?: Tint; category?: string | null; picture?: string; glyph?: string; run?: () => void }
 const TALL = 260;
@@ -21,8 +27,7 @@ const TALL = 260;
 function MoneyFlow(props: { range: Range }) {
   const [all, setAll] = createSignal(false);
   const f = createMemo(() => flowOf(props.range));
-  const short = () => Math.max(0, -f().left);
-  const whole = () => f().income + short();
+  const whole = () => f().income + f().back + f().own;
   const pay = () => { const p = payday(); return p.amount > 0 && props.range.to >= p.day ? p : undefined; };
   const drawn = createMemo(() => {
     const { spent, saved, left } = f();
@@ -50,11 +55,11 @@ function MoneyFlow(props: { range: Range }) {
       slot += slots[i];
       return { ...s, h, a, b, tall: slots[i] };
     });
-    return { bands, height, trunk, own: (short() / whole()) * trunk };
+    return { bands, height, trunk, own: (f().own / whole()) * trunk };
   });
   return (
     <Show when={whole() > 0} fallback={<EmptyState nested art="empty" title="In dieser Zeit gab es nichts." />}>
-      <p class="flow-head"><b class="glim-num">{euros(f().income)}</b> <Show when={pay()} fallback="Einnahmen">{(p) => <>Einnahmen, mit dem Gehalt am {Number(p().day.slice(8))}.</>}</Show><Show when={short() > 0}>, dazu <b class="glim-num">{euros(short())}</b> vom Ersparten</Show></p>
+      <p class="flow-head"><b class="glim-num">{euros(f().income)}</b> <Show when={pay()} fallback="Einnahmen">{(p) => <>Einnahmen, mit dem Gehalt am {Number(p().day.slice(8))}.</>}</Show><Show when={f().back > 0}>, dazu <b class="glim-num">{euros(f().back)}</b> Erstattungen</Show><Show when={f().own > 0}>{f().back > 0 ? " und" : ", dazu"} <b class="glim-num">{euros(f().own)}</b> vom Ersparten</Show></p>
       <div class="flow" style={{ height: `${drawn().height}px` }}>
         <span class="flow-in" style={{ top: `${(drawn().height - drawn().trunk) / 2}px`, height: `${drawn().trunk}px` }} aria-hidden="true"><i style={{ height: `${drawn().trunk - drawn().own}px` }} /><Show when={drawn().own > 0}><i class="own" /></Show></span>
         <svg viewBox={`0 0 100 ${drawn().height}`} preserveAspectRatio="none" aria-hidden="true">
@@ -82,8 +87,8 @@ function MoneyFlow(props: { range: Range }) {
 
 function Hundred(props: { range: Range }) {
   const f = createMemo(() => flowOf(props.range));
-  const whole = () => Math.max(f().income, f().out + f().saved);
   const list = () => ([["Verträge", f().fixed, FIXED], ["Alles andere", f().out - f().fixed, DAILY], ["Zurückgelegt", f().saved, SAVED], ["Übrig", Math.max(0, f().left), undefined]] as [string, number, number | undefined][]).filter(([, sum]) => sum > 0);
+  const whole = () => list().reduce((s, [, sum]) => s + sum, 0);
   return (
     <Show when={whole() > 0}>
       <Card title={`Von 100 ${currencySign()}`} hint={f().left < 0 ? "Gerechnet auf alles, was du ausgegeben hast. Das war mehr als deine Einnahmen." : `So verteilen sich je 100 ${currencySign()} deiner Einnahmen.`} hueIndex={1}>
@@ -166,7 +171,6 @@ function Days(props: { range: Range }) {
     </Card>
   );
 }
-const spentAll = (r: Range) => spending(bookingsIn(r)).reduce((s, b) => s - b.amount, 0);
 /** The same for a long stretch. A month leads to its days. */
 function Months(props: { range: Range }) {
   const list = createMemo(() => monthsOf(props.range).map((m) => ({ m, sum: spentAll(within(props.range, m)) })));

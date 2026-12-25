@@ -3,7 +3,8 @@ import { Card, EmptyState } from "@glimstone/solid";
 import { today } from "./calendar.ts";
 import { categoryPage } from "./categories.tsx";
 import { CourseCards, CourseTop, FlowCards, FlowTop, toCategory } from "./charts.tsx";
-import { INCOME, total, type Booking, type Category, type Tint } from "./data.ts";
+import { INCOME, type Booking, type Category, type Tint } from "./data.ts";
+import { flowOf, spentAll } from "./flows.ts";
 import { euros, longDay, money, relativeDay, shortDay } from "./format.ts";
 import { DayLine, MonthLine, PeriodSelect, monthSteps, useDay } from "./monthline.tsx";
 import { isLong, monthCount, monthOf, running, when, type Range } from "./periods.ts";
@@ -13,10 +14,6 @@ import { bookingsIn, filterOf, held, open, openComing, payday, range, showBookin
 import { Swipes, type SwipePage } from "./swipe.tsx";
 import { Action, Bar, BookingRow, CategoryTile, Hero, Limited, Picture, Row, Tile, go, nav } from "./ui.tsx";
 
-const inAndOut = (r: Range) => {
-  const list = bookingsIn(r);
-  return { out: -total(spending(list)), in: total(list.filter((b) => b.category === INCOME)) };
-};
 /** Days for a short stretch, months for a long one, with the same way to look into them. */
 const SpendingLine = (props: { at: number; onPick: (i: number) => void; list: Booking[]; of: (r: Range) => number; name: string; tint?: Tint; limit?: number | null; sign?: number }) => (
   <Show when={isLong(range())} fallback={<DayLine range={range()} list={props.list} sign={props.sign} at={props.at} onPick={props.onPick} tint={props.tint} limit={monthOf(range()) ? props.limit : undefined} />}>
@@ -29,21 +26,21 @@ function SpendTop() {
   const long = () => isLong(shown());
   const { at, last, day, pick } = useDay(shown);
   const partly = () => !long() && at() < last();
-  const now = createMemo(() => inAndOut(partly() ? { kind: "own", from: shown().from, to: day() } : shown()));
+  const out = createMemo(() => spentAll(partly() ? { kind: "own", from: shown().from, to: day() } : shown()));
   const line = () => {
-    const { in: got, out } = now();
     if (partly()) return longDay(day());
     if (running(shown())) return "bis heute";
-    if (long()) return `im Schnitt ${euros(out / monthCount(shown()))} im Monat`;
-    if (!monthOf(shown())) return `${euros(out / (last() + 1))} am Tag`;
-    return got >= out ? `${euros(got - out)} blieben übrig` : `${euros(out - got)} mehr als eingenommen`;
+    if (long()) return `im Schnitt ${euros(out() / monthCount(shown()))} im Monat`;
+    if (!monthOf(shown())) return `${euros(out() / (last() + 1))} am Tag`;
+    const { left } = flowOf(shown());
+    return left < 0 ? `${euros(-left)} mehr raus als rein` : `${euros(left)} blieben übrig`;
   };
   return (
     <div class="stack">
-      <Hero label={partly() ? `Ausgegeben bis ${shortDay(day())}` : `Ausgegeben ${when(shown())}`} value={now().out} format={money} months={monthSteps(range())}>
+      <Hero label={partly() ? `Ausgegeben bis ${shortDay(day())}` : `Ausgegeben ${when(shown())}`} value={out()} format={money} months={monthSteps(range())}>
         <span class="hero-line">{line()}</span>
       </Hero>
-      <SpendingLine at={at()} onPick={pick} list={spending(bookingsIn(shown()))} of={(r) => inAndOut(r).out} name="Ausgaben" />
+      <SpendingLine at={at()} onPick={pick} list={spending(bookingsIn(shown()))} of={spentAll} name="Ausgaben" />
     </div>
   );
 }
@@ -72,7 +69,7 @@ function SpendCards() {
         <Show when={due() || income().length} fallback={<EmptyState nested art="empty" title="In dieser Zeit kam nichts herein." />}>
           <div class="rows">
             <Show when={due()}>{(p) => <Row name={p().sub ?? p().name} sub={`Kommt am ${shortDay(p().day)}`} value={euros(p().amount)} tile={<CategoryTile name={INCOME} sub={p().sub} />} onClick={() => openComing(p())} />}</Show>
-            <For each={income()}>{({ name, sub, sum }) => <Row name={sub ?? name} value={euros(sum)} tile={<CategoryTile name={name} sub={sub} />} onClick={() => showBookings({ category: name, sub, ...filterOf(shown()) })} />}</For>
+            <For each={income()}>{({ name, sub, sum }) => <Row name={sub ?? name} value={euros(sum)} tile={<CategoryTile name={name} sub={sub} />} onClick={() => showBookings({ category: name, sub: sub ?? WHOLE, ...filterOf(shown()) })} />}</For>
           </div>
         </Show>
         <Action label="Alle Einnahmen" glyph="IconViewList" wide onClick={() => toCategory(INCOME, shown())} />

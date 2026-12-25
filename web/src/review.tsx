@@ -3,10 +3,10 @@ import { history, isPartial, thisMonth, today } from "./calendar.ts";
 import { INCOME, total, type Tint } from "./data.ts";
 import { drag } from "./drag.ts";
 import { euros, monthName } from "./format.ts";
-import { flowOf } from "./flows.ts";
+import { savedIn } from "./flows.ts";
 import { Glyph } from "./glyph.tsx";
 import { still } from "./motion.ts";
-import { monthCount, monthRange, type Range } from "./periods.ts";
+import { monthCount, type Range } from "./periods.ts";
 import { costOf } from "./projects.tsx";
 import { state } from "./state.ts";
 import { active, bookingsIn, inMonth, spending, spentParts, worthOf } from "./store.ts";
@@ -22,18 +22,17 @@ function grown(year: string) {
   return `Dein Vermögen ist seit ${start.month < year ? "Januar" : monthName(start.month)} um ${euros(Math.abs(more))} ${more < 0 ? "geschrumpft" : "gewachsen"}.`;
 }
 
-function slides(year: string): Slide[] {
+export function slides(year: string): Slide[] {
   const first = state.bookings.at(-1)?.day ?? today();
   const all: Range = { kind: "own", from: first > `${year}-01-01` ? first : `${year}-01-01`, to: today() };
   const list = bookingsIn(all);
   const spent = spending(list);
   const out = -total(spent);
-  const over = history().filter((m) => m.startsWith(year) && m < thisMonth());
-  const months = over.filter((m) => !isPartial(m)).map((m) => ({ m, sum: -total(spending(inMonth(m))) })).sort((a, b) => b.sum - a.sum);
+  const months = history().filter((m) => m.startsWith(year) && m < thisMonth() && !isPartial(m)).map((m) => ({ m, sum: -total(spending(inMonth(m))) })).sort((a, b) => b.sum - a.sum);
   const cats = spentParts(all).flatMap(({ name, sum }) => state.categories.filter((c) => c.name === name).map((c) => ({ c, sum })));
   const shops = [...Map.groupBy(spent.filter((b) => !b.contract && b.name && b.amount < 0), (b) => b.name)].sort((a, b) => b[1].length - a[1].length);
   const trips = state.projects.filter((p) => p.from.startsWith(year)).map((p) => ({ p, sum: costOf(p.id) })).sort((a, b) => b.sum - a.sum);
-  const saved = over.reduce((s, m) => s + flowOf(monthRange(m)).saved, 0);
+  const saved = Math.max(0, savedIn(list));
   const income = total(list.filter((b) => b.category === INCOME));
   const goal = state.goals.filter((g) => g.saved < g.target).sort((a, b) => b.saved / b.target - a.saved / a.target)[0];
   const [top, ...rest] = cats;
