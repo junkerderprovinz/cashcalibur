@@ -205,7 +205,7 @@ export function NoteField(props: { b: Booking }) {
   );
 }
 const Amount = (props: { b: Booking }) => (
-  <div class="head"><p class="big glim-num">{signed(props.b.amount)}</p><p class="quiet">{longDay(props.b.day)}, {routeOf(props.b) ?? accountName(props.b.account)}{props.b.raw !== undefined && `, bei der Bank ${foreign(props.b.raw, props.b.currency!)}`}</p></div>
+  <div class="head"><p class="big glim-num">{signed(props.b.amount)}</p><p class="quiet">{longDay(props.b.day)}, {routeOf(props.b) ?? accountName(props.b.account)}{props.b.raw !== undefined && `, ursprünglich ${foreign(props.b.raw, props.b.currency!)}`}</p></div>
 );
 
 const list = (names: string[]) => new Intl.ListFormat("de").format(names);

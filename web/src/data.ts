@@ -8,7 +8,7 @@ export interface Booking {
   /** Empty for a correction. */
   name: string;
   amount: number;
-  /** What the bank says where that is in another currency. */
+  /** The original sum where that is in another currency. */
   raw?: number;
   currency?: string;
   category: string | null;

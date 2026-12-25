@@ -9,7 +9,7 @@ use crate::auth::Who;
 use crate::calendar::{month, months_later};
 use crate::error::{Error, Result};
 use crate::ids::{Id, given};
-use crate::intake::{self, Entry, Statement};
+use crate::intake::{self, Statement};
 use crate::prices;
 
 /// More accounts than one file can sensibly hold.
@@ -148,27 +148,27 @@ pub fn join(db: &Connection, who: &Who, id: Id, by_hand: Id) -> Result {
     let sql = "SELECT a.opening + coalesce((SELECT sum(amount) FROM booking WHERE account_id = a.id), 0) FROM account a, account b
                WHERE a.id = ? AND a.bank_id IS NOT NULL AND b.id = ? AND b.bank_id IS NULL";
     let balance: i64 = db.query_row(sql, [id, by_hand], |r| r.get(0))?;
-    let sql = "SELECT id, day, name, purpose, iban, amount, raw, currency, bank_ref, nameless FROM booking b
-               WHERE account_id = ?1 AND EXISTS (SELECT 1 FROM booking WHERE account_id = ?2 AND own AND NOT fix AND coalesce(split_sum, amount) = b.amount
-                                                 AND abs(julianday(day) - julianday(b.day)) <= 4)";
-    let mut read = db.prepare(sql)?;
-    let both = read.query_map([id, by_hand], |r| {
-        let entry = Entry {
-            day: r.get(1)?,
-            payee: r.get(2)?,
-            purpose: r.get(3)?,
-            iban: r.get(4)?,
-            amount: r.get(5)?,
-            raw: r.get(6)?,
-            currency: r.get(7)?,
-            reference: r.get(8)?,
-            nameless: r.get(9)?,
-        };
-        Ok((r.get(0)?, entry))
-    })?;
-    let (ids, entries): (Vec<Id>, Vec<Entry>) = both.collect::<rusqlite::Result<Vec<(Id, Entry)>>>()?.into_iter().unzip();
-    for id in ids {
-        db.execute("DELETE FROM booking WHERE id = ?", [id])?;
+    let mut read = db.prepare("SELECT id FROM booking WHERE account_id = ? AND (split_of IS NULL OR split_of = id) ORDER BY day, id")?;
+    let of_bank = read.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<Id>>>()?;
+    for booking in of_bank {
+        // What was entered by hand can be a few days early.
+        let sql = "SELECT h.id FROM booking h JOIN booking b ON b.id = ?1
+                   WHERE h.account_id = ?2 AND NOT h.fix AND (h.split_of IS NULL OR h.split_of = h.id)
+                     AND coalesce(h.split_sum, h.amount) = coalesce(b.split_sum, b.amount)
+                     AND abs(julianday(h.day) - julianday(b.day)) <= iif(h.own, 4, 0)
+                   ORDER BY abs(julianday(h.day) - julianday(b.day)), h.id LIMIT 1";
+        let Some(known) = db.query_row(sql, [booking, by_hand], |r| r.get::<_, Id>(0)).optional()? else { continue };
+        // Moving it to the account of the bank keeps it from being found twice.
+        db.execute(
+            "UPDATE booking SET (account_id, day, name, payee_key, purpose, iban, raw, currency, nameless, bank_ref)
+                 = (SELECT account_id, day, name, payee_key, purpose, iban, raw, currency, nameless, bank_ref FROM booking b WHERE b.id = ?1),
+                    category_id = coalesce(category_id, (SELECT category_id FROM booking b WHERE b.id = ?1)), own = 0
+             WHERE id = ?2 OR split_of = ?2",
+            [booking, known],
+        )?;
+        let sql = "UPDATE contract SET payee_key = b.payee_key FROM booking b WHERE b.id = ? AND contract.id = b.contract_id";
+        db.execute(sql, [known])?;
+        db.execute("DELETE FROM booking WHERE id = ?1 OR split_of = ?1", [booking])?;
     }
     for table in ["booking", "goal", "holding", "coin", "worth"] {
         db.execute(&format!("UPDATE OR REPLACE {table} SET account_id = ? WHERE account_id = ?"), [by_hand, id])?;
@@ -176,13 +176,14 @@ pub fn join(db: &Connection, who: &Who, id: Id, by_hand: Id) -> Result {
     db.execute("UPDATE booking SET route_from = iif(route_from = ?1, ?2, route_from), route_to = iif(route_to = ?1, ?2, route_to)", [id, by_hand])?;
     db.execute(
         "UPDATE account SET (bank_id, bank_name, bank_ref, iban, kind, address, currency, rates, synced_at)
-             = (SELECT bank_id, bank_name, bank_ref, iban, coalesce(account.kind, kind), address, currency, rates, synced_at FROM account b WHERE b.id = ?1)
+             = (SELECT bank_id, bank_name, bank_ref, coalesce(iban, account.iban), coalesce(account.kind, kind), address, currency, rates, synced_at FROM account b WHERE b.id = ?1)
          WHERE id = ?2",
         [id, by_hand],
     )?;
     db.execute("DELETE FROM account WHERE id = ?", [id])?;
     show_accounts(db)?;
-    intake::take(db, by_hand, &Statement { entries, ..Statement::default() })?;
+    // Its transfers and contracts are tied anew.
+    intake::take(db, by_hand, &Statement::default())?;
     let sql = "UPDATE account SET opening = ?1 - coalesce((SELECT sum(amount) FROM booking WHERE account_id = ?2), 0) WHERE id = ?2";
     db.execute(sql, params![balance, by_hand])?;
     Ok(())
@@ -223,7 +224,7 @@ pub struct Worth {
 
 /// What a booking is worth by the rates of the last fetch. The balance goes by
 /// them too, so the two still fit together after the rates have moved.
-const VALUED: &str = "iif(b.split_of IS NULL, coalesce(b.raw * (a.rates ->> b.currency), b.amount), b.amount)";
+const VALUED: &str = "coalesce(b.raw * (a.rates ->> b.currency) * iif(b.split_of IS NULL, 1, 1.0 * b.amount / b.split_sum), b.amount)";
 
 /// Everything together at the end of each of the last eleven months, without
 /// the archived accounts.

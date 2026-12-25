@@ -261,6 +261,15 @@ async fn the_past_of_a_foreign_account_does_not_follow_the_rate() {
     assert_eq!((&house["amount"], &house["raw"], &house["currency"]), (&json!(8_000_000), &json!(10_000_000), &json!("USD")));
     let november = state["worth"].as_array().unwrap().iter().find(|w| w["month"] == "2026-11").unwrap();
     assert_eq!(november["value"], c.account("Giro").await["balance"], "nothing was there before the money came");
+
+    c.act(json!({ "do": "split", "id": house["id"], "parts": [{ "category": "Freizeit", "amount": 2_000_000 }] })).await;
+    let state = c.state().await;
+    let mut parts: Vec<_> = state["bookings"].as_array().unwrap().iter().filter(|b| b["name"] == "House").map(|b| b["raw"].as_i64().unwrap()).collect();
+    parts.sort();
+    assert_eq!(parts, [2_500_000, 7_500_000]);
+    assert_eq!(state["worth"].as_array().unwrap().iter().find(|w| w["month"] == "2026-11").unwrap()["value"], november["value"]);
+    c.ok("POST", "/banks/SimpleFIN/fetch", json!({ "since": 0 })).await;
+    assert_eq!(c.bookings().await.len(), 3, "the parts together are what the bank has");
 }
 
 #[tokio::test]
@@ -296,6 +305,25 @@ async fn an_account_kept_by_hand_goes_on_as_that_of_the_bank() {
     c.ok("POST", "/banks/SimpleFIN/fetch", json!({ "since": 0 })).await;
     check(c.state().await);
     assert_eq!(c.refused(json!({ "do": "joinAccount", "id": giro, "with": giro })).await, "not_found");
+}
+
+#[tokio::test]
+async fn an_account_filled_from_a_file_goes_on_as_that_of_the_bank_without_doubles() {
+    let fake = Fake::start().await;
+    let c = Client::with(&fake).begun().await;
+    c.import("Giro", &["04.12.2026;Kiosk am Eck;-20,00", "05.12.2026;Markthalle;-50,00", "05.12.2026;Markthalle;-50,00"]).await;
+    let giro = c.account("Giro").await["id"].clone();
+    fake.answer("POST /claim/demo", json!("https://user:pass@bridge.test/simplefin"));
+    let payment = |id: &str, on: i64, amount: &str| json!({ "id": id, "posted": day(on), "amount": amount, "description": "CARD PAYMENT" });
+    let list = json!([payment("t1", 4, "-20.00"), payment("t2", 5, "-50.00"), payment("t3", 5, "-50.00"), payment("t4", 5, "-50.00")]);
+    fake.answer("GET /simplefin/accounts", bridge(list));
+    connect(&c, "aHR0cHM6Ly9icmlkZ2UudGVzdC9jbGFpbS9kZW1v").await;
+    c.act(json!({ "do": "joinAccount", "id": c.account("Checking").await["id"], "with": giro })).await;
+    for _ in 0..2 {
+        assert_eq!(c.bookings().await.iter().map(|b| b["amount"].as_i64().unwrap()).sum::<i64>(), -17000);
+        assert_eq!((c.bookings().await.len(), c.account("Giro").await["balance"].clone()), (4, json!(50000)));
+        c.ok("POST", "/banks/SimpleFIN/fetch", json!({ "since": 0 })).await;
+    }
 }
 
 #[tokio::test]
