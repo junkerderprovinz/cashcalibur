@@ -1,11 +1,13 @@
 use serde_json::Value;
 
-use super::{Amounts, Login, ask_coded, list, millis, optional};
+use super::{Amounts, Codes, Login, ask_coded, list, millis, optional};
 use crate::error::{Error, Result};
 use crate::outside::Outside;
 
 /// A key only works at the house where the account was opened.
 const HOUSES: [&str; 2] = ["https://api.bybit.com", "https://api.bybit.eu"];
+/// <https://bybit-exchange.github.io/docs/v5/error>
+const CODES: Codes = Codes { field: "retCode", good: "0", busy: &["10006", "10018"], down: &["10000", "10002", "10016"] };
 const WINDOW: &str = "10000";
 
 pub async fn balances(outside: &Outside, login: &Login) -> Result<Amounts> {
@@ -36,5 +38,5 @@ async fn signed(outside: &Outside, login: &Login, house: &str, path: &str) -> Re
         .header("X-BAPI-TIMESTAMP", at)
         .header("X-BAPI-RECV-WINDOW", WINDOW)
         .header("X-BAPI-SIGN", login.hex256(&format!("{at}{}{WINDOW}{query}", login.key)));
-    ask_coded(request, "retCode", "0", &["10006", "10016"]).await
+    ask_coded(request, &CODES).await
 }

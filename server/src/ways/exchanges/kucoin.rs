@@ -1,8 +1,11 @@
 use serde_json::Value;
 
-use super::{Amounts, Login, ask_coded, list, millis, optional};
+use super::{Amounts, Codes, Login, ask_coded, list, millis, optional};
 use crate::error::Result;
 use crate::outside::Outside;
+
+/// <https://www.kucoin.com/docs-new/error-code/spot>
+const CODES: Codes = Codes { field: "code", good: "200000", busy: &["429000"], down: &["400002", "500000"] };
 
 pub async fn balances(outside: &Outside, login: &Login) -> Result<Amounts> {
     let mut all = list(&signed(outside, login, "/api/v1/accounts").await?, "/data", "currency", &["balance"])?;
@@ -20,5 +23,5 @@ async fn signed(outside: &Outside, login: &Login, path: &str) -> Result<Value> {
         .header("KC-API-TIMESTAMP", at)
         .header("KC-API-PASSPHRASE", login.base256(&login.passphrase))
         .header("KC-API-KEY-VERSION", "3");
-    ask_coded(request, "code", "200000", &["429000"]).await
+    ask_coded(request, &CODES).await
 }

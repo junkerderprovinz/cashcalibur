@@ -1,12 +1,15 @@
 use jiff::Timestamp;
 use serde_json::Value;
 
-use super::{Amounts, Login, REFUSED, UNCLEAR, ask_coded, list, optional};
+use super::{Amounts, Codes, Login, REFUSED, UNCLEAR, ask_coded, list, optional};
 use crate::error::{Error, Result};
 use crate::outside::Outside;
 
 /// A key only works at the house of its region: the world, Europe and the USA.
 const HOUSES: [&str; 3] = ["https://openapi.okx.com", "https://eea.okx.com", "https://us.okx.com"];
+
+/// <https://www.okx.com/docs-v5/en/#error-code>
+const CODES: Codes = Codes { field: "code", good: "0", busy: &["50011", "50013", "50040"], down: &["50001", "50004", "50026", "50046", "50102"] };
 
 pub async fn balances(outside: &Outside, login: &Login) -> Result<Amounts> {
     for house in HOUSES {
@@ -40,5 +43,5 @@ async fn signed(outside: &Outside, login: &Login, house: &str, path: &str) -> Re
         .header("OK-ACCESS-SIGN", login.base256(&format!("{at}GET{path}")))
         .header("OK-ACCESS-TIMESTAMP", at)
         .header("OK-ACCESS-PASSPHRASE", &login.passphrase);
-    ask_coded(request, "code", "0", &["50011"]).await
+    ask_coded(request, &CODES).await
 }

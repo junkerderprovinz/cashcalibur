@@ -1,8 +1,9 @@
 use aws_lc_rs::hmac;
+use serde_json::Value;
 
-use super::{Amounts, Login, UNCLEAR, ask, mac, number};
-use crate::error::Result;
-use crate::outside::Outside;
+use super::{Amounts, BUSY, DOWN, Login, REFUSED, UNCLEAR, accept, mac, number};
+use crate::error::{Error, Result};
+use crate::outside::{self, Outside};
 
 pub async fn balances(outside: &Outside, login: &Login) -> Result<Amounts> {
     let nonce = jiff::Timestamp::now().as_microsecond();
@@ -14,9 +15,28 @@ pub async fn balances(outside: &Outside, login: &Login) -> Result<Amounts> {
         .header("bfx-signature", hex::encode(signature))
         .header("content-type", "application/json")
         .body("{}");
-    let wallets = ask(request).await?;
-    let wallets = wallets.as_array().ok_or(UNCLEAR)?;
+    let response = outside::reach(request).await?;
+    let status = response.status();
+    let answer: Value = response.json().await.unwrap_or_default();
+    if status == 500 {
+        return Err(refusal(&answer));
+    }
+    accept(status)?;
+    let wallets = answer.as_array().ok_or(UNCLEAR)?;
     Ok(wallets.iter().filter_map(|w| Some((sign(w.get(1)?.as_str()?).to_owned(), w.get(2).map(number)?))).collect())
+}
+
+/// Whatever is wrong comes with a 500, a wrong key as well, as in
+/// `["error", 10100, "apikey: invalid"]`. The numbers are listed at
+/// <https://docs.bitfinex.com/docs/abbreviations-glossary>.
+fn refusal(answer: &Value) -> Error {
+    match (answer[1].as_i64(), answer[2].as_str()) {
+        (Some(10100..=10114), _) => REFUSED,
+        // A key that may not read has the number of any other error.
+        (_, Some(text)) if text.contains("permission") => REFUSED,
+        (Some(11010), _) => BUSY,
+        _ => DOWN,
+    }
 }
 
 /// Bitfinex shortens names to three letters. The full list is public at

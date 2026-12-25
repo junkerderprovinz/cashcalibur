@@ -2,11 +2,12 @@ use jiff::Timestamp;
 use reqwest::Url;
 use serde_json::Value;
 
-use super::{Amounts, Login, UNCLEAR, ask_coded, number};
+use super::{Amounts, Codes, Login, UNCLEAR, ask_coded, number};
 use crate::error::Result;
 use crate::outside::Outside;
 
 const HOST: &str = "api.huobi.pro";
+const CODES: Codes = Codes { field: "status", good: "ok", busy: &[], down: &[] };
 
 pub async fn balances(outside: &Outside, login: &Login) -> Result<Amounts> {
     let accounts = signed(outside, login, "/v1/account/accounts").await?;
@@ -27,5 +28,5 @@ async fn signed(outside: &Outside, login: &Login, path: &str) -> Result<Value> {
     url.query_pairs_mut().extend_pairs([("AccessKeyId", login.key.as_str()), ("SignatureMethod", "HmacSHA256"), ("SignatureVersion", "2"), ("Timestamp", &at)]);
     let signature = login.base256(&format!("GET\n{HOST}\n{path}\n{}", url.query().unwrap_or_default()));
     url.query_pairs_mut().append_pair("Signature", &signature);
-    ask_coded(outside.get(url.as_str()), "status", "ok", &[]).await
+    ask_coded(outside.get(url.as_str()), &CODES).await
 }
