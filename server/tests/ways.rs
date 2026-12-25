@@ -253,6 +253,129 @@ async fn an_account_filled_from_a_file_goes_on_as_that_of_the_bank_without_doubl
     }
 }
 
+/// A server on which Giro is kept by hand and Checking, the same account, comes
+/// from the bank with these bookings.
+async fn kept_twice(by_hand: &[(&str, i64, &str)], of_bank: Value) -> (Client, Value, Value) {
+    let fake = Fake::start().await;
+    let c = Client::with(&fake).begun().await;
+    let giro = c.account("Giro").await["id"].clone();
+    for (name, amount, day) in by_hand {
+        c.act(json!({ "do": "addBooking", "account": giro, "name": name, "amount": amount, "day": day, "category": "Freizeit" })).await;
+    }
+    fake.answer("POST /claim/demo", json!("https://user:pass@bridge.test/simplefin"));
+    fake.answer("GET /simplefin/accounts", bridge(of_bank));
+    connect(&c).await;
+    let checking = c.account("Checking").await["id"].clone();
+    (c, checking, giro)
+}
+
+fn payment(id: &str, on: i64, amount: &str, name: &str) -> Value {
+    json!({ "id": id, "posted": day(on), "amount": amount, "description": name })
+}
+
+#[tokio::test]
+async fn joining_accounts_keeps_what_was_said_on_either_side() {
+    let of_bank =
+        json!([payment("t1", 10, "-80.00", "Schuhhaus Nord"), payment("t2", 12, "30.00", "Schuhhaus Nord"), payment("t3", 14, "-80.00", "Markthalle")]);
+    let (c, checking, giro) = kept_twice(&[("Schuhe", -8000, "2026-12-10"), ("Markt", -8000, "2026-12-14")], of_bank).await;
+    let of_bank = |b: &&Value| b["account"] == checking;
+    let list = c.bookings().await;
+    let find = |amount: i64, day: &str| list.iter().filter(of_bank).find(|b| b["amount"] == amount && b["day"] == day).unwrap()["id"].clone();
+    let (paid, back, market) = (find(-8000, "2026-12-10"), find(3000, "2026-12-12"), find(-8000, "2026-12-14"));
+    let trip = c
+        .act(
+            json!({ "do": "putProject", "project": { "name": "Umzug", "art": "auto", "from": "2026-12-01", "to": "2026-12-31", "words": [], "early": false } }),
+        )
+        .await["id"]
+        .clone();
+    c.act(json!({ "do": "linkRefund", "id": back, "to": paid })).await;
+    c.act(json!({ "do": "patchBooking", "id": paid, "note": "Garantie bis 2028", "project": trip })).await;
+    c.app.db().execute("UPDATE booking SET receipt = 'a.pdf' WHERE id = ?", [paid.as_str().unwrap()]).unwrap();
+    c.act(json!({ "do": "split", "id": market, "parts": [{ "category": "Lebensmittel", "amount": 3000 }] })).await;
+    let part = c.bookings().await.into_iter().find(|b| b["amount"] == -3000).unwrap()["id"].clone();
+    c.act(json!({ "do": "patchBooking", "id": part, "note": "Gäste" })).await;
+    c.act(json!({ "do": "joinAccount", "id": checking, "with": giro })).await;
+
+    let list = json!(c.bookings().await);
+    assert_eq!(list.as_array().unwrap().len(), 4, "{list}");
+    let of = |amount: i64| list.as_array().unwrap().iter().find(|b| b["amount"] == amount).unwrap();
+    let (paid, back) = (of(-8000), of(3000));
+    assert_eq!((&paid["note"], &paid["project"], &paid["receipt"]), (&json!("Garantie bis 2028"), &trip, &json!(true)));
+    assert_eq!((&back["refundOf"], &back["category"]), (&paid["id"], &paid["category"]));
+    let (first, part) = (of(-5000), of(-3000));
+    assert_eq!((&part["category"], &part["note"]), (&json!("Lebensmittel"), &json!("Gäste")));
+    assert_eq!((&first["split"], &part["split"]), (&json!({ "id": first["id"], "sum": -8000 }), &json!({ "id": first["id"], "sum": -8000 })));
+    c.act(json!({ "do": "unlinkRefund", "id": back["id"] })).await;
+    assert_eq!(c.bookings().await.iter().find(|b| b["amount"] == 3000).unwrap()["category"], "Einkommen");
+}
+
+#[tokio::test]
+async fn joining_accounts_matches_foreign_money_by_what_the_bank_counts() {
+    let (c, checking, giro) = kept_twice(
+        &[("Diner", -800, "2026-12-04"), ("Books", -1600, "2026-12-05")],
+        json!([payment("t1", 4, "-8.50", "Diner"), payment("t2", 5, "-17.00", "Books")]),
+    )
+    .await;
+    let dollars = "UPDATE booking SET currency = 'USD', raw = CASE amount WHEN -800 THEN -1000 WHEN -850 THEN -1000 ELSE -2000 END";
+    c.app.db().execute(dollars, []).unwrap();
+    c.act(json!({ "do": "joinAccount", "id": checking, "with": giro })).await;
+    assert_eq!((c.bookings().await.len(), &c.account("Giro").await["balance"]), (2, &json!(50000)));
+}
+
+#[tokio::test]
+async fn the_balance_of_the_bank_outlasts_what_is_left_over_after_joining() {
+    let (c, checking, giro) = kept_twice(&[("Bäcker", -4500, "2026-12-04")], json!([payment("t1", 4, "-45.90", "Bäcker GmbH")])).await;
+    let later = c.act(json!({ "do": "addBooking", "account": giro, "name": "Eis", "amount": -300, "day": "2026-12-22" })).await;
+    c.act(json!({ "do": "joinAccount", "id": checking, "with": giro })).await;
+    let balance = async || c.account("Giro").await["balance"].clone();
+    assert_eq!(balance().await, 49700);
+    c.act(json!({ "do": "deleteBooking", "id": c.booking("Bäcker").await["id"] })).await;
+    assert_eq!(balance().await, 49700);
+    c.act(json!({ "do": "deleteBooking", "id": later })).await;
+    assert_eq!(balance().await, 50000);
+}
+
+#[tokio::test]
+async fn joining_accounts_leaves_one_contract_of_two_for_the_same_debits() {
+    let rates = json!([
+        payment("t0", -76, "-169.43", "Nordkredit Bank"),
+        payment("t1", -46, "-169.43", "Nordkredit Bank"),
+        payment("t2", -15, "-169.43", "Nordkredit Bank"),
+        payment("t3", 15, "-169.43", "Nordkredit Bank"),
+    ]);
+    let by_hand = [("Autokredit", -16943, "2026-10-16"), ("Autokredit", -16943, "2026-11-15"), ("Autokredit", -16943, "2026-12-15")];
+    let (c, checking, giro) = kept_twice(&by_hand, rates).await;
+    let loan = json!({ "name": "Autokredit", "art": "auto", "sum": 900000, "rate": 4.9, "pay": 16943, "from": "2024-03", "extras": [] });
+    c.act(json!({ "do": "putLoan", "loan": loan, "now": { "pay": 16943, "end": "2029-02" } })).await;
+    c.act(json!({ "do": "takeCandidate", "name": "Nordkredit Bank" })).await;
+    c.act(json!({ "do": "joinAccount", "id": checking, "with": giro })).await;
+    let state = c.state().await;
+    assert_eq!((state["contracts"].as_array().unwrap().len(), &state["contracts"][0]["name"]), (1, &json!("Autokredit")));
+    let list = state["bookings"].as_array().unwrap();
+    assert_eq!(list.len(), 4);
+    assert!(list.iter().all(|b| b["contract"] == "Autokredit"), "{list:?}");
+    assert_eq!(state["contracts"][0]["next"], "2027-01-15");
+}
+
+#[tokio::test]
+async fn joining_accounts_pairs_payments_of_one_price_by_their_payee() {
+    let of_bank = json!([payment("t1", 8, "-10.99", "Video-Abo"), payment("t2", 10, "-10.99", "Musik-Abo")]);
+    let (c, checking, giro) = kept_twice(&[("Musik-Abo", -1099, "2026-12-08"), ("Video-Abo", -1099, "2026-12-10")], of_bank).await;
+    for (name, day) in [("Musik-Abo", 8), ("Video-Abo", 10)] {
+        c.act(json!({ "do": "putContract", "contract": { "name": name, "amount": 1099, "day": day, "from": "2026-12" } })).await;
+        c.act(
+            json!({ "do": "patchBooking", "id": c.bookings().await.iter().find(|b| b["name"] == name && b["account"] == giro).unwrap()["id"], "note": name }),
+        )
+        .await;
+    }
+    c.act(json!({ "do": "joinAccount", "id": checking, "with": giro })).await;
+    let state = c.state().await;
+    assert_eq!((state["contracts"].as_array().unwrap().len(), state["bookings"].as_array().unwrap().len()), (2, 2));
+    for b in state["bookings"].as_array().unwrap() {
+        assert_eq!((&b["note"], &b["contract"]), (&b["name"], &b["name"]));
+    }
+}
+
 #[tokio::test]
 async fn a_connected_bank_brings_its_accounts_and_bookings() {
     let (c, fake) = connected().await;
