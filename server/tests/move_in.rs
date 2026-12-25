@@ -340,3 +340,16 @@ async fn hundreds_of_accounts_at_once_are_turned_down() {
     let rows: String = (0..201).map(|n| format!("Konto {n};Groceries;EUR;1;1;Expense;Cash;;2026-11-03 10:15:00;false;Kiosk;\n")).collect();
     assert_eq!(refused(&Client::new().await, "wallet", format!("{head}\n{rows}").as_bytes()).await, "accounts_too_many");
 }
+
+#[tokio::test]
+async fn a_move_that_arrives_twice_says_the_same_twice() {
+    let client = Client::new().await;
+    let mut said = vec![];
+    for _ in 0..2 {
+        let headers = [("content-type", common::FORM), ("idempotency-key", "a")];
+        let (_, _, answer) = client.asking("POST", "/move-in?from=wallet", &headers, common::form(&[], WALLET.as_bytes())).await;
+        said.push(serde_json::from_slice::<Value>(&answer).unwrap()["result"].clone());
+    }
+    assert_eq!((&said[0], &said[0]["added"]), (&said[1], &json!(5)));
+    assert_eq!(client.bookings().await.len(), 5);
+}

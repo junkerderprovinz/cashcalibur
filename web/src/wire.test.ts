@@ -1,5 +1,7 @@
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { ask, fromCents, readReply, toCents, type Reply } from "./wire.ts";
+
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 test("sums become euros and go back as whole cents", () => {
   const goal = { name: "Rad", target: 120050, feeds: [{ key: "a", amount: 1999 }], account: "3" };
@@ -23,5 +25,68 @@ test("prices of shares and coins stay as they came", () => {
 test("a refusal that comes late, after the answer has begun, is still one", async () => {
   vi.stubGlobal("fetch", async () => new Response('   {"error":"ki_unclear"}', { headers: { "content-type": "application/json" } }));
   await expect(ask("POST", "ki/receipt")).rejects.toMatchObject({ code: "ki_unclear" });
-  vi.unstubAllGlobals();
+});
+
+test("a sum no server could store is refused here", () => {
+  expect(() => toCents({ do: "addBooking", amount: 1e20 })).toThrow("amount_too_large");
+  expect(toCents({ amount: -1e11 })).toEqual({ amount: -1e13 });
+});
+
+test("a page of a proxy is no answer", async () => {
+  vi.stubGlobal("fetch", async () => new Response("<h1>Anmeldung</h1>", { headers: { "content-type": "text/html" } }));
+  await expect(ask("GET", "state")).rejects.toMatchObject({ code: "offline" });
+});
+
+/** Keeps the ids that arrive and answers as told, the last way for good. */
+function presses(...answers: (() => Response)[]) {
+  const ids: (string | null)[] = [];
+  vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+    ids.push(new Headers(init.headers).get("idempotency-key"));
+    return (answers.length > 1 ? answers.shift()! : answers[0])();
+  });
+  return ids;
+}
+const lost = () => Response.error();
+const fine = () => Response.json({});
+const pay = (amount: number, since: number) => ask("POST", "do", { command: { do: "payIn", id: "1", amount } }, since);
+
+test("the same press keeps its id until an answer came", async () => {
+  const ids = presses(lost, lost, fine);
+  await expect(pay(5000, 7)).rejects.toMatchObject({ code: "internal" });
+  await expect(pay(5000, 8)).rejects.toMatchObject({ code: "internal" });
+  await pay(5000, 8);
+  await pay(5000, 9);
+  expect(ids[0]).toMatch(/^[0-9a-f]{32}$/);
+  expect(ids.slice(0, 3)).toEqual([ids[0], ids[0], ids[0]]);
+  expect(ids[3]).not.toBe(ids[0]);
+});
+
+test("another press in between or a long time makes it a new one", async () => {
+  vi.useFakeTimers();
+  const ids = presses(lost);
+  const go = (amount: number) => pay(amount, 7).catch(() => undefined);
+  await go(5000);
+  await go(100);
+  await go(5000);
+  await vi.advanceTimersByTimeAsync(3_600_000);
+  await go(5000);
+  expect(new Set(ids).size).toBe(4);
+});
+
+test("a file goes out with the revision in the address and is known again by its name", async () => {
+  const seen: string[] = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    seen.push(url, new Headers(init.headers).get("idempotency-key")!);
+    return new Response(null, { status: 504 });
+  });
+  const form = (name: string) => { const f = new FormData(); f.append("file", new File(["a"], name, { lastModified: 1 })); return f; };
+  for (const [name, since] of [["a.csv", 3], ["a.csv", 4], ["b.csv", 4]] as const) await expect(ask("POST", "move-in?from=ynab", form(name), since)).rejects.toMatchObject({ code: "offline" });
+  expect([seen[0], seen[2]]).toEqual(["/api/move-in?from=ynab&since=3", "/api/move-in?from=ynab&since=4"]);
+  expect([seen[1] === seen[3], seen[3] === seen[5]]).toEqual([true, false]);
+});
+
+test("reading needs no id", async () => {
+  const ids = presses(fine);
+  await ask("GET", "state?since=1");
+  expect(ids).toEqual([null]);
 });

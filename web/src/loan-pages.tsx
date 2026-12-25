@@ -177,11 +177,15 @@ function extraStep(loan: Accessor<Loan>, back: () => void): FrameParts {
     { id: "less", name: "Weniger im Monat", get sub() { return amount() > 0 ? `${money(less().pay)} statt ${money(n().pay)}` : `Fertig bleibt ${farMonth(n().end)}`; }, get end() { return saves(less()); } },
     { id: "sooner", name: "Früher fertig", get sub() { return amount() > 0 ? `${farMonth(sooner().end)} statt ${farMonth(n().end)}` : `Die Rate bleibt ${money(n().pay)}`; }, get end() { return saves(sooner()); } },
   ];
+  let sent: { typed: string; loan: Loan } | undefined;
   const put = () => run(async () => {
-    const said = all() ? `${loan().name} ist damit abbezahlt.` : mode() === "less" ? `Deine neue Rate ist ${money(less().pay)}.` : `Du bist im ${farMonth(sooner().end)} fertig.`;
-    if (!(await attempt(putLoan(withExtra(loan(), { day: today(), amount: Math.min(amount(), n().left), mode: mode() }))))) return;
+    const typed = `${amount()} ${mode()}`;
+    // The payment can be in the loan already while its answer got lost, so another press sends the same loan again.
+    if (sent?.typed !== typed) sent = { typed, loan: withExtra(loan(), { day: today(), amount: Math.min(amount(), n().left), mode: mode() }) };
+    const then = loanNow(sent.loan);
+    if (!(await attempt(putLoan(sent.loan)))) return;
     back();
-    say(said);
+    say(!then.left ? `${sent.loan.name} ist damit abbezahlt.` : mode() === "less" ? `Deine neue Rate ist ${money(then.pay)}.` : `Du bist im ${farMonth(then.end)} fertig.`);
   });
   return {
     title: "Einmalzahlung", back,

@@ -5,7 +5,7 @@ use std::collections::hash_map::Entry as MapEntry;
 
 use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::accounts::{set_balance, tie_payouts};
 use crate::error::Result;
@@ -37,7 +37,7 @@ pub struct Statement {
     pub loose: bool,
 }
 
-#[derive(Serialize, Default)]
+#[derive(Serialize, Deserialize, Default)]
 pub struct Taken {
     pub added: usize,
     pub known: usize,

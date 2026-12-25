@@ -2,7 +2,7 @@ import type { Account, Bank, Booking, Category, Coin, Contract, Expected, Goal, 
 
 /** What the server knows. Bookings come as changes, everything else comes whole. */
 export interface Reply {
-  rev: number; full: boolean; today: string; currency: string; person: { name: string; owner: boolean };
+  rev: number; full: boolean; today: string; currency: string; person: { id: string; name: string; owner: boolean };
   bookings: Booking[]; gone: string[]; accounts: Account[]; banks: Bank[]; categories: Category[]; contracts: Contract[]; candidates: Contract[];
   rules: Rule[]; goals: Goal[]; loans: Loan[]; projects: Project[]; positions: Position[]; coins: Record<string, Coin>;
   upcoming: Expected[]; worth: { month: string; value: number }[]; partner: Partner | null;
@@ -19,7 +19,11 @@ function sums<T>(value: T, turn: (n: number) => number): T {
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, typeof v === "number" ? (SUMS.has(k) ? turn(v) : v) : sums(v, turn)])) as T;
 }
 export const fromCents = <T>(value: T) => sums(value, (n) => n / 100);
-export const toCents = <T>(value: T) => sums(value, (n) => Math.round(n * 100));
+export const toCents = <T>(value: T) => sums(value, (n) => {
+  const cents = Math.round(n * 100);
+  if (Math.abs(cents) > Number.MAX_SAFE_INTEGER) throw new Refused("amount_too_large");
+  return cents;
+});
 
 export function readReply(raw: Reply): Reply {
   const reply = { ...raw };
@@ -34,10 +38,13 @@ export class Refused extends Error {
   readonly code: string;
   /** The password is enough to go on with a sign-in that is too old. */
   readonly askPassword: boolean;
-  constructor(code: string, askPassword = false) {
+  /** The seconds to wait after too many tries. */
+  readonly retryAfter: number;
+  constructor(code: string, askPassword = false, retryAfter = 0) {
     super(code);
     this.code = code;
     this.askPassword = askPassword;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -51,18 +58,36 @@ export async function reach(input: RequestInfo | URL, init?: RequestInit): Promi
   return fetch(input, init);
 }
 
-/** Talks to the server. `body` goes out as JSON unless it is a file or a form already. */
-export async function ask<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
+const RETRY = 10 * 60_000;
+/** The newest press, while nobody knows whether it went through. The same one again is another try and keeps its id, so the server counts it once. */
+let pressed: { what: string; id: string; at: number } | undefined;
+const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, "0")).join("");
+/** What tells one body from another. Files are known by their name, size and age. */
+const contentOf = (body: unknown) => JSON.stringify(body instanceof FormData ? [...body] : body, (_, v) => (v instanceof Blob ? [(v as File).name, v.size, (v as File).lastModified] : v));
+function press(what: string) {
+  const id = pressed?.what === what && Date.now() - pressed.at < RETRY ? pressed.id : newId();
+  pressed = { what, id, at: Date.now() };
+  return pressed;
+}
+
+/** Talks to the server. `body` goes out as JSON unless it is a file or a form already, `since` is the revision the page knows. */
+export async function ask<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown, since?: number): Promise<T> {
   const file = body instanceof Blob || body instanceof FormData;
-  const sent = body === undefined ? {} : { body: file ? body : JSON.stringify(body), headers: file ? undefined : { "content-type": "application/json" } };
-  const answer = await reach(`/api/${path}`, { method, ...sent }).catch(() => { throw new Refused("offline"); });
-  if (answer.ok) {
-    if (!answer.headers.get("content-type")?.includes("json")) return answer.text() as Promise<T>;
-    // An answer that took long has begun before the server knew how it would end.
-    const said = await answer.json().catch(() => { throw new Refused("offline"); });
-    if (typeof said?.error === "string") throw new Refused(said.error);
-    return said;
+  const mine = method === "GET" ? undefined : press(`${method} ${path} ${contentOf(body)}`);
+  const to = file && since !== undefined ? `${path}${path.includes("?") ? "&" : "?"}since=${since}` : path;
+  const sent = file ? body : JSON.stringify(since === undefined ? body : { since, ...(body as object) });
+  const headers = { ...(mine && { "idempotency-key": mine.id }), ...(sent !== undefined && !file && { "content-type": "application/json" }) };
+  const answer = await reach(`/api/${to}`, { method, headers, body: sent }).catch(() => { throw new Refused("offline"); });
+  if (!answer.ok) {
+    const { error, askPassword, retryAfter }: { error?: string; askPassword?: boolean; retryAfter?: number } = await answer.json().catch(() => ({}));
+    throw new Refused(error ?? (answer.status >= 502 ? "offline" : "internal"), askPassword, retryAfter);
   }
-  const { error, askPassword }: { error?: string; askPassword?: boolean } = await answer.json().catch(() => ({}));
-  throw new Refused(error ?? (answer.status >= 502 ? "offline" : "internal"), askPassword);
+  const kind = answer.headers.get("content-type") ?? "";
+  // The server never answers with a page here, so this one is the sign-in of a proxy in front of it.
+  if (kind.includes("html")) throw new Refused("offline");
+  // An answer that took long has begun before the server knew how it would end.
+  const said = kind.includes("json") ? await answer.json().catch(() => { throw new Refused("offline"); }) : await answer.text();
+  if (typeof said?.error === "string") throw new Refused(said.error);
+  if (pressed === mine) pressed = undefined;
+  return said;
 }

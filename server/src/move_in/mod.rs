@@ -20,6 +20,7 @@ use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::intake::{self, Entry, Statement};
 use crate::places::{self, Place};
+use crate::press::Press;
 use crate::rates;
 use crate::sorting::Sorter;
 use crate::ways::converted;
@@ -147,17 +148,23 @@ pub async fn look(State(app): State<App>, Extension(who): Extension<Who>, Query(
     Ok(Json(json!(Look { count: found.rows.len(), known, from: days().min(), to: days().max(), accounts, categories })))
 }
 
-#[derive(Serialize, Default)]
+#[derive(Serialize, Deserialize, Default)]
 struct Done {
     added: usize,
     known: usize,
     accounts: Vec<Id>,
 }
 
-pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, Query(from): Query<From>, multipart: Multipart) -> Result<Json<Answer>> {
+pub async fn take(
+    State(app): State<App>,
+    Extension(who): Extension<Who>,
+    press: Press,
+    Query(from): Query<From>,
+    multipart: Multipart,
+) -> Result<Json<Answer>> {
     let (choices, file) = form(multipart).await?;
     let Read::Found(found) = open(&app, &from.from, file, &choices).await? else { return Err(Error::Invalid("columns_unknown")) };
-    let done = app.write(&who, |db| run(db, &who, &from.from, &found, &choices, app.today()))?;
+    let done = press.count(&app, &who, |db| run(db, &who, &from.from, &found, &choices, app.today()))?;
     Answer::new(&app, &who, from.since, json!(done))
 }
 

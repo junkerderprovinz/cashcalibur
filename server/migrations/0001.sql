@@ -77,6 +77,16 @@ CREATE TABLE invitation (
     until     TEXT NOT NULL
 ) STRICT;
 
+-- What came of the presses of the last day, sealed because it can hold the code
+-- of an invitation. A press whose answer was lost comes again with the same id.
+CREATE TABLE press (
+    person_id INTEGER NOT NULL REFERENCES person ON DELETE CASCADE,
+    id        TEXT NOT NULL,
+    at        INTEGER NOT NULL DEFAULT (unixepoch()),
+    outcome   BLOB NOT NULL,
+    PRIMARY KEY (person_id, id)
+) STRICT;
+
 -- Devices that get messages. The browser's public key and its secret encrypt
 -- what is sent there, and a session takes its device with it.
 CREATE TABLE push (

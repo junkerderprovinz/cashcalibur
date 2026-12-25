@@ -76,3 +76,16 @@ async fn a_file_with_hundreds_of_accounts_is_turned_down() {
     let (_, answer) = c.raw("POST", "/import?name=Neu", file.into_bytes()).await;
     assert_eq!(serde_json::from_slice::<Value>(&answer).unwrap(), json!({ "error": "accounts_too_many" }));
 }
+
+#[tokio::test]
+async fn a_statement_that_arrives_twice_makes_one_account() {
+    let c = Client::stranger();
+    let table = b"Datum;Name;Betrag\n03.12.2026;Kiosk;-5,00\n04.12.2026;Baker;-3,00\n";
+    let mut accounts = vec![];
+    for _ in 0..2 {
+        let (_, _, answer) = c.asking("POST", "/import?name=Zweitkonto", &[("idempotency-key", "a")], table.to_vec()).await;
+        accounts.push(serde_json::from_slice::<Value>(&answer).unwrap());
+    }
+    assert_eq!(accounts[0], accounts[1]);
+    assert_eq!((c.state().await["accounts"].as_array().unwrap().len(), c.bookings().await.len()), (1, 2));
+}
