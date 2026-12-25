@@ -16,7 +16,8 @@ CREATE TABLE secret (
 ) STRICT;
 
 CREATE TABLE person (
-    id         INTEGER PRIMARY KEY,
+    -- Never given twice, since a browser tells people apart by it.
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
     name       TEXT NOT NULL,
     owner      INTEGER NOT NULL DEFAULT 0,
     password   TEXT,

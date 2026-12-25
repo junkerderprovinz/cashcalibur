@@ -81,6 +81,15 @@ async fn a_person_taken_out_has_no_access_any_more() {
 }
 
 #[tokio::test]
+async fn whoever_is_invited_next_is_somebody_else() {
+    let (owner, mara) = couple().await;
+    let before = mara.state().await["person"]["id"].clone();
+    owner.act(json!({ "do": "dropPartner" })).await;
+    let code = owner.act(json!({ "do": "invite", "name": "Kim", "sees": [] })).await;
+    assert_ne!(owner.accept(&code, "kim mag berge").await.state().await["person"]["id"], before);
+}
+
+#[tokio::test]
 async fn nobody_is_invited_into_an_app_without_a_password() {
     let c = Client::new().await;
     let giro = c.account("Giro").await["id"].clone();
