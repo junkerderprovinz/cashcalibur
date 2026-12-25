@@ -16,9 +16,9 @@ class Source {
 }
 vi.stubGlobal("EventSource", Source);
 vi.useFakeTimers();
-const { listen } = await import("./state.ts");
+const { listen, set, state } = await import("./state.ts");
 
-afterEach(() => { Source.all = []; });
+afterEach(() => { Source.all = []; fetched.mockClear(); });
 
 test("listens again after a proxy has refused it", async () => {
   const stop = listen();
@@ -35,6 +35,19 @@ test("leaves a break to the browser, which connects again by itself", async () =
   await vi.advanceTimersByTimeAsync(10_000);
   expect(Source.all).toHaveLength(1);
   stop();
+});
+
+test("leads to the sign-in at once when the news end with the session", async () => {
+  set({ stage: "ready" });
+  fetched.mockImplementation(async () => Response.json({ error: "signed_out" }, { status: 401 }));
+  const stop = listen();
+  Source.all[0].onerror?.();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(state.stage).toBe("locked");
+  stop();
+  const before = fetched.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect([Source.all.length, fetched.mock.calls.length]).toEqual([1, before]);
 });
 
 test("stays silent once nobody listens", async () => {

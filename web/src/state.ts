@@ -131,8 +131,12 @@ export function listen() {
     news = new EventSource("/api/events");
     news.onmessage = (e) => { const rev = Number(e.data); if (!rev || rev > state.rev) void sync(); };
     news.onopen = () => void sync();
-    // Browsers come back after a break by themselves, but not after a proxy has answered for a server that is down.
-    news.onerror = () => { if (news.readyState === EventSource.CLOSED) late = setTimeout(() => { void sync(); open(); }, AGAIN); };
+    news.onerror = () => {
+      // The news end with the session, and only asking tells that apart from a break.
+      void sync();
+      // Browsers come back after a break by themselves, but not after a proxy has answered for a server that is down.
+      if (news.readyState === EventSource.CLOSED) late = setTimeout(open, AGAIN);
+    };
   };
   open();
   const seen = () => { if (!document.hidden) void sync(); };
