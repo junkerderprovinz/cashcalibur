@@ -1,5 +1,5 @@
 import { Show, createMemo, createSignal, onMount, untrack } from "solid-js";
-import { ACCOUNT_PICTURES, AccountTile } from "./bank-tile.tsx";
+import { ACCOUNT_PICTURES, AccountTile, accountArt, isPictured } from "./bank-tile.tsx";
 import { useBusy } from "./busy.ts";
 import { ArtGrid, count } from "./categories.tsx";
 import { SortPick } from "./connect-hand.tsx";
@@ -74,7 +74,7 @@ function AccountForm(props: { a: Account }) {
   const own = () => (synced(props.a) && !props.a.archived ? candidates(props.a) : []);
   const first = () => Math.round((props.a.balance - moved(mine())) * 100) / 100;
   const [name, setName] = createSignal(untrack(() => props.a.name));
-  const [art, setArt] = createSignal<Art>(untrack(() => props.a.art) ?? "boerse");
+  const [art, setArt] = createSignal<Art | undefined>(untrack(() => props.a.art));
   const [start, setStart] = createSignal(untrack(() => plainAmount(first())));
   const [step, setStep] = createSignal<"form" | "art" | "drop" | "join" | "share">("form");
   const [sort, setSort] = createSignal(untrack(() => sortOf(props.a)));
@@ -82,18 +82,19 @@ function AccountForm(props: { a: Account }) {
   const [along, setAlong] = createSignal(false);
   const { busy, run } = useBusy();
   const cut = () => cutBy(props.a);
+  const shown = (): Account => ({ ...props.a, name: name().trim(), art: art(), sort: sort() });
   const amount = () => toNumber(start());
   const save = () => run(async () => {
     const opening = begins() && amount() !== first() ? { opening: amount() } : {};
     // The server goes by the name where nobody has said what an account is, so a new name could change what is chosen here.
     const said = sayable() && (sort() !== sortOf(props.a) || name().trim() !== props.a.name) ? { sort: sort() } : {};
-    if (!(await tell({ do: "patchAccount", id: props.a.id, name: name().trim(), ...said, ...(hand() && { art: art() }), ...opening }))) return;
+    if (!(await tell({ do: "patchAccount", id: props.a.id, name: name().trim(), ...said, ...(hand() && art() && { art: art() }), ...opening }))) return;
     close();
     say(`${name().trim()} ist gespeichert.`);
   });
   const toForm = () => setStep("form");
   const parts = steps(step, (at) => {
-    if (at === "art") return { title: "Bild wählen", back: toForm, body: <ArtGrid from={ACCOUNT_PICTURES} hint="Zum Beispiel Sparschwein" value={art()} onPick={(x) => { setArt(x); toForm(); }} /> };
+    if (at === "art") return { title: "Bild wählen", back: toForm, body: <ArtGrid from={ACCOUNT_PICTURES} hint="Zum Beispiel Sparschwein" value={accountArt(shown())} onPick={(x) => { setArt(x); toForm(); }} /> };
     if (at === "share") return {
       title: "Freigeben", back: toForm,
       body: <div class="stack"><Seers value={props.a.shared!} onTurn={(person) => void turnFor([props.a.id], person)} /></div>,
@@ -123,7 +124,7 @@ function AccountForm(props: { a: Account }) {
       title: "Konto bearbeiten",
       body: (
         <div class="stack">
-          <Show when={hand()} fallback={<span class="account-label"><AccountTile a={props.a} />{props.a.bank}</span>}><SymbolButton art={art()} onClick={() => setStep("art")} /></Show>
+          <Show when={hand()} fallback={<span class="account-label"><AccountTile a={props.a} />{props.a.bank}</span>}><SymbolButton art={accountArt(shown())} tile={isPictured(shown()) ? undefined : <AccountTile a={shown()} />} onClick={() => setStep("art")} /></Show>
           <Field label="Name" value={name()} onChange={setName} />
           <Show when={sayable()}><SortPick value={sort()} onChange={setSort} /></Show>
           <Show when={begins()}><Field label="Anfangsstand" hint={`Anfangsstand in ${currencySign()}`} value={start()} onChange={setStart} clean={euroInput} number /></Show>
