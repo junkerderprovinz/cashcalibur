@@ -7,7 +7,7 @@ import { actAll, state } from "./state.ts";
 import { attempt, worthOf } from "./store.ts";
 import { Action, Facts, Row, Tile, steps, type FrameParts } from "./ui.tsx";
 import { forwardFoot } from "./way.tsx";
-import { brought, candidates } from "./whose.ts";
+import { brought, left } from "./whose.ts";
 
 /** Asks for every account a bank has brought since then which one of the user's own it is. Nothing is joined before the end, so whoever leaves half way keeps them apart. */
 export function whichAccount(bank: string, since: number, done: () => void): Accessor<FrameParts> {
@@ -23,8 +23,7 @@ export function whichAccount(bank: string, since: number, done: () => void): Acc
       setAt(0);
     } else if (!state.banks.find((b) => b.name === bank)?.loading) untrack(done);
   });
-  /** One account by hand can only be one of the bank. */
-  const free = (a: Account) => candidates(a).filter((own) => !Object.entries(picks()).some(([id, to]) => to === own.id && id !== a.id));
+  const free = (a: Account) => left(a, asked(), picks());
   const picked = (a: Account) => free(a).find((own) => own.id === picks()[a.id]);
   const finish = () => run(async () => {
     const joins = asked().flatMap((a) => { const own = picked(a); return own ? [{ do: "joinAccount", id: a.id, with: own.id }] : []; });
