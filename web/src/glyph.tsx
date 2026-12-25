@@ -17,7 +17,7 @@ export function Glyph(props: { name: string; size?: number }) {
 
 const KEYS: Record<string, string> = {
   save: "IconSave", cancel: "IconClose", close: "IconClose", add: "IconAdd", next: "IconForward", back: "IconBack", bank: "IconLink", file: "IconUpload", done: "IconCheck", unlock: "IconUnlock",
-  signIn: "IconSignIn", signOut: "IconSignOut", forgotPassword: "IconHelp", setPassword: "IconKey", removePassword: "IconKeyRevoke", passkey: "IconKey", twoFactor: "IconShieldOn", turnOff: "IconShieldOff",
+  signIn: "IconSignIn", signOut: "IconSignOut", forgotPassword: "IconHelp", setPassword: "IconKey", removePassword: "IconKeyRevoke", passkey: "IconPasskey", twoFactor: "IconShieldOn", turnOff: "IconShieldOff",
   edit: "IconPencil", delete: "IconTrash", retry: "IconRetry", copy: "IconCopy", download: "IconDownload", confirm: "IconConfirm", deviceLaptop: "IconLaptop", devicePhone: "IconPhone",
 };
 setGlyphResolver((key) => (KEYS[key] ? <Glyph name={KEYS[key]} /> : undefined));

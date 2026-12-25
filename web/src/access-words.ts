@@ -35,6 +35,7 @@ const errors: Record<string, string> = {
   signInAgain,
   confirmOff: signInAgain,
   cancelled: "Es wurde kein Passkey angelegt.",
+  passkeyExists: "Dieses Gerät hat schon einen Passkey für CoinRealm.",
   passkeyRefused: "Der Passkey hat nicht geklappt. Versuch es noch einmal oder nimm dein Passwort.",
   passkeyUnknown: "Diesen Passkey kenne ich nicht. Nimm bitte dein Passwort.",
   passkeysUnavailable: "Unter dieser Adresse gehen keine Passkeys.",
@@ -93,8 +94,8 @@ export const TILE: SignInTileText = {
     title: "Zwei-Faktor-Authentifizierung", state: "Status", on: "An", none: "Noch nicht eingerichtet", setUp: "Einrichten",
     hint: "Nach dem Passwort fragt CoinRealm noch nach einem Code aus einer App auf deinem Handy.",
     codesLeft: "Wiederherstellungscodes", codesLeftValue: { one: "noch {count}", other: "noch {count}" }, newCodes: "Neue Codes", turnOff: "Ausschalten",
-    setupTitle: "Zwei-Faktor-Authentifizierung", scan: "Scanne das Bild mit deiner Authenticator-App und tipp dann die sechs Ziffern ein, die sie zeigt.",
-    qr: "QR-Code für deine Authenticator-App", key: "Zum Abtippen", code: "Code aus der App", confirm: "Einschalten", sixDigits: "Der Code hat sechs Ziffern.",
+    setupTitle: "Zwei-Faktor einrichten",
+    qr: "QR-Code für deine Authenticator-App", key: "Zum Abtippen", code: "Code aus der App", offCode: "Code aus der App oder ein Wiederherstellungscode", confirm: "Einschalten", sixDigits: "Der Code hat sechs Ziffern.",
     codesTitle: "Wiederherstellungscodes", codesText: "Fehlt dir einmal das Handy, meldet dich jeder dieser Codes einmal an. Du siehst sie nur jetzt, also bewahr sie gut auf, zum Beispiel in deinem Passwortmanager.",
     copyCodes: "Alle kopieren", codesSaved: "Habe ich gesichert", turnedOn: "Die Zwei-Faktor-Authentifizierung ist an.", newCodesReady: "Die neuen Codes gelten, die alten nicht mehr.",
     offTitle: "Ausschalten?", offText: "Gib einen Code aus deiner App oder einen deiner Wiederherstellungscodes ein. Danach reicht wieder das Passwort allein.", offConfirm: "Ausschalten", turnedOff: "Die Zwei-Faktor-Authentifizierung ist aus. Dein Passwort reicht wieder.",
@@ -119,6 +120,7 @@ export const TILE: SignInTileText = {
 export const REAUTH: SignInReauthText = {
   title: "Dein Passwort, bitte", text: "Deine Anmeldung ist schon eine Weile her. Mit deinem Passwort geht es gleich weiter.", password: "Passwort", confirm: "Weiter", cancel, close, show, hide,
   wrong: errors.wrongPassword, off: errors.confirmOff,
+  throttled: "Zu viele Versuche. Warte eine Minute und versuch es dann noch einmal.",
   // The window says this after too many tries as well.
   failed: "Das hat nicht geklappt. Warte kurz und versuch es dann noch einmal.",
 };
