@@ -1,11 +1,13 @@
 import { beforeAll, expect, test, vi } from "vitest";
 import type { Loan } from "./data.ts";
+import { answer } from "./fake-state.ts";
 
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 let loans: typeof import("./loans.ts");
+let state: typeof import("./state.ts");
 beforeAll(async () => {
   vi.setSystemTime("2026-12-22T12:00");
-  loans = await import("./loans.ts");
+  [loans, state] = await Promise.all([import("./loans.ts"), import("./state.ts")]);
 });
 
 const car = (more: Partial<Loan> = {}): Loan => ({ id: "1", name: "Auto", art: "auto", sum: 1200, rate: 0, pay: 100, from: "2026-07", extras: [], ...more });
@@ -54,4 +56,14 @@ test.each([[0, 1], [1, 0]])("several loans are followed from next month to the l
   expect(all.ahead[0]).toEqual({ month: "2027-01", left: 10_600 });
   expect(all.ahead.at(-1)).toEqual({ month: "2029-11", left: 0 });
   expect(all.ahead).toHaveLength(35);
+});
+
+test("a debit that is picked goes along with the loan in cents", async () => {
+  const fetch = vi.fn(async () => Response.json({ ...answer(), state: answer(), result: "1" }));
+  vi.stubGlobal("fetch", fetch);
+  await state.sync();
+  fetch.mockClear();
+  await loans.putLoan(car(), { name: "Nordkredit Bank", amount: 101.5, day: "2026-12-15" });
+  const [, sent] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+  expect(JSON.parse(String(sent.body)).command).toMatchObject({ do: "putLoan", loan: { id: "1", pay: 10000 }, now: { pay: 10000 }, debit: { name: "Nordkredit Bank", amount: 10150 } });
 });

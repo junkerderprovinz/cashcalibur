@@ -550,6 +550,89 @@ async fn a_loan_leaves_debits_alone_that_may_be_for_something_else() {
     assert_eq!(new.state().await["candidates"][0]["name"], "Nordkredit Bank");
 }
 
+/// Three months of a payee.
+async fn debited(c: &Client, account: &str, day: i8, payee: &str, amount: &str) {
+    let lines: Vec<String> = (10..=12).map(|month| format!("{day}.{month}.2026;{payee};-{amount}")).collect();
+    c.import(account, &lines.iter().map(String::as_str).collect::<Vec<_>>()).await;
+}
+
+/// The names of the debits a loan can be tied to.
+async fn offered(c: &Client, loan: usize) -> Vec<String> {
+    let state = c.state().await;
+    state["loans"][loan]["debits"].as_array().unwrap().iter().map(|d| d["name"].as_str().unwrap().to_owned()).collect()
+}
+
+fn pick(loan: &Value, name: &str, amount: i64) -> Value {
+    json!({ "do": "putLoan", "loan": loan, "now": { "pay": loan["pay"], "end": "2029-02" }, "debit": { "name": name, "amount": amount } })
+}
+
+#[tokio::test]
+async fn a_debit_that_is_picked_pays_the_loan() {
+    let c = Client::new().await;
+    debited(&c, "Giro", 15, "Nordkredit Bank", "169,43").await;
+    debited(&c, "Giro", 18, "Werkstatt am Ring", "169,43").await;
+    c.act(put_loan(car_loan())).await;
+    let loan = c.state().await["loans"][0].clone();
+    assert_eq!(offered(&c, 0).await.len(), 2);
+    assert_eq!((&loan["debits"][0]["amount"], &loan["debits"][0]["day"]), (&json!(16943), &json!("2026-12-15")));
+
+    c.act(pick(&loan, "Werkstatt am Ring", 16943)).await;
+    let state = c.state().await;
+    assert_eq!(state["loans"][0]["debits"], Value::Null);
+    assert_eq!((&state["candidates"][0]["name"], state["candidates"].as_array().unwrap().len()), (&json!("Nordkredit Bank"), 1));
+    let contract = named(&state["contracts"], "Autokredit");
+    assert_eq!((&contract["day"], &contract["account"], &contract["next"]), (&json!(18), &c.account("Giro").await["id"], &json!("2027-01-18")));
+    assert_eq!(c.booking("Werkstatt am Ring").await["contract"], "Autokredit");
+    assert_eq!(c.refused(pick(&loan, "Nordkredit Bank", 16943)).await, "not_found", "it has a debit");
+}
+
+#[tokio::test]
+async fn a_debit_with_another_amount_stops_being_a_contract_of_its_own() {
+    let c = Client::new().await;
+    debited(&c, "Giro", 15, "Nordkredit Bank", "172,10").await;
+    c.act(json!({ "do": "takeCandidate", "name": "Nordkredit Bank" })).await;
+    c.act(put_loan(car_loan())).await;
+    let state = c.state().await;
+    assert_eq!((offered(&c, 0).await, state["contracts"].as_array().unwrap().len()), (vec!["Nordkredit Bank".into()], 2));
+    c.act(pick(&state["loans"][0], "Nordkredit Bank", 17210)).await;
+    assert_one_rate(&c).await;
+    assert_eq!(c.state().await["contracts"][0]["amount"], 17210);
+}
+
+#[tokio::test]
+async fn only_what_can_be_the_rate_is_offered_to_a_loan() {
+    let c = Client::new().await;
+    c.act(put_loan(car_loan())).await;
+    assert_eq!(offered(&c, 0).await, [""; 0]);
+    debited(&c, "Giro", 1, "Hausverwaltung Lindenhof", "890,00").await;
+    c.import("Giro", &["20.06.2026;Kfz Nord;-170,00", "20.09.2026;Kfz Nord;-170,00", "20.12.2026;Kfz Nord;-170,00"]).await;
+    c.import("Giro", &["03.06.2026;Verein;-170,00", "03.07.2026;Verein;-170,00", "03.08.2026;Verein;-170,00"]).await;
+    debited(&c, "Giro", 15, "Nordkredit Bank", "160,00").await;
+    debited(&c, "Giro", 16, "Nordkredit Bank", "290,00").await;
+    debited(&c, "Giro", 17, "Sparverein", "168,00").await;
+    assert_eq!(offered(&c, 0).await, ["Sparverein", "Nordkredit Bank"], "the nearest first");
+    assert_eq!(c.refused(pick(&c.state().await["loans"][0], "Hausverwaltung Lindenhof", 89000)).await, "not_found");
+
+    c.act(pick(&c.state().await["loans"][0], "Nordkredit Bank", 16000)).await;
+    let house = json!({ "name": "Hauskredit", "art": "wohnen", "sum": 9000000, "rate": 2.9, "pay": 29500, "from": "2024-03", "extras": [] });
+    c.act(json!({ "do": "putLoan", "loan": house, "now": { "pay": 29500, "end": "2059-02" } })).await;
+    assert_eq!(offered(&c, 1).await, ["Nordkredit Bank"]);
+    c.act(pick(&c.state().await["loans"][1], "Nordkredit Bank", 29000)).await;
+    let paid = |name: &str, list: &[Value]| list.iter().filter(|b| b["contract"] == name).map(|b| b["amount"].as_i64().unwrap()).collect::<Vec<_>>();
+    let all = c.bookings().await;
+    assert_eq!((paid("Autokredit", &all), paid("Hauskredit", &all)), (vec![-16000; 3], vec![-29000; 3]));
+}
+
+#[tokio::test]
+async fn a_loan_that_starts_later_is_offered_nothing_from_before() {
+    let c = Client::new().await;
+    debited(&c, "Giro", 15, "Nordkredit Bank", "160,00").await;
+    let mut loan = car_loan();
+    loan["from"] = json!("2027-02");
+    c.act(put_loan(loan)).await;
+    assert_eq!(offered(&c, 0).await, [""; 0]);
+}
+
 /// A goal on this account that gets 80 euros of every booking with the key.
 async fn fed_goal(c: &Client, account: &Value, key: String) -> Value {
     let goal = json!({ "name": "Rad", "art": "fahrrad", "target": 90000, "monthly": 8000, "account": account, "feeds": [{ "key": key, "amount": 8000 }] });

@@ -1,5 +1,5 @@
 import { thisMonth } from "./calendar.ts";
-import type { Extra, Loan } from "./data.ts";
+import type { Debit, Extra, Loan } from "./data.ts";
 import { monthAfter } from "./rhythm.ts";
 import { act } from "./state.ts";
 
@@ -61,8 +61,8 @@ export function debts(loans: Loan[]) {
   };
 }
 
-/** The contract that pays a loan follows it. One that is paid off has none. */
-export function putLoan(l: Omit<Loan, "id"> & { id?: string }) {
+/** The contract that pays a loan follows it. One that is paid off has none. `debit` is the one the user has picked for it. */
+export function putLoan(l: Omit<Loan, "id"> & { id?: string }, debit?: Debit) {
   const now = loanNow(l as Loan);
-  return act<string>({ do: "putLoan", loan: { ...l, id: l.id ?? null }, now: now.left > 0 ? { pay: now.pay, end: now.end } : null });
+  return act<string>({ do: "putLoan", loan: { ...l, id: l.id ?? null }, now: now.left > 0 ? { pay: now.pay, end: now.end } : null, debit });
 }

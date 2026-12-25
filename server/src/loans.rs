@@ -1,11 +1,13 @@
+use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
-use crate::calendar::{month, months_later};
+use crate::calendar::{days_later, month, months_later};
 use crate::contracts;
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::payee::Payee;
+use crate::places::Place;
 use crate::recurring;
 
 /// `rate` is the interest of a year in percent, `pay` the first monthly
@@ -20,6 +22,9 @@ pub struct Loan {
     pay: i64,
     from: String,
     extras: Vec<Extra>,
+    /// What the user can tie it to, for as long as none of its debits is known.
+    #[serde(skip_serializing_if = "Option::is_none", skip_deserializing)]
+    debits: Option<Vec<Offer>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -35,6 +40,34 @@ struct Extra {
 pub struct Now {
     pay: i64,
     end: String,
+}
+
+/// A payee that takes about as much as the rate of a loan every month.
+#[derive(Serialize)]
+struct Offer {
+    name: String,
+    amount: i64,
+    /// The day of the latest debit.
+    day: Date,
+    #[serde(flatten)]
+    place: Option<Place>,
+    #[serde(skip)]
+    account: Id,
+    #[serde(skip)]
+    known: Known,
+}
+
+/// What ties a debit to a loan.
+struct Known {
+    contract: Option<i64>,
+    payee_key: String,
+    category: Option<i64>,
+}
+
+#[derive(Deserialize)]
+pub struct Pick {
+    name: String,
+    amount: i64,
 }
 
 const SEEN: &str = "SELECT l.* FROM loan l, temp.me WHERE me.owner OR l.made_by = me.person_id OR l.contract_id IN (SELECT id FROM temp.seen_contract)";
@@ -57,6 +90,7 @@ pub fn list(db: &Connection) -> Result<Vec<Loan>> {
             pay: r.get(5)?,
             from: r.get(6)?,
             extras: serde_json::from_str(&extras)?,
+            debits: offers(db, r.get(0)?)?,
         });
     }
     Ok(list)
@@ -67,7 +101,7 @@ fn must_see(db: &Connection, id: Id) -> Result {
 }
 
 /// Saves a loan and keeps the contract that pays it in step.
-pub fn put(db: &Connection, loan: Loan, now: Option<Now>) -> Result<Id> {
+pub fn put(db: &Connection, loan: Loan, now: Option<Now>, debit: Option<Pick>) -> Result<Id> {
     let name = loan.name.trim();
     if name.is_empty() {
         return Err(Error::Invalid("name_missing"));
@@ -82,6 +116,10 @@ pub fn put(db: &Connection, loan: Loan, now: Option<Now>) -> Result<Id> {
             Id(db.last_insert_rowid())
         }
     };
+    let debit = match debit {
+        Some(d) => Some(offers(db, id)?.into_iter().flatten().find(|o| o.name == d.name && o.amount == d.amount).ok_or(Error::NotFound)?),
+        None => None,
+    };
     let contract: Option<i64> = db.query_row("SELECT contract_id FROM loan WHERE id = ?", [id], |r| r.get(0))?;
     let contract = match now {
         Some(now) => Some(pays(db, contract, name, &loan.from, &now)?),
@@ -94,9 +132,68 @@ pub fn put(db: &Connection, loan: Loan, now: Option<Now>) -> Result<Id> {
         "UPDATE loan SET contract_id = ?, name = ?, art = ?, sum = ?, rate = ?, pay = ?, since = ?, extras = ? WHERE id = ?",
         params![contract, name, loan.art, loan.sum, loan.rate, loan.pay, loan.from, serde_json::to_string(&loan.extras)?, id],
     )?;
+    if let Some((contract, debit)) = contract.zip(debit) {
+        tie(db, contract, &debit.known)?;
+    }
     contracts::link(db)?;
     meet_debits(db)?;
     Ok(id)
+}
+
+/// The debits a loan can be tied to, the nearest to its rate first. None once
+/// it has one of its own.
+fn offers(db: &Connection, loan: Id) -> Result<Option<Vec<Offer>>> {
+    let sql = "SELECT coalesce(k.price, l.pay), l.since, k.made_by FROM loan l LEFT JOIN temp.seen_contract k ON k.id = l.contract_id
+               WHERE l.id = ? AND NOT EXISTS (SELECT 1 FROM booking WHERE contract_id = l.contract_id)";
+    let waiting: Option<(i64, String, Option<i64>)> = db.query_row(sql, [loan], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
+    let Some((price, from, maker)) = waiting else { return Ok(None) };
+    let Some(newest) = db.query_row("SELECT max(day) FROM temp.seen_booking", [], |r| r.get::<_, Option<Date>>(0))? else { return Ok(Some(vec![])) };
+    let mut known = db.prepare(
+        "SELECT c.shown, c.price, max(b.day), b.account_id, c.id, c.payee_key, c.category_id
+         FROM temp.seen_contract c JOIN temp.seen_booking b ON b.contract_id = c.id AND b.payee_key = c.payee_key
+         WHERE c.every = 1 AND c.until IS NULL AND c.id NOT IN (SELECT contract_id FROM loan WHERE contract_id IS NOT NULL) AND abs(c.price - ?1) * 100 <= ?1 * 40
+         GROUP BY c.id HAVING max(b.day) >= ?2",
+    )?;
+    // One whose last payment is longer ago has stopped.
+    let known = known.query_map(params![price, days_later(newest, -41)], |r| {
+        Ok(Offer {
+            name: r.get(0)?,
+            amount: r.get(1)?,
+            day: r.get(2)?,
+            place: None,
+            account: r.get(3)?,
+            known: Known { contract: r.get(4)?, payee_key: r.get(5)?, category: r.get(6)? },
+        })
+    })?;
+    let mut list = known.collect::<rusqlite::Result<Vec<_>>>()?;
+    list.extend(recurring::near(db, price, newest)?.into_iter().filter(|c| c.every == 1).map(|c| Offer {
+        name: c.name,
+        amount: c.amount,
+        day: c.last,
+        place: None,
+        account: c.account,
+        known: Known { contract: None, payee_key: c.key, category: c.category },
+    }));
+    // A contract of somebody invited is only tied to what they see themselves.
+    let mut hidden = db
+        .prepare("SELECT EXISTS (SELECT 1 FROM person p WHERE p.id = ?1 AND NOT p.owner AND ?2 NOT IN (SELECT account_id FROM sees WHERE person_id = p.id))")?;
+    let mut offers = vec![];
+    for mut offer in list {
+        // A payment for the 1st can be booked a few days early.
+        if month(months_later(offer.day, 1)) < from || hidden.query_row(params![maker, offer.account], |r| r.get(0))? {
+            continue;
+        }
+        offer.place = offer.known.category.map(|c| Place::of(db, c)).transpose()?;
+        offers.push(offer);
+    }
+    offers.sort_by_key(|o| (o.amount - price).abs());
+    Ok(Some(offers))
+}
+
+fn tie(db: &Connection, contract: i64, debit: &Known) -> Result {
+    drop_contract(db, debit.contract)?;
+    db.execute("UPDATE contract SET payee_key = ?, category_id = coalesce(?, category_id) WHERE id = ?", params![debit.payee_key, debit.category, contract])?;
+    Ok(())
 }
 
 fn pays(db: &Connection, contract: Option<i64>, name: &str, from: &str, now: &Now) -> Result<i64> {
@@ -131,9 +228,7 @@ struct Waiting {
 
 /// What a payee takes every month.
 struct Debit {
-    contract: Option<i64>,
-    payee_key: String,
-    category: Option<i64>,
+    known: Known,
     amount: i64,
     /// The month after the first, since a payment for the 1st can be booked a
     /// few days early.
@@ -162,11 +257,7 @@ pub fn meet_debits(db: &Connection) -> Result {
             if waiting.iter().filter(|l| l.fits(debit)).count() > 1 {
                 continue;
             }
-            drop_contract(db, debit.contract)?;
-            db.execute(
-                "UPDATE contract SET payee_key = ?, category_id = coalesce(?, category_id) WHERE id = ?",
-                params![debit.payee_key, debit.category, loan.contract],
-            )?;
+            tie(db, loan.contract, &debit.known)?;
         }
         contracts::link(db)?;
     }
@@ -189,14 +280,14 @@ fn debits(db: &Connection) -> Result<Vec<Debit>> {
          WHERE every = 1 AND until IS NULL AND id NOT IN (SELECT contract_id FROM loan WHERE contract_id IS NOT NULL)
            AND EXISTS (SELECT 1 FROM booking WHERE contract_id = c.id)",
     )?;
-    let known = read.query_map([], |r| Ok(Debit { contract: r.get(0)?, payee_key: r.get(1)?, category: r.get(2)?, amount: r.get(3)?, second: r.get(4)? }))?;
+    let known = read.query_map([], |r| {
+        Ok(Debit { known: Known { contract: r.get(0)?, payee_key: r.get(1)?, category: r.get(2)? }, amount: r.get(3)?, second: r.get(4)? })
+    })?;
     let mut list = known.collect::<rusqlite::Result<Vec<_>>>()?;
     if let Some(newest) = db.query_row("SELECT max(day) FROM temp.seen_booking", [], |r| r.get(0))? {
         let offered = recurring::regular(db, newest)?.into_iter().filter(|c| c.every == 1);
         list.extend(offered.map(|c| Debit {
-            contract: None,
-            payee_key: c.key,
-            category: c.category,
+            known: Known { contract: None, payee_key: c.key, category: c.category },
             amount: c.amount,
             second: month(months_later(c.since, 1)),
         }));
