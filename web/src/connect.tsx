@@ -14,8 +14,8 @@ import type { Bank, BankWay } from "./data.ts";
 import { farDay } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { sentence } from "./refusals.ts";
-import { send, state } from "./state.ts";
-import { attempt, close, closeWithout, open, say, tell } from "./store.ts";
+import { state } from "./state.ts";
+import { close, closeWithout, fetchNow, open, say, tell } from "./store.ts";
 import { STATES, SURE, buttons, useSure, useTest } from "./sure.ts";
 import { Tiles, type Choice } from "./tiles.tsx";
 import { Action, Facts, SheetFrame, go, type FrameParts } from "./ui.tsx";
@@ -84,7 +84,6 @@ if (cameBack.bank || cameBack.trouble)
     dispose();
   }));
 
-const fetchNow = (b: Bank) => attempt(send(`banks/${encodeURIComponent(b.name)}/fetch`, {}).then(() => { say("Alles auf dem neuesten Stand."); return true; }));
 async function cut(b: Bank) {
   if (await tell({ do: "dropBank", name: b.name })) { say(`${b.name} ist getrennt. Die Buchungen bleiben da.`); return true; }
 }
@@ -110,7 +109,7 @@ export function BankRow(props: { bank: Bank }) {
       state={isCut(props.bank) ? "fail" : soon(props.bank) || props.bank.trouble ? "warn" : "ok"} stateLabel={isCut(props.bank) ? undefined : (soon(props.bank) ?? (props.bank.trouble ? "Gestört" : undefined))}
       status={status()}
       text={{ ...buttons(sure()), edit: "Details" }} class={sure() ? "sure" : undefined}
-      actions={[{ id: "fetch", label: "Abrufen", labelKey: null, glyph: <Glyph name="IconRefresh" />, ...test(), onClick: () => void run(() => fetchNow(props.bank)) }]}
+      actions={[{ id: "fetch", label: "Abrufen", labelKey: null, glyph: <Glyph name="IconRefresh" />, ...test(), onClick: () => void run(() => fetchNow(props.bank.name)) }]}
       onEdit={() => open({ kind: "bank", id: props.bank.name })} onRemove={press}
     />
   );
@@ -135,7 +134,7 @@ function BankDetails(props: { bank: Bank }) {
         <Show when={props.bank.trouble}>{(code) => <p class="note warn">{sentence(code())}</p>}</Show>
         <Show when={props.bank.loading}><p class="note">Ältere Buchungen kommen noch, das kann ein paar Minuten dauern.</p></Show>
         <Show when={mayRenew(props.bank)}><Action label="Zugriff erneuern" glyph="IconRetry" main wide onClick={() => open({ kind: "connect", way: props.bank.via, bank: props.bank.name })} /></Show>
-        <Action label="Jetzt abrufen" glyph="IconRefresh" wide disabled={busy()} onClick={() => void run(() => fetchNow(props.bank))} />
+        <Action label="Jetzt abrufen" glyph="IconRefresh" wide disabled={busy()} onClick={() => void run(() => fetchNow(props.bank.name))} />
         <Action label="Verbindung trennen" ask="Wirklich trennen?" glyph="IconUnlink" wide disabled={busy()} onClick={() => void drop()} />
       </div>
     </SheetFrame>

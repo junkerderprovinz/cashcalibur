@@ -240,8 +240,14 @@ async fn a_bank_that_had_enough_is_left_alone_for_a_while() {
     let set = Set::connected().await;
     set.fake.refuse_with("GET /accounts/u1/balances", 429, r#"{"code":429,"message":"no","error":"ASPSP_RATE_LIMIT_EXCEEDED"}"#);
     let (_, answer) = set.c.send("POST", "/banks/Sparhafen/fetch", json!({ "since": 0 })).await;
-    assert_eq!(answer, json!({ "error": "service_busy" }));
+    assert_eq!(answer, json!({ "error": "fetches_used" }));
     assert_eq!(set.c.bookings().await.len(), 2);
+
+    let due = || set.c.app.db().query_row("SELECT due_at FROM bank", [], |r| r.get::<_, String>(0)).unwrap();
+    set.c.app.db().execute("UPDATE bank SET due_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+2 hours')", []).unwrap();
+    let before = due();
+    set.c.send("POST", "/banks/Sparhafen/fetch", json!({ "since": 0 })).await;
+    assert_eq!(due(), before, "another try does not push the next turn back");
 }
 
 #[tokio::test]

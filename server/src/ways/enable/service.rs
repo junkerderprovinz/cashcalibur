@@ -64,7 +64,7 @@ impl<'a> Service<'a> {
         Err(match said.as_str() {
             "EXPIRED_SESSION" | "CLOSED_SESSION" | "REVOKED_SESSION" | "SESSION_DOES_NOT_EXIST" => Error::Upstream("access_expired"),
             "EXPIRED_AUTHORIZATION_CODE" | "WRONG_AUTHORIZATION_CODE" | "ALREADY_AUTHORIZED" => Error::Upstream("authorization_failed"),
-            "ASPSP_RATE_LIMIT_EXCEEDED" => Error::Upstream("service_busy"),
+            "ASPSP_RATE_LIMIT_EXCEEDED" => Error::Upstream("fetches_used"),
             "REDIRECT_URI_NOT_ALLOWED" => Error::Upstream("redirect_not_allowed"),
             "NO_ACCOUNTS_ADDED" => Error::Upstream("no_accounts"),
             _ => outside::refusal(status),
