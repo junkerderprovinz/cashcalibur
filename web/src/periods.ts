@@ -13,6 +13,8 @@ export const nextDayOf = (iso: string, by = 1) => {
 /** The days the evaluation adds up: one month, the last so many months, or from one day to another. */
 export interface Range { kind: "month" | "6" | "12" | "24" | "own"; from: string; to: string }
 export const firstDay = () => `${history()[0]}-01`;
+/** As far back as somebody may date what they enter. */
+export const longAgo = () => [firstDay(), `${Number(today().slice(0, 4)) - 10}-01-01`].sort()[0];
 export const monthRange = (month: string): Range => ({ kind: "month", from: `${month}-01`, to: lastOf(month) });
 export const lastMonths = (kind: "6" | "12" | "24"): Range => ({ kind, from: `${history().slice(-Number(kind))[0]}-01`, to: lastOf(thisMonth()) });
 /** Exactly one calendar month is that month, however it was chosen. */
