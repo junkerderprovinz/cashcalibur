@@ -13,15 +13,16 @@ export function soon(b: Bank): string | undefined {
 /** Troubles that last until the user does something about them. */
 const LOCKED = ["access_missing", "access_expired", "access_refused", "pin_wrong", "access_locked", "confirm_needed", "product_missing", "product_refused", "enable_missing"];
 export const isCut = (b: Bank) => !!b.trouble && LOCKED.includes(b.trouble);
-/** When a bank was last asked, the way somebody would say it. */
-export function fetched(b: Bank, now = Date.now()) {
-  if (!b.synced) return "noch nie";
-  const at = new Date(b.synced);
+/** When a bank was last asked. */
+export const fetched = (b: Bank, now = Date.now()) => (b.synced ? ago(b.synced, now) : "noch nie");
+/** A moment the way somebody would say it. */
+export function ago(moment: string, now = Date.now()) {
+  const at = new Date(moment);
   const minutes = Math.floor((now - at.getTime()) / 60_000);
   if (minutes < 2) return "gerade eben";
   if (minutes < 60) return `vor ${minutes} Minuten`;
   const day = at.toLocaleDateString("sv");
   const time = at.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
-  const ago = daysBetween(day, today());
-  return ago <= 0 ? `heute, ${time}` : ago === 1 ? `gestern, ${time}` : `am ${shortDay(day)}`;
+  const days = daysBetween(day, today());
+  return days <= 0 ? `heute, ${time}` : days === 1 ? `gestern, ${time}` : `am ${shortDay(day)}`;
 }

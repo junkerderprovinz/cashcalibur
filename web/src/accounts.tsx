@@ -2,11 +2,12 @@ import { Show, type JSX } from "solid-js";
 import { fetched, isCut, soon } from "./bank-times.ts";
 import { Svg, lookOf, paint, type Look } from "./bank-tile.tsx";
 import type { Account } from "./data.ts";
-import { euros, money } from "./format.ts";
+import { euros } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { grow } from "./grow.ts";
+import { worthText } from "./prices.ts";
 import { state } from "./state.ts";
-import { synced, worthOf } from "./store.ts";
+import { synced } from "./store.ts";
 import { Picture } from "./ui.tsx";
 
 const BankMark = (props: { look: Look }) => <Show when={props.look.mark} fallback={<Glyph name="IconBank" size={22} />}>{(code) => <Svg code={code()} class="account-mark" />}</Show>;
@@ -27,10 +28,10 @@ const Ghost = (props: { bank: string | null }) => <Show when={props.bank !== nul
 
 /** An account to switch on or off, small enough that several fit side by side. */
 export const AccountChip = (props: { a: Account; on: boolean; onClick: () => void }) => (
-  <button type="button" class={props.a.archived ? "pickaccount shelved" : "pickaccount"} aria-pressed={props.on} aria-label={`${props.a.name}, ${money(worthOf(props.a))}`} style={paint(lookOf(props.a.bank))} onClick={() => props.onClick()}>
+  <button type="button" class={props.a.archived ? "pickaccount shelved" : "pickaccount"} aria-pressed={props.on} aria-label={`${props.a.name}, ${worthText(props.a)}`} style={paint(lookOf(props.a.bank))} onClick={() => props.onClick()}>
     <span class="pickaccount-top">{pocketMark(props.a)}<i aria-hidden="true"><Show when={props.on}><Glyph name="IconCheck" size={12} /></Show></i></span>
     <span class="pickaccount-name">{props.a.name}</span>
-    <b class="glim-num">{euros(worthOf(props.a))}</b>
+    <b class="glim-num">{worthText(props.a, euros)}</b>
   </button>
 );
 
@@ -49,25 +50,25 @@ export function AccountCard(props: { a: Account }) {
             <span class="account-state"><Glyph name={synced(props.a) ? "IconSync" : "IconPencil"} size={12} /><Show when={bank()} fallback="nicht mehr verbunden">{(b) => (soon(b()) ? `Zugriff ${soon(b())}` : isCut(b()) ? "Zugriff fehlt" : fetched(b()))}</Show></span>
           </Show>
         </span>
-        <span class="account-sum glim-num">{money(worthOf(props.a))}</span>
+        <span class="account-sum glim-num">{worthText(props.a)}</span>
       </span>
     </button>
   );
 }
 /** The same account as one low line, for people with many of them. */
 export const AccountLine = (props: { a: Account }) => (
-  <button type="button" class={props.a.archived ? "accountline archived" : "accountline"} style={paint(lookOf(props.a.bank))} data-konto={props.a.id} aria-label={`${props.a.name}, ${props.a.bank ?? "von Hand geführt"}, ${money(worthOf(props.a))}`} onClick={(e) => grow(e.currentTarget, `konto/${props.a.id}`)}>
+  <button type="button" class={props.a.archived ? "accountline archived" : "accountline"} style={paint(lookOf(props.a.bank))} data-konto={props.a.id} aria-label={`${props.a.name}, ${props.a.bank ?? "von Hand geführt"}, ${worthText(props.a)}`} onClick={(e) => grow(e.currentTarget, `konto/${props.a.id}`)}>
     <Show when={props.a.bank === null} fallback={<BankMark look={lookOf(props.a.bank)} />}><Portrait a={props.a} class="accountline-art" /></Show>
     <span class="accountline-name">{props.a.name}</span>
-    <b class="glim-num">{money(worthOf(props.a))}</b>
+    <b class="glim-num">{worthText(props.a)}</b>
   </button>
 );
 /** One account in a card with others, small enough that several fit side by side. */
 export const AccountPocket = (props: { a: Account }) => (
-  <button type="button" class="pickaccount" style={paint(lookOf(props.a.bank))} data-konto={props.a.id} aria-label={`${props.a.name}, ${money(worthOf(props.a))}`} onClick={(e) => grow(e.currentTarget, `konto/${props.a.id}`)}>
+  <button type="button" class="pickaccount" style={paint(lookOf(props.a.bank))} data-konto={props.a.id} aria-label={`${props.a.name}, ${worthText(props.a)}`} onClick={(e) => grow(e.currentTarget, `konto/${props.a.id}`)}>
     <span class="pickaccount-top">{pocketMark(props.a)}</span>
     <span class="pickaccount-name">{props.a.name}</span>
-    <b class="glim-num">{money(worthOf(props.a))}</b>
+    <b class="glim-num">{worthText(props.a)}</b>
   </button>
 );
 

@@ -8,13 +8,16 @@ import { CoinTile } from "./coins.tsx";
 import { total, type Account } from "./data.ts";
 import { Dividends } from "./dividends.tsx";
 import { ahead } from "./forecast.ts";
-import { coins, euros, longDay, money, monthName, relativeDay, shortDay, signed } from "./format.ts";
+import { coins, euros, longDay, money, monthName, price, relativeDay, shortDay, signed } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { daysIn } from "./periods.ts";
+import { doubts, worthText } from "./prices.ts";
 import { state } from "./state.ts";
 import { active, inMonth, open, placeOf, positionsOf, prefer, showBookings, synced, typeOf, worthOf } from "./store.ts";
 import { Action, BookingRow, CategoryTile, Curve, Facts, Hero, Limited, Row, Seg, SheetFrame } from "./ui.tsx";
 import { WealthPager } from "./wealth.tsx";
+
+const Doubts = (props: { of: Account[] }) => <For each={doubts(props.of)}>{(line) => <span class="hero-line">{line}</span>}</For>;
 
 export function Worth() {
   const [older, setOlder] = createSignal(false);
@@ -34,6 +37,7 @@ export function Worth() {
       <div class="stack">
         <Hero label={at() === last() ? "Alles zusammen" : `Ende ${here().label}`} value={here().v} format={money}>
           <span class="hero-line">{at() ? `${euros(Math.abs(since()))} ${since() < 0 ? "weniger" : "mehr"} als im ${points()[0].label}` : "Hier beginnt die Aufzeichnung"}</span>
+          <Show when={at() === last()}><Doubts of={active()} /></Show>
         </Hero>
         <WealthPager points={points()} at={at()} onPick={(i) => setPicked(i === last() ? null : i)} />
       </div>
@@ -62,7 +66,7 @@ function Coins(props: { a: Account }) {
   const list = createMemo(() => (props.a.coins ?? []).map(([sign, n]) => ({ sign, n, name: state.coins[sign]?.name ?? sign, price: state.coins[sign]?.price })).sort((a, b) => b.n * (b.price ?? 0) - a.n * (a.price ?? 0)));
   return (
     <Card title="Krypto" hint="Den Kurs holt die App selbst bei CoinGecko ab." hueIndex={2}>
-      <div class="rows"><For each={list()}>{(c) => <Row name={c.name} sub={coins(c.n, c.sign)} tile={<CoinTile sign={c.sign} />} value={c.price === undefined ? undefined : money(c.n * c.price)} under={c.price === undefined ? undefined : `Kurs ${(c.price < 10 ? money : euros)(c.price)}`} />}</For></div>
+      <div class="rows"><For each={list()}>{(c) => <Row name={c.name} sub={coins(c.n, c.sign)} tile={<CoinTile sign={c.sign} />} value={c.price === undefined ? undefined : money(c.n * c.price)} under={c.price === undefined ? undefined : `Kurs ${(c.price < 10 ? price : euros)(c.price)}`} />}</For></div>
       <Show when={!list().length}><EmptyState nested art="empty" title="Hier liegt gerade nichts." /></Show>
     </Card>
   );
@@ -88,7 +92,7 @@ export function AccountPage(props: { id: string }) {
           <Match when={typeOf(a()) === "krypto"}>
             <div class="grid two">
               <div class="stack">
-                <AccountHead a={a()}><Hero label="Wert heute" value={worthOf(a())} format={money}><span class="hero-line">{lastFetch(a()) ?? "nicht mehr verbunden"}</span></Hero></AccountHead>
+                <AccountHead a={a()}><Hero label="Wert heute" value={worthOf(a())} format={() => worthText(a())}><span class="hero-line">{lastFetch(a()) ?? "nicht mehr verbunden"}</span><Doubts of={[a()]} /></Hero></AccountHead>
                 <Show when={a().address}>{(address) => <p class="from center">{address().slice(0, 6)}…{address().slice(-4)}</p>}</Show>
                 <Back a={a()} />
                 <Edit a={a()} />
@@ -196,7 +200,7 @@ export function PositionSheet(props: { id: string }) {
       {(p) => (
         <SheetFrame title={p().name}>
           <div class="head"><p class="big glim-num">{money(p().pieces * p().price)}</p><Show when={p().paid !== null}><p class="quiet">{signed((p().price - p().paid!) * p().pieces)} seit dem Kauf</p></Show></div>
-          <Facts list={[["Stück", p().pieces.toLocaleString("de-DE", { maximumFractionDigits: 6 })], ["Kurs", money(p().price)], ...(p().paid === null ? [] : [["Kaufkurs", money(p().paid!)] as [string, string]]), ["ISIN", p().isin]]} />
+          <Facts list={[["Stück", p().pieces.toLocaleString("de-DE", { maximumFractionDigits: 6 })], ["Kurs", price(p().price)], ...(p().paid === null ? [] : [["Kaufkurs", price(p().paid!)] as [string, string]]), ["ISIN", p().isin]]} />
         </SheetFrame>
       )}
     </Show>

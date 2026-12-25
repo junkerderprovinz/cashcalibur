@@ -6,6 +6,7 @@ import { INCOME, total } from "./data.ts";
 import { euros, money, shortDay } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { PERIODS, daysOf, type Period } from "./periods.ts";
+import { worthText } from "./prices.ts";
 import { state, type Sheet } from "./state.ts";
 import { active, free, open, payday, prefer, spending, worthOf } from "./store.ts";
 import { Action, Row, Switch, Tile, go } from "./ui.tsx";
@@ -23,7 +24,7 @@ function figures() {
   const all = shows === "all";
   return {
     period: days.label, label: account?.name ?? (all ? "Alles zusammen" : `Noch frei bis ${shortDay(payday().day)}`),
-    value: account ? worthOf(account) : all ? active().reduce((s, a) => s + worthOf(a), 0) : free().left,
+    value: account ? worthText(account) : money(all ? active().reduce((s, a) => s + worthOf(a), 0) : free().left),
     out: -total(spending(list)) || 0, in: total(list.filter((b) => b.category === INCOME)),
   };
 }
@@ -42,9 +43,9 @@ function Widget(props: { live?: boolean }) {
   onCleanup(drop);
   return (
     <div class="widget" onContextMenu={(e) => e.preventDefault()} onPointerDown={down} onPointerUp={drop} onPointerLeave={drop} onPointerCancel={drop}>
-      <button type="button" class="widget-open" aria-label={`${f().label}, ${show(money(f().value))}. App öffnen`} disabled={!props.live} onClick={() => { if (!skip) go("uebersicht"); }}>
+      <button type="button" class="widget-open" aria-label={`${f().label}, ${show(f().value)}. App öffnen`} disabled={!props.live} onClick={() => { if (!skip) go("uebersicht"); }}>
         <span class="sb">{f().label}</span>
-        <span class="widget-figure glim-num">{show(money(f().value))}</span>
+        <span class="widget-figure glim-num">{show(f().value)}</span>
         <span class="widget-pair">
           <span><span class="sb">Ausgaben {f().period}</span><b class="glim-num">{show(euros(f().out))}</b></span>
           <span><span class="sb">Einnahmen {f().period}</span><b class="glim-num">{show(euros(f().in))}</b></span>
