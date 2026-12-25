@@ -14,8 +14,8 @@ use serde_json::{Value, json};
 const TRADES: &str = "GET /delayed-data/*";
 const COINS: &str = "GET /api/v3/coins/markets";
 
-fn coin(symbol: &str, name: &str, price: f64, percent: Value) -> Value {
-    json!({ "id": name, "symbol": symbol, "name": name, "current_price": price, "price_change_percentage_24h": percent })
+fn coin(symbol: &str, name: &str, price: f64) -> Value {
+    json!({ "id": name, "symbol": symbol, "name": name, "current_price": price })
 }
 
 fn trades(lines: &str) -> Vec<u8> {
@@ -34,7 +34,7 @@ fn wallet(fake: &Fake) {
     fake.answer("GET /v1/assets", json!({ "data": assets }));
     fake.answer("GET /v1/currencies", json!({ "data": [] }));
     fake.answer("GET /v1/api-keys/current", json!({ "data": {} }));
-    fake.answer(COINS, json!([coin("btc", "Bitcoin", 50000.0, json!(25.0)), coin("btc", "Bitcoin Copy", 1.0, Value::Null)]));
+    fake.answer(COINS, json!([coin("btc", "Bitcoin", 50000.0), coin("btc", "Bitcoin Copy", 1.0)]));
 }
 
 fn portfolio(fake: &Fake, coins: &str, shares: &str, worth: &str) {
@@ -51,19 +51,15 @@ fn times(fake: &Fake, start: &str) -> usize {
 }
 
 #[tokio::test]
-async fn a_new_coin_has_its_price_and_the_one_of_yesterday_at_once() {
+async fn a_new_coin_has_its_price_at_once() {
     let fake = Fake::start().await;
     wallet(&fake);
     let c = Client::with(&fake);
     connect(&c).await;
-    let state = c.state().await;
-    let bitcoin = &state["coins"]["BTC"];
-    assert_eq!((&bitcoin["name"], &bitcoin["price"], &bitcoin["before"]), (&json!("Bitcoin"), &json!(50000.0), &json!(40000.0)));
+    let bitcoin = &c.state().await["coins"]["BTC"];
+    assert_eq!((&bitcoin["name"], &bitcoin["price"]), (&json!("Bitcoin"), &json!(50000.0)));
     let query = fake.last(COINS).query;
     assert!(query.contains("vs_currency=eur") && query.contains("symbols=btc"), "{query}");
-    assert_eq!(c.ok("GET", "/course/BTC", Value::Null).await, json!([["2026-12-21", 40000.0], ["2026-12-22", 50000.0]]));
-    assert_eq!(c.ok("GET", "/course/US0000000001", Value::Null).await, json!([["2026-12-22", 125.0]]));
-    assert_eq!(c.send("GET", "/course/ETH", Value::Null).await.0, 404);
 }
 
 #[tokio::test]
@@ -73,7 +69,7 @@ async fn the_prices_of_all_coins_come_with_one_request_every_half_hour() {
     let c = Client::with(&fake);
     connect(&c).await;
     c.app.db().execute("INSERT INTO coin VALUES (1, 'ETH', 2)", []).unwrap();
-    fake.answer(COINS, json!([coin("btc", "Bitcoin", 60000.0, Value::Null), coin("eth", "Ethereum", 2000.0, Value::Null)]));
+    fake.answer(COINS, json!([coin("btc", "Bitcoin", 60000.0), coin("eth", "Ethereum", 2000.0)]));
     clockwork::follow_prices(&c.app).await;
     assert_eq!(times(&fake, COINS), 1);
 
@@ -136,7 +132,7 @@ async fn a_month_keeps_its_worth_when_prices_move_and_when_all_is_sold() {
 
     DAYS.store(31, Ordering::Relaxed);
     c.app.db().execute("UPDATE coin_price SET at = '2026-01-01T00:00:00Z'", []).unwrap();
-    fake.answer(COINS, json!([coin("btc", "Bitcoin", 70000.0, Value::Null)]));
+    fake.answer(COINS, json!([coin("btc", "Bitcoin", 70000.0)]));
     clockwork::follow_prices(&c.app).await;
 
     DAYS.store(62, Ordering::Relaxed);

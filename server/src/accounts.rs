@@ -1,5 +1,5 @@
 use jiff::civil::Date;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
 use crate::app::show_accounts;
@@ -7,7 +7,6 @@ use crate::auth::Who;
 use crate::calendar::{month, months_later};
 use crate::error::{Error, Result};
 use crate::ids::{Id, given};
-use crate::prices;
 
 /// More accounts than one file can sensibly hold.
 pub const TOO_MANY: usize = 200;
@@ -193,8 +192,6 @@ pub struct Position {
     isin: String,
     pieces: f64,
     price: f64,
-    /// The last price of an earlier day.
-    before: Option<f64>,
     paid: Option<f64>,
     pays: Pays,
 }
@@ -221,19 +218,17 @@ pub fn tie_payouts(db: &Connection) -> Result {
 
 pub fn positions(db: &Connection, today: Date) -> Result<Vec<Position>> {
     let mut payouts = db.prepare("SELECT day, amount FROM booking WHERE holding_id = ? AND amount > 0 AND day > ? ORDER BY day")?;
-    let mut before = db.prepare(prices::BEFORE)?;
     let mut read =
         db.prepare("SELECT id, account_id, name, isin, pieces, price, paid FROM holding WHERE account_id IN temp.visible ORDER BY pieces * price DESC")?;
     let list = read.query_map([], |r| {
         let (id, isin, pieces): (Id, String, f64) = (r.get(0)?, r.get(3)?, r.get(4)?);
-        let before = before.query_row(params![isin, today], |b| b.get(0)).optional()?;
         let paid = payouts.query_map(params![id, months_later(today, -12)], |p| Ok((p.get(0)?, p.get(1)?)))?.collect::<rusqlite::Result<Vec<(Date, i64)>>>()?;
         let mut months: Vec<i8> = paid.iter().map(|p| p.0.month()).collect();
         months.sort_unstable();
         months.dedup();
         let sum = paid.iter().map(|p| p.1).sum::<i64>() as f64 / 100.0;
         let each = if months.is_empty() || pieces == 0.0 { 0.0 } else { sum / months.len() as f64 / pieces };
-        Ok(Position { id, account: r.get(1)?, name: r.get(2)?, isin, pieces, price: r.get(5)?, before, paid: r.get(6)?, pays: Pays { months, each } })
+        Ok(Position { id, account: r.get(1)?, name: r.get(2)?, isin, pieces, price: r.get(5)?, paid: r.get(6)?, pays: Pays { months, each } })
     })?;
     Ok(list.collect::<rusqlite::Result<_>>()?)
 }
