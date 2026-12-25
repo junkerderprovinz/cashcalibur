@@ -264,7 +264,7 @@ pub struct Worth {
 /// them too, so the two still fit together after the rates have moved.
 const VALUED: &str = "coalesce(b.raw * (a.rates ->> b.currency) * iif(b.split_of IS NULL, 1, 1.0 * b.amount / b.split_sum), b.amount)";
 
-/// Everything together at the end of each of the last eleven months. An archived
+/// Everything together at the end of each of the last twelve months. An archived
 /// account only counts if it was emptied before, since its money is on another
 /// one then and would seem to have come from nowhere.
 pub fn worth(db: &Connection, today: Date) -> Result<Vec<Worth>> {
@@ -303,7 +303,7 @@ pub fn worth(db: &Connection, today: Date) -> Result<Vec<Worth>> {
         ),
     )?;
     let this = today.first_of_month();
-    let mut at = months_later(this, -11).max(first.unwrap_or(this).first_of_month());
+    let mut at = months_later(this, -12).max(first.unwrap_or(this).first_of_month());
     let mut list = vec![];
     while at < this {
         let moved: i64 = sum.query_row(params![at.last_of_month(), month(at)], |r| r.get(0))?;
