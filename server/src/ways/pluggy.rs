@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use super::{Delivered, Delivery, Holding, day_in, secret, standing};
+use super::{Delivered, Delivery, Holding, Reach, day_in, secret, standing};
 use crate::calendar::{day_of, days_later};
 use crate::error::Result;
 use crate::import::in_cents;
@@ -99,28 +99,41 @@ struct Investment {
     amount_original: Option<f64>,
 }
 
-pub async fn fetch(outside: &Outside, access: &Value, since: Option<Date>) -> Result<Delivery> {
+pub async fn fetch(outside: &Outside, access: &Value, reach: &Reach) -> Result<Delivery> {
     let login = json!({ "clientId": secret(access, "client"), "clientSecret": secret(access, "secret") });
     let Key { api_key: key } = outside::json(outside.post(&format!("{API}/auth")).json(&login)).await?;
     let id = secret(access, "item");
     let item: Item = outside::json(outside.get(&format!("{API}/items/{id}")).header("X-API-KEY", &key)).await?;
     let mut delivery = Delivery {
         valid_until: item.consent_expires_at.map(day_of),
-        trouble: matches!(item.status.as_str(), "LOGIN_ERROR" | "WAITING_USER_INPUT" | "WAITING_USER_ACTION").then_some("access_expired"),
+        trouble: match item.status.as_str() {
+            "LOGIN_ERROR" | "WAITING_USER_INPUT" | "WAITING_USER_ACTION" => Some("access_expired"),
+            // The service itself could not get anything new from the bank.
+            "OUTDATED" => Some("service_down"),
+            _ => None,
+        },
         ..Delivery::default()
     };
     let of_item = [("itemId", id.to_owned())];
     let accounts: Vec<Account> = all(outside, &key, "/accounts", &of_item).await?;
+    let gaps = delivery.trouble.is_some();
+    delivery.listed = (!gaps).then(|| accounts.iter().map(|a| a.id.clone()).chain([depot_of(id)]).collect());
     for account in accounts {
         let card = account.kind == "CREDIT";
         let mut query = vec![("accountId", account.id.clone())];
-        query.extend(since.map(|day| ("dateFrom", days_later(day, if card { -BILL } else { 0 }).to_string())));
-        let list: Vec<Transaction> = all(outside, &key, "/v2/transactions", &query).await?;
-        delivery.accounts.push(delivered(account, list, card));
+        query.extend(reach.since(&account.id, None)?.map(|day| ("dateFrom", days_later(day, if card { -BILL } else { 0 }).to_string())));
+        let list: Result<Vec<Transaction>> = all(outside, &key, "/v2/transactions", &query).await;
+        delivery.add(list.map(|list| Delivered { gaps, ..delivered(account, list, card) }))?;
     }
-    let investments: Vec<Investment> = all(outside, &key, "/v2/investments", &of_item).await?;
-    delivery.accounts.extend(depot(id, item.connector.name, investments));
-    Ok(delivery)
+    let investments: Result<Vec<Investment>> = all(outside, &key, "/v2/investments", &of_item).await;
+    if let Some(depot) = investments.map(|list| depot(id, item.connector.name, list)).transpose() {
+        delivery.add(depot)?;
+    }
+    delivery.checked()
+}
+
+fn depot_of(item: &str) -> String {
+    format!("{item} depot")
 }
 
 fn delivered(account: Account, list: Vec<Transaction>, card: bool) -> Delivered {
@@ -174,14 +187,14 @@ fn local_day(at: Timestamp) -> Date {
 /// All investments of a bank make one account.
 fn depot(item: &str, bank: String, investments: Vec<Investment>) -> Option<Delivered> {
     let currency = investments.first()?.currency_code.clone();
-    let mut depot = Delivered { reference: format!("{item} depot"), name: bank, kind: Some("depot"), currency, holdings: Some(vec![]), ..Delivered::default() };
+    let mut depot = Delivered { reference: depot_of(item), name: bank, kind: Some("depot"), currency, holdings: Some(vec![]), ..Delivered::default() };
     for i in investments.into_iter().filter(|i| i.balance > 0.0) {
         let pieces = i.quantity.filter(|q| *q > 0.0).unwrap_or(1.0);
         depot.lay(&i.currency_code).push(Holding {
             isin: i.isin.or(i.code).unwrap_or(i.id),
             name: i.name,
             pieces,
-            price: i.balance / pieces,
+            price: Some(i.balance / pieces),
             paid: i.amount_original.map(|a| a / pieces),
         });
     }

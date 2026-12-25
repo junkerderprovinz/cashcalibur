@@ -113,8 +113,9 @@ fn statement(above: &[Vec<String>], rows: &[Vec<String>], columns: &Columns) -> 
             return Err(Error::Invalid("currency_mixed"));
         }
         let other = if amount < 0 { columns.paid_to } else { columns.paid_by };
-        let (payee, purpose) = named(cell(other).or(cell(columns.payee)), cell(columns.purpose));
-        found.entries.push(Entry { day, payee, purpose, iban: cell(columns.iban).and_then(iban), amount, ..Entry::default() });
+        let name = cell(other).or(cell(columns.payee));
+        let (payee, purpose) = named(name, cell(columns.purpose));
+        found.entries.push(Entry { day, payee, purpose, iban: cell(columns.iban).and_then(iban), amount, nameless: name.is_none(), ..Entry::default() });
         balances.push(cell(columns.balance).and_then(cents));
         found.iban = found.iban.or_else(|| cell(columns.own_iban).and_then(iban));
     }

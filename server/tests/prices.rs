@@ -102,6 +102,27 @@ async fn shares_follow_the_last_trade() {
 }
 
 #[tokio::test]
+async fn a_fetch_leaves_the_price_of_a_later_trade_alone() {
+    let fake = Fake::start().await;
+    wallet(&fake);
+    let c = Client::with(&fake);
+    connect(&c).await;
+    fake.answer_bytes(TRADES, &trades("US0000000001,12:01:00.000000,EUR,140,10\n"));
+    clockwork::follow_prices(&c.app).await;
+    let price = async |c: &Client| {
+        c.ok("POST", "/banks/Bitpanda/fetch", json!({ "since": 0 })).await;
+        named(&c.state().await["positions"], "Acme")["price"].clone()
+    };
+    assert_eq!(price(&c).await, 140.0);
+    c.app.db().execute("UPDATE holding SET traded_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-2 days')", []).unwrap();
+    assert_eq!(price(&c).await, 125.0);
+
+    c.app.db().execute("UPDATE holding SET traded_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')", []).unwrap();
+    portfolio(&fake, "1", "40", "500");
+    assert_eq!(price(&c).await, 12.5, "one share became ten");
+}
+
+#[tokio::test]
 async fn a_price_that_cannot_be_the_same_piece_is_left_out() {
     let fake = Fake::start().await;
     wallet(&fake);

@@ -9,14 +9,16 @@ pub mod fints;
 mod lunchflow;
 mod monobank;
 mod pluggy;
-mod simplefin;
+pub mod simplefin;
 mod snaptrade;
 mod up;
+
+use std::collections::BTreeMap;
 
 use axum::Json;
 use axum::extract::{Extension, Path, State};
 use jiff::civil::Date;
-use jiff::{Timestamp, ToSpan};
+use jiff::{SignedDuration, Timestamp};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -29,12 +31,17 @@ use crate::commands::Answer;
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::intake::{self, Entry, Statement};
-use crate::outside::Outside;
 use crate::{prices, rates};
 
 /// How far a fetch reaches back behind the last one, for bookings a bank
 /// enters late.
 const OVERLAP: i32 = 14;
+
+const DAY: SignedDuration = SignedDuration::from_hours(24);
+
+/// Banks that get nothing until the user connects them anew.
+const CUT: &str = "(k.access IS NULL AND k.way <> 'address' OR coalesce(k.trouble, '') IN ('access_missing', 'access_expired', 'access_refused',
+    'pin_wrong', 'access_locked', 'confirm_needed', 'product_missing', 'product_refused', 'enable_missing'))";
 
 #[derive(Default)]
 pub struct Delivery {
@@ -46,8 +53,31 @@ pub struct Delivery {
     /// What keeps a part of the accounts away while the others came.
     pub trouble: Option<&'static str>,
     /// There is more to fetch, but the service wants to be left alone for a
-    /// minute first.
-    pub more: bool,
+    /// while first.
+    pub more: Option<SignedDuration>,
+    /// Every account the access still leads to, where the service says so.
+    pub listed: Option<Vec<String>>,
+}
+
+impl Delivery {
+    /// Takes an account in or remembers what kept it away. What the service
+    /// has against the access or the number of questions concerns them all.
+    fn add(&mut self, account: Result<Delivered>) -> Result {
+        match account {
+            Ok(account) => self.accounts.push(account),
+            Err(Error::Upstream(code)) if !matches!(code, "access_refused" | "service_busy") => self.trouble = Some(code),
+            Err(e) => return Err(e),
+        }
+        Ok(())
+    }
+
+    /// Nothing but trouble is an error.
+    fn checked(self) -> Result<Delivery> {
+        match self.trouble {
+            Some(code) if self.accounts.is_empty() => Err(Error::Upstream(code)),
+            _ => Ok(self),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -70,6 +100,8 @@ pub struct Delivered {
     /// Signs and pieces, such as BTC and 0.5. Money that lies on an exchange is
     /// among them as EUR or USD.
     pub coins: Option<Vec<(String, f64)>>,
+    /// Bookings may be missing, so the next fetch asks for the same time again.
+    pub gaps: bool,
 }
 
 impl Delivered {
@@ -102,7 +134,8 @@ pub struct Holding {
     pub isin: String,
     pub name: String,
     pub pieces: f64,
-    pub price: f64,
+    /// None where the bank does not know it at the moment.
+    pub price: Option<f64>,
     /// What one piece cost on average.
     pub paid: Option<f64>,
 }
@@ -110,10 +143,10 @@ pub struct Holding {
 type Fields = Map<String, Value>;
 
 /// Turns what the user typed into what is kept to come back with.
-async fn open(outside: &Outside, way: &str, fields: Fields) -> Result<Value> {
+async fn open(app: &App, way: &str, fields: Fields) -> Result<Value> {
     match way {
         "address" => address::open(&fields),
-        "simplefin" => simplefin::open(outside, &fields).await,
+        "simplefin" => simplefin::open(app, &fields).await,
         "lunchflow" => kept(&fields, &["key"]),
         "snaptrade" => kept(&fields, &["client", "key"]),
         "akahu" => kept(&fields, &["app", "user"]),
@@ -123,21 +156,75 @@ async fn open(outside: &Outside, way: &str, fields: Fields) -> Result<Value> {
     }
 }
 
-/// Gets everything since a day, or as much as there is.
-async fn fetch(app: &App, way: &str, access: &Value, since: Option<Date>) -> Result<Delivery> {
+/// Gets what is new, or as much as there is.
+async fn fetch(app: &App, way: &str, access: &Value, reach: &Reach) -> Result<Delivery> {
     let outside = &app.outside;
     match way {
         "address" => address::fetch(outside, access).await,
-        "simplefin" => simplefin::fetch(outside, access, since).await,
-        "lunchflow" => lunchflow::fetch(outside, access, since).await,
-        "snaptrade" => snaptrade::fetch(outside, access, since).await,
-        "enable" => enable::fetch(app, access, since).await,
-        "fints" => fints::fetch(app, access, since).await,
-        "akahu" => akahu::fetch(outside, access, since).await,
-        "pluggy" => pluggy::fetch(outside, access, since).await,
-        "up" => up::fetch(outside, access, since).await,
-        "monobank" => monobank::fetch(outside, access, since).await,
+        "simplefin" => simplefin::fetch(outside, access, reach).await,
+        "lunchflow" => lunchflow::fetch(outside, access, reach).await,
+        "snaptrade" => snaptrade::fetch(outside, access, reach, app.today()).await,
+        "enable" => enable::fetch(app, access, reach).await,
+        "fints" => fints::fetch(app, access, reach).await,
+        "akahu" => akahu::fetch(outside, access, reach).await,
+        "pluggy" => pluggy::fetch(outside, access, reach).await,
+        "up" => up::fetch(outside, access, reach).await,
+        "monobank" => monobank::fetch(outside, access, reach).await,
         _ => exchanges::fetch(outside, way, access).await,
+    }
+}
+
+/// Knows from when on each account has to be asked for.
+pub struct Reach {
+    app: App,
+    /// None for an access that is new.
+    bank: Option<Id>,
+}
+
+/// What is here of an account before a fetch.
+#[derive(Default)]
+pub struct Past {
+    known: bool,
+    currency: Option<String>,
+    /// None asks for everything there is.
+    since: Option<Date>,
+}
+
+impl Reach {
+    fn past(&self, reference: &str, iban: Option<&str>) -> Result<Past> {
+        let Some(bank) = self.bank else { return Ok(Past::default()) };
+        let db = self.app.db();
+        let since = |at: Timestamp| days_later(day_of(at), -OVERLAP);
+        if unwanted(&db, bank, reference)? {
+            return Ok(Past { since: Some(since(Timestamp::now())), ..Past::default() });
+        }
+        let Some(id) = find(&db, bank, reference, iban)? else { return Ok(Past::default()) };
+        let sql = "SELECT currency, synced_at FROM account WHERE id = ?";
+        Ok(db.query_row(sql, [id], |r| Ok(Past { known: true, currency: r.get(0)?, since: r.get::<_, Option<Timestamp>>(1)?.map(since) }))?)
+    }
+
+    fn since(&self, reference: &str, iban: Option<&str>) -> Result<Option<Date>> {
+        Ok(self.past(reference, iban)?.since)
+    }
+
+    /// The same for all accounts the bank has here.
+    fn oldest(&self) -> Result<Option<Date>> {
+        let references = {
+            let db = self.app.db();
+            let mut read = db.prepare("SELECT bank_ref FROM account WHERE bank_id = ? AND bank_ref IS NOT NULL")?;
+            read.query_map([self.bank], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?
+        };
+        self.earliest(references.iter().map(String::as_str))
+    }
+
+    /// From when on a service has to be asked that answers for several accounts
+    /// at once.
+    fn earliest<'a>(&self, references: impl IntoIterator<Item = &'a str>) -> Result<Option<Date>> {
+        let mut list = vec![];
+        for reference in references {
+            list.push(self.since(reference, None)?);
+        }
+        Ok(list.into_iter().min().flatten())
     }
 }
 
@@ -184,9 +271,10 @@ pub struct Connect {
 
 pub async fn connect(State(app): State<App>, Extension(who): Extension<Who>, Json(new): Json<Connect>) -> Result<Json<Answer>> {
     who.must_own()?;
-    let access = open(&app.outside, &new.way, new.fields).await?;
-    let delivery = fetch(&app, &new.way, &access, None).await?;
+    let access = open(&app, &new.way, new.fields).await?;
+    let delivery = fetch(&app, &new.way, &access, &Reach { app: app.clone(), bank: None }).await?;
     let name = keep(&app, &who, &new.way, &new.name, access, delivery).await?;
+    app.claimed.clear();
     Answer::new(&app, &who, new.since, json!(name))
 }
 
@@ -195,7 +283,12 @@ pub async fn connect(State(app): State<App>, Extension(who): Extension<Who>, Jso
 async fn keep(app: &App, who: &Who, way: &str, name: &str, access: Value, delivery: Delivery) -> Result<String> {
     ready(app, &delivery).await?;
     app.write(who, |db| {
-        let (bank, name) = place(db, way, name, &delivery)?;
+        let (bank, name) = place(db, way, name, &delivery.accounts, |bank| match way {
+            // Addresses need no login, so they all lie together.
+            "address" => Ok(true),
+            "fints" if let Some(same) = fints::same_login(app, db, bank, &access)? => Ok(same),
+            _ => belong(db, bank, &delivery.accounts),
+        })?;
         db.execute("DELETE FROM no_account WHERE bank_id = ?", [bank])?;
         db.execute("UPDATE bank SET access = ? WHERE id = ?", params![app.vault.seal(&access)?, bank])?;
         deliver(app, db, bank, delivery)?;
@@ -203,35 +296,73 @@ async fn keep(app: &App, who: &Who, way: &str, name: &str, access: Value, delive
     })
 }
 
-/// The bank a connection belongs to. One that knows none of its accounts is
-/// another login at the same bank and gets a number. Addresses need no login, so
-/// they all lie together.
-fn place(db: &Connection, way: &str, name: &str, delivery: &Delivery) -> Result<(Id, String)> {
+/// Digits that tell several logins at the same bank apart.
+const NUMBER: &str = "' 0123456789'";
+
+/// The bank a connection belongs to. If it is none of the same name, it is
+/// another login there and gets a number.
+fn place(db: &Connection, way: &str, name: &str, accounts: &[Delivered], fits: impl Fn(Id) -> Result<bool>) -> Result<(Id, String)> {
     let base = name.trim();
     if base.is_empty() {
         return Err(Error::Invalid("name_missing"));
     }
-    for number in 1.. {
-        let name = if number == 1 { base.to_owned() } else { format!("{base} {number}") };
-        let known: Option<(Id, String)> = db.query_row("SELECT id, way FROM bank WHERE name = ?", [&name], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
-        let Some((bank, its_way)) = known else {
-            db.execute("INSERT INTO bank (name, way) VALUES (?, ?)", params![name, way])?;
-            return Ok((Id(db.last_insert_rowid()), name));
-        };
-        for account in &delivery.accounts {
-            if its_way == way && (way == "address" || find(db, bank, account)?.is_some()) {
-                return Ok((bank, name));
-            }
+    let sql = format!("SELECT id, name FROM bank WHERE way = ?1 AND rtrim(name, {NUMBER}) = rtrim(?2, {NUMBER}) ORDER BY name <> ?2, id");
+    let here = db.prepare(&sql)?.query_map([way, base], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(Id, String)>>>()?;
+    for (bank, name) in here {
+        if fits(bank)? {
+            return Ok((bank, name));
         }
     }
-    Err(Error::NotFound)
+    let taken = |name: &str| db.query_row("SELECT EXISTS (SELECT 1 FROM bank WHERE name = ?)", [name], |r| r.get::<_, bool>(0));
+    // Accounts that were cut off know what their bank was called.
+    let sql = format!(
+        "SELECT bank_name FROM account WHERE bank_id IS NULL AND bank_ref IN (SELECT value FROM json_each(?1)) AND rtrim(bank_name, {NUMBER}) = rtrim(?2, {NUMBER})
+         AND bank_name NOT IN (SELECT name FROM bank) ORDER BY bank_name <> ?2 LIMIT 1"
+    );
+    let known: Option<String> = db.query_row(&sql, params![references(accounts)?, base], |r| r.get(0)).optional()?;
+    let mut name = known.unwrap_or_else(|| base.to_owned());
+    let mut number = 1;
+    while taken(&name)? {
+        number += 1;
+        name = format!("{base} {number}");
+    }
+    db.execute("INSERT INTO bank (name, way) VALUES (?, ?)", params![name, way])?;
+    Ok((Id(db.last_insert_rowid()), name))
 }
 
-fn find(db: &Connection, bank: Id, account: &Delivered) -> Result<Option<Id>> {
-    let sql = "SELECT a.id FROM account a JOIN bank k ON k.id = ?1
-               WHERE (a.bank_id = k.id OR a.bank_id IS NULL AND a.bank_name = k.name) AND a.bank_ref = ?2 OR a.iban = ?3
-               ORDER BY a.bank_ref IS ?2 DESC LIMIT 1";
-    Ok(db.query_row(sql, params![bank, account.reference, account.iban], |r| r.get(0)).optional()?)
+fn references(accounts: &[Delivered]) -> Result<String> {
+    Ok(serde_json::to_string(&accounts.iter().map(|a| &a.reference).collect::<Vec<_>>())?)
+}
+
+/// Whether these are the accounts of a bank. Another login can share some of
+/// them, but it leaves others out. A bank that is cut off has nothing to lose.
+fn belong(db: &Connection, bank: Id, accounts: &[Delivered]) -> Result<bool> {
+    let ibans = serde_json::to_string(&accounts.iter().filter_map(|a| a.iban.as_ref()).collect::<Vec<_>>())?;
+    let sql = format!(
+        "SELECT coalesce(max(came), 0) AND ((SELECT {CUT} FROM bank k WHERE k.id = ?1) OR NOT max(NOT came AND NOT archived)) FROM (
+             SELECT archived, coalesce(bank_ref IN (SELECT value FROM json_each(?2)), 0) OR coalesce(iban IN (SELECT value FROM json_each(?3)), 0) AS came
+             FROM account WHERE bank_id = ?1)"
+    );
+    Ok(db.query_row(&sql, params![bank, references(accounts)?, ibans], |r| r.get(0))?)
+}
+
+/// The account here that a bank calls by a reference. Several logins at one bank
+/// use the same one for an account they share. Only exchanges call theirs the
+/// same for everybody.
+fn find(db: &Connection, bank: Id, reference: &str, iban: Option<&str>) -> Result<Option<Id>> {
+    let sql = format!(
+        "SELECT a.id FROM account a JOIN bank k ON k.id = ?1 LEFT JOIN bank o ON o.id = a.bank_id
+         WHERE a.iban = ?3 OR a.bank_ref = ?2 AND (a.bank_id = k.id OR rtrim(a.bank_name, {NUMBER}) = rtrim(k.name, {NUMBER})
+               AND (a.bank_id IS NULL OR o.way = k.way AND a.bank_ref NOT IN ('coins', 'shares')))
+         ORDER BY a.bank_id IS k.id DESC, a.bank_ref IS ?2 DESC, a.bank_name IS k.name DESC LIMIT 1"
+    );
+    Ok(db.query_row(&sql, params![bank, reference, iban], |r| r.get(0)).optional()?)
+}
+
+/// Whether the user has deleted this account of a bank.
+fn unwanted(db: &Connection, bank: Id, reference: &str) -> Result<bool> {
+    let sql = "SELECT EXISTS (SELECT 1 FROM no_account WHERE bank_id = ? AND bank_ref = ?)";
+    Ok(db.query_row(sql, params![bank, reference], |r| r.get(0))?)
 }
 
 #[derive(Deserialize)]
@@ -255,36 +386,38 @@ pub async fn fetch_now(State(app): State<App>, Extension(who): Extension<Who>, P
 /// Fetches what is new at a bank. What goes wrong is also kept with the bank,
 /// for whoever opens the app later.
 pub async fn refresh(app: &App, name: &str) -> Result {
-    let way: String = app.db().query_row("SELECT way FROM bank WHERE name = ?", [name], |r| r.get(0))?;
+    let (bank, way): (Id, String) = app.db().query_row("SELECT id, way FROM bank WHERE name = ?", [name], |r| Ok((r.get(0)?, r.get(1)?)))?;
     // Held until the outcome is written down.
     let _turn = if way == "fints" { Some(app.fints.turn()?) } else { None };
-    let (access, synced, trouble): (Option<Vec<u8>>, Option<Timestamp>, Option<String>) = {
-        let sql = "SELECT access, synced_at, trouble FROM bank WHERE name = ?";
-        app.db().query_row(sql, [name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-    };
+    let (access, trouble): (Option<Vec<u8>>, Option<String>) =
+        app.db().query_row("SELECT access, trouble FROM bank WHERE id = ?", [bank], |r| Ok((r.get(0)?, r.get(1)?)))?;
     if way == "fints"
         && let Some(e) = trouble.as_deref().and_then(fints::needs_user)
     {
         return Err(e);
     }
     let access = if way == "address" { address::known(&app.db(), name)? } else { app.vault.unseal(&access.ok_or(Error::Upstream("access_missing"))?)? };
-    let done = async { arrive(app, name, fetch(app, &way, &access, reach(synced)).await?).await };
+    let reach = Reach { app: app.clone(), bank: Some(bank) };
+    let done = async { arrive(app, name, fetch(app, &way, &access, &reach).await?).await };
     if let Err(e) = done.await {
         app.write(&Who::owner(), |db| {
-            // A bank that has had enough counts its fetches by the day.
             let code = e.code();
-            let wait = if code == "service_busy" { 6.hours() } else { 1.hour() };
-            db.execute("UPDATE bank SET trouble = ?, due_at = ?, loading = 0 WHERE name = ?", params![code, Timestamp::now() + wait, name])?;
+            let refusal = way == "fints" && matches!(code, "bank_refused" | "service_unclear");
+            let wait = match code {
+                _ if refusal => DAY,
+                // A bank that has had enough counts its fetches by the day.
+                "service_busy" => DAY / 4,
+                _ => DAY / 24,
+            };
+            db.execute(
+                "UPDATE bank SET trouble = ?, due_at = ?, loading = 0, refusals = iif(?, refusals + 1, 0) WHERE id = ?",
+                params![code, Timestamp::now() + wait, refusal, bank],
+            )?;
             Ok(())
         })?;
         return Err(e);
     }
     Ok(())
-}
-
-/// The day to fetch from.
-fn reach(synced: Option<Timestamp>) -> Option<Date> {
-    synced.map(|at| days_later(day_of(at), -OVERLAP))
 }
 
 /// Writes down what a connected bank delivered.
@@ -297,69 +430,90 @@ async fn arrive(app: &App, name: &str, delivery: Delivery) -> Result {
 }
 
 /// Has the rates at hand before foreign money is written down, and the prices
-/// of coins that are new here.
+/// of coins that are new here. Where a source is out of reach, the last ones
+/// have to do.
 async fn ready(app: &App, delivery: &Delivery) -> Result {
     let main = rates::main(&app.db())?;
-    let mut used: Vec<&str> = delivery.accounts.iter().flat_map(|a| a.foreign.iter().map(|f| f.currency.as_str()).chain([a.currency.as_str()])).collect();
-    used.retain(|c| !c.is_empty() && *c != main);
-    if !used.is_empty() {
-        rates::refresh(app).await?;
+    let mut used: Vec<&str> = currencies(&delivery.accounts).collect();
+    used.retain(|c| *c != main);
+    if !used.is_empty()
+        && let Err(e) = rates::refresh(app, &used).await
+    {
+        tracing::warn!("rates for a bank: {}", e.code());
     }
-    if used.contains(&"UAH") {
-        rates::hryvnia(app).await?;
-    }
-    let signs = delivery.accounts.iter().flat_map(|a| a.coins.iter().flatten()).map(|c| c.0.clone()).collect();
+    let signs = delivery.accounts.iter().flat_map(|a| a.coins.iter().flatten()).filter(|c| c.1 > 0.0).map(|c| c.0.clone()).collect();
     if let Err(e) = prices::meet(app, signs).await {
         tracing::warn!("prices of new coins: {}", e.code());
     }
     Ok(())
 }
 
+/// The currency of every account and of everything else in it.
+fn currencies(accounts: &[Delivered]) -> impl Iterator<Item = &str> {
+    accounts.iter().flat_map(|a| a.foreign.iter().map(|f| f.currency.as_str()).chain([a.currency.as_str()])).filter(|c| !c.is_empty())
+}
+
 fn deliver(app: &App, db: &Connection, bank: Id, delivery: Delivery) -> Result {
+    rates::settle(db, currencies(&delivery.accounts))?;
     let mut trouble = delivery.trouble;
     for account in delivery.accounts {
-        let skip = "SELECT EXISTS (SELECT 1 FROM no_account WHERE bank_id = ? AND bank_ref = ?)";
-        if !db.query_row(skip, params![bank, account.reference], |r| r.get(0))? {
-            match take(app, db, bank, account) {
-                // Without a rate for its currency only this account stays away.
-                Err(Error::Upstream(code)) => trouble = Some(code),
+        if !unwanted(db, bank, &account.reference)? {
+            // Without a rate for its currency only this account stays away.
+            let left_out = match take(app, db, bank, account) {
+                Err(Error::Upstream(code)) => Some(code),
                 other => other?,
-            }
+            };
+            trouble = trouble.or(left_out);
         }
+    }
+    if let Some(listed) = delivery.listed.filter(|l| !l.is_empty()) {
+        let sql = "UPDATE account SET bank_id = NULL WHERE bank_id = ? AND bank_ref NOT IN (SELECT value FROM json_each(?))";
+        db.execute(sql, params![bank, serde_json::to_string(&listed)?])?;
     }
     if let Some(access) = delivery.access {
         db.execute("UPDATE bank SET access = ? WHERE id = ?", params![app.vault.seal(&access)?, bank])?;
     }
-    // An account that stayed away needs everything since the last time all came.
-    let whole = !delivery.more && trouble.is_none_or(|t| t == "currency_unknown");
+    let whole = delivery.more.is_none() && trouble.is_none_or(|t| t == "currency_unknown");
     // Most banks allow four fetches a day without the user.
-    let wait = if delivery.more { 61.seconds() } else { 6.hours() };
+    let wait = delivery.more.unwrap_or(DAY / 4);
     let now = Timestamp::now();
     db.execute(
-        "UPDATE bank SET synced_at = iif(?1, ?2, synced_at), loading = ?3, due_at = ?4, trouble = ?5, valid_until = coalesce(?6, valid_until) WHERE id = ?7",
-        params![whole, now, delivery.more, now + wait, trouble, delivery.valid_until, bank],
+        "UPDATE bank SET synced_at = iif(?1, ?2, synced_at), loading = ?3, due_at = ?4, trouble = ?5, refusals = 0, valid_until = coalesce(?6, valid_until)
+         WHERE id = ?7",
+        params![whole, now, delivery.more.is_some(), now + wait, trouble, delivery.valid_until, bank],
     )?;
     Ok(())
 }
 
-fn take(app: &App, db: &Connection, bank: Id, mut new: Delivered) -> Result {
+/// Returns what kept a part of the account away.
+fn take(app: &App, db: &Connection, bank: Id, mut new: Delivered) -> Result<Option<&'static str>> {
     if new.currency.is_empty() {
         new.currency = rates::main(db)?;
     }
-    let known = find(db, bank, &new)?;
-    if known.is_none() {
+    let known = find(db, bank, &new.reference, new.iban.as_deref())?;
+    match known {
+        // Another login brings it already.
+        Some(id) if elsewhere(db, bank, id)? => return Ok(None),
         // A depot that never held anything.
-        if new.holdings.as_ref().is_some_and(Vec::is_empty) && new.statement.balance.is_none() {
-            return Ok(());
-        }
-        rates::settle(db, &new.currency)?;
+        None if new.holdings.as_ref().is_some_and(Vec::is_empty) && new.statement.balance.is_none() => return Ok(None),
+        _ => {}
     }
+    let main = rates::main(db)?;
     let factor = rates::factor(db, &new.currency)?;
-    let mut statement = converted(new.statement, factor);
+    let mut foreign = BTreeMap::from([(new.currency.clone(), factor)]);
+    let mut statement = converted(new.statement, &new.currency, factor);
     let mut holdings = new.holdings.map(|list| priced(list, factor));
+    let mut trouble = None;
     for part in new.foreign {
-        let factor = rates::factor(db, &part.currency)?;
-        let other = converted(part.statement, factor);
+        let factor = match rates::factor(db, &part.currency) {
+            Err(Error::Upstream(code)) => {
+                trouble = Some(code);
+                continue;
+            }
+            other => other?,
+        };
+        foreign.insert(part.currency.clone(), factor);
+        let other = converted(part.statement, &part.currency, factor);
         statement.entries.extend(other.entries);
         if let (Some((day, here)), Some((other, there))) = (&mut statement.balance, other.balance) {
             (*day, *here) = (other.max(*day), *here + there);
@@ -368,16 +522,21 @@ fn take(app: &App, db: &Connection, bank: Id, mut new: Delivered) -> Result {
             list.extend(priced(part.holdings, factor));
         }
     }
+    foreign.retain(|currency, _| *currency != main);
+    // A currency that is in no list will not turn up later either.
+    let gaps = new.gaps || trouble.is_some() && !rates::at_hand(db)?;
     let id = match known {
         Some(id) => id,
         None => {
-            db.execute("INSERT INTO account (name, kind, currency) VALUES (?, ?, ?)", params![new.name.trim(), new.kind, new.currency])?;
+            db.execute("INSERT INTO account (name, kind) VALUES (?, ?)", params![new.name.trim(), new.kind])?;
             Id(db.last_insert_rowid())
         }
     };
     db.execute(
-        "UPDATE account SET bank_id = ?1, bank_name = (SELECT name FROM bank WHERE id = ?1), bank_ref = ?2, iban = coalesce(?3, iban), address = ?4 WHERE id = ?5",
-        params![bank, new.reference, new.iban, new.address, id],
+        "UPDATE account SET bank_id = ?1, bank_name = (SELECT name FROM bank WHERE id = ?1), bank_ref = ?2, iban = coalesce(?3, iban), address = ?4,
+                currency = ?5, rates = ?6, synced_at = iif(?7, synced_at, ?8)
+         WHERE id = ?9",
+        params![bank, new.reference, new.iban, new.address, new.currency, serde_json::to_string(&foreign)?, gaps, Timestamp::now(), id],
     )?;
     show_accounts(db)?;
     intake::take(db, id, &statement)?;
@@ -393,14 +552,22 @@ fn take(app: &App, db: &Connection, bank: Id, mut new: Delivered) -> Result {
         let crumbs = "DELETE FROM coin WHERE account_id = ? AND amount * (SELECT price FROM coin_price WHERE sign = coin.sign) < 0.01";
         db.execute(crumbs, [id])?;
     }
-    remember_worth(db, app.today())
+    remember_worth(db, app.today())?;
+    Ok(trouble)
 }
 
-pub fn converted(mut statement: Statement, factor: f64) -> Statement {
+/// Whether another bank that can still be fetched from has an account.
+fn elsewhere(db: &Connection, bank: Id, account: Id) -> Result<bool> {
+    let sql = format!("SELECT EXISTS (SELECT 1 FROM account a JOIN bank k ON k.id = a.bank_id WHERE a.id = ? AND k.id <> ? AND NOT {CUT})");
+    Ok(db.query_row(&sql, params![account, bank], |r| r.get(0))?)
+}
+
+pub fn converted(mut statement: Statement, currency: &str, factor: f64) -> Statement {
     if factor != 1.0 {
         let convert = |cents: i64| (cents as f64 * factor).round() as i64;
         for entry in &mut statement.entries {
             entry.raw = Some(entry.amount);
+            entry.currency = Some(currency.to_owned());
             entry.amount = convert(entry.amount);
         }
         statement.balance = statement.balance.map(|(day, balance)| (day, convert(balance)));
@@ -409,7 +576,7 @@ pub fn converted(mut statement: Statement, factor: f64) -> Statement {
 }
 
 fn priced(holdings: Vec<Holding>, factor: f64) -> Vec<Holding> {
-    holdings.into_iter().map(|h| Holding { price: h.price * factor, paid: h.paid.map(|p| p * factor), ..h }).collect()
+    holdings.into_iter().map(|h| Holding { price: h.price.map(|p| p * factor), paid: h.paid.map(|p| p * factor), ..h }).collect()
 }
 
 /// Makes one position out of several lots of the same share.
@@ -422,7 +589,8 @@ fn joined(holdings: Vec<Holding>) -> Vec<Holding> {
         };
         let pieces = known.pieces + new.pieces;
         let mean = |a: f64, b: f64| if pieces == 0.0 { a } else { (a * known.pieces + b * new.pieces) / pieces };
-        let (price, paid) = (mean(known.price, new.price), known.paid.zip(new.paid).map(|(a, b)| mean(a, b)));
+        let price = known.price.zip(new.price).map(|(a, b)| mean(a, b)).or(known.price).or(new.price);
+        let paid = known.paid.zip(new.paid).map(|(a, b)| mean(a, b));
         (known.pieces, known.price, known.paid) = (pieces, price, paid);
     }
     list
@@ -432,13 +600,19 @@ fn hold(db: &Connection, account: Id, holdings: Vec<Holding>, today: Date) -> Re
     let holdings = joined(holdings);
     let kept: Vec<String> = holdings.iter().map(|h| h.isin.clone()).collect();
     db.execute("DELETE FROM holding WHERE account_id = ? AND isin NOT IN (SELECT value FROM json_each(?))", params![account, serde_json::to_string(&kept)?])?;
+    // The last trade is newer than what a bank says for about a day. A price
+    // that is far off means a split, or a bond that is counted differently.
+    let traded = "?5 IS NULL OR julianday(traded_at) > julianday(?7) - 1 AND ?5 BETWEEN price / 2 AND price * 2";
+    let sql = format!(
+        "INSERT INTO holding (account_id, isin, name, pieces, price, paid) VALUES (?1, ?2, ?3, ?4, coalesce(?5, 0), ?6)
+         ON CONFLICT (account_id, isin) DO UPDATE SET name = excluded.name, pieces = excluded.pieces, paid = coalesce(excluded.paid, paid),
+                price = iif({traded}, price, ?5), traded_at = iif({traded}, traded_at, NULL)
+         RETURNING price"
+    );
+    let mut hold = db.prepare(&sql)?;
     for h in holdings {
-        prices::note(db, &h.isin, today, h.price)?;
-        db.execute(
-            "INSERT INTO holding (account_id, isin, name, pieces, price, paid) VALUES (?, ?, ?, ?, ?, ?)
-             ON CONFLICT (account_id, isin) DO UPDATE SET name = excluded.name, pieces = excluded.pieces, price = excluded.price, paid = coalesce(excluded.paid, paid)",
-            params![account, h.isin, h.name, h.pieces, h.price, h.paid],
-        )?;
+        let price = hold.query_row(params![account, h.isin, h.name, h.pieces, h.price, h.paid, Timestamp::now()], |r| r.get(0))?;
+        prices::note(db, &h.isin, today, price)?;
     }
     tie_payouts(db)
 }

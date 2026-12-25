@@ -23,9 +23,10 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Delivered, Delivery, Holding};
+use super::{Delivered, Delivery, Holding, Reach};
 use crate::app::App;
 use crate::error::{Error, Result};
+use crate::ids::Id;
 use crate::import::cents;
 use crate::intake::{Entry, Statement};
 use crate::{outside, settings};
@@ -34,6 +35,10 @@ pub use sign_in::{Desk, about, answer, product, start, stop};
 
 /// The registration number every FinTS client has to name.
 const PRODUCT: &str = "fintsProduct";
+
+/// How often in a row a bank may refuse without a reason before the app waits for
+/// the user. It may hide a wrong PIN behind that, and three of those lock a login.
+pub const TRIES: i64 = 2;
 
 /// How far back every bank answers.
 const SHORT: i32 = 89;
@@ -93,25 +98,33 @@ pub fn needs_user(trouble: &str) -> Option<Error> {
     ["pin_wrong", "access_locked", "access_refused", "confirm_needed"].into_iter().find(|code| *code == trouble).map(Error::Upstream)
 }
 
-/// Gets what is new without the user. A bank that wants a confirmation has to
-/// wait for them.
-pub async fn fetch(app: &App, access: &Value, since: Option<Date>) -> Result<Delivery> {
-    let access: Access = serde_json::from_value(access.clone())?;
-    let state = access.state.as_deref().and_then(|s| SessionState::from_json(s).ok()).ok_or(Error::Upstream("confirm_needed"))?;
-    read(app, access, &state, since, None).await
+/// Whether an access is for the login a bank is fetched with. None for a bank
+/// that came back from a backup without its access.
+pub fn same_login(app: &App, db: &Connection, bank: Id, access: &Value) -> Result<Option<bool>> {
+    let sealed: Option<Vec<u8>> = db.query_row("SELECT access FROM bank WHERE id = ?", [bank], |r| r.get(0))?;
+    let old = sealed.map(|sealed| app.vault.unseal::<Access>(&sealed)).transpose()?;
+    Ok(old.map(|old| access["code"] == old.code && access["login"] == old.login))
 }
 
-async fn read(app: &App, mut access: Access, state: &SessionState, since: Option<Date>, user: Option<&mut User>) -> Result<Delivery> {
+/// Gets what is new without the user. A bank that wants a confirmation has to
+/// wait for them.
+pub async fn fetch(app: &App, access: &Value, reach: &Reach) -> Result<Delivery> {
+    let access: Access = serde_json::from_value(access.clone())?;
+    let state = access.state.as_deref().and_then(|s| SessionState::from_json(s).ok()).ok_or(Error::Upstream("confirm_needed"))?;
+    read(app, access, &state, reach, None).await
+}
+
+async fn read(app: &App, mut access: Access, state: &SessionState, reach: &Reach, user: Option<&mut User>) -> Result<Delivery> {
     let client = access.client(app)?;
     let (dialog, step) = jobs::open(&client, &access.credentials(), state).await.map_err(refused)?;
     let mut talk = Talk { dialog, user };
-    let accounts = talk.accounts(step, &access.name, since, app.today()).await;
+    let delivery = talk.accounts(step, &access.name, reach, app.today()).await;
     let state = talk.dialog.end().await.map_err(refused);
-    let (accounts, state) = (accounts?, state?);
+    let (delivery, state) = (delivery?, state?);
     // A bank can move its customers to new logins.
     access.login = state.user_id.to_string();
     access.state = Some(state.to_json().map_err(refused)?);
-    Ok(Delivery { accounts, access: Some(serde_json::to_value(access)?), ..Delivery::default() })
+    Ok(Delivery { access: Some(serde_json::to_value(access)?), ..delivery })
 }
 
 struct Talk<'a> {
@@ -121,17 +134,25 @@ struct Talk<'a> {
 }
 
 impl Talk<'_> {
-    async fn accounts(&mut self, step: Step<jobs::Opened>, bank: &str, since: Option<Date>, today: Date) -> Result<Vec<Delivered>> {
-        let opened = self.settled(Ok(step)).await?;
-        let (mut found, mut turned_down) = (vec![], false);
-        for info in opened.value.accounts {
-            let account = if is_depot(&info) { self.depot(&info).await? } else { self.account(&info, since, today).await? };
+    async fn accounts(&mut self, step: Step<jobs::Opened>, bank: &str, reach: &Reach, today: Date) -> Result<Delivery> {
+        let accounts = self.settled(Ok(step)).await?.value.accounts;
+        let mut delivery = Delivery { listed: Some(accounts.iter().map(|i| i.key.to_string()).collect()), ..Delivery::default() };
+        let mut turned_down = false;
+        for info in accounts {
+            let reference = info.key.to_string();
+            let past = reach.past(&reference, info.iban.as_ref().filter(|_| !is_depot(&info)).map(|i| i.as_str()))?;
+            let account = if is_depot(&info) { self.depot(&info).await? } else { self.account(&info, past.since, today).await? };
+            // What the bank has given before is missing without it. Some never
+            // tell the bookings of an account.
+            if past.known && account.as_ref().is_none_or(|a| a.gaps && past.since.is_some()) {
+                delivery.trouble = Some("bank_refused");
+            }
             match account {
-                Some(account) => found.push(Delivered { reference: info.key.to_string(), name: name(&info, bank), ..account }),
+                Some(account) => delivery.accounts.push(Delivered { reference, name: name(&info, bank), ..account }),
                 None => turned_down = true,
             }
         }
-        if found.is_empty() && turned_down { Err(Error::Upstream("bank_refused")) } else { Ok(found) }
+        if delivery.accounts.is_empty() && turned_down { Err(Error::Upstream("bank_refused")) } else { Ok(delivery) }
     }
 
     /// None if the bank tells nothing about this account.
@@ -159,6 +180,7 @@ impl Talk<'_> {
         }
         let balance = balance.and_then(|b| b.value);
         let currency = balance.as_ref().map(|b| &b.currency).or(info.currency.as_ref()).map_or("EUR", |c| c.as_str());
+        let gaps = bookings.is_none() && info.allows(JobKind::Transactions);
         let entries = bookings.map(|b| b.value.booked).unwrap_or_default();
         Ok(Some(Delivered {
             iban: info.iban.as_ref().map(|i| i.as_str().to_owned()),
@@ -173,6 +195,7 @@ impl Talk<'_> {
                 balance: balance.and_then(|b| Some((b.date.unwrap_or(today), rounded(b.amount)?))),
                 ..Statement::default()
             },
+            gaps,
             ..Delivered::default()
         }))
     }
@@ -264,7 +287,9 @@ fn name(info: &AccountInfo, bank: &str) -> String {
 
 fn entry(t: Transaction) -> Option<Entry> {
     let purpose = t.purpose.unwrap_or_default();
-    let names = [t.applicant_name.unwrap_or_default(), purpose.clone(), t.posting_text.unwrap_or_default()];
+    let name = t.applicant_name.unwrap_or_default();
+    let nameless = name.trim().is_empty();
+    let names = [name, purpose.clone(), t.posting_text.unwrap_or_default()];
     Some(Entry {
         day: t.date,
         payee: names.into_iter().find(|n| !n.trim().is_empty()).unwrap_or_default(),
@@ -272,6 +297,7 @@ fn entry(t: Transaction) -> Option<Entry> {
         iban: t.applicant_iban.map(|i| i.as_str().to_owned()),
         amount: rounded(t.amount)?,
         reference: t.booking_id,
+        nameless,
         ..Entry::default()
     })
 }
@@ -290,6 +316,8 @@ fn holdings(list: &[SecurityHolding], currency: &str) -> Vec<Holding> {
     struct Sum {
         name: String,
         pieces: f64,
+        /// Of so many pieces, since a bank can leave out the price of some.
+        valued: f64,
         value: f64,
         cost: Option<f64>,
     }
@@ -304,17 +332,26 @@ fn holdings(list: &[SecurityHolding], currency: &str) -> Vec<Holding> {
         if pieces <= 0.0 {
             continue;
         }
-        let value = h.market_value.map_or_else(|| h.price.map_or(0.0, |p| number(&p) * pieces), |v| number(&v));
+        let value = h.market_value.map(|v| number(&v)).or(h.price.map(|p| number(&p) * pieces));
         // Bonds are counted by face value and give their price in percent.
         let same_currency = h.acquisition_price_currency.as_ref().is_some_and(|c| c.as_str() == currency);
         let cost = h.acquisition_price.filter(|_| same_currency && h.raw["quantity_type"] != "FAMT").map(|p| number(&p) * pieces);
         let name = h.name.trim().to_owned();
         let key = h.isin.as_ref().map(|i| i.as_str()).or(h.wkn.as_ref().map(|w| w.as_str())).unwrap_or(&name).to_owned();
-        let sum = sums.entry(key).or_insert(Sum { name, pieces: 0.0, value: 0.0, cost: Some(0.0) });
+        let sum = sums.entry(key).or_insert(Sum { name, pieces: 0.0, valued: 0.0, value: 0.0, cost: Some(0.0) });
         sum.pieces += pieces;
-        sum.value += value;
+        if let Some(value) = value {
+            sum.valued += pieces;
+            sum.value += value;
+        }
         sum.cost = sum.cost.zip(cost).map(|(a, b)| a + b);
     }
-    let holding = |(isin, s): (String, Sum)| Holding { isin, name: s.name, pieces: s.pieces, price: s.value / s.pieces, paid: s.cost.map(|c| c / s.pieces) };
+    let holding = |(isin, s): (String, Sum)| Holding {
+        isin,
+        name: s.name,
+        pieces: s.pieces,
+        price: (s.valued > 0.0).then(|| s.value / s.valued),
+        paid: s.cost.map(|c| c / s.pieces),
+    };
     sums.into_iter().map(holding).collect()
 }

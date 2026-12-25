@@ -23,7 +23,11 @@ pub struct Entry {
     pub amount: i64,
     /// The amount in the currency of the account, where that is not the main one.
     pub raw: Option<i64>,
+    /// What `raw` is counted in.
+    pub currency: Option<String>,
     pub reference: Option<String>,
+    /// Nobody is named on the other side, and `payee` is the bank's own text.
+    pub nameless: bool,
 }
 
 #[derive(Debug, Default)]
@@ -58,7 +62,9 @@ pub fn take(db: &Connection, account: Id, statement: &Statement) -> Result<Taken
     let mut others = vec![];
     for (i, entry) in statement.entries.iter().enumerate() {
         let payee = Payee::of(&entry.payee, &entry.purpose);
-        let key = (!statement.loose).then(|| payee.key.clone());
+        // Every format puts the bank's own text together in its own way, so no
+        // key of a payee stands for it.
+        let key = (!statement.loose).then(|| if entry.nameless { String::new() } else { payee.key.clone() });
         if entry.reference.is_some() && referenced.query_row(params![account, entry.reference], |r| r.get(0))? {
             *alike(db, &mut left, account, entry, key)? -= 1;
             taken.known += 1;
@@ -77,9 +83,22 @@ pub fn take(db: &Connection, account: Id, statement: &Statement) -> Result<Taken
         let id = match written_down(db, account, entry)? {
             Some(id) => {
                 db.execute(
-                    "UPDATE booking SET own = 0, day = ?1, name = ?2, payee_key = ?3, purpose = ?4, iban = ?5, bank_ref = ?6, category_id = coalesce(category_id, ?7)
-                     WHERE id = ?8 OR split_of = ?8",
-                    params![entry.day, payee.name, payee.key, entry.purpose, entry.iban, entry.reference, category, id],
+                    "UPDATE booking SET own = 0, day = ?1, name = ?2, payee_key = ?3, purpose = ?4, iban = ?5, bank_ref = ?6, category_id = coalesce(category_id, ?7),
+                            raw = ?8, currency = ?9, nameless = ?10
+                     WHERE id = ?11 OR split_of = ?11",
+                    params![
+                        entry.day,
+                        payee.name,
+                        payee.key,
+                        entry.purpose,
+                        entry.iban,
+                        entry.reference,
+                        category,
+                        entry.raw,
+                        entry.currency,
+                        entry.nameless,
+                        id
+                    ],
                 )?;
                 // The bank may call the other side of a contract differently.
                 db.execute("UPDATE contract SET payee_key = ? WHERE id = (SELECT contract_id FROM booking WHERE id = ?)", params![payee.key, id])?;
@@ -87,8 +106,22 @@ pub fn take(db: &Connection, account: Id, statement: &Statement) -> Result<Taken
             }
             None => {
                 db.execute(
-                    "INSERT INTO booking (account_id, day, name, payee_key, purpose, iban, amount, raw, category_id, bank_ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    params![account, entry.day, payee.name, payee.key, entry.purpose, entry.iban, entry.amount, entry.raw, category, entry.reference],
+                    "INSERT INTO booking (account_id, day, name, payee_key, purpose, iban, amount, raw, currency, nameless, category_id, bank_ref)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    params![
+                        account,
+                        entry.day,
+                        payee.name,
+                        payee.key,
+                        entry.purpose,
+                        entry.iban,
+                        entry.amount,
+                        entry.raw,
+                        entry.currency,
+                        entry.nameless,
+                        category,
+                        entry.reference
+                    ],
                 )?;
                 Id(db.last_insert_rowid())
             }
@@ -134,7 +167,7 @@ fn alike<'a>(db: &Connection, left: &'a mut Left, account: Id, entry: &Entry, ke
         // One that was divided still counts with its whole sum.
         MapEntry::Vacant(v) => {
             let sql =
-                "SELECT count(*) FROM booking WHERE account_id = ? AND day = ? AND coalesce(raw, split_sum, amount) = ? AND payee_key = coalesce(?, payee_key)
+                "SELECT count(*) FROM booking WHERE account_id = ?1 AND day = ?2 AND coalesce(raw, split_sum, amount) = ?3 AND (?4 IS NULL OR ?4 = '' AND nameless OR payee_key = ?4)
                        AND NOT own AND (split_of IS NULL OR split_of = id)";
             let count = db.query_row(sql, params![account, entry.day, amount, v.key().2], |r| r.get(0))?;
             v.insert(count)

@@ -107,12 +107,28 @@ impl Set {
     async fn settled(&self) -> Value {
         for _ in 0..200 {
             let state = self.c.state().await;
-            if state["banks"][0]["loading"] == json!(false) {
+            if state["banks"].as_array().unwrap().iter().all(|b| b["loading"] == false) {
                 return state;
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
         panic!("still loading: {}", self.c.state().await["banks"]);
+    }
+
+    /// Allows accounts, each with its id, its hash, its number and its name.
+    async fn allow(&self, body: Value, accounts: &[[&str; 4]]) -> String {
+        let list = accounts.iter().map(|[uid, hash, iban, name]| {
+            json!({ "uid": uid, "identification_hash": hash, "account_id": { "iban": iban }, "product": name, "cash_account_type": "CACC", "currency": "EUR" })
+        });
+        let mut new = session("s", "");
+        new["accounts"] = list.collect();
+        self.fake.answer("POST /sessions", new);
+        let state = self.start(body).await;
+        self.back(&format!("state={state}&code=c")).await
+    }
+
+    fn times(&self, what: &str) -> usize {
+        self.fake.asked().iter().filter(|a| a.what == what).count()
     }
 
     async fn connected() -> Set {
@@ -235,6 +251,219 @@ async fn an_expired_consent_is_renewed_without_doubling_anything() {
     assert_eq!(set.settled().await["banks"].as_array().unwrap().len(), 1, "the same accounts are the same bank");
 }
 
+const JOINT: [&str; 4] = ["joint", "hj", "DE89370400440532013000", "Gemeinsam"];
+const FIRST: [&str; 4] = ["first", "ha", "DE02120300000000202051", "Alex"];
+const SECOND: [&str; 4] = ["second", "hb", "DE75512108001245126199", "Mara"];
+
+fn sparhafen() -> Value {
+    json!({ "bank": "Sparhafen", "country": "DE", "address": HOME })
+}
+
+#[tokio::test]
+async fn a_second_login_that_shares_an_account_is_a_connection_of_its_own() {
+    let set = Set::new().await;
+    for [uid, ..] in [JOINT, FIRST, SECOND] {
+        deliver(&set.fake, uid);
+    }
+    assert_eq!(set.allow(sparhafen(), &[JOINT, FIRST]).await, "/?bank=Sparhafen");
+    set.settled().await;
+    assert_eq!(set.allow(sparhafen(), &[JOINT, SECOND]).await, "/?bank=Sparhafen+2");
+    let state = set.settled().await;
+    let banks: Vec<_> = ["Gemeinsam", "Alex", "Mara"].map(|name| named(&state["accounts"], name)["bank"].clone()).into();
+    assert_eq!(banks, ["Sparhafen", "Sparhafen", "Sparhafen 2"]);
+    assert_eq!(state["bookings"].as_array().unwrap().len(), 6);
+
+    let before = [set.times("GET /accounts/first/balances"), set.times("GET /accounts/second/balances")];
+    for bank in ["Sparhafen%202", "Sparhafen", "Sparhafen%202"] {
+        set.c.ok("POST", &format!("/banks/{bank}/fetch"), json!({ "since": 0 })).await;
+    }
+    assert_eq!([set.times("GET /accounts/first/balances"), set.times("GET /accounts/second/balances")], [before[0] + 1, before[1] + 2]);
+    let state = set.c.state().await;
+    assert_eq!((state["accounts"].as_array().unwrap().len(), state["bookings"].as_array().unwrap().len()), (3, 6));
+    assert_eq!(named(&state["accounts"], "Gemeinsam")["bank"], "Sparhafen");
+
+    set.c.act(json!({ "do": "dropBank", "name": "Sparhafen" })).await;
+    set.c.ok("POST", "/banks/Sparhafen%202/fetch", json!({ "since": 0 })).await;
+    let state = set.c.state().await;
+    assert_eq!(
+        (&named(&state["accounts"], "Gemeinsam")["bank"], state["bookings"].as_array().unwrap().len()),
+        (&json!("Sparhafen 2"), 6),
+        "the login that is left takes it on"
+    );
+
+    set.c.act(json!({ "do": "deleteAccount", "id": named(&state["accounts"], "Gemeinsam")["id"] })).await;
+    set.c.ok("POST", "/banks/Sparhafen%202/fetch", json!({ "since": 0 })).await;
+    assert_eq!(set.c.state().await["accounts"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn an_account_that_joins_later_brings_its_whole_past() {
+    let set = Set::new().await;
+    deliver(&set.fake, "first");
+    deliver(&set.fake, "joint");
+    set.allow(sparhafen(), &[FIRST]).await;
+    set.settled().await;
+    assert_eq!(set.allow(json!({ "renew": "Sparhafen", "address": HOME }), &[FIRST, JOINT]).await, "/?bank=Sparhafen");
+    let state = set.settled().await;
+    let first = |uid: &str| {
+        set.fake.asked().into_iter().filter(|a| a.what == format!("GET /accounts/{uid}/transactions")).map(|a| a.query).rfind(|q| !q.contains("key")).unwrap()
+    };
+    assert_eq!(first("joint"), "strategy=longest");
+    assert!(first("first").starts_with("date_from=20"));
+    assert_eq!(state["bookings"].as_array().unwrap().len(), 4);
+}
+
+#[tokio::test]
+async fn an_account_the_bank_refused_is_asked_for_the_same_time_again() {
+    let set = Set::new().await;
+    deliver(&set.fake, "first");
+    set.fake.refuse("GET /accounts/joint/balances", 503);
+    set.allow(sparhafen(), &[FIRST, JOINT]).await;
+    let state = set.settled().await;
+    assert_eq!((state["accounts"].as_array().unwrap().len(), &state["banks"][0]["trouble"]), (1, &json!("service_down")));
+    deliver(&set.fake, "joint");
+    set.c.ok("POST", "/banks/Sparhafen/fetch", json!({ "since": 0 })).await;
+    let asked: Vec<String> = set.fake.asked().into_iter().filter(|a| a.what.ends_with("/transactions")).map(|a| a.query).collect();
+    assert!(asked.contains(&"strategy=longest".to_owned()) && asked.iter().any(|q| q.starts_with("date_from=20")), "{asked:?}");
+    assert_eq!(set.c.state().await["banks"][0]["trouble"], Value::Null);
+}
+
+#[tokio::test]
+async fn an_account_that_a_new_consent_leaves_out_is_cut_off_and_finds_back() {
+    let set = Set::new().await;
+    deliver(&set.fake, "first");
+    deliver(&set.fake, "joint");
+    set.allow(sparhafen(), &[FIRST, JOINT]).await;
+    set.settled().await;
+    let renew = json!({ "renew": "Sparhafen", "address": HOME });
+    set.allow(renew.clone(), &[FIRST]).await;
+    let state = set.settled().await;
+    let connected = |state: &Value| ["Alex", "Gemeinsam"].map(|name| named(&state["accounts"], name)["connected"].as_bool().unwrap());
+    assert_eq!(connected(&state), [true, false]);
+    set.allow(renew, &[FIRST, JOINT]).await;
+    let state = set.settled().await;
+    assert_eq!((connected(&state), state["bookings"].as_array().unwrap().len()), ([true, true], 4));
+}
+
+#[tokio::test]
+async fn a_consent_that_has_brought_nothing_yet_is_replaced_by_the_next() {
+    let set = Set::new().await;
+    set.fake.refuse("GET /accounts/first/balances", 503);
+    set.allow(sparhafen(), &[FIRST]).await;
+    set.settled().await;
+    deliver(&set.fake, "first");
+    assert_eq!(set.allow(sparhafen(), &[FIRST]).await, "/?bank=Sparhafen");
+    let state = set.settled().await;
+    assert_eq!((state["banks"].as_array().unwrap().len(), state["accounts"].as_array().unwrap().len()), (1, 1));
+}
+
+#[tokio::test]
+async fn an_account_of_an_earlier_login_does_not_count_as_connected_by_the_name() {
+    let set = Set::new().await;
+    deliver(&set.fake, "first");
+    deliver(&set.fake, "second");
+    set.allow(sparhafen(), &[FIRST]).await;
+    set.settled().await;
+    set.c.act(json!({ "do": "dropBank", "name": "Sparhafen" })).await;
+    set.allow(sparhafen(), &[SECOND]).await;
+    let state = set.settled().await;
+    let of = |name: &str| (named(&state["accounts"], name)["bank"].clone(), named(&state["accounts"], name)["connected"].clone());
+    assert_eq!([of("Alex"), of("Mara")], [(json!("Sparhafen"), json!(false)), (json!("Sparhafen"), json!(true))]);
+}
+
+#[tokio::test]
+async fn a_booking_without_a_name_is_the_same_in_a_file_and_at_the_bank() {
+    let line = |words: &[&str]| {
+        format!(
+            "<Ntry><Amt Ccy=\"EUR\">7.90</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts>BOOK</Sts><BookgDt><Dt>2026-12-04</Dt></BookgDt><AddtlNtryInf>Entgelt</AddtlNtryInf><NtryDtls><TxDtls><RmtInf>{}</RmtInf></TxDtls></NtryDtls></Ntry>",
+            words.iter().map(|w| format!("<Ustrd>{w}</Ustrd>")).collect::<String>()
+        )
+    };
+    let fees: [&[&str]; 3] = [&[], &["Kontofuehrung"], &["Kontofuehrung", "Dezember 2026"]];
+    for words in fees {
+        for file_first in [true, false] {
+            let set = Set::new().await;
+            deliver(&set.fake, "first");
+            let mut fee = booking(Value::Null, "BOOK", "DBIT", "7.90", json!("2026-12-04"), "");
+            fee["remittance_information"] = json!(words);
+            fee["bank_transaction_code"] = json!({ "description": "Entgelt" });
+            set.fake.answer("GET /accounts/first/transactions", json!({ "continuation_key": null, "transactions": [fee] }));
+            let file =
+                format!("<Document><BkToCstmrStmt><Stmt><Acct><Id><IBAN>{}</IBAN></Id></Acct>{}</Stmt></BkToCstmrStmt></Document>", FIRST[2], line(words));
+            if file_first {
+                set.c.file("name=Giro", file.as_bytes()).await;
+            }
+            set.allow(sparhafen(), &[FIRST]).await;
+            set.settled().await;
+            if !file_first {
+                set.c.file("name=Giro", file.as_bytes()).await;
+            }
+            assert_eq!(set.c.bookings().await.len(), 1, "{words:?}, file first: {file_first}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_statement_with_its_number_makes_an_account_kept_by_hand_that_of_the_bank() {
+    let set = Set::new().await;
+    deliver(&set.fake, "first");
+    let shop = booking(json!("r1"), "BOOK", "DBIT", "20.00", json!("2026-12-03"), "KIOSK 12");
+    set.fake.answer("GET /accounts/first/transactions", json!({ "continuation_key": null, "transactions": [shop] }));
+    set.c.act(json!({ "do": "addAccount", "name": "Giro", "balance": 10000 })).await;
+    let giro = set.c.account("Giro").await["id"].as_str().unwrap().to_owned();
+    set.c.act(json!({ "do": "addBooking", "name": "Kiosk", "amount": -2000, "day": "2026-12-03", "account": giro, "category": "Freizeit" })).await;
+    let file = format!(
+        "<Document><BkToCstmrStmt><Stmt><Acct><Id><IBAN>{}</IBAN></Id></Acct><Ntry><Amt Ccy=\"EUR\">20.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts>BOOK</Sts><BookgDt><Dt>2026-12-03</Dt></BookgDt><NtryDtls><TxDtls><RltdPties><Cdtr><Nm>KIOSK 12</Nm></Cdtr></RltdPties></TxDtls></NtryDtls></Ntry></Stmt></BkToCstmrStmt></Document>",
+        FIRST[2]
+    );
+    set.c.file(&format!("account={giro}"), file.as_bytes()).await;
+    set.allow(sparhafen(), &[FIRST]).await;
+    let state = set.settled().await;
+    assert_eq!((state["accounts"].as_array().unwrap().len(), state["bookings"].as_array().unwrap().len()), (1, 1));
+    assert_eq!((&state["accounts"][0]["connected"], &state["bookings"][0]["category"]), (&json!(true), &json!("Freizeit")));
+}
+
+#[tokio::test]
+async fn two_fees_of_one_amount_on_one_day_stay_two() {
+    let set = Set::new().await;
+    deliver(&set.fake, "first");
+    let fee = |about: &str| {
+        let mut fee = booking(Value::Null, "BOOK", "DBIT", "7.90", json!("2026-12-04"), "");
+        fee["remittance_information"] = json!([about]);
+        fee
+    };
+    set.fake.answer("GET /accounts/first/transactions", json!({ "continuation_key": null, "transactions": [fee("Karte"), fee("Konto")] }));
+    set.allow(sparhafen(), &[FIRST]).await;
+    set.settled().await;
+    set.c.ok("POST", "/banks/Sparhafen/fetch", json!({ "since": 0 })).await;
+    assert_eq!(set.c.bookings().await.len(), 2);
+}
+
+#[tokio::test]
+async fn the_euro_stays_the_main_currency_whatever_the_bank_lists_first() {
+    let set = Set::new().await;
+    set.fake.answer_text(
+        "GET /stats/eurofxref/eurofxref-daily.xml",
+        "<Envelope><Cube><Cube time='2026-12-22'><Cube currency='USD' rate='1.25'/></Cube></Cube></Envelope>",
+    );
+    deliver(&set.fake, "first");
+    deliver(&set.fake, "joint");
+    let money = |currency: &str, amount: &str| json!({ "balance_amount": { "currency": currency, "amount": amount }, "balance_type": "CLBD", "reference_date": "2026-12-22" });
+    set.fake.answer("GET /accounts/joint/balances", json!({ "balances": [money("USD", "50")] }));
+    set.fake.answer("GET /accounts/joint/transactions", json!({ "continuation_key": null, "transactions": [] }));
+    let mut both = session("s1", "first");
+    both["accounts"] = json!([
+        { "uid": "joint", "identification_hash": "hj", "account_id": null, "product": "Dollars", "currency": "USD" },
+        { "uid": "first", "identification_hash": "ha", "account_id": null, "product": "Giro", "currency": "EUR" },
+    ]);
+    set.fake.answer("POST /sessions", both);
+    let state = set.start(sparhafen()).await;
+    set.back(&format!("state={state}&code=c1")).await;
+    let state = set.settled().await;
+    assert_eq!(state["currency"], "EUR");
+    assert_eq!((&named(&state["accounts"], "Giro")["balance"], &named(&state["accounts"], "Dollars")["balance"]), (&json!(50000), &json!(4000)));
+}
+
 #[tokio::test]
 async fn a_bank_that_had_enough_is_left_alone_for_a_while() {
     let set = Set::connected().await;
@@ -255,7 +484,7 @@ async fn an_account_in_several_currencies_is_one() {
     several["accounts"][0]["currency"] = json!("XXX");
     set.fake.answer("POST /sessions", several);
     let money = |currency: &str, amount: &str| json!({ "name": "booked", "balance_amount": { "currency": currency, "amount": amount }, "balance_type": "CLBD", "reference_date": "2026-12-22" });
-    set.fake.answer("GET /accounts/u1/balances", json!({ "balances": [money("EUR", "100"), money("USD", "50")] }));
+    set.fake.answer("GET /accounts/u1/balances", json!({ "balances": [money("USD", "50"), money("EUR", "100")] }));
     let mut dollars = booking(json!("7"), "BOOK", "DBIT", "12.50", json!("2026-12-03"), "Diner");
     dollars["transaction_amount"]["currency"] = json!("USD");
     set.fake.answer("GET /accounts/u1/transactions", json!({ "continuation_key": null, "transactions": [dollars] }));

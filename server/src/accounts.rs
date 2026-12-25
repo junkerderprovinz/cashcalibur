@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -7,6 +9,7 @@ use crate::auth::Who;
 use crate::calendar::{month, months_later};
 use crate::error::{Error, Result};
 use crate::ids::{Id, given};
+use crate::intake::{self, Entry, Statement};
 use crate::prices;
 
 /// More accounts than one file can sensibly hold.
@@ -17,7 +20,12 @@ pub struct Account {
     id: Id,
     name: String,
     bank: Option<String>,
+    /// Whether the bank still brings it. The name stays when it does not.
+    connected: bool,
     balance: i64,
+    /// What one unit of the other currencies in it was worth at the last fetch.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    rates: BTreeMap<String, f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     kind: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -32,7 +40,7 @@ pub struct Account {
 pub fn list(db: &Connection) -> Result<Vec<Account>> {
     let mut coins = db.prepare("SELECT sign, amount FROM coin WHERE account_id = ? ORDER BY sign")?;
     let mut read = db.prepare(
-        "SELECT a.id, a.name, a.bank_name, a.opening + coalesce(sum(b.amount), 0), a.kind, a.address, a.art, a.archived
+        "SELECT a.id, a.name, a.bank_name, a.opening + coalesce(sum(b.amount), 0), a.kind, a.address, a.art, a.archived, a.bank_id IS NOT NULL, a.rates
          FROM account a LEFT JOIN booking b ON b.account_id = a.id
          WHERE a.id IN temp.visible GROUP BY a.id ORDER BY a.id",
     )?;
@@ -49,6 +57,8 @@ pub fn list(db: &Connection) -> Result<Vec<Account>> {
             address: r.get(5)?,
             art: r.get(6)?,
             archived: r.get(7)?,
+            connected: r.get(8)?,
+            rates: r.get::<_, Option<String>>(9)?.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default(),
         })
     })?;
     Ok(list.collect::<rusqlite::Result<_>>()?)
@@ -118,11 +128,64 @@ pub fn remove(db: &Connection, who: &Who, id: Id) -> Result {
     who.must_own()?;
     let bank: Option<Id> = db.query_row("SELECT bank_id FROM account WHERE id = ?", [id], |r| r.get(0))?;
     if let Some(bank) = bank {
-        db.execute("INSERT OR IGNORE INTO no_account SELECT bank_id, bank_ref FROM account WHERE id = ? AND bank_ref IS NOT NULL", [id])?;
+        // Another login at the same bank can bring it as well.
+        db.execute(
+            "INSERT OR IGNORE INTO no_account SELECT k.id, a.bank_ref FROM account a JOIN bank own ON own.id = a.bank_id JOIN bank k ON k.way = own.way
+             WHERE a.id = ? AND a.bank_ref IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM account WHERE bank_id = k.id AND bank_ref = a.bank_ref AND id <> a.id)",
+            [id],
+        )?;
         db.execute("DELETE FROM bank WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM account WHERE bank_id = ?1 AND id <> ?2)", [bank, id])?;
     }
     db.execute("DELETE FROM account WHERE id = ?", [id])?;
     show_accounts(db)
+}
+
+/// Lets the account of a bank go on as the one the user has kept by hand for it.
+/// What both have becomes one booking and keeps what the user said about it.
+pub fn join(db: &Connection, who: &Who, id: Id, by_hand: Id) -> Result {
+    who.must_own()?;
+    let sql = "SELECT a.opening + coalesce((SELECT sum(amount) FROM booking WHERE account_id = a.id), 0) FROM account a, account b
+               WHERE a.id = ? AND a.bank_id IS NOT NULL AND b.id = ? AND b.bank_id IS NULL";
+    let balance: i64 = db.query_row(sql, [id, by_hand], |r| r.get(0))?;
+    let sql = "SELECT id, day, name, purpose, iban, amount, raw, currency, bank_ref, nameless FROM booking b
+               WHERE account_id = ?1 AND EXISTS (SELECT 1 FROM booking WHERE account_id = ?2 AND own AND NOT fix AND coalesce(split_sum, amount) = b.amount
+                                                 AND abs(julianday(day) - julianday(b.day)) <= 4)";
+    let mut read = db.prepare(sql)?;
+    let both = read.query_map([id, by_hand], |r| {
+        let entry = Entry {
+            day: r.get(1)?,
+            payee: r.get(2)?,
+            purpose: r.get(3)?,
+            iban: r.get(4)?,
+            amount: r.get(5)?,
+            raw: r.get(6)?,
+            currency: r.get(7)?,
+            reference: r.get(8)?,
+            nameless: r.get(9)?,
+        };
+        Ok((r.get(0)?, entry))
+    })?;
+    let (ids, entries): (Vec<Id>, Vec<Entry>) = both.collect::<rusqlite::Result<Vec<(Id, Entry)>>>()?.into_iter().unzip();
+    for id in ids {
+        db.execute("DELETE FROM booking WHERE id = ?", [id])?;
+    }
+    for table in ["booking", "goal", "holding", "coin", "worth"] {
+        db.execute(&format!("UPDATE OR REPLACE {table} SET account_id = ? WHERE account_id = ?"), [by_hand, id])?;
+    }
+    db.execute("UPDATE booking SET route_from = iif(route_from = ?1, ?2, route_from), route_to = iif(route_to = ?1, ?2, route_to)", [id, by_hand])?;
+    db.execute(
+        "UPDATE account SET (bank_id, bank_name, bank_ref, iban, kind, address, currency, rates, synced_at)
+             = (SELECT bank_id, bank_name, bank_ref, iban, coalesce(account.kind, kind), address, currency, rates, synced_at FROM account b WHERE b.id = ?1)
+         WHERE id = ?2",
+        [id, by_hand],
+    )?;
+    db.execute("DELETE FROM account WHERE id = ?", [id])?;
+    show_accounts(db)?;
+    intake::take(db, by_hand, &Statement { entries, ..Statement::default() })?;
+    let sql = "UPDATE account SET opening = ?1 - coalesce((SELECT sum(amount) FROM booking WHERE account_id = ?2), 0) WHERE id = ?2";
+    db.execute(sql, params![balance, by_hand])?;
+    Ok(())
 }
 
 pub fn must_see(db: &Connection, id: Id) -> Result {
@@ -158,17 +221,29 @@ pub struct Worth {
     value: i64,
 }
 
+/// What a booking is worth by the rates of the last fetch. The balance goes by
+/// them too, so the two still fit together after the rates have moved.
+const VALUED: &str = "iif(b.split_of IS NULL, coalesce(b.raw * (a.rates ->> b.currency), b.amount), b.amount)";
+
 /// Everything together at the end of each of the last eleven months, without
 /// the archived accounts.
 pub fn worth(db: &Connection, today: Date) -> Result<Vec<Worth>> {
     const USED: &str = "(SELECT id FROM account WHERE id IN temp.visible AND NOT archived)";
     let first: Option<Date> = db.query_row(&format!("SELECT min(day) FROM temp.seen_booking WHERE account_id IN {USED}"), [], |r| r.get(0))?;
-    let opening: i64 = db.query_row(&format!("SELECT coalesce(sum(opening), 0) FROM account WHERE id IN {USED}"), [], |r| r.get(0))?;
+    let now: i64 = db.query_row(
+        &format!(
+            "SELECT coalesce((SELECT sum(opening) FROM account WHERE id IN {USED}), 0)
+                  + coalesce((SELECT sum(amount) FROM temp.seen_booking WHERE account_id IN {USED}), 0)"
+        ),
+        [],
+        |r| r.get(0),
+    )?;
     let mut sum = db.prepare(
         // Before its first known month a depot counts as it was then, so that
         // connecting one does not look like getting rich.
         &format!(
-            "SELECT coalesce((SELECT sum(amount) FROM temp.seen_booking WHERE day <= ?1 AND account_id IN {USED}), 0)
+            "SELECT coalesce(-(SELECT CAST(round(sum({VALUED})) AS INTEGER) FROM temp.seen_booking b JOIN account a ON a.id = b.account_id
+                               WHERE b.day > ?1 AND b.account_id IN {USED}), 0)
                   + coalesce((SELECT sum(coalesce(
                         (SELECT value FROM worth WHERE account_id = v.id AND month <= ?2 ORDER BY month DESC LIMIT 1),
                         (SELECT value FROM worth WHERE account_id = v.id ORDER BY month LIMIT 1))) FROM {USED} v), 0)"
@@ -179,7 +254,7 @@ pub fn worth(db: &Connection, today: Date) -> Result<Vec<Worth>> {
     let mut list = vec![];
     while at < this {
         let moved: i64 = sum.query_row(params![at.last_of_month(), month(at)], |r| r.get(0))?;
-        list.push(Worth { month: month(at), value: opening + moved });
+        list.push(Worth { month: month(at), value: now + moved });
         at = months_later(at, 1);
     }
     Ok(list)

@@ -19,6 +19,7 @@ pub const READER: &str = "910:2:HHD1.3.0:HHD:1.3:chipTAN manuell:6:1:TAN-Nummer:
 pub const NAMED_READER: &str = "920:2:PHOTO:HHD:1.4:photoTAN:6:1:TAN-Nummer:3:J:2:N:0:0:N:J:00:2:N:2:::::";
 
 pub const GIRO: &str = "202051::280:12030000+DE02120300000000202051+kunde+1+EUR+BEISPIEL ALEX++Girokonto++HKSAL:1+HKKAZ:1+HKCAZ:1";
+pub const SAVINGS: &str = "303051::280:12030000+DE05120300000000303051+kunde+10+EUR+BEISPIEL ALEX++Sparbuch++HKSAL:1+HKKAZ:1";
 pub const DEPOT: &str = "700001::280:12030000++kunde+30+EUR+BEISPIEL ALEX++Depot++HKWPD:1";
 
 pub const DECEMBER: &str = "\r\n:20:STARTUMS\r\n:25:12030000/202051\r\n:28C:0\r\n:60F:C261201EUR1000,00\r\n\
@@ -73,6 +74,8 @@ pub struct Seen {
     pub method: String,
     pub device: String,
     pub product: String,
+    /// The first day it asks bookings for.
+    pub from: String,
 }
 
 impl Bank {
@@ -150,6 +153,7 @@ impl Desk {
             method: find(&inner, "HNSHK").unwrap().deg(2).get_str(0),
             device: find(&inner, "HKTAN").map(|t| t.deg(11).get_str(0)).unwrap_or_default(),
             product: find(&inner, "HKVVB").map(|v| v.deg(4).get_str(0)).unwrap_or_default(),
+            from: find(&inner, "HKKAZ").map(|k| k.deg(3).get_str(0)).unwrap_or_default(),
         });
 
         let answers = if pin == self.pin {
@@ -253,7 +257,7 @@ impl Desk {
         match code {
             "HKIDN" => {
                 let accounts = self.accounts.iter().map(|a| latin(&format!("HIUPD:13:6:4+{a}")));
-                std::iter::once(latin("HIUPA:12:4:4+kunde+1+0")).chain(accounts).collect()
+                std::iter::once(latin(&format!("HIUPA:12:4:4+{}+1+0", order.deg(2).get_str(0)))).chain(accounts).collect()
             }
             "HKSAL" => vec![latin(&format!("HISAL:5:{version}:{number}+202051::280:12030000+Girokonto+EUR+C:3487,66:EUR:20261205"))],
             "HKKAZ" => {

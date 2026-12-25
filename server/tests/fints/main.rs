@@ -290,6 +290,91 @@ async fn an_order_the_bank_turns_down_leaves_the_rest_alone() {
 }
 
 #[tokio::test]
+async fn bookings_the_bank_keeps_back_for_a_while_are_asked_for_again() {
+    let bank = Bank::start().await;
+    let c = connected(&bank).await;
+    let before = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-30 days')";
+    c.app.db().execute_batch(&format!("UPDATE bank SET synced_at = {before}; UPDATE account SET synced_at = {before}")).unwrap();
+    let synced = named(&c.state().await["banks"], "Hausbank")["synced"].clone();
+    bank.desk().refused.insert("HKKAZ", "9210");
+    fetch(&c).await;
+    assert_eq!(trouble(&c).await, "bank_refused");
+    assert_eq!(named(&c.state().await["banks"], "Hausbank")["synced"], synced);
+
+    bank.desk().refused.clear();
+    bank.desk().pages = vec![bank::DECEMBER, bank::LATER];
+    fetch(&c).await;
+    let from = (jiff::Timestamp::now() - jiff::SignedDuration::from_hours(44 * 24)).strftime("%Y%m%d").to_string();
+    assert_eq!(bank.desk().seen.iter().rfind(|s| !s.from.is_empty()).unwrap().from, from);
+    assert_eq!((trouble(&c).await, c.booking("Lichtspielhaus").await["amount"].clone()), (Value::Null, json!(-2000)));
+}
+
+#[tokio::test]
+async fn an_account_whose_bookings_a_bank_never_tells_is_no_trouble() {
+    let bank = Bank::start().await;
+    bank.desk().refused.insert("HKKAZ", "9210");
+    let c = connected(&bank).await;
+    background(&c).await;
+    assert_eq!(trouble(&c).await, Value::Null);
+    assert!(named(&c.state().await["banks"], "Hausbank")["synced"].is_string());
+}
+
+#[tokio::test]
+async fn a_bank_that_refuses_without_a_reason_is_asked_again_a_few_times() {
+    let bank = Bank::start().await;
+    let c = connected(&bank).await;
+    bank.desk().refused.insert("HKIDN", "9800");
+    background(&c).await;
+    assert_eq!(trouble(&c).await, "service_unclear");
+    let soon = "SELECT julianday(due_at) - julianday('now') < 0.9 FROM bank";
+    assert!(!c.app.db().query_row(soon, [], |r| r.get::<_, bool>(0)).unwrap(), "a day later");
+    bank.desk().refused.clear();
+    background(&c).await;
+    assert_eq!(trouble(&c).await, Value::Null);
+
+    bank.desk().refused.insert("HKIDN", "9010");
+    let given_up = async || named(&c.state().await["banks"], "Hausbank")["givenUp"].clone();
+    background(&c).await;
+    assert_eq!(given_up().await, false);
+    background(&c).await;
+    assert_eq!(given_up().await, true);
+    let messages = bank.desk().seen.len();
+    background(&c).await;
+    assert_eq!(bank.desk().seen.len(), messages, "a wrong PIN can hide behind it");
+}
+
+#[tokio::test]
+async fn a_second_login_at_the_same_bank_is_a_connection_of_its_own() {
+    let bank = Bank::start().await;
+    let c = connected(&bank).await;
+    bank.desk().accounts = vec![bank::GIRO, bank::SAVINGS];
+    let mut other = typed();
+    other["fields"]["login"] = json!("partner");
+    for _ in 0..2 {
+        assert_eq!(start(&c, other.clone()).await["name"], "Hausbank 2");
+    }
+    let check = |state: Value| {
+        assert_eq!((state["banks"].as_array().unwrap().len(), state["accounts"].as_array().unwrap().len()), (2, 2));
+        let of = |name: &str| named(&state["accounts"], name)["bank"].clone();
+        assert_eq!((of("Girokonto"), of("Sparbuch")), (json!("Hausbank"), json!("Hausbank 2")));
+        assert_eq!(
+            state["bookings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|b| b["name"] == "Beispiel GmbH" && b["account"] == named(&state["accounts"], "Girokonto")["id"])
+                .count(),
+            1
+        );
+    };
+    check(c.state().await);
+    bank.desk().accounts = vec![bank::GIRO];
+    assert_eq!(start(&c, typed()).await["name"], "Hausbank");
+    background(&c).await;
+    assert_eq!(c.state().await["banks"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
 async fn a_wrong_pin_is_sent_once() {
     let bank = Bank::start().await;
     let c = client(&bank).await;

@@ -27,14 +27,29 @@ pub fn main(db: &Connection) -> Result<String> {
     Ok(settings::read(db, "currency")?.unwrap_or_else(|| "EUR".into()))
 }
 
-/// The first account decides, as long as nothing has been written down yet.
-pub fn settle(db: &Connection, currency: &str) -> Result {
+/// The first accounts decide, as long as nothing has been written down yet. The
+/// euro goes first, and then the currency most of them have.
+pub fn settle<'a>(db: &Connection, currencies: impl Iterator<Item = &'a str>) -> Result {
     let used = "SELECT EXISTS (SELECT 1 FROM account)";
-    if db.query_row(used, [], |r| r.get(0))? { Ok(()) } else { settings::write(db, "currency", &currency) }
+    if db.query_row(used, [], |r| r.get(0))? {
+        return Ok(());
+    }
+    let list: Vec<&str> = currencies.collect();
+    let main = list.iter().rev().max_by_key(|c| (**c == "EUR", list.iter().filter(|other| other == c).count()));
+    main.map_or(Ok(()), |main| settings::write(db, "currency", main))
 }
 
-/// What one unit of a currency is worth in the main one.
+/// Whether the rates have been fetched before.
+pub fn at_hand(db: &Connection) -> Result<bool> {
+    Ok(settings::read::<Rates>(db, "rates")?.is_some())
+}
+
+/// What one unit of a currency is worth in the main one. London counts shares
+/// in pence.
 pub fn factor(db: &Connection, currency: &str) -> Result<f64> {
+    if matches!(currency, "GBX" | "GBp") {
+        return Ok(factor(db, "GBP")? / 100.0);
+    }
     let main = main(db)?;
     if currency == main {
         return Ok(1.0);
@@ -44,26 +59,45 @@ pub fn factor(db: &Connection, currency: &str) -> Result<f64> {
     per_euro(&main).zip(per_euro(currency)).map(|(m, c)| m / c).ok_or(Error::Upstream("currency_unknown"))
 }
 
-/// Fetches the rates, at most once a day.
-pub async fn refresh(app: &App) -> Result {
+/// Fetches the rates, at most once a day. The European Central Bank leaves out
+/// the hryvnia, which is asked for elsewhere where it is the main currency or
+/// among the `used` ones.
+pub async fn refresh(app: &App, used: &[&str]) -> Result {
     let today = app.today().to_string();
-    if settings::read::<Rates>(&app.db(), "rates")?.is_some_and(|r| r.asked == today) {
+    let (known, main) = {
+        let db = app.db();
+        (settings::read::<Rates>(&db, "rates")?, main(&db)?)
+    };
+    let hryvnia = main == "UAH" || used.contains(&"UAH");
+    let last = known.as_ref().and_then(|r| r.per_euro.get("UAH").copied());
+    let current = known.filter(|r| r.asked == today);
+    if current.is_some() && (!hryvnia || last.is_some()) {
         return Ok(());
     }
-    let per_euro = read(&outside::text(app.outside.get(DAILY)).await?).ok_or(Error::Upstream("service_unclear"))?;
-    settings::write(&app.db(), "rates", &Rates { asked: today, per_euro })
+    let mut per_euro = match current {
+        Some(rates) => rates.per_euro,
+        None => read(&outside::text(app.outside.get(DAILY)).await?).ok_or(Error::Upstream("service_unclear"))?,
+    };
+    let mut done = Ok(());
+    if hryvnia {
+        let rate = hryvnias(app).await;
+        if let Some(rate) = rate.as_ref().ok().copied().or(last) {
+            per_euro.insert("UAH".into(), rate);
+        }
+        done = rate.map(drop);
+    }
+    settings::write(&app.db(), "rates", &Rates { asked: today, per_euro })?;
+    done
 }
 
-/// Adds the hryvnia, which the European Central Bank leaves out.
-pub async fn hryvnia(app: &App) -> Result {
+/// How many of them one euro is worth.
+async fn hryvnias(app: &App) -> Result<f64> {
     #[derive(Deserialize)]
     struct Rate {
         rate: f64,
     }
-    let Some(mut rates) = settings::read::<Rates>(&app.db(), "rates")?.filter(|r| !r.per_euro.contains_key("UAH")) else { return Ok(()) };
     let euro: Vec<Rate> = outside::json(app.outside.get(HRYVNIA)).await?;
-    rates.per_euro.insert("UAH".into(), euro.first().ok_or(Error::Upstream("service_unclear"))?.rate);
-    settings::write(&app.db(), "rates", &rates)
+    euro.first().map(|r| r.rate).ok_or(Error::Upstream("service_unclear"))
 }
 
 /// Reads the `Cube` elements that carry a currency and its rate.

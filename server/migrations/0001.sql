@@ -106,7 +106,9 @@ CREATE TABLE bank (
     -- When the app comes back by itself. Null for at once.
     due_at      TEXT,
     -- Older bookings are still on their way.
-    loading     INTEGER NOT NULL DEFAULT 0
+    loading     INTEGER NOT NULL DEFAULT 0,
+    -- How often in a row a bank turned the app down without saying why.
+    refusals    INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 
 -- Sent to a bank to allow access and not back yet.
@@ -134,6 +136,10 @@ CREATE TABLE account (
     art       TEXT,
     address   TEXT,
     currency  TEXT NOT NULL DEFAULT 'EUR',
+    -- What one unit of every other currency in it was worth at the last fetch.
+    rates     TEXT,
+    -- Up to when every booking has come. Null asks for all of them.
+    synced_at TEXT,
     opening   INTEGER NOT NULL DEFAULT 0 CONSTRAINT amount_too_large CHECK (opening BETWEEN -10000000000000 AND 10000000000000),
     archived  INTEGER NOT NULL DEFAULT 0
 ) STRICT;
@@ -183,6 +189,8 @@ CREATE TABLE holding (
     pieces     REAL NOT NULL,
     price      REAL NOT NULL,
     paid       REAL,
+    -- When the price last came from a trade and not from the bank.
+    traded_at  TEXT,
     UNIQUE (account_id, isin)
 ) STRICT;
 
@@ -295,8 +303,11 @@ CREATE TABLE booking (
     purpose          TEXT NOT NULL DEFAULT '',
     iban             TEXT,
     amount           INTEGER NOT NULL CONSTRAINT amount_too_large CHECK (amount BETWEEN -10000000000000 AND 10000000000000),
-    -- In the currency of the account, where that is not the main one.
+    -- As the bank has it, where that is not in the main currency.
     raw              INTEGER CONSTRAINT amount_too_large CHECK (raw BETWEEN -10000000000000 AND 10000000000000),
+    currency         TEXT,
+    -- The bank named nobody on the other side, so name is its own text.
+    nameless         INTEGER NOT NULL DEFAULT 0,
     category_id      INTEGER REFERENCES category ON DELETE SET NULL,
     contract_id      INTEGER REFERENCES contract ON DELETE SET NULL,
     -- Null until the user writes one, empty when they emptied it.

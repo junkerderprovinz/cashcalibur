@@ -19,6 +19,11 @@ pub struct Booking {
     day: String,
     name: String,
     amount: i64,
+    /// As the bank has it, where that is not in the main currency.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    raw: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    currency: Option<String>,
     category: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     sub: Option<String>,
@@ -73,11 +78,16 @@ fn read(r: &Row) -> rusqlite::Result<Booking> {
         })
     };
     let pair = |a: &str, b: &str| -> rusqlite::Result<Option<(Id, Id)>> { Ok(r.get::<_, Option<Id>>(a)?.zip(r.get(b)?)) };
+    let split = pair("split_of", "split_sum")?.map(|(id, sum)| Split { id, sum: sum.0 });
+    // Of a divided booking the bank only knows the whole.
+    let raw: Option<i64> = if split.is_none() { r.get("raw")? } else { None };
     Ok(Booking {
         id: r.get("id")?,
         day: r.get("day")?,
         name: r.get("name")?,
         amount: r.get("amount")?,
+        raw,
+        currency: if raw.is_some() { r.get("currency")? } else { None },
         category: r.get("category")?,
         sub: r.get("sub")?,
         account: r.get("account_id")?,
@@ -91,7 +101,7 @@ fn read(r: &Row) -> rusqlite::Result<Booking> {
         own: r.get("own")?,
         fix: r.get("fix")?,
         route: pair("route_from", "route_to")?,
-        split: pair("split_of", "split_sum")?.map(|(id, sum)| Split { id, sum: sum.0 }),
+        split,
         refund_of: link("refund_of", "no_refund")?,
         project: link("project_id", "no_project")?,
         receipt: r.get::<_, Option<String>>("receipt")?.is_some(),

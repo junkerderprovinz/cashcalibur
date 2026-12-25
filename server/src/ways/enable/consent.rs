@@ -18,7 +18,7 @@ use crate::calendar::day_of;
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::secrets::{self, random};
-use crate::ways::{self, Delivered, Delivery};
+use crate::ways::{self, Delivered};
 
 /// Where a bank sends the browser back to.
 const RETURN: &str = "/api/enable/return";
@@ -236,7 +236,7 @@ async fn arrive(app: &App, back: Back) -> Result<String> {
     let until = day_of(session.access.valid_until);
     let access = Access { bank: session.aspsp, business: session.psu_type == "business", accounts: session.accounts };
     let name = app.write(&Who::owner(), |db| {
-        let name = place(db, known, &access)?;
+        let name = place(app, db, known, &access)?;
         db.execute(
             "UPDATE bank SET access = ?, valid_until = ?, trouble = NULL, loading = 1, due_at = ? WHERE name = ?",
             params![app.vault.seal(&access)?, until, Timestamp::now() + 1.hour(), name],
@@ -253,12 +253,23 @@ async fn arrive(app: &App, back: Back) -> Result<String> {
 }
 
 /// The bank to renew, or the one that has these accounts already, or a new one.
-fn place(db: &Connection, known: Option<Id>, access: &Access) -> Result<String> {
+fn place(app: &App, db: &Connection, known: Option<Id>, access: &Access) -> Result<String> {
     if let Some(id) = known {
         return Ok(db.query_row("SELECT name FROM bank WHERE id = ?", [id], |r| r.get(0))?);
     }
-    let accounts = access.accounts.iter().map(|a| Delivered { reference: a.reference(), ..Delivered::default() }).collect();
-    let (bank, name) = ways::place(db, "enable", &access.bank.name, &Delivery { accounts, ..Delivery::default() })?;
+    let accounts: Vec<Delivered> =
+        access.accounts.iter().map(|a| Delivered { reference: a.reference(), iban: a.iban().map(str::to_owned), ..Delivered::default() }).collect();
+    let (bank, name) =
+        ways::place(db, "enable", &access.bank.name, &accounts, |bank| Ok(ways::belong(db, bank, &accounts)? || never_delivered(app, db, bank, access)?))?;
     db.execute("DELETE FROM no_account WHERE bank_id = ?", [bank])?;
     Ok(name)
+}
+
+/// Whether a consent for the same accounts is here that has brought nothing yet.
+fn never_delivered(app: &App, db: &Connection, bank: Id, access: &Access) -> Result<bool> {
+    let sql = "SELECT access FROM bank WHERE id = ? AND id NOT IN (SELECT bank_id FROM account WHERE bank_id IS NOT NULL)";
+    let sealed: Option<Option<Vec<u8>>> = db.query_row(sql, [bank], |r| r.get(0)).optional()?;
+    let Some(sealed) = sealed.flatten() else { return Ok(false) };
+    let old: Access = app.vault.unseal(&sealed)?;
+    Ok(old.accounts.iter().any(|a| access.accounts.iter().any(|b| b.reference() == a.reference())))
 }

@@ -11,7 +11,7 @@ use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Delivered, Delivery, standing};
+use super::{Delivered, Delivery, Reach, standing};
 use crate::app::App;
 use crate::calendar::{day_of, days_between};
 use crate::error::{Error, Result};
@@ -130,39 +130,40 @@ impl Account {
     }
 }
 
-pub async fn fetch(app: &App, access: &Value, since: Option<Date>) -> Result<Delivery> {
+pub async fn fetch(app: &App, access: &Value, reach: &Reach) -> Result<Delivery> {
     let access: Access = serde_json::from_value(access.clone())?;
     let service = Service::of(app)?;
-    let mut delivery = Delivery::default();
+    // The service leaves out the id of an account that is not part of the consent
+    // any more.
+    let open: Vec<(&String, &Account)> = access.accounts.iter().filter_map(|a| Some((a.uid.as_ref()?, a))).collect();
+    if open.is_empty() {
+        return Err(Error::Upstream("no_accounts"));
+    }
+    let mut delivery = Delivery { listed: Some(open.iter().map(|(_, a)| a.reference()).collect()), ..Delivery::default() };
     let mut numbers: Vec<&str> = vec![];
-    for account in &access.accounts {
-        let Some(uid) = &account.uid else { continue };
+    for (uid, account) in open {
+        // Only one of the accounts behind a number can be found by it.
+        let iban = account.iban().filter(|iban| !numbers.contains(iban));
+        numbers.extend(iban);
+        let since = reach.since(&account.reference(), iban)?;
         match delivered(&service, uid, account, &access.bank.name, since).await {
-            Ok(Some(mut new)) => {
-                // Only one of the accounts behind a number can be found by it.
-                let iban = account.iban().filter(|iban| !numbers.contains(iban));
-                numbers.extend(iban);
-                new.iban = iban.map(str::to_owned);
-                delivery.accounts.push(new);
-            }
+            Ok(Some(new)) => delivery.accounts.push(Delivered { iban: iban.map(str::to_owned), ..new }),
             Ok(None) => {}
             Err(Error::Upstream(code)) => delivery.trouble = Some(code),
             Err(e) => return Err(e),
         }
     }
-    match delivery.trouble {
-        Some(code) if delivery.accounts.is_empty() => Err(Error::Upstream(code)),
-        _ => Ok(delivery),
-    }
+    delivery.checked()
 }
 
 async fn delivered(service: &Service<'_>, uid: &str, account: &Account, bank: &str, since: Option<Date>) -> Result<Option<Delivered>> {
     let mut balances = service.get::<Balances>(&format!("/accounts/{uid}/balances"), &[]).await?.balances;
     balances.sort_by_key(|b| BALANCES.iter().position(|kind| *kind == b.balance_type).unwrap_or(BALANCES.len()));
     let several = account.currency == SEVERAL;
-    let Some(currency) = (if several { balances.first().map(|b| b.balance_amount.currency.clone()) } else { Some(account.currency.clone()) }) else {
-        return Ok(None);
-    };
+    // The banks list the currencies in any order.
+    let first = || balances.iter().find(|b| b.balance_amount.currency == "EUR").or(balances.first());
+    let currency = if several { first().map(|b| b.balance_amount.currency.clone()) } else { Some(account.currency.clone()) };
+    let Some(currency) = currency else { return Ok(None) };
     let mut new = Delivered {
         reference: account.reference(),
         name: account.name(bank),
@@ -215,7 +216,9 @@ fn entry(t: Transaction, bank: &str) -> Option<Entry> {
     let said = |text: &String| !text.trim().is_empty();
     let mut lines = t.remittance_information.unwrap_or_default();
     lines.retain(said);
-    let payee = other.and_then(|o| o.name).filter(said).or_else(|| (!lines.is_empty()).then(|| lines.remove(0)));
+    let name = other.and_then(|o| o.name).filter(said);
+    let nameless = name.is_none();
+    let payee = name.or_else(|| (!lines.is_empty()).then(|| lines.remove(0)));
     let payee = payee.or(t.bank_transaction_code.and_then(|c| c.description).filter(said)).unwrap_or_else(|| bank.to_owned());
     Some(Entry {
         day,
@@ -223,7 +226,8 @@ fn entry(t: Transaction, bank: &str) -> Option<Entry> {
         purpose: lines.join(" "),
         iban: account.and_then(|a| a.iban),
         amount,
-        raw: None,
         reference: t.entry_reference.map(|r| safe_reference(&r, day, amount)),
+        nameless,
+        ..Entry::default()
     })
 }

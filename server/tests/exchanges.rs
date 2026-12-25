@@ -357,3 +357,18 @@ async fn a_new_key_for_the_same_exchange_replaces_the_old_one() {
     assert_eq!((state["banks"].as_array().unwrap().len(), state["accounts"].as_array().unwrap().len()), (1, 1));
     assert!(!state.to_string().contains("my-"), "keys stay on the server");
 }
+
+#[tokio::test]
+async fn prices_are_only_asked_for_coins_that_are_there() {
+    let fake = Fake::start().await;
+    let list =
+        |free: &str| json!([{ "balances": [{ "currency": "BTC", "available": free, "hold": "0" }, { "currency": "ETH", "available": "0", "hold": "0" }] }]);
+    fake.answer("GET /accounts/balances", list("0"));
+    let c = server(&fake).await;
+    c.ok("POST", "/banks", connect("poloniex", "my-secret")).await;
+    assert!(fake.asked().iter().all(|a| a.what != "GET /api/v3/coins/markets"));
+    fake.answer("GET /accounts/balances", list("1"));
+    c.ok("POST", "/banks/Exchange/fetch", json!({ "since": 0 })).await;
+    let asked = fake.last("GET /api/v3/coins/markets").query.to_lowercase();
+    assert!(asked.contains("btc") && !asked.contains("eth"), "{asked}");
+}

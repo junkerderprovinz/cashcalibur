@@ -77,6 +77,7 @@ fn describe(entry: &mut Entry, value: &str) {
     let separator = value.chars().nth(3).filter(|c| !c.is_alphanumeric());
     let Some(separator) = separator else {
         entry.payee = value.trim().to_owned();
+        entry.nameless = true;
         return;
     };
     let (mut payee, mut purpose, mut kind) = (String::new(), String::new(), "");
@@ -90,6 +91,7 @@ fn describe(entry: &mut Entry, value: &str) {
             _ => {}
         }
     }
+    entry.nameless = payee.trim().is_empty();
     entry.purpose = remittance(&purpose).trim().to_owned();
     entry.payee = [payee.trim(), &entry.purpose, kind].into_iter().find(|t| !t.is_empty()).unwrap_or_default().to_owned();
 }

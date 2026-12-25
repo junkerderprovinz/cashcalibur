@@ -116,16 +116,15 @@ async fn open(app: &App, from: &str, file: Vec<u8>, choices: &Choices) -> Result
     if found.rows.iter().map(|r| &r.account).collect::<HashSet<_>>().len() > accounts::TOO_MANY {
         return Err(Error::Invalid("accounts_too_many"));
     }
-    let foreign = {
+    let mut currencies: BTreeSet<String> = found.rows.iter().filter_map(|r| r.currency.clone()).collect();
+    {
         let db = app.db();
-        let mut currencies: BTreeSet<String> = found.rows.iter().filter_map(|r| r.currency.clone()).collect();
         if db.query_row("SELECT EXISTS (SELECT 1 FROM account)", [], |r| r.get(0))? {
             currencies.insert(rates::main(&db)?);
         }
-        currencies.len() > 1
-    };
-    if foreign {
-        rates::refresh(app).await?;
+    }
+    if currencies.len() > 1 {
+        rates::refresh(app, &currencies.iter().map(String::as_str).collect::<Vec<_>>()).await?;
     }
     Ok(Read::Found(found))
 }
@@ -268,7 +267,7 @@ fn run(db: &Connection, who: &Who, from: &str, found: &Found, choices: &Choices,
         // The bank may call the other side differently than the app does.
         let statement = Statement { entries: entries.collect(), balance: found.balances.get(&account.name).copied(), loose: true, ..Statement::default() };
         let factor = rates::factor(db, &currency)?;
-        let mut statement = converted(statement, factor);
+        let mut statement = converted(statement, &currency, factor);
         let balance = statement.balance.take();
         let last: Option<Date> = db.query_row("SELECT max(day) FROM booking WHERE account_id = ?", [id], |r| r.get(0))?;
         let past = || -> Result<i64> {
@@ -331,7 +330,7 @@ fn create(db: &Connection, who: &Who, from: &str, name: &str, iban: Option<&str>
         "firefly" => "Firefly III",
         _ => "Konto",
     };
-    rates::settle(db, currency)?;
+    rates::settle(db, [currency].into_iter())?;
     let id = accounts::add(db, called.unwrap_or(if name.is_empty() { title } else { name }), iban)?;
     db.execute("UPDATE account SET currency = ? WHERE id = ?", params![currency, id])?;
     Ok(id)

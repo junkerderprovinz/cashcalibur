@@ -104,13 +104,80 @@ async fn lunch_flow_brings_bookings_shares_and_names_a_lost_connection() {
     assert_eq!((state["accounts"].as_array().unwrap().len(), &state["banks"][0]["trouble"]), (2, &json!("access_expired")));
 
     fetch(&c).await;
-    assert_eq!(fake.last("GET /api/v1/accounts/7/transactions").query, "", "what the lost bank missed is fetched once it is back");
+    assert!(fake.last("GET /api/v1/accounts/7/transactions").query.starts_with("from=20"));
     lunchflow(&fake, "ACTIVE");
     fetch(&c).await;
-    fetch(&c).await;
-    assert!(fake.last("GET /api/v1/accounts/7/transactions").query.starts_with("from=20"));
+    assert_eq!(fake.last("GET /api/v1/accounts/9/transactions").query, "", "all of a bank that comes back is new");
     let state = c.state().await;
     assert_eq!((state["accounts"].as_array().unwrap().len(), &state["banks"][0]["trouble"], c.bookings().await.len()), (3, &Value::Null, 1));
+}
+
+#[tokio::test]
+async fn a_bank_out_of_reach_does_not_keep_the_others_away() {
+    let fake = outside().await;
+    lunchflow(&fake, "ACTIVE");
+    let c = connect(&fake, "lunchflow", json!({ "key": "k-1" })).await;
+    let synced = c.state().await["banks"][0]["synced"].clone();
+    fake.refuse("GET /api/v1/accounts/9/transactions", 503);
+    fake.answer("GET /api/v1/accounts/7/balance", json!({ "balance": { "amount": 90, "currency": "EUR" } }));
+    fetch(&c).await;
+    let state = c.state().await;
+    assert_eq!((&state["banks"][0]["trouble"], &state["banks"][0]["synced"]), (&json!("service_down"), &synced));
+    assert_eq!((&c.account("Harbor Checking").await["balance"], &c.account("Field Bank Old").await["balance"]), (&json!(9000), &json!(500)));
+}
+
+fn broker(fake: &Fake, read: bool, worth: Value) {
+    fake.answer("GET /authorizations", json!([{ "id": "c1", "name": "x", "disabled": false, "brokerage": { "name": "Questrade" } }]));
+    let account = |id: &str, net: Value| json!({ "kind": "deposit", "id": id, "connection_id": "c1", "status": "open", "display_name": id, "net_value": net, "sync_status": { "transactions": { "initial_sync_completed": read } } });
+    fake.answer("GET /accounts/all", json!({ "results": [account("Cash", worth), account("Spare", json!({ "amount": 20, "currency": "EUR" }))] }));
+    for id in ["Cash", "Spare"] {
+        fake.answer(&format!("GET /accounts/{id}/transactions"), json!({ "data": [], "pagination": { "offset": 0, "limit": 1000, "total": 0 } }));
+    }
+}
+
+#[tokio::test]
+async fn a_broker_that_does_not_know_a_worth_leaves_the_balance_as_it_was() {
+    let fake = outside().await;
+    broker(&fake, true, json!({ "amount": 900, "currency": "EUR" }));
+    let c = connect(&fake, "snaptrade", json!({ "client": "PERS-1", "key": "secret" })).await;
+    for worth in [Value::Null, json!({ "amount": null, "currency": null })] {
+        broker(&fake, true, worth);
+        fetch(&c).await;
+        let state = c.state().await;
+        assert_eq!((&named(&state["accounts"], "Cash")["balance"], &named(&state["accounts"], "Spare")["balance"]), (&json!(90000), &json!(2000)));
+        assert_eq!(state["banks"][0]["trouble"], Value::Null);
+    }
+}
+
+#[tokio::test]
+async fn a_history_the_broker_is_still_reading_is_asked_for_again() {
+    let fake = outside().await;
+    let worth = json!({ "amount": 900, "currency": "EUR" });
+    broker(&fake, false, worth.clone());
+    let c = connect(&fake, "snaptrade", json!({ "client": "PERS-1", "key": "secret" })).await;
+    let bank = c.state().await["banks"][0].clone();
+    assert_eq!((&bank["loading"], &bank["synced"]), (&json!(true), &Value::Null));
+    broker(&fake, true, worth);
+    fetch(&c).await;
+    assert!(!fake.last("GET /accounts/Cash/transactions").query.contains("startDate"));
+    assert_eq!(c.state().await["banks"][0]["loading"], false);
+    fetch(&c).await;
+    assert!(fake.last("GET /accounts/Cash/transactions").query.contains("startDate=20"));
+}
+
+#[tokio::test]
+async fn a_broker_that_never_finishes_reading_does_not_load_for_ever() {
+    let fake = outside().await;
+    broker(&fake, false, json!({ "amount": 900, "currency": "EUR" }));
+    let c = Client::on(&fake, || jiff::civil::date(2026, 12, 22));
+    c.act(json!({ "do": "start", "categories": common::categories() })).await;
+    c.ok("POST", "/banks", json!({ "since": 0, "way": "snaptrade", "name": "Bank", "fields": { "client": "PERS-1", "key": "secret" } })).await;
+    let access: Vec<u8> = c.app.db().query_row("SELECT access FROM bank", [], |r| r.get(0)).unwrap();
+    let mut access: Value = c.app.vault.unseal(&access).unwrap();
+    access["reading"] = json!("2026-12-19");
+    c.app.db().execute("UPDATE bank SET access = ?", [c.app.vault.seal(&access).unwrap()]).unwrap();
+    fetch(&c).await;
+    assert_eq!(c.state().await["banks"][0]["loading"], false);
 }
 
 #[tokio::test]
@@ -253,6 +320,37 @@ async fn pluggy_reads_the_direction_from_the_type_and_brings_investments() {
 }
 
 #[tokio::test]
+async fn the_time_a_bank_was_silent_is_asked_for_once_it_answers_again() {
+    let fake = outside().await;
+    fake.answer("POST /auth", json!({ "apiKey": "api-1" }));
+    let item = |status: &str| {
+        fake.answer("GET /items/item-1", json!({ "id": "item-1", "status": status, "consentExpiresAt": null, "connector": { "name": "Nubank" } }))
+    };
+    item("UPDATED");
+    let account =
+        json!({ "id": "p1", "type": "BANK", "subtype": "CHECKING_ACCOUNT", "name": "Conta", "marketingName": null, "balance": 150.5, "currencyCode": "BRL" });
+    fake.answer("GET /accounts", json!({ "results": [account] }));
+    for list in ["GET /v2/transactions", "GET /v2/investments"] {
+        fake.answer(list, json!({ "next": null, "results": [] }));
+    }
+    let c = connect(&fake, "pluggy", json!({ "client": "cid", "secret": "sec", "item": "item-1" })).await;
+    let before = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-30 days')";
+    c.app.db().execute_batch(&format!("UPDATE bank SET synced_at = {before}; UPDATE account SET synced_at = {before}")).unwrap();
+    let from = (Timestamp::now() - (44 * 24).hours()).strftime("dateFrom=%Y-%m-%d").to_string();
+    let synced = c.state().await["banks"][0]["synced"].clone();
+    item("OUTDATED");
+    fetch(&c).await;
+    let bank = c.state().await["banks"][0].clone();
+    assert_eq!((&bank["trouble"], &bank["synced"]), (&json!("service_down"), &synced));
+    item("UPDATED");
+    fetch(&c).await;
+    assert!(fake.last("GET /v2/transactions").query.contains(&from), "{from}");
+    assert_eq!(c.state().await["banks"][0]["trouble"], Value::Null);
+    fetch(&c).await;
+    assert!(!fake.last("GET /v2/transactions").query.contains(&from));
+}
+
+#[tokio::test]
 async fn up_leaves_held_money_out_and_ties_transfers_between_its_accounts() {
     let fake = outside().await;
     let account = |id: &str, name: &str, kind: &str, cents: i64| json!({ "type": "accounts", "id": id, "attributes": { "displayName": name, "accountType": kind, "balance": { "currencyCode": "AUD", "value": "x", "valueInBaseUnits": cents } } });
@@ -279,6 +377,29 @@ async fn up_leaves_held_money_out_and_ties_transfers_between_its_accounts() {
     assert_eq!(c.booking("Transfer to Rainy Day").await["category"], "Umbuchung");
     let (spending, saver) = (named(&state["accounts"], "Spending"), named(&state["accounts"], "Rainy Day"));
     assert_eq!((&spending["balance"], &saver["balance"], &saver["kind"]), (&json!(10000), &json!(5000), &json!("sparen")));
+}
+
+#[tokio::test]
+async fn a_purchase_at_up_that_was_held_for_weeks_comes_once_it_is_final() {
+    let fake = outside().await;
+    let at = |days: i64| (Timestamp::now() - (days * 24).hours()).to_string();
+    let account = |cents: i64| {
+        fake.answer("GET /api/v1/accounts", json!({ "data": [{ "id": "u1", "attributes": { "displayName": "Spending", "accountType": "TRANSACTIONAL", "balance": { "currencyCode": "AUD", "valueInBaseUnits": cents } } }], "links": { "next": null } }))
+    };
+    let list = |status: &str, settled: Value| {
+        fake.answer("GET /api/v1/accounts/u1/transactions", json!({ "data": [{ "id": "m1", "attributes": { "status": status, "description": "Hotel", "message": null, "amount": { "currencyCode": "AUD", "valueInBaseUnits": -10000 }, "settledAt": settled, "createdAt": at(21) }, "relationships": { "transferAccount": { "data": null } } }], "links": { "next": null } }))
+    };
+    account(40000);
+    list("HELD", Value::Null);
+    let c = connect(&fake, "up", json!({ "token": "up:yeah:1" })).await;
+    assert_eq!((c.account("Spending").await["balance"].clone(), c.bookings().await.len()), (json!(50000), 0));
+    list("SETTLED", json!(at(1)));
+    fetch(&c).await;
+    let asked = fake.last("GET /api/v1/accounts/u1/transactions").query;
+    let since: String = asked.split("since%5D=").nth(1).unwrap().chars().take(10).collect();
+    assert!(since.as_str() < &at(60)[..10], "it is found by the day it was made, {since}");
+    fetch(&c).await;
+    assert_eq!((c.account("Spending").await["balance"].clone(), booked(&c).await), (json!(40000), pairs(&[("Hotel", -10000)])));
 }
 
 fn monobank(fake: &Fake) {
@@ -340,6 +461,28 @@ async fn monobank_shows_every_account_at_once_and_then_reads_on_step_by_step() {
 }
 
 #[tokio::test]
+async fn a_purchase_at_monobank_that_was_held_for_weeks_comes_once_it_is_final() {
+    let fake = outside().await;
+    let account = json!({ "id": "m1", "balance": 40000, "creditLimit": 0, "type": "black", "currencyCode": 980, "maskedPan": [], "iban": "UA733220010000026201234567890" });
+    fake.answer("GET /personal/client-info", json!({ "accounts": [account], "jars": [] }));
+    let made = (Timestamp::now() - (21 * 24).hours()).as_second();
+    let statement =
+        |hold: bool| fake.answer("GET /personal/statement/m1/*", json!([{ "id": "s1", "time": made, "description": "Hotel", "hold": hold, "amount": -10000 }]));
+    statement(true);
+    let c = connect(&fake, "monobank", json!({ "token": "tok" })).await;
+    assert_eq!((c.account("black").await["balance"].clone(), c.bookings().await.len()), (json!(50000), 0));
+    while c.state().await["banks"][0]["loading"] == true {
+        fetch(&c).await;
+    }
+    statement(false);
+    fetch(&c).await;
+    let asked = fake.asked().into_iter().rfind(|a| a.what.contains("/statement/")).unwrap().what;
+    assert!(asked.split('/').nth(4).unwrap().parse::<i64>().unwrap() < made);
+    assert_eq!((c.account("black").await["balance"].clone(), booked(&c).await), (json!(40000), pairs(&[("Hotel", -10000)])));
+    assert_eq!(c.state().await["banks"][0]["loading"], false);
+}
+
+#[tokio::test]
 async fn monobank_waits_when_told_to_and_splits_a_full_page() {
     let fake = outside().await;
     monobank(&fake);
@@ -369,4 +512,68 @@ async fn an_account_without_a_rate_stays_away_and_the_others_come() {
     let c = connect(&fake, "akahu", json!({ "app": "a", "user": "u" })).await;
     let state = c.state().await;
     assert_eq!((state["accounts"].as_array().unwrap().len(), &state["banks"][0]["trouble"]), (1, &json!("currency_unknown")));
+}
+
+#[tokio::test]
+async fn an_app_that_counts_in_hryvnias_follows_the_dollar_from_day_to_day() {
+    let fake = outside().await;
+    monobank(&fake);
+    fake.answer("GET /personal/statement/*", json!([]));
+    let c = connect(&fake, "monobank", json!({ "token": "tok" })).await;
+    assert_eq!((&c.state().await["currency"], &c.account("white").await["balance"]), (&json!("UAH"), &json!(100000)));
+    while c.state().await["banks"][0]["loading"] == true {
+        fetch(&c).await;
+    }
+    fake.answer("GET /NBUStatService/v1/statdirectory/exchange", json!([{ "r030": 978, "rate": 55.0, "cc": "EUR" }]));
+    let yesterday = "UPDATE setting SET value = replace(value, '2026-12-22', '2026-12-21') WHERE key = 'rates'";
+    assert_eq!(c.app.db().execute(yesterday, []).unwrap(), 1);
+    fetch(&c).await;
+    let state = c.state().await;
+    assert_eq!((&named(&state["accounts"], "white")["balance"], &state["banks"][0]["trouble"]), (&json!(110000), &Value::Null));
+}
+
+fn share(symbol: &str, units: &str, price: Value, currency: &str) -> Value {
+    let about = json!({ "kind": "stock", "symbol": symbol, "description": format!("{symbol} AG") });
+    json!({ "instrument": about, "units": units, "price": price, "cost_basis": null, "currency": currency })
+}
+
+fn depot(fake: &Fake, shares: Value) {
+    fake.answer("GET /authorizations", json!([{ "id": "c1", "disabled": false, "brokerage": { "name": "Questrade" } }]));
+    let net = json!({ "amount": 900, "currency": "EUR" });
+    let account = json!({ "kind": "investment", "id": "a1", "connection_id": "c1", "display_name": "Depot", "net_value": net });
+    fake.answer("GET /accounts/all", json!({ "results": [account] }));
+    fake.answer("GET /accounts/a1/balances/v2", json!({ "cash": [{ "currency": "EUR", "amount": "100" }] }));
+    fake.answer("GET /accounts/a1/positions/all", json!({ "results": shares }));
+    let about = "Dividend SAP AG";
+    let payout =
+        json!({ "transaction_id": "x1", "type": "DIVIDEND", "date": "2026-12-04", "description": about, "priced_in": { "code": "EUR" }, "amount": "2" });
+    fake.answer("GET /accounts/a1/transactions", json!({ "data": [payout], "pagination": { "total": 1 } }));
+}
+
+#[tokio::test]
+async fn a_share_the_bank_has_no_price_for_at_the_moment_keeps_the_last_one() {
+    let fake = outside().await;
+    depot(&fake, json!([share("SAP", "10", json!("150"), "EUR")]));
+    let c = connect(&fake, "snaptrade", json!({ "client": "PERS-1", "key": "secret" })).await;
+    let known = c.state().await["positions"][0].clone();
+    depot(&fake, json!([share("SAP", "12", Value::Null, "EUR")]));
+    fetch(&c).await;
+    let share = c.state().await["positions"][0].clone();
+    assert_eq!((&share["id"], &share["price"], &share["pieces"]), (&known["id"], &json!(150.0), &json!(12.0)));
+    assert_eq!(c.booking("Dividend SAP AG").await["position"], known["id"]);
+}
+
+#[tokio::test]
+async fn shares_priced_in_pence_and_in_a_currency_without_a_rate_do_not_stop_a_depot() {
+    let fake = outside().await;
+    let pounds = "<Envelope><Cube><Cube time='2026-12-22'><Cube currency='GBP' rate='0.8'/></Cube></Cube></Envelope>";
+    fake.answer_text("GET /stats/eurofxref/eurofxref-daily.xml", pounds);
+    depot(&fake, json!([share("SAP", "10", json!("150"), "EUR"), share("VOD", "10", json!("80"), "GBX"), share("NOK", "10", json!("5"), "XXX")]));
+    let c = connect(&fake, "snaptrade", json!({ "client": "PERS-1", "key": "secret" })).await;
+    let state = c.state().await;
+    let mut held: Vec<_> = state["positions"].as_array().unwrap().iter().map(|p| (p["isin"].as_str().unwrap(), p["price"].as_f64().unwrap())).collect();
+    held.sort_by_key(|p| p.0);
+    assert_eq!(held, [("SAP", 150.0), ("VOD", 1.0)]);
+    assert_eq!((&named(&state["accounts"], "Depot")["balance"], booked(&c).await), (&json!(10000), pairs(&[("Dividend SAP AG", 200)])));
+    assert_eq!(state["banks"][0]["trouble"], "currency_unknown");
 }
