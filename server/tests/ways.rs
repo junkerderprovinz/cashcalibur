@@ -240,6 +240,14 @@ async fn an_account_kept_by_hand_goes_on_as_one_of_its_kind_only() {
 }
 
 #[tokio::test]
+async fn an_account_said_to_be_cash_takes_the_kind_of_the_bank_it_goes_on_with() {
+    let (c, _) = connected().await;
+    let own = c.act(json!({ "do": "addAccount", "name": "Haushalt", "kind": "bar" })).await;
+    c.act(json!({ "do": "joinAccount", "id": c.account("Checking").await["id"], "with": own })).await;
+    assert_eq!(c.account("Haushalt").await["kind"], "giro");
+}
+
+#[tokio::test]
 async fn a_goal_is_fed_on_when_its_account_goes_on_as_that_of_the_bank() {
     let fake = Fake::start().await;
     let c = Client::with(&fake).begun().await;

@@ -1,4 +1,4 @@
-import { For, createEffect, createSignal, untrack, type Accessor } from "solid-js";
+import { For, Show, createEffect, createSignal, untrack, type Accessor } from "solid-js";
 import { AccountTile } from "./bank-tile.tsx";
 import { useBusy } from "./busy.ts";
 import type { Account } from "./data.ts";
@@ -7,7 +7,19 @@ import { actAll, state } from "./state.ts";
 import { attempt, worthOf } from "./store.ts";
 import { Action, Facts, Row, Tile, steps, type FrameParts } from "./ui.tsx";
 import { forwardFoot } from "./way.tsx";
-import { brought, left } from "./whose.ts";
+import { brought, joining, left } from "./whose.ts";
+
+/** The account of a bank and what the user keeps by hand that it could be. `apart` is there while it can still stay on its own. */
+export const OwnPick = (props: { a: Account; own: Account[]; picked?: Account; onPick: (own?: string) => void; apart?: boolean }) => (
+  <div class="stack">
+    <Facts list={[["Bank", props.a.bank], ["Konto", props.a.name], ["Stand", money(worthOf(props.a))]]} />
+    <p class="said">Führst du es hier schon? Dann tipp es an. Deine alten Buchungen bleiben und werden mit denen der Bank abgeglichen.</p>
+    <div class="rows">
+      <Show when={props.apart}><Row name="Ein neues Konto" tile={<Tile glyph="IconAdd" />} plain picked={!props.picked} onClick={() => props.onPick()} /></Show>
+      <For each={props.own}>{(own) => <Row name={own.name} tile={<AccountTile a={own} />} value={money(worthOf(own))} plain picked={own.id === props.picked?.id} onClick={() => props.onPick(own.id)} />}</For>
+    </div>
+  </div>
+);
 
 /** Asks for every account a bank has brought since then which one of the user's own it is. Nothing is joined before the end, so whoever leaves half way keeps them apart. */
 export function whichAccount(bank: string, since: number, done: () => void): Accessor<FrameParts> {
@@ -26,7 +38,7 @@ export function whichAccount(bank: string, since: number, done: () => void): Acc
   const free = (a: Account) => left(a, asked(), picks());
   const picked = (a: Account) => free(a).find((own) => own.id === picks()[a.id]);
   const finish = () => run(async () => {
-    const joins = asked().flatMap((a) => { const own = picked(a); return own ? [{ do: "joinAccount", id: a.id, with: own.id }] : []; });
+    const joins = asked().flatMap((a) => { const own = picked(a); return own ? joining(a, own) : []; });
     if (!joins.length || (await attempt(actAll(joins).then(() => true)))) done();
   });
   return steps(at, (i) => {
@@ -41,16 +53,7 @@ export function whichAccount(bank: string, since: number, done: () => void): Acc
     const glyph = () => (next() < 0 ? "IconCheck" : "IconForward");
     return {
       title: "Welches Konto ist das?", at: a.id, back,
-      body: (
-        <div class="stack">
-          <Facts list={[["Bank", a.bank], ["Konto", a.name], ["Stand", money(worthOf(a))]]} />
-          <p class="said">Führst du es hier schon? Dann tipp es an. Deine alten Buchungen bleiben und werden mit denen der Bank abgeglichen.</p>
-          <div class="rows">
-            <Row name="Ein neues Konto" tile={<Tile glyph="IconAdd" />} plain picked={!picked(a)} onClick={() => pick()} />
-            <For each={free(a)}>{(own) => <Row name={own.name} tile={<AccountTile a={own} />} value={money(worthOf(own))} plain picked={own.id === picks()[a.id]} onClick={() => pick(own.id)} />}</For>
-          </div>
-        </div>
-      ),
+      body: <OwnPick a={a} own={free(a)} picked={picked(a)} onPick={pick} apart />,
       foot: back ? forwardFoot(back, label(), glyph(), go, busy) : <Action label={label()} glyph={glyph()} main disabled={busy()} onClick={go} />,
     };
   });

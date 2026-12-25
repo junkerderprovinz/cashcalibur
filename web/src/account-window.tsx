@@ -2,17 +2,27 @@ import { Show, createMemo, createSignal, onMount, untrack } from "solid-js";
 import { ACCOUNT_PICTURES, AccountTile } from "./bank-tile.tsx";
 import { useBusy } from "./busy.ts";
 import { ArtGrid, count } from "./categories.tsx";
-import { total, type Account, type Art } from "./data.ts";
+import { KindPick } from "./connect-hand.tsx";
+import { total, type Account, type AccountKind, type Art } from "./data.ts";
 import { Field, SymbolButton, euroInput } from "./fields.tsx";
 import { balanceToday } from "./forecast.ts";
 import { currencyName, currencySign, money, plainAmount, toNumber } from "./format.ts";
 import { onlyHere, whatGoes, whatStays } from "./leaving.ts";
 import { actAll, set, state } from "./state.ts";
-import { accountsAt, attempt, close, closeWithout, say, synced, tell, worthOf } from "./store.ts";
+import { SAYABLE, accountsAt, attempt, close, closeWithout, say, synced, tell, worthOf } from "./store.ts";
 import { Action, Row, SheetFrame, Switch, Tile, nav, saveFoot, steps } from "./ui.tsx";
+import { forwardFoot } from "./way.tsx";
+import { OwnPick } from "./which-account.tsx";
+import { candidates, joining } from "./whose.ts";
 
 /** A bank without an account in use has nothing left to fetch, so its connection goes with the last one. */
 const cutBy = (a: Account) => (!a.archived && synced(a) && accountsAt(a.bank!).length === 1 ? a.bank : null);
+/** Leaves the page of an account that is not there any more. */
+function moveOn(a: Account, to: string) {
+  if (location.hash !== `#/konto/${a.id}`) return;
+  nav.replaced = true;
+  location.replace(`#/${to}`);
+}
 /** Takes an account out of use, together with what points at it. Resolves to whether it went through. */
 async function leave(a: Account, command: { do: string } & Record<string, unknown>) {
   const cut = cutBy(a);
@@ -25,10 +35,7 @@ async function leave(a: Account, command: { do: string } & Record<string, unknow
   if (!done) return false;
   set({ off: state.off.filter((x) => x !== a.id) });
   close();
-  if (location.hash === `#/konto/${a.id}`) {
-    nav.replaced = true;
-    location.replace("#/vermoegen");
-  }
+  moveOn(a, "vermoegen");
   return true;
 }
 async function archive(a: Account) {
@@ -40,6 +47,12 @@ async function drop(a: Account, contracts: boolean) {
   const gone = state.bookings.filter((b) => b.account === a.id).length;
   const along = contracts ? onlyHere(a).free : 0;
   if (await leave(a, { do: "deleteAccount", id: a.id, contracts })) say(`${a.name} ist gelöscht${gone ? `, mit ${count(gone)}` : ""}${along ? ` und ${along === 1 ? "einem Vertrag" : `${along} Verträgen`}` : ""}${cut ? `. ${cut} ist getrennt` : ""}.`);
+}
+async function join(a: Account, own: Account) {
+  if (!(await attempt(actAll(joining(a, own)).then(() => true)))) return;
+  close();
+  moveOn(a, `konto/${own.id}`);
+  say(`${a.name} läuft jetzt unter ${own.name} weiter.`);
 }
 export async function bringBack(a: Account) {
   if (await tell({ do: "patchAccount", id: a.id, archived: false })) say(`${a.name} ist wieder da.`);
@@ -53,26 +66,40 @@ export function AccountWindow(props: { id: string }) {
 function AccountForm(props: { a: Account }) {
   const hand = () => props.a.bank === null;
   const mine = createMemo(() => state.bookings.filter((b) => b.account === props.a.id));
+  const sayable = () => SAYABLE.some(([kind]) => kind === props.a.kind);
   /** Only an account that somebody keeps themselves has a balance to begin with. */
-  const begins = () => !synced(props.a) && ["giro", "sparen", "bar"].includes(props.a.kind);
+  const begins = () => !synced(props.a) && sayable();
+  const own = () => (synced(props.a) && !props.a.archived ? candidates(props.a) : []);
   const first = () => Math.round((props.a.balance - total(mine())) * 100) / 100;
   const [name, setName] = createSignal(untrack(() => props.a.name));
   const [art, setArt] = createSignal<Art>(untrack(() => props.a.art) ?? "boerse");
   const [start, setStart] = createSignal(untrack(() => plainAmount(first())));
-  const [step, setStep] = createSignal<"form" | "art" | "drop">("form");
+  const [step, setStep] = createSignal<"form" | "art" | "drop" | "join">("form");
+  const [kind, setKind] = createSignal<AccountKind>(untrack(() => props.a.kind));
+  const [same, setSame] = createSignal<string>();
   const [along, setAlong] = createSignal(false);
   const { busy, run } = useBusy();
   const cut = () => cutBy(props.a);
   const amount = () => toNumber(start());
   const save = () => run(async () => {
     const opening = begins() && amount() !== first() ? { opening: amount() } : {};
-    if (!(await tell({ do: "patchAccount", id: props.a.id, name: name().trim(), ...(hand() && { art: art() }), ...opening }))) return;
+    // The server goes by the name where nobody has said the kind, so a new name could change what is chosen here.
+    const said = sayable() && (kind() !== props.a.kind || name().trim() !== props.a.name) ? { kind: kind() } : {};
+    if (!(await tell({ do: "patchAccount", id: props.a.id, name: name().trim(), ...said, ...(hand() && { art: art() }), ...opening }))) return;
     close();
     say(`${name().trim()} ist gespeichert.`);
   });
   const toForm = () => setStep("form");
   const parts = steps(step, (at) => {
     if (at === "art") return { title: "Bild wählen", back: toForm, body: <ArtGrid from={ACCOUNT_PICTURES} hint="Zum Beispiel Sparschwein" value={art()} onPick={(x) => { setArt(x); toForm(); }} /> };
+    if (at === "join") {
+      const picked = () => own().find((x) => x.id === same());
+      return {
+        title: "Welches Konto ist das?", back: toForm,
+        body: <OwnPick a={props.a} own={own()} picked={picked()} onPick={setSame} />,
+        foot: forwardFoot(toForm, "Zusammenlegen", "IconCheck", () => void run(() => join(props.a, picked()!)), () => busy() || !picked()),
+      };
+    }
     if (at === "drop")
       return {
         title: `${props.a.name} löschen?`, back: toForm,
@@ -91,7 +118,9 @@ function AccountForm(props: { a: Account }) {
         <div class="stack">
           <Show when={hand()} fallback={<span class="account-label"><AccountTile a={props.a} />{props.a.bank}</span>}><SymbolButton art={art()} onClick={() => setStep("art")} /></Show>
           <Field label="Name" value={name()} onChange={setName} />
+          <Show when={sayable()}><KindPick value={kind()} onChange={setKind} /></Show>
           <Show when={begins()}><Field label="Anfangsstand" hint={`Anfangsstand in ${currencySign()}`} value={start()} onChange={setStart} clean={euroInput} number /></Show>
+          <Show when={own().length}><div class="rows"><Row name="Mit einem eigenen Konto zusammenlegen" tile={<Tile glyph="IconLink" />} onClick={() => setStep("join")} /></div></Show>
           <div class="pair">
             <Show when={props.a.archived} fallback={<Action label="Archivieren" glyph="IconArchive" wide disabled={busy()} onClick={() => void run(() => archive(props.a))} />}>
               <Action label="Zurückholen" glyph="IconRestore" wide disabled={busy()} onClick={() => void run(async () => { await bringBack(props.a); close(); })} />

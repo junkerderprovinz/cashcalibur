@@ -214,7 +214,7 @@ pub fn join(db: &Connection, who: &Who, id: Id, by_hand: Id) -> Result {
     before.follow(db)?;
     db.execute(
         "UPDATE account SET (bank_id, bank_name, bank_ref, iban, kind, address, currency, rates, synced_at, first_worth, first_day)
-             = (SELECT bank_id, bank_name, bank_ref, coalesce(iban, account.iban), coalesce(account.kind, kind), address, currency, rates, synced_at,
+             = (SELECT bank_id, bank_name, bank_ref, coalesce(iban, account.iban), coalesce(nullif(account.kind, 'bar'), kind), address, currency, rates, synced_at,
                        coalesce(account.first_worth, first_worth), coalesce(account.first_day, first_day) FROM account b WHERE b.id = ?1)
          WHERE id = ?2",
         [id, by_hand],

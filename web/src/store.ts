@@ -240,6 +240,8 @@ export const coinPrice = (sign: string) => state.coins[sign]?.price ?? 0;
 export const coinsWorth = (a: Account) => (a.coins ?? []).reduce((s, [sign, n]) => s + n * coinPrice(sign), 0);
 export const worthOf = (a: Account) => a.balance + depotWorth(a) + coinsWorth(a);
 export const KINDS: [AccountKind, string, number][] = [["giro", "Girokonto", 5], ["sparen", "Sparen", 7], ["depot", "Depot", 3], ["krypto", "Krypto", 1], ["bar", "Bargeld", 6]];
+/** What an account can be said to be. A depot and coins are known by what lies in them. */
+export const SAYABLE = KINDS.filter(([kind]) => kind !== "depot" && kind !== "krypto");
 const byKind = () => KINDS.map(([kind, name, tint]) => ({ kind, name, tint, sum: Math.round(active().filter((a) => a.kind === kind).reduce((s, a) => s + worthOf(a), 0) * 100) / 100 }));
 /** The wealth by the kind of account. An overdrawn one has no share. */
 export const worthByKind = () => byKind().filter((k) => k.sum > 0);

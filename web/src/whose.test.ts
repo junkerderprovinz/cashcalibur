@@ -1,8 +1,8 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Account } from "./data.ts";
-import { brought, byHand, candidates, left, newest } from "./whose.ts";
+import { brought, byHand, candidates, guessKind, joining, left, newest } from "./whose.ts";
 
-const { shared } = vi.hoisted(() => ({ shared: { today: "2026-12-24", bookings: [], positions: [], accounts: [] as Account[] } }));
+const { shared } = vi.hoisted(() => ({ shared: { today: "2026-12-24", bookings: [], positions: [], accounts: [] as Account[], widget: { shows: "free", small: true } } }));
 vi.mock("./state.ts", () => ({ state: shared }));
 
 const own = (id: string, name: string, more: Partial<Account> = {}): Account => ({ id, name, bank: null, connected: false, balance: 0, kind: "bar", ...more });
@@ -34,4 +34,15 @@ test("asks only about what has just come", () => {
 test("has nothing to ask where no account is kept by hand", () => {
   shared.accounts = [own("1", "Bargeld"), ofBank("2", "Giro")];
   expect(brought(0)).toEqual([]);
+});
+test("guesses savings and a current account by the name, and cash for the rest", () => {
+  const kinds = ["Haushalt", "Mein Sparbuch", "Sparkasse", "Sparkasse Tagesgeld", "Sparda Girokonto", "Notgroschen", ""].map(guessKind);
+  expect(kinds).toEqual(["bar", "sparen", "bar", "sparen", "giro", "sparen", "bar"]);
+});
+test("the widget follows an account that goes on as another one", () => {
+  const [giro, haushalt] = [shared.accounts[5], shared.accounts[0]];
+  const join = { do: "joinAccount", id: "6", with: "1" };
+  expect(joining(giro, haushalt)).toEqual([join]);
+  shared.widget.shows = "6";
+  expect(joining(giro, haushalt)).toEqual([join, { do: "prefs", patch: { widget: { shows: "1", small: true } } }]);
 });
