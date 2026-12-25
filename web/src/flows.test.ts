@@ -54,6 +54,10 @@ describe("where the money of a month went", () => {
     expect(flows.flowOf(november())).toMatchObject({ out: -250, fixed: 0, left: 250 });
     balanced();
   });
+  test("leaves out a category that came back to the cent", async () => {
+    await fill([["2026-11-02", "Gehalt", 10000, "Einkommen"], ["2026-11-05", "Laden", -10, "Geschenke"], ["2026-11-06", "Laden", -20, "Geschenke"], ["2026-11-07", "Laden", 30, "Geschenke"]]);
+    expect(flows.flowOf(november())).toMatchObject({ spent: [], back: 0, left: 100 });
+  });
   test("adds up when savings had to help out", async () => {
     await fill([["2026-11-02", "Gehalt", 10000, "Einkommen"], ["2026-11-05", "Markt", -50000, "Lebensmittel"], ["2026-11-06", "Tagesgeld", 20000, "Rücklage"]]);
     expect(flows.flowOf(november())).toMatchObject({ left: -200, own: 400 });

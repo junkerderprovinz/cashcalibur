@@ -20,9 +20,7 @@ export const savedIn = (list: Booking[]) => -total(list.filter((b) => kindOf(b.c
 /** Where the money came from and went. */
 export function flowOf(r: Range): Flow {
   const list = whole(r);
-  const sums = new Map<string | null, number>();
-  for (const b of spending(list)) sums.set(b.category, (sums.get(b.category) ?? 0) - b.amount);
-  const parts = [...sums].map(([name, sum]) => ({ name, sum }));
+  const parts = [...Map.groupBy(spending(list), (b) => b.category)].map(([name, bookings]) => ({ name, sum: -total(bookings) }));
   const spent = parts.filter((p) => p.sum > 0).sort((a, b) => b.sum - a.sum);
   const back = parts.reduce((s, p) => s + Math.max(0, -p.sum), 0);
   const income = total(list.filter((b) => b.category === INCOME));

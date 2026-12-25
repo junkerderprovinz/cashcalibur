@@ -59,7 +59,7 @@ function MoneyFlow(props: { range: Range }) {
   });
   return (
     <Show when={whole() > 0} fallback={<EmptyState nested art="empty" title="In dieser Zeit gab es nichts." />}>
-      <p class="flow-head"><b class="glim-num">{euros(f().income)}</b> <Show when={pay()} fallback="Einnahmen">{(p) => <>Einnahmen, mit dem Gehalt am {Number(p().day.slice(8))}.</>}</Show><Show when={f().back > 0}>, dazu <b class="glim-num">{euros(f().back)}</b> Erstattungen</Show><Show when={f().own > 0}>{f().back > 0 ? " und" : ", dazu"} <b class="glim-num">{euros(f().own)}</b> vom Ersparten</Show></p>
+      <p class="flow-head"><b class="glim-num">{euros(f().income)}</b> <Show when={pay()} fallback="Einnahmen">{(p) => <>Einnahmen, mit dem Gehalt am {Number(p().day.slice(8))}.</>}</Show><Show when={f().back > 0}>, dazu <b class="glim-num">{euros(f().back)}</b> Gutschriften</Show><Show when={f().own > 0}>{f().back > 0 ? " und" : ", dazu"} <b class="glim-num">{euros(f().own)}</b> vom Ersparten</Show></p>
       <div class="flow" style={{ height: `${drawn().height}px` }}>
         <span class="flow-in" style={{ top: `${(drawn().height - drawn().trunk) / 2}px`, height: `${drawn().trunk}px` }} aria-hidden="true"><i style={{ height: `${drawn().trunk - drawn().own}px` }} /><Show when={drawn().own > 0}><i class="own" /></Show></span>
         <svg viewBox={`0 0 100 ${drawn().height}`} preserveAspectRatio="none" aria-hidden="true">
@@ -91,7 +91,7 @@ function Hundred(props: { range: Range }) {
   const whole = () => list().reduce((s, [, sum]) => s + sum, 0);
   return (
     <Show when={whole() > 0}>
-      <Card title={`Von 100 ${currencySign()}`} hint={f().left < 0 ? "Gerechnet auf alles, was du ausgegeben hast. Das war mehr als deine Einnahmen." : `So verteilen sich je 100 ${currencySign()} deiner Einnahmen.`} hueIndex={1}>
+      <Card title={`Von 100 ${currencySign()}`} hint={f().left < 0 ? "Gerechnet auf alles, was du ausgegeben hast. Das war mehr als deine Einnahmen." : `So verteilen sich je 100 ${currencySign()} ${f().own > 0 ? "aus Einnahmen und Erspartem" : "deiner Einnahmen"}.`} hueIndex={1}>
         <div class="split" aria-hidden="true"><For each={list()}>{([, sum, tint]) => <i class={tint === undefined ? undefined : "glim-hue-own"} style={{ ...hue(tint), "flex-grow": sum }} />}</For></div>
         <dl class="legend"><For each={list()}>{([name, sum, tint]) => <div><dt><i class={tint === undefined ? undefined : "glim-hue-own"} style={hue(tint)} aria-hidden="true" />{name}</dt><dd class="glim-num">{euros((sum / whole()) * 100)}</dd></div>}</For></dl>
       </Card>

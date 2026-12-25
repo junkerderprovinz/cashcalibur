@@ -25,6 +25,8 @@ test("money that is missing is not offered for spending", async () => {
   expect(words.freeLabel()).toBe("Bis zum 28. Dezember fehlen dir");
   expect(words.freeLine()).toBe("Dann kommt dein Gehalt.");
   expect(text(words.outlook())).toBe("fehlen dir am Zahltag etwa 200 €");
+  await fill(-30);
+  expect(text(words.outlook())).toBe("sind am Zahltag noch etwa 0 € da");
 });
 test("an empty account and one with money on it name what can be spent", async () => {
   await fill(0);

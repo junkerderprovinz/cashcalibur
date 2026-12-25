@@ -17,4 +17,7 @@ export function leftLabel(left: number, day?: string) {
   return day ? `${when} hast du noch etwa` : `${when} sind noch etwa da`;
 }
 /** How it ends if spending goes on like this. */
-export const outlook = () => { const { atPayday } = free(); return isShort(atPayday) ? `fehlen dir am ${ends()} etwa ${euros(-atPayday)}` : `sind am ${ends()} noch etwa ${euros(atPayday)} da`; };
+export function outlook() {
+  const left = Math.round(free().atPayday);
+  return isShort(left) ? `fehlen dir am ${ends()} etwa ${euros(-left)}` : `sind am ${ends()} noch etwa ${euros(left)} da`;
+}
