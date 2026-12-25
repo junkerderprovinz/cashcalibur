@@ -1,7 +1,7 @@
 import { Show, type Accessor, type JSX } from "solid-js";
 import { AccountWindow, BalanceWindow } from "./account-window.tsx";
 import { PositionSheet } from "./account-pages.tsx";
-import { UnlockWindow } from "./backups.tsx";
+import { ImportWindow, UnlockWindow } from "./backups.tsx";
 import { AddSheet, BookingBody, BulkSheet, ComingSheet, FilterSheet, FreeSheet } from "./booking-windows.tsx";
 import { CancelWindow, NoticeWindow } from "./cancel.tsx";
 import { CardsWindow } from "./cards.tsx";
@@ -52,7 +52,8 @@ function windowOf(sheet: Sheet): JSX.Element {
     case "loan": return <LoanWindow id={sheet.id} />;
     case "project": return <ProjectWindow id={sheet.id} />;
     case "import": return <MoveInWindow />;
-    case "unlock": return <UnlockWindow file={sheet.file} />;
+    case "backups": return <ImportWindow />;
+    case "unlock": return <UnlockWindow from={sheet.from} />;
     case "invite": return <InviteWindow />;
     case "cancel": return <CancelWindow name={sheet.id} />;
     case "notice": return <NoticeWindow name={sheet.id} />;

@@ -54,3 +54,7 @@ test("the sign of an amount and its spoken name follow the main currency", async
   await state.sync();
   expect([format.currencySign(), format.currencyName()]).toEqual(["$", "US-Dollar"]);
 });
+
+test("a file never has a size of nothing and shows its megabytes with a comma", () => {
+  expect([120, 90_112, 999_999, 1_000_000, 4_360_000, 312_000_000].map(format.fileSize)).toEqual(["1 KB", "91 KB", "1000 KB", "1 MB", "4,4 MB", "312 MB"]);
+});
