@@ -99,8 +99,8 @@ export type Rhythm = number;
 export interface Contract { id?: string; name: string; amount: number; before?: { amount: number; until: string }; day: number; category: string | null; sub?: string; from: string; until?: string; every?: Rhythm; reserve?: boolean; saved?: number; next?: string; start?: string; term?: number; notice: string; remind: boolean; remindIn?: string; remindFrom?: string; papers?: Papers; account?: string; with?: Portion[] }
 /** Who fills in a category by itself: every booking whose name contains `name` or one of the words in `also`. */
 export interface Rule { id: string; name: string; also?: string[]; category: string; sub?: string; by: "ki" | "du" }
-/** Somebody who uses this app. `joined` is false until the invitation is accepted. */
-export interface Person { id: string; name: string; owner: boolean; joined: boolean }
+/** Somebody who uses this app. `joined` is false until the invitation is accepted. `drawn` is one of our own people, `photo` changes with every new one. */
+export interface Person { id: string; name: string; owner: boolean; joined: boolean; drawn?: string; photo?: string }
 
 /** Something one person paid for several, with `with` for the payer alone and `booking` for whoever sees the account. */
 export interface Expense { id: string; day: string; name: string; amount: number; payer: string; art: Art | null; mine: number; booking?: string; with?: Portion[] }

@@ -19,7 +19,7 @@ use crate::keybox::{self, Keybox};
 use crate::outside::Outside;
 use crate::patience::Late;
 use crate::secrets::Vault;
-use crate::{about, backups, commands, db, export, import, ki, move_in, patience, pot, push, receipts, state, ways, web};
+use crate::{about, backups, commands, db, export, import, ki, move_in, patience, people, pot, push, receipts, state, ways, web};
 
 pub const DATABASE: &str = "coinrealm.db";
 pub const KEY_FILE: &str = "key";
@@ -190,7 +190,11 @@ impl App {
     }
 
     pub fn router(self) -> Router {
-        let open = Router::new().route("/session", get(auth::status)).route("/invitation", post(auth::accept)).route("/enable/return", get(ways::enable::back));
+        let open = Router::new()
+            .route("/session", get(auth::status))
+            .route("/invitation", post(auth::accept))
+            .route("/invitation/look", post(auth::look))
+            .route("/enable/return", get(ways::enable::back));
         let closed = Router::new()
             .route("/state", get(state::read))
             .route("/events", get(state::events))
@@ -205,6 +209,7 @@ impl App {
             .route("/import/look", post(import::look).layer(DefaultBodyLimit::max(import::LARGEST)))
             .route("/import", post(import::take).layer(DefaultBodyLimit::max(import::LARGEST)))
             .route("/bookings/{id}/receipt", put(receipts::put).get(receipts::show).delete(receipts::remove).layer(DefaultBodyLimit::max(receipts::LARGEST)))
+            .route("/people/{id}/photo", get(people::photo))
             .route("/push", get(push::key).put(push::subscribe).delete(push::unsubscribe))
             .route("/move-in/look", post(move_in::look).layer(DefaultBodyLimit::max(move_in::LARGEST)))
             .route("/move-in", post(move_in::take).layer(DefaultBodyLimit::max(move_in::LARGEST)))

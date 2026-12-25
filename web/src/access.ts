@@ -39,6 +39,8 @@ export async function confirmed<T>(run: () => Promise<T>): Promise<T | undefined
   if (said.error !== "reauthCancelled") throw new Refused(said.error);
 }
 
+/** Whom an invitation is for, if it still counts. */
+export const invitee = (code: string) => ask<{ name: string }>("POST", "invitation/look", { code }).then((said) => said.name, () => undefined);
 /** Turns an invitation into access. `gone` means that the link does not count any more. */
 export async function accept(code: string, password: string): Promise<{ ok: true; short: boolean } | { error: string; gone: boolean }> {
   try {

@@ -10,6 +10,8 @@ use axum::Router;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use coinrealm::app::App;
 use coinrealm::keybox::{self, Keybox};
 use coinrealm::locked;
@@ -162,6 +164,19 @@ async fn a_receipt_is_unreadable_on_the_disk() {
     let bytes = std::fs::read(file.path()).unwrap();
     assert!(!has(&bytes, b"a photo") && !bytes.starts_with(&PHOTO[..3]));
     assert_eq!(client.raw("GET", &path, vec![]).await, (StatusCode::OK, PHOTO.to_vec()));
+}
+
+#[tokio::test]
+async fn the_photo_of_a_person_is_unreadable_in_a_stolen_folder() {
+    let client = at_home().await;
+    client.change_password("", WORD).await;
+    client.act(json!({ "do": "putPerson", "id": "1", "name": "Lina", "picture": { "photo": STANDARD.encode(PHOTO) } })).await;
+    assert_eq!(client.raw("GET", "/people/1/photo", vec![]).await, (StatusCode::OK, PHOTO.to_vec()));
+    let copy = stolen(&client);
+    for file in std::fs::read_dir(copy.path()).unwrap().map(Result::unwrap) {
+        assert!(!has(&std::fs::read(file.path()).unwrap(), b"a photo"), "{}", file.path().display());
+    }
+    assert!(opens_with(&client, WORD));
 }
 
 #[tokio::test]

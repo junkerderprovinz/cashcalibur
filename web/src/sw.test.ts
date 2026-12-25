@@ -105,3 +105,9 @@ test("the message about a common expense names the own share and leads to the po
   const [title, { body, data }] = shown.mock.calls[0];
   expect([title, body.replace(/\u00a0/g, " "), data]).toEqual(["Neu in der gemeinsamen Kasse", "Markthalle Süd: Mara hat 60,00 € bezahlt, dein Anteil ist 12,00 €.", "/#/kasse"]);
 });
+
+test("the people we have drawn stay on the device like every other picture", async () => {
+  await visit("/personen/p01.webp");
+  network = away;
+  expect(await visit("/personen/p01.webp")).toBe("/personen/p01.webp");
+});

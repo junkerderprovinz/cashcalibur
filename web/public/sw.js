@@ -12,7 +12,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== "GET" || url.origin !== location.origin) return;
   if (event.request.mode === "navigate" && url.pathname === "/") event.respondWith(page(event.request));
-  else if (/^\/(assets|kat|icons)\//.test(url.pathname)) event.respondWith(file(event.request));
+  else if (/^\/(assets|kat|icons|personen)\//.test(url.pathname)) event.respondWith(file(event.request));
 });
 
 async function page(request) {

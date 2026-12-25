@@ -186,8 +186,11 @@ enum Command {
     Assist {
         on: bool,
     },
-    CallMe {
+    PutPerson {
+        id: Id,
         name: String,
+        /// What is there stays if this is missing.
+        picture: Option<people::Picture>,
     },
     Share {
         account: Id,
@@ -322,7 +325,7 @@ fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Valu
         Command::InviteAgain { person } => json!(people::invite_again(db, who, person, today)?),
         Command::DropPerson { person } => nothing(people::drop_person(db, who, person)?),
         Command::Assist { on } => nothing(people::assist(db, who, on)?),
-        Command::CallMe { name } => nothing(people::call_me(db, who, &name)?),
+        Command::PutPerson { id, name, picture } => nothing(people::put(db, who, id, &name, picture.as_ref())?),
         Command::Share { account, with } => nothing(people::share(db, account, &with)?),
 
         Command::PutCommon { id, with } => nothing(pot::put(db, id, &with, today)?),

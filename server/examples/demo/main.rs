@@ -85,7 +85,7 @@ async fn fill(app: &App) -> anyhow::Result<()> {
         act(&router, json!({ "do": "declineCandidate", "name": candidate["name"] })).await?;
     }
 
-    act(&router, json!({ "do": "callMe", "name": plans["me"] })).await?;
+    act(&router, json!({ "do": "putPerson", "id": "1", "name": plans["me"] })).await?;
     let people = people(&app.db(), &plans)?;
     for expense in list(&plans["common"]) {
         let sql = "SELECT id FROM booking WHERE day = ? AND name = ?";

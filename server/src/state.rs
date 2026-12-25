@@ -96,7 +96,8 @@ pub fn collect(app: &App, who: &Who, since: i64) -> Result<State> {
     let today = app.today();
     let db = app.read(who)?;
     let rev = db.query_row("SELECT rev FROM clock", [], |r| r.get(0))?;
-    let fresh_from: i64 = db.query_row("SELECT fresh_from FROM person WHERE id = ?", [who.person], |r| r.get(0))?;
+    // The change this answers may have been about the name.
+    let (name, fresh_from): (_, i64) = db.query_row("SELECT name, fresh_from FROM person WHERE id = ?", [who.person], |r| Ok((r.get(0)?, r.get(1)?)))?;
     // A restored backup can be behind what a client knows.
     let full = since <= 0 || since < fresh_from || since > rev;
     let since = if full { -1 } else { since };
@@ -106,7 +107,7 @@ pub fn collect(app: &App, who: &Who, since: i64) -> Result<State> {
         full,
         today,
         currency: rates::main(&db)?,
-        person: Person { id: Id(who.person), name: who.name.clone(), owner: who.owner },
+        person: Person { id: Id(who.person), name, owner: who.owner },
         bookings: bookings::since(&db, since)?,
         gone: if full { vec![] } else { bookings::gone_since(&db, since)? },
         accounts: accounts::list(&db)?,

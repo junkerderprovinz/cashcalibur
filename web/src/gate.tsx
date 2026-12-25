@@ -3,7 +3,7 @@ import { Button, SignInCard, SignInReauthWindow } from "@glimstone/solid";
 import { For, Show, createResource, createSignal, onCleanup, onMount, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 import { CARD, REAUTH, REFUSED, SHORT, USED_LINK, afterReset } from "./access-words.ts";
-import { accept, question, signIn, unlock } from "./access.ts";
+import { accept, invitee, question, signIn, unlock } from "./access.ts";
 import { recognise } from "./curtain.ts";
 import { Glyph } from "./glyph.tsx";
 import { AGAIN, enter, setOnDevice, signOut, state, sync } from "./state.ts";
@@ -48,23 +48,27 @@ export function Moved() {
   );
 }
 /** Where the link of an invitation leads. The password chosen here belongs to the invited person alone. */
-export const Invitation = (props: { code: string }) => (
-  <SignInCard
-    class="gate" logo={<Mark />} appName="CoinRealm" autoFocus note="Such dir ein Passwort aus. Damit meldest du dich künftig an." text={{ ...CARD, signIn: "Einladung annehmen" }}
-    onSignIn={async ({ password }) => {
-      const said = await accept(props.code, password);
-      if ("ok" in said) {
-        go("uebersicht");
-        if (said.short) say(SHORT);
-      } else if (said.gone) {
-        setUsedLink(state.stage !== "ready");
-        go("uebersicht");
-        say(said.error);
-      }
-      return said;
-    }}
-  />
-);
+export function Invitation(props: { code: string }) {
+  const [name] = createResource(() => props.code, invitee);
+  const note = () => `${name() ? `Hallo ${name()}, such` : "Such"} dir ein Passwort aus. Damit meldest du dich künftig an.`;
+  return (
+    <SignInCard
+      class="gate" logo={<Mark />} appName="CoinRealm" autoFocus note={note()} text={{ ...CARD, signIn: "Einladung annehmen" }}
+      onSignIn={async ({ password }) => {
+        const said = await accept(props.code, password);
+        if ("ok" in said) {
+          go("uebersicht");
+          if (said.short) say(SHORT);
+        } else if (said.gone) {
+          setUsedLink(state.stage !== "ready");
+          go("uebersicht");
+          say(said.error);
+        }
+        return said;
+      }}
+    />
+  );
+}
 
 /** Only a new start leads to the sign-in of a proxy in front of the server. It needs the kept page, or the browser would show an error of its own. */
 const retry = () => { if (navigator.serviceWorker?.controller) location.reload(); else void sync(); };

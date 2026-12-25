@@ -37,7 +37,7 @@ fn tag_of(hash: &[u8]) -> String {
     format!("W/\"{}\"", hex::encode(&hash[..12]))
 }
 
-fn is_known(asked: &HeaderMap, tag: &str) -> bool {
+pub fn is_known(asked: &HeaderMap, tag: &str) -> bool {
     asked.get(header::IF_NONE_MATCH).and_then(|t| t.to_str().ok()).is_some_and(|tags| tags.split(',').any(|t| t.trim() == tag))
 }
 

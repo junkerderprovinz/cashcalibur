@@ -1,8 +1,13 @@
 use std::collections::BTreeMap;
 
+use axum::extract::{Extension, Path, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use jiff::civil::Date;
 use rusqlite::{Connection, params};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::app::{App, show_accounts};
@@ -10,10 +15,12 @@ use crate::auth::{self, Who};
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::ki::look;
-use crate::{accounts, goals, pot, rates, secrets, settings};
+use crate::{accounts, goals, pot, rates, secrets, settings, web};
 
 /// The secret that holds the key of the assistant's service.
 pub const KI_KEY: &str = "ki_key";
+/// The page sends a photo of 512 pixels, which stays far below this.
+const LARGEST_PHOTO: usize = 512 << 10;
 
 pub fn prefs(db: &Connection, who: &Who) -> Result<BTreeMap<String, Value>> {
     let mut read = db.prepare("SELECT key, value FROM pref WHERE person_id = ?")?;
@@ -82,11 +89,18 @@ pub struct Person {
     owner: bool,
     /// Whether the invitation was accepted.
     joined: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    drawn: Option<String>,
+    /// The mark of their photo.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    photo: Option<String>,
 }
 
 pub fn everybody(db: &Connection) -> Result<Vec<Person>> {
-    let mut read = db.prepare("SELECT id, name, owner, owner OR password IS NOT NULL FROM person ORDER BY id")?;
-    let list = read.query_map([], |r| Ok(Person { id: r.get(0)?, name: r.get(1)?, owner: r.get(2)?, joined: r.get(3)? }))?;
+    let mut read =
+        db.prepare("SELECT id, name, owner, owner OR password IS NOT NULL, picture, mark FROM person LEFT JOIN photo ON person_id = id ORDER BY id")?;
+    let list =
+        read.query_map([], |r| Ok(Person { id: r.get(0)?, name: r.get(1)?, owner: r.get(2)?, joined: r.get(3)?, drawn: r.get(4)?, photo: r.get(5)? }))?;
     Ok(list.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -115,9 +129,69 @@ fn given(name: &str) -> Result<&str> {
     if name.is_empty() { Err(Error::Invalid("name_missing")) } else { Ok(name) }
 }
 
-pub fn call_me(db: &Connection, who: &Who, name: &str) -> Result {
-    db.execute("UPDATE person SET name = ? WHERE id = ?", params![given(name)?, who.person])?;
+/// What stands for a person where they are shown.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Picture {
+    None,
+    /// One of the people the page has drawn.
+    Drawn(String),
+    /// A JPEG in base64.
+    Photo(String),
+}
+
+/// Changes the name of a person, and the picture if one is given.
+pub fn put(db: &Connection, who: &Who, person: Id, name: &str, picture: Option<&Picture>) -> Result {
+    if person.0 != who.person {
+        who.must_own()?;
+    }
+    if db.execute("UPDATE person SET name = ? WHERE id = ?", params![given(name)?, person])? == 0 {
+        return Err(Error::NotFound);
+    }
+    let Some(picture) = picture else { return Ok(()) };
+    db.execute("DELETE FROM photo WHERE person_id = ?", [person])?;
+    let drawn = match picture {
+        Picture::Drawn(id) if is_drawn(id) => Some(id),
+        Picture::Drawn(_) => return Err(Error::Invalid("picture_unknown")),
+        Picture::Photo(photo) => {
+            let mark = hex::encode(secrets::random::<8>()?);
+            db.execute("INSERT INTO photo VALUES (?, ?, ?)", params![person, mark, jpeg(photo)?])?;
+            None
+        }
+        Picture::None => None,
+    };
+    db.execute("UPDATE person SET picture = ? WHERE id = ?", params![drawn, person])?;
     Ok(())
+}
+
+/// Which ones there are is up to the page, so this only looks at the form.
+fn is_drawn(id: &str) -> bool {
+    matches!(id.as_bytes(), [b'p', b'0'..=b'9', b'0'..=b'9'])
+}
+
+fn jpeg(photo: &str) -> Result<Vec<u8>> {
+    let bytes = STANDARD.decode(photo).map_err(|_| Error::Invalid("picture_unknown"))?;
+    if !bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        return Err(Error::Invalid("picture_unknown"));
+    }
+    if bytes.len() > LARGEST_PHOTO { Err(Error::Invalid("file_too_large")) } else { Ok(bytes) }
+}
+
+/// The browser may keep a photo but asks each time, so it is gone for whoever
+/// has signed out.
+pub async fn photo(State(app): State<App>, Extension(who): Extension<Who>, Path(id): Path<Id>, asked: HeaderMap) -> Result<Response> {
+    let (mark, jpeg): (String, Vec<u8>) =
+        app.read(&who)?.query_row("SELECT mark, jpeg FROM photo WHERE person_id = ?", [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let tag = format!("\"{mark}\"");
+    let known = web::is_known(&asked, &tag);
+    let head = [
+        (header::CONTENT_TYPE, "image/jpeg"),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::CONTENT_SECURITY_POLICY, "default-src 'none'; sandbox"),
+        (header::CACHE_CONTROL, "private, no-cache"),
+        (header::ETAG, tag.as_str()),
+    ];
+    Ok(if known { (StatusCode::NOT_MODIFIED, head).into_response() } else { (head, jpeg).into_response() })
 }
 
 /// Lets the assistant know of the accounts this person holds, or not. The owner

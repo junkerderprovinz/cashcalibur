@@ -465,7 +465,7 @@ async fn whoever_wants_to_hears_of_an_expense_that_is_theirs_too() {
     fake.answer("POST /send/alex", json!({}));
     let c = Client::with(&fake).begun().await;
     let owner = c.locked("correct horse").await;
-    owner.act(json!({ "do": "callMe", "name": "Alex" })).await;
+    owner.act(json!({ "do": "putPerson", "id": "1", "name": "Alex" })).await;
     let mara = owner.invites("Mara", &[]).await;
     let (hers, his) = (Browser::on(&mara, "mara").await, Browser::on(&owner, "alex").await);
     let pay = async |name: &str| {

@@ -4,6 +4,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::http::StatusCode;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use coinrealm::app::App;
 use coinrealm::clockwork;
 use common::{Client, FORM, Fake, form, named, totp};
@@ -97,6 +99,25 @@ async fn a_backup_moves_to_another_server() {
     assert!(other.app.keybox.state().recoverable, "the password that came along opens the key too");
     // The word that opened the copy also locks the next one.
     assert_eq!(restore(&client, "", &copy(&other).await).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn the_photo_of_a_person_goes_along_and_comes_back() {
+    let client = household().await;
+    let wear = |picture: Value| json!({ "do": "putPerson", "id": "1", "name": "Lina", "picture": picture });
+    client.act(wear(json!({ "photo": STANDARD.encode(PHOTO) }))).await;
+    let before = client.state().await["people"].clone();
+    client.change_password("", WORD).await;
+    let file = copy(&client).await;
+
+    client.act(wear(json!({ "drawn": "p03" }))).await;
+    assert_eq!(client.raw("GET", "/people/1/photo", vec![]).await.0, StatusCode::NOT_FOUND);
+    let other = Client::on_disk();
+    for (server, word) in [(&client, ""), (&other, WORD)] {
+        assert_eq!(restore(server, word, &file).await.0, StatusCode::OK);
+        assert_eq!(server.state().await["people"], before);
+        assert_eq!(server.raw("GET", "/people/1/photo", vec![]).await, (StatusCode::OK, PHOTO.to_vec()));
+    }
 }
 
 #[tokio::test]

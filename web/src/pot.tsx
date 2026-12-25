@@ -2,6 +2,7 @@ import { For, Show, createEffect, createMemo, createSignal, untrack, type Access
 import { Card, Toggle } from "@glimstone/solid";
 import { useBusy } from "./busy.ts";
 import type { Booking, Contract, Expense, Portion, Settlement, Transfer } from "./data.ts";
+import { Face } from "./face.tsx";
 import { AmountInput, Options, amountOnly } from "./fields.tsx";
 import { asTyped, currencySign, farMonth, money, shortDay, toNumber } from "./format.ts";
 import { arrived, byMonth, giveLine, givenLine, inOrder, isAbout, isEven, members, nameFor, owes, shareOut, standingLine, transfers, withWhom } from "./pot.ts";
@@ -12,7 +13,7 @@ import { Portrait } from "./things.tsx";
 import { Action, BookingTile, Hero, Limited, Row, SheetFrame, Shut, Tile, accountName, go, saveFoot, useWidth, type FrameParts } from "./ui.tsx";
 
 const ART = "z-hand";
-const Who = (props: { id: string }) => <Tile text={nameFor(props.id).charAt(0).toUpperCase()} />;
+const Who = (props: { id: string }) => <Face p={state.people.find((p) => p.id === props.id)} name={nameFor(props.id)} />;
 const people = (n: number) => (n === 1 ? "1 Person" : `${n} Personen`);
 const isMe = (id: string) => id === state.person.id;
 

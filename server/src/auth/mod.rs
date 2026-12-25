@@ -33,7 +33,7 @@ use crate::outside::inside;
 use crate::secrets::random;
 pub use caller::{Caller, Source, proxies};
 pub use code::KEY as RECOVERY_KEY;
-pub use invitation::{accept, invite};
+pub use invitation::{accept, invite, look};
 pub use limits::block;
 pub use me::ASK;
 pub use refusal::Refusal;

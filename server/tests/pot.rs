@@ -10,7 +10,7 @@ async fn flat() -> [Client; 3] {
     let c = Client::new().await;
     c.import("Giro", &["01.12.2026;Bio-Eck Supermarkt;-100,00", "03.12.2026;Juwelier Gold;-300,00"]).await;
     let owner = c.locked("correct horse").await;
-    owner.act(json!({ "do": "callMe", "name": "Alex" })).await;
+    owner.act(json!({ "do": "putPerson", "id": "1", "name": "Alex" })).await;
     let (mara, kim) = (owner.invites("Mara", &[]).await, owner.invites("Kim", &[]).await);
     mara.act(json!({ "do": "addAccount", "name": "Maras Konto", "balance": 50000 })).await;
     kim.act(json!({ "do": "addAccount", "name": "Kims Konto", "balance": 50000 })).await;

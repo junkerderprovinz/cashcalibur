@@ -1,6 +1,8 @@
 mod common;
 
 use axum::http::StatusCode;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use common::{Client, named};
 use serde_json::{Value, json};
 
@@ -482,13 +484,130 @@ async fn any_number_of_people_can_be_invited() {
 }
 
 #[tokio::test]
+async fn an_invitation_tells_whom_it_is_for_until_it_is_used() {
+    let (owner, _) = couple().await;
+    let code = owner.act(json!({ "do": "invite", "name": "Kim", "sees": [] })).await["code"].clone();
+    let guest = owner.guest();
+    let look = async |code: &Value| guest.send("POST", "/invitation/look", json!({ "code": code })).await;
+    assert_eq!(look(&code).await, (StatusCode::OK, json!({ "name": "Kim" })));
+    owner.accept(&code, "kim mag berge").await;
+    for gone in [&code, &json!("unknown")] {
+        assert_eq!(look(gone).await, (StatusCode::UNPROCESSABLE_ENTITY, json!({ "error": "invitation_gone" })));
+    }
+}
+
+#[tokio::test]
 async fn everybody_says_what_they_are_called() {
     let (owner, mara) = couple().await;
-    owner.act(json!({ "do": "callMe", "name": "Lina" })).await;
-    mara.act(json!({ "do": "callMe", "name": " Mara B. " })).await;
+    let answer = owner.ok("POST", "/do", json!({ "since": 0, "command": { "do": "putPerson", "id": "1", "name": "Lina" } })).await;
+    assert_eq!(answer["state"]["person"]["name"], "Lina");
+    mara.act(json!({ "do": "putPerson", "id": "2", "name": " Mara B. " })).await;
     let names = owner.state().await["people"].as_array().unwrap().iter().map(|p| p["name"].clone()).collect::<Vec<_>>();
     assert_eq!(names, ["Lina", "Mara B."]);
-    assert_eq!(mara.refused(json!({ "do": "callMe", "name": " " })).await, "name_missing");
+    assert_eq!(mara.refused(json!({ "do": "putPerson", "id": "2", "name": " " })).await, "name_missing");
+}
+
+const PHOTO: &[u8] = b"\xff\xd8\xff\xe0 a photo";
+const OTHER: &[u8] = b"\xff\xd8\xff\xe1 another one";
+
+fn photo(bytes: &[u8]) -> Value {
+    json!({ "photo": STANDARD.encode(bytes) })
+}
+
+fn look(id: &str, picture: Value) -> Value {
+    json!({ "do": "putPerson", "id": id, "name": "Mara", "picture": picture })
+}
+
+#[tokio::test]
+async fn a_picture_reaches_the_devices_of_everybody_else() {
+    let (owner, mara) = couple().await;
+    let rev = owner.state().await["rev"].clone();
+    let mut news = owner.news().await;
+    let seen = async || owner.ok("GET", &format!("/state?since={rev}"), Value::Null).await["people"][1].clone();
+
+    mara.act(look("2", json!({ "drawn": "p07" }))).await;
+    assert!(news.next().await.is_some());
+    assert_eq!(seen().await, json!({ "id": "2", "name": "Mara", "owner": false, "joined": true, "drawn": "p07" }));
+
+    mara.act(look("2", photo(PHOTO))).await;
+    let first = seen().await;
+    assert!(first["photo"].is_string() && first["drawn"].is_null(), "{first}");
+    assert_eq!(owner.raw("GET", "/people/2/photo", vec![]).await, (StatusCode::OK, PHOTO.to_vec()));
+
+    mara.act(json!({ "do": "putPerson", "id": "2", "name": "Mara B." })).await;
+    assert_eq!(seen().await["photo"], first["photo"]);
+    mara.act(look("2", photo(OTHER))).await;
+    assert_ne!(seen().await["photo"], first["photo"]);
+    assert_eq!(owner.raw("GET", "/people/2/photo", vec![]).await.1, OTHER);
+
+    mara.act(look("2", json!("none"))).await;
+    assert_eq!(seen().await, json!({ "id": "2", "name": "Mara", "owner": false, "joined": true }));
+    assert_eq!(owner.raw("GET", "/people/2/photo", vec![]).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_photo_is_only_sent_to_who_is_signed_in_and_cannot_run_as_a_page() {
+    let (owner, mara) = couple().await;
+    mara.act(look("2", photo(PHOTO))).await;
+    let (_, head, _) = owner.full("GET", "/people/2/photo", "", vec![]).await;
+    assert_eq!(head["content-type"], "image/jpeg");
+    assert_eq!(head["x-content-type-options"], "nosniff");
+    assert_eq!(head["content-security-policy"], "default-src 'none'; sandbox");
+    assert_eq!(head["cache-control"], "private, no-cache");
+
+    let known = [("if-none-match", head["etag"].to_str().unwrap())];
+    let (status, _, bytes) = owner.asking("GET", "/people/2/photo", &known, vec![]).await;
+    assert_eq!((status, bytes.len()), (StatusCode::NOT_MODIFIED, 0));
+    assert_eq!(owner.guest().asking("GET", "/people/2/photo", &known, vec![]).await.0, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn only_the_owner_changes_somebody_else() {
+    let (owner, mara) = couple().await;
+    let kim = owner.invites("Kim", &[]).await;
+    owner.act(look("2", photo(PHOTO))).await;
+    let before = owner.state().await["people"].clone();
+    assert!(before[1]["photo"].is_string());
+
+    for (who, id) in [(&mara, "1"), (&mara, "3"), (&kim, "1"), (&kim, "2")] {
+        for picture in [json!("none"), json!({ "drawn": "p01" }), photo(OTHER)] {
+            assert_eq!(who.refused(look(id, picture)).await, "owner_only");
+        }
+    }
+    assert_eq!(owner.refused(look("9", json!("none"))).await, "not_found");
+    assert_eq!(owner.guest().send("POST", "/do", json!({ "command": look("2", json!("none")) })).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(owner.state().await["people"], before);
+}
+
+#[tokio::test]
+async fn only_photos_of_a_sane_size_become_a_picture() {
+    let (_, mara) = couple().await;
+    for file in [&b"<svg onload=alert(1)>"[..], b"%PDF-1.7", b"GIF89a", b"\xff\xd8", b""] {
+        assert_eq!(mara.refused(look("2", photo(file))).await, "picture_unknown");
+    }
+    assert_eq!(mara.refused(look("2", json!({ "photo": "no base64" }))).await, "picture_unknown");
+    for drawn in ["", "p", "p7", "p007", "../p07", "P07"] {
+        assert_eq!(mara.refused(look("2", json!({ "drawn": drawn }))).await, "picture_unknown", "{drawn}");
+    }
+    let large = [PHOTO, &vec![0; 512 << 10]].concat();
+    assert_eq!(mara.refused(look("2", photo(&large))).await, "file_too_large");
+}
+
+#[tokio::test]
+async fn nothing_is_left_of_a_photo_that_was_replaced_or_whose_person_is_gone() {
+    let (owner, mara) = couple().await;
+    let kept = |bytes: &[u8]| {
+        let all = owner.app.db().serialize("main").unwrap().to_vec();
+        all.windows(bytes.len()).any(|w| w == bytes)
+    };
+    let (first, second) = ([PHOTO, &[7; 9000]].concat(), [OTHER, &[8; 9000]].concat());
+    mara.act(look("2", photo(&first))).await;
+    assert!(kept(&[7; 1000]));
+    mara.act(look("2", photo(&second))).await;
+    assert!(!kept(&[7; 1000]) && kept(&[8; 1000]));
+    owner.act(json!({ "do": "dropPerson", "person": "2" })).await;
+    assert!(!kept(&[8; 1000]));
+    assert_eq!(owner.raw("GET", "/people/2/photo", vec![]).await.0, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

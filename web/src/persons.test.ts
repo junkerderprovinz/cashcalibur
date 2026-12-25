@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Account, Person } from "./data.ts";
-import { heldBy, seers } from "./persons.ts";
+import { heldBy, portraitOf, seers } from "./persons.ts";
 
 const { shared } = vi.hoisted(() => ({ shared: { today: "2026-12-24", bookings: [], person: { id: "1" }, people: [] as Person[] } }));
 vi.mock("./state.ts", () => ({ state: shared }));
@@ -20,4 +20,11 @@ test("only what somebody else holds carries a name", () => {
   shared.people = [person("1", ""), person("2", "Mara")];
   shared.person = { id: "2" };
   expect(heldBy(account({ holder: "1" }))).toBe("Für dich freigegeben");
+});
+test("a picture is drawn, a photo or missing", () => {
+  const mara = person("2", "Mara");
+  expect(portraitOf(mara)).toBeUndefined();
+  expect(portraitOf({ ...mara, drawn: "p07" })).toBe("/personen/p07.webp");
+  expect(portraitOf({ ...mara, photo: "a1" })).toBe("/api/people/2/photo?v=a1");
+  expect(portraitOf({ ...mara, photo: "data:image/jpeg;base64,AA" })).toBe("data:image/jpeg;base64,AA");
 });

@@ -3,7 +3,7 @@ use axum::extract::State;
 use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::caller::Caller;
 use super::password::{hint, in_turn, store, taken, too_long};
@@ -32,6 +32,19 @@ pub fn invite(db: &Connection, person: i64, today: Date) -> Result<String> {
 pub struct Accept {
     code: String,
     password: String,
+}
+
+#[derive(Deserialize)]
+pub struct Look {
+    code: String,
+}
+
+/// Tells whom an invitation is for, so that the page can greet them.
+pub async fn look(State(app): State<App>, Json(asked): Json<Look>) -> Result<Json<Value>> {
+    let db = app.db();
+    let person = invited(&app, &db, &asked.code)?;
+    let name: String = db.query_row("SELECT name FROM person WHERE id = ?", [person], |r| r.get(0))?;
+    Ok(Json(json!({ "name": name })))
 }
 
 /// Turns an invitation into access of one's own.

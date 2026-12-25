@@ -16,6 +16,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0004.sql"),
     include_str!("../migrations/0005.sql"),
     include_str!("../migrations/0006.sql"),
+    include_str!("../migrations/0007.sql"),
     include_str!("../migrations/0008.sql"),
 ];
 
@@ -123,6 +124,8 @@ pub fn in_memory() -> anyhow::Result<Connection> {
 fn prepare(mut db: Connection) -> anyhow::Result<Connection> {
     // A migration may put a new table in the place of one that others refer to.
     db.pragma_update(None, "foreign_keys", false)?;
+    // What is deleted would otherwise stay in the file until something takes its place.
+    db.pragma_update(None, "secure_delete", true)?;
     // SQLite only lowers ASCII, which would make a search miss every umlaut.
     let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
     db.create_scalar_function("fold", 1, flags, |c| Ok(c.get::<Option<String>>(0)?.map(|t| t.to_lowercase())))?;
@@ -211,6 +214,21 @@ mod tests {
         let spent = db.query_row("SELECT name, amount, counts, top_id FROM spending", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)));
         assert_eq!(spent.unwrap(), ("Miete".to_owned(), -89000, -89000, 1));
         assert_eq!(db.query_row("SELECT count(*) FROM booking", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
+    }
+
+    #[test]
+    fn people_from_before_there_were_pictures_are_kept_without_one() {
+        let pictures = include_str!("../migrations/0007.sql");
+        let db = Connection::open_in_memory().unwrap();
+        let older = MIGRATIONS.iter().take_while(|m| **m != pictures);
+        db.execute_batch(&older.clone().copied().collect::<String>()).unwrap();
+        db.pragma_update(None, "user_version", older.count() as i64).unwrap();
+        db.execute("INSERT INTO person (name, password) VALUES ('Mara', 'a hash')", []).unwrap();
+        let db = prepare(db).unwrap();
+        let kept = db.query_row("SELECT name, password, picture, (SELECT count(*) FROM photo) FROM person WHERE id = 2", [], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        });
+        assert_eq!(kept.unwrap(), ("Mara".to_owned(), "a hash".to_owned(), None::<String>, 0));
     }
 
     #[test]
