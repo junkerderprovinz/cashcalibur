@@ -15,6 +15,7 @@ use crate::calendar::{days_between, days_later, month, months_later};
 use crate::contracts::Contract;
 use crate::error::Result;
 use crate::free::Free;
+use crate::goals::{self, Goal};
 use crate::payee::words;
 use crate::{contracts, rates};
 
@@ -302,9 +303,7 @@ impl Facts {
     }
 
     fn goals(&mut self, db: &Connection) -> Result {
-        let mut read = db.prepare("SELECT name, saved, target, monthly FROM goal WHERE account_id IN temp.visible ORDER BY id")?;
-        let goals = read.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<Vec<(String, i64, i64, i64)>>>()?;
-        for (name, saved, target, monthly) in goals {
+        for Goal { name, saved, target, monthly, .. } in goals::list(db)? {
             self.known.extend([target, monthly, target - saved]);
             let text = |cents| self.money.text(cents);
             let about = format!("saved for a goal of {}, {} missing, {} planned every month", text(target), text(target - saved), text(monthly));

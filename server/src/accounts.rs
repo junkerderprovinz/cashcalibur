@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -8,11 +8,9 @@ use crate::app::show_accounts;
 use crate::auth::Who;
 use crate::calendar::{month, months_later};
 use crate::error::{Error, Result};
-use crate::goals;
 use crate::ids::{Id, given};
 use crate::intake::{self, Origin, Statement};
-use crate::people;
-use crate::rates;
+use crate::{contracts, goals, people, rates};
 
 /// More accounts than one file can sensibly hold.
 pub const TOO_MANY: usize = 200;
@@ -180,28 +178,17 @@ pub fn join(db: &Connection, who: &Who, id: Id, by_hand: Id) -> Result {
     let sql = "SELECT a.opening + coalesce((SELECT sum(amount) FROM booking WHERE account_id = a.id), 0) FROM account a, account b
                WHERE a.id = ? AND a.bank_id IS NOT NULL AND b.id = ? AND b.bank_id IS NULL";
     let balance: i64 = db.query_row(sql, [id, by_hand], |r| r.get(0))?;
+    let sql = "SELECT stated_day, opening + coalesce((SELECT sum(amount) FROM booking WHERE account_id = a.id AND day <= stated_day), 0)
+               FROM account a WHERE id = ? AND stated_day IS NOT NULL";
+    let stated: Option<(Date, i64)> = db.query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+    if let Some((day, _)) = stated {
+        // The balance of the bank stands in for a later correction as well.
+        db.execute("DELETE FROM booking WHERE account_id = ? AND fix AND day > ?", params![by_hand, day])?;
+        db.execute("UPDATE booking SET settled = 0 WHERE account_id = ? AND day > ?", params![by_hand, day])?;
+    }
     let mut before = goals::Before::of(db)?;
-    let mut read = db.prepare("SELECT id FROM booking WHERE account_id = ? AND (split_of IS NULL OR split_of = id) ORDER BY day, id")?;
-    let of_bank = read.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<Id>>>()?;
-    for booking in of_bank {
-        // What was entered by hand can be a few days early.
-        let sql = "SELECT h.id FROM booking h JOIN booking b ON b.id = ?1
-                   WHERE h.account_id = ?2 AND NOT h.fix AND (h.split_of IS NULL OR h.split_of = h.id)
-                     AND coalesce(h.split_sum, h.amount) = coalesce(b.split_sum, b.amount)
-                     AND abs(julianday(h.day) - julianday(b.day)) <= iif(h.own, 4, 0)
-                   ORDER BY abs(julianday(h.day) - julianday(b.day)), h.id LIMIT 1";
-        let Some(known) = db.query_row(sql, [booking, by_hand], |r| r.get::<_, Id>(0)).optional()? else { continue };
-        // Moving it to the account of the bank keeps it from being found twice.
-        db.execute(
-            "UPDATE booking SET (account_id, day, name, payee_key, purpose, iban, raw, currency, nameless, bank_ref)
-                 = (SELECT account_id, day, name, payee_key, purpose, iban, raw, currency, nameless, bank_ref FROM booking b WHERE b.id = ?1),
-                    category_id = coalesce(category_id, (SELECT category_id FROM booking b WHERE b.id = ?1)), own = 0, source = NULL
-             WHERE id = ?2 OR split_of = ?2",
-            [booking, known],
-        )?;
-        let sql = "UPDATE contract SET payee_key = b.payee_key FROM booking b WHERE b.id = ? AND contract.id = b.contract_id";
-        db.execute(sql, [known])?;
-        db.execute("DELETE FROM booking WHERE id = ?1 OR split_of = ?1", [booking])?;
+    for (booking, known) in pairs(db, id, by_hand)? {
+        absorb(db, booking, known)?;
         before.replaced(booking, known);
     }
     for table in ["booking", "goal", "holding", "coin", "worth"] {
@@ -221,8 +208,77 @@ pub fn join(db: &Connection, who: &Who, id: Id, by_hand: Id) -> Result {
     show_accounts(db)?;
     // Its transfers and contracts are tied anew.
     intake::take(db, by_hand, &Statement::default(), &Origin::Bank)?;
-    let sql = "UPDATE account SET opening = ?1 - coalesce((SELECT sum(amount) FROM booking WHERE account_id = ?2), 0) WHERE id = ?2";
-    db.execute(sql, params![balance, by_hand])?;
+    match stated {
+        Some((day, balance)) => set_balance(db, by_hand, balance, day),
+        None => {
+            let sql = "UPDATE account SET opening = ?1 - coalesce((SELECT sum(amount) FROM booking WHERE account_id = ?2), 0) WHERE id = ?2";
+            db.execute(sql, params![balance, by_hand])?;
+            Ok(())
+        }
+    }
+}
+
+/// Every booking of the bank with the one that was there for it, each only
+/// once. What was entered by hand can be a few days early.
+fn pairs(db: &Connection, id: Id, by_hand: Id) -> Result<Vec<(Id, Id)>> {
+    let mut read = db.prepare(
+        "SELECT b.id, h.id FROM booking b JOIN booking h ON h.account_id = ?2 AND h.day BETWEEN date(b.day, '-4 days') AND date(b.day, '+4 days')
+         WHERE b.account_id = ?1 AND (b.split_of IS NULL OR b.split_of = b.id)
+           AND NOT h.fix AND (h.split_of IS NULL OR h.split_of = h.id) AND (h.own OR h.day = b.day)
+           AND iif(h.raw IS NOT NULL AND h.currency = b.currency, h.raw = b.raw, coalesce(h.split_sum, h.amount) = coalesce(b.split_sum, b.amount))
+         ORDER BY h.payee_key <> b.payee_key, abs(julianday(h.day) - julianday(b.day)), b.day, b.id, h.id",
+    )?;
+    let mut pairs = read.query_map([id, by_hand], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(Id, Id)>>>()?;
+    let mut paired = HashSet::new();
+    pairs.retain(|(booking, known)| {
+        let free = !paired.contains(booking) && !paired.contains(known);
+        if free {
+            paired.extend([*booking, *known]);
+        }
+        free
+    });
+    Ok(pairs)
+}
+
+/// Lets a booking of the bank go into the one the user has kept for it. What
+/// was said about the bank's fills the gaps of the other.
+fn absorb(db: &Connection, booking: Id, known: Id) -> Result {
+    let contract = |id: Id| db.query_row("SELECT contract_id FROM booking WHERE id = ?", [id], |r| r.get::<_, Option<i64>>(0));
+    if let (Some(first), Some(second)) = (contract(known)?, contract(booking)?)
+        && first != second
+    {
+        contracts::unite(db, first, second)?;
+    }
+    db.execute(
+        "UPDATE booking AS h SET note = coalesce(nullif(h.note, ''), b.note, h.note), art = coalesce(h.art, b.art), hint = coalesce(h.hint, b.hint),
+                hint_art = coalesce(h.hint_art, b.hint_art), aside = max(h.aside, b.aside), contract_id = coalesce(h.contract_id, b.contract_id),
+                was_category_id = iif(h.refund_of IS NULL AND NOT h.no_refund AND b.refund_of IS NOT NULL,
+                                      coalesce(h.category_id, b.was_category_id), h.was_category_id),
+                refund_of = iif(h.no_refund, NULL, coalesce(h.refund_of, b.refund_of)), no_refund = h.no_refund OR h.refund_of IS NULL AND b.no_refund,
+                project_id = iif(h.no_project, NULL, coalesce(h.project_id, b.project_id)), no_project = h.no_project OR h.project_id IS NULL AND b.no_project,
+                holding_id = coalesce(h.holding_id, b.holding_id), held = iif(h.holding_id IS NULL, b.held, h.held), trade_id = coalesce(h.trade_id, b.trade_id)
+         FROM booking b WHERE h.id = ?2 AND b.id = ?1",
+        [booking, known],
+    )?;
+    let divided = "UPDATE booking AS h SET split_of = h.id, split_sum = b.split_sum, amount = b.amount, category_id = coalesce(b.category_id, h.category_id)
+                   FROM booking b WHERE h.id = ?2 AND h.split_of IS NULL AND b.id = ?1 AND b.split_of IS NOT NULL";
+    if db.execute(divided, [booking, known])? > 0 {
+        db.execute("UPDATE booking SET split_of = ?2 WHERE split_of = ?1 AND id <> ?1", [booking, known])?;
+    }
+    // Moving it to the account of the bank keeps it from being found twice.
+    db.execute(
+        "UPDATE booking SET (account_id, day, name, payee_key, purpose, iban, raw, currency, nameless, bank_ref)
+             = (SELECT account_id, day, name, payee_key, purpose, iban, raw, currency, nameless, bank_ref FROM booking b WHERE b.id = ?1),
+                category_id = coalesce(category_id, (SELECT category_id FROM booking b WHERE b.id = ?1)), own = 0, source = NULL
+         WHERE id = ?2 OR split_of = ?2",
+        [booking, known],
+    )?;
+    db.execute("UPDATE contract SET payee_key = b.payee_key FROM booking b WHERE b.id = ? AND contract.id = b.contract_id", [known])?;
+    let receipt = "UPDATE booking SET receipt = (SELECT receipt FROM booking WHERE (id = ?1 OR split_of = ?1) AND receipt IS NOT NULL)
+                   WHERE id = ?2 AND receipt IS NULL";
+    db.execute(receipt, [booking, known])?;
+    db.execute("UPDATE booking SET refund_of = ?2 WHERE refund_of IN (SELECT id FROM booking WHERE id = ?1 OR split_of = ?1)", [booking, known])?;
+    db.execute("DELETE FROM booking WHERE id = ?1 OR split_of = ?1", [booking])?;
     Ok(())
 }
 
@@ -237,18 +293,21 @@ pub fn correct(db: &Connection, id: Id, balance: i64, today: Date) -> Result {
     must_see(db, id)?;
     let sql = "SELECT ?1 - opening - coalesce((SELECT sum(amount) FROM booking WHERE account_id = ?2 AND day <= ?3), 0) FROM account WHERE id = ?2";
     let off: i64 = db.query_row(sql, params![balance, id, today], |r| r.get(0))?;
+    // What is there already is in the balance, so a change of it is for the correction.
+    db.execute("UPDATE booking SET settled = 2 WHERE account_id = ? AND day <= ? AND own AND NOT settled", params![id, today])?;
     if off != 0 {
         let sql = "INSERT INTO booking (account_id, day, name, payee_key, amount, own, fix, aside) VALUES (?, ?, '', '', ?, 1, 1, 1)";
         db.execute(sql, params![id, today, off])?;
     }
-    db.execute("UPDATE account SET stated_day = ? WHERE id = ?", params![today, id])?;
+    db.execute("UPDATE account SET stated_day = ?, stated_after = (SELECT coalesce(max(id), 0) FROM booking) WHERE id = ?", params![today, id])?;
     Ok(())
 }
 
 /// Moves the opening so that the account holds `balance` at the end of `day`.
 pub fn set_balance(db: &Connection, id: Id, balance: i64, day: Date) -> Result {
     db.execute(
-        "UPDATE account SET opening = ?1 - coalesce((SELECT sum(amount) FROM booking WHERE account_id = ?2 AND day <= ?3), 0), stated_day = ?3 WHERE id = ?2",
+        "UPDATE account SET opening = ?1 - coalesce((SELECT sum(amount) FROM booking WHERE account_id = ?2 AND day <= ?3), 0), stated_day = ?3,
+                stated_after = (SELECT coalesce(max(id), 0) FROM booking) WHERE id = ?2",
         params![balance, id, day],
     )?;
     db.execute("UPDATE booking SET settled = 1 WHERE account_id = ? AND day <= ? AND own AND NOT settled", params![id, day])?;

@@ -1,5 +1,5 @@
 use jiff::civil::Date;
-use rusqlite::{Connection, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
 use crate::accounts;
@@ -119,12 +119,12 @@ pub fn since(db: &Connection, rev: i64) -> Result<Vec<Booking>> {
     let mut list = db.prepare(&format!(
         "SELECT b.*, b.route_from IS NOT NULL AS moved,
                 iif(b.route_from IN {HIDDEN}, NULL, b.route_from) AS way_from, iif(b.route_to IN {HIDDEN}, NULL, b.route_to) AS way_to,
-                coalesce(p.name, c.name) AS category, iif(p.id IS NULL, NULL, c.name) AS sub, k.name AS contract,
+                coalesce(p.name, c.name) AS category, iif(p.id IS NULL, NULL, c.name) AS sub, k.shown AS contract,
                 coalesce(ip.name, i.name) AS idea, iif(ip.id IS NULL, NULL, i.name) AS idea_sub
          FROM booking b
          LEFT JOIN category c ON c.id = b.category_id LEFT JOIN category p ON p.id = c.parent_id
          LEFT JOIN category i ON i.id = iif(b.category_id IS NULL, b.idea_id, NULL) LEFT JOIN category ip ON ip.id = i.parent_id
-         LEFT JOIN contract k ON k.id = b.contract_id
+         LEFT JOIN temp.seen_contract k ON k.id = b.contract_id
          WHERE b.rev > ? AND b.account_id IN temp.visible ORDER BY b.day DESC, b.id DESC",
     ))?;
     let list = list.query_map([rev], read)?;
@@ -170,8 +170,9 @@ pub fn add(db: &Connection, new: New, today: Date) -> Result<Id> {
         params![new.account, new.day.unwrap_or(today), name, Payee::of(name, "").key, new.amount, category, contract, new.note],
     )?;
     let id = Id(db.last_insert_rowid());
-    if contract.is_none() {
-        contracts::link(db)?;
+    match contract {
+        Some(contract) => contracts::made_with(db, contract, new.amount)?,
+        None => contracts::link(db)?,
     }
     projects::gather(db, id)?;
     goals::feed(db, id, id)?;
@@ -238,10 +239,11 @@ pub fn edit(db: &Connection, new: Edit) -> Result {
     if new.amount <= 0 {
         return Err(Error::Invalid("amount_missing"));
     }
-    let sql = "SELECT account_id, amount, split_of, refund_of, (SELECT coalesce(sum(amount), 0) FROM booking WHERE refund_of = ?1), contract_id, name <> ?2
-               FROM booking WHERE id = ?1";
-    let (left, was, whole, purchase, back, contract, renamed): (Id, i64, Option<Id>, Option<Id>, i64, Option<i64>, bool) =
-        db.query_row(sql, params![id, name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))?;
+    let payee = Payee::of(name, "").key;
+    let sql = "SELECT account_id, amount, split_of, refund_of, (SELECT coalesce(sum(amount), 0) FROM booking WHERE refund_of = ?1), name <> ?2,
+                      payee_key = ?3, coalesce(split_sum, amount) FROM booking WHERE id = ?1";
+    let (left, was, whole, purchase, back, renamed, same_payee, sum): (Id, i64, Option<Id>, Option<Id>, i64, bool, bool, i64) =
+        db.query_row(sql, params![id, name, payee], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)))?;
     unsettle(db, id, 1)?;
     if new.amount != was.abs() {
         if whole.is_some() {
@@ -256,34 +258,49 @@ pub fn edit(db: &Connection, new: Edit) -> Result {
             return Err(Error::Invalid("refund_too_much"));
         }
         db.execute("UPDATE booking SET amount = ? WHERE id = ?", params![was.signum() * new.amount, id])?;
-        contracts::put_right(db, contract, was)?;
     }
+    // On the very day of a balance only its bookings from before are in it.
     db.execute(
         "UPDATE booking SET account_id = ?1, day = ?2, name = ?3, payee_key = ?4,
-                settled = coalesce((SELECT ?2 <= stated_day AND (settled OR account_id <> ?1 OR day > stated_day) FROM account WHERE id = ?1), 0)
+                settled = coalesce((SELECT CASE WHEN account_id = ?1 AND (settled OR day <= stated_day) THEN iif(?2 <= stated_day, settled, 0)
+                                                ELSE 2 * (?2 < stated_day OR ?2 = stated_day AND coalesce(split_of, booking.id) <= stated_after) END
+                                    FROM account WHERE id = ?1), 0)
          WHERE id = ?5 OR split_of = ?6",
-        params![new.account, new.day, name, Payee::of(name, "").key, id, whole],
+        params![new.account, new.day, name, payee, id, whole],
     )?;
     people::start_over(db, left, new.account)?;
+    let first = whole.unwrap_or(id);
+    if !same_payee || new.amount != was.abs() {
+        contracts::reconsider(db, first, sum, same_payee)?;
+    }
     if renamed || left != new.account {
-        let first = whole.unwrap_or(id);
         goals::take_back(db, first)?;
         goals::feed(db, first, Id(i64::MAX))?;
     }
     unsettle(db, id, -1)?;
+    drop_empty_corrections(db)?;
     contracts::link(db)
 }
 
-/// Takes a booking out of the balance a statement gave, so that the balance
-/// stays when it changes or goes. A sign of -1 puts it back.
+/// Takes a booking out of the balance that was stated while it was there, so
+/// that the balance stays when it changes or goes. A correction is then off by
+/// that much more or less, and for a statement the account began with it. A
+/// sign of -1 puts the booking back.
 fn unsettle(db: &Connection, id: Id, sign: i64) -> Result {
-    db.execute(
-        "UPDATE account SET opening = opening + ?1 * b.amount
-         FROM (SELECT account_id, sum(amount) AS amount FROM booking
-               WHERE settled AND (id = ?2 OR split_of = (SELECT split_of FROM booking WHERE id = ?2)) GROUP BY account_id) b
-         WHERE account.id = b.account_id",
-        params![sign, id],
-    )?;
+    let sql = "SELECT account_id, day, settled = 2, sum(amount) FROM booking
+               WHERE settled AND (id = ?1 OR split_of = (SELECT split_of FROM booking WHERE id = ?1)) GROUP BY account_id";
+    let held = db.query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?;
+    let Some((account, day, corrected, amount)): Option<(Id, Date, bool, i64)> = held else { return Ok(()) };
+    let correction = "UPDATE booking SET amount = amount + ?1
+                      WHERE id = (SELECT id FROM booking WHERE account_id = ?2 AND fix AND day >= ?3 AND id <> ?4 ORDER BY day, id LIMIT 1)";
+    if !corrected || db.execute(correction, params![sign * amount, account, day, id])? == 0 {
+        db.execute("UPDATE account SET opening = opening + ? WHERE id = ?", params![sign * amount, account])?;
+    }
+    Ok(())
+}
+
+fn drop_empty_corrections(db: &Connection) -> Result {
+    db.execute("DELETE FROM booking WHERE fix AND amount = 0", [])?;
     Ok(())
 }
 
@@ -300,7 +317,9 @@ pub fn remove(db: &Connection, id: Id) -> Result {
     let (contract, amount) = db.query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
     goals::take_back(db, db.query_row("SELECT coalesce(split_of, id) FROM booking WHERE id = ?", [id], |r| r.get(0))?)?;
     db.execute("DELETE FROM booking WHERE id = ?1 OR split_of = (SELECT split_of FROM booking WHERE id = ?1)", [id])?;
-    contracts::put_right(db, contract, amount)
+    drop_empty_corrections(db)?;
+    contracts::put_right(db, contract, amount)?;
+    Ok(())
 }
 
 /// Puts a booking into a category, and with `always` every other one of that

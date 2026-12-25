@@ -13,7 +13,8 @@ const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001.sql")];
 /// Who is asking and what they may see, filled anew for every request. Someone
 /// invited sees a contract, a rule or a collection when it touches a booking
 /// they see, or when it is their own. The price of a contract is the last one
-/// they see too, while its amount may come from a hidden account.
+/// they see too, while its amount may come from a hidden account. Its name is
+/// their own one for as long as they do not see the contract that has it.
 const SCOPE: &str = "
     CREATE TEMP TABLE me (person_id INTEGER, owner INTEGER);
     CREATE TEMP TABLE visible (account_id INTEGER PRIMARY KEY);
@@ -21,7 +22,9 @@ const SCOPE: &str = "
     CREATE TEMP VIEW seen_contract AS SELECT c.*, coalesce((
             SELECT -coalesce(b.split_sum, b.amount) FROM seen_booking b WHERE b.contract_id = c.id
               AND (SELECT account_id FROM booking WHERE contract_id = c.id ORDER BY day DESC, id DESC LIMIT 1) NOT IN (SELECT account_id FROM visible)
-            ORDER BY b.day DESC, b.id DESC LIMIT 1), c.amount) AS price
+            ORDER BY b.day DESC, b.id DESC LIMIT 1), c.amount) AS price,
+            iif(c.alias IS NOT NULL AND c.made_by = me.person_id
+                AND NOT EXISTS (SELECT 1 FROM contract o JOIN seen_booking b ON b.contract_id = o.id WHERE fold(o.name) = fold(c.alias)), c.alias, c.name) AS shown
         FROM contract c, me
         WHERE me.owner OR c.made_by = me.person_id OR EXISTS (SELECT 1 FROM seen_booking b WHERE b.contract_id = c.id);
     CREATE TEMP VIEW seen_project AS SELECT p.* FROM project p, me
