@@ -128,7 +128,7 @@ async fn open(app: &App, from: &str, file: Vec<u8>, choices: &Choices) -> Result
         found.rows.iter().filter_map(|r| r.currency.clone()).chain(found.openings.values().filter_map(|o| o.currency.clone())).collect();
     {
         let db = app.db();
-        if db.query_row("SELECT EXISTS (SELECT 1 FROM account)", [], |r| r.get(0))? {
+        if rates::settled(&db)? {
             currencies.insert(rates::main(&db)?);
         }
     }

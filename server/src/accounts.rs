@@ -11,6 +11,7 @@ use crate::error::{Error, Result};
 use crate::ids::{Id, given};
 use crate::intake::{self, Origin, Statement};
 use crate::people;
+use crate::rates;
 
 /// More accounts than one file can sensibly hold.
 pub const TOO_MANY: usize = 200;
@@ -76,6 +77,7 @@ pub struct New {
 
 pub fn create(db: &Connection, who: &Who, new: New, today: Date) -> Result<Id> {
     who.must_own()?;
+    rates::settle(db, ["EUR"].into_iter())?;
     let id = add(db, &new.name, None)?;
     let typed = (new.balance != 0).then_some(today);
     db.execute(
@@ -128,7 +130,9 @@ pub fn change(db: &Connection, who: &Who, new: Change) -> Result {
     Ok(())
 }
 
-pub fn remove(db: &Connection, who: &Who, id: Id) -> Result {
+/// `contracts` takes those along that only this account was debited for. That of
+/// a loan stays with it.
+pub fn remove(db: &Connection, who: &Who, id: Id, contracts: bool) -> Result {
     who.must_own()?;
     let bank: Option<Id> = db.query_row("SELECT bank_id FROM account WHERE id = ?", [id], |r| r.get(0))?;
     if let Some(bank) = bank {
@@ -141,7 +145,16 @@ pub fn remove(db: &Connection, who: &Who, id: Id) -> Result {
         )?;
         db.execute("DELETE FROM bank WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM account WHERE bank_id = ?1 AND id <> ?2)", [bank, id])?;
     }
+    if contracts {
+        db.execute(
+            "DELETE FROM contract WHERE id IN (SELECT contract_id FROM booking WHERE account_id = ?1)
+               AND NOT EXISTS (SELECT 1 FROM booking WHERE contract_id = contract.id AND account_id <> ?1)
+               AND NOT EXISTS (SELECT 1 FROM loan WHERE contract_id = contract.id)",
+            [id],
+        )?;
+    }
     db.execute("DELETE FROM account WHERE id = ?", [id])?;
+    rates::unsettle(db)?;
     show_accounts(db)
 }
 
@@ -187,8 +200,9 @@ pub fn join(db: &Connection, who: &Who, id: Id, by_hand: Id) -> Result {
     people::start_over(db, id, by_hand)?;
     db.execute("UPDATE booking SET route_from = iif(route_from = ?1, ?2, route_from), route_to = iif(route_to = ?1, ?2, route_to)", [id, by_hand])?;
     db.execute(
-        "UPDATE account SET (bank_id, bank_name, bank_ref, iban, kind, address, currency, rates, synced_at)
-             = (SELECT bank_id, bank_name, bank_ref, coalesce(iban, account.iban), coalesce(account.kind, kind), address, currency, rates, synced_at FROM account b WHERE b.id = ?1)
+        "UPDATE account SET (bank_id, bank_name, bank_ref, iban, kind, address, currency, rates, synced_at, first_worth, first_day)
+             = (SELECT bank_id, bank_name, bank_ref, coalesce(iban, account.iban), coalesce(account.kind, kind), address, currency, rates, synced_at,
+                       coalesce(account.first_worth, first_worth), coalesce(account.first_day, first_day) FROM account b WHERE b.id = ?1)
          WHERE id = ?2",
         [id, by_hand],
     )?;
@@ -240,11 +254,22 @@ pub struct Worth {
 /// them too, so the two still fit together after the rates have moved.
 const VALUED: &str = "coalesce(b.raw * (a.rates ->> b.currency) * iif(b.split_of IS NULL, 1, 1.0 * b.amount / b.split_sum), b.amount)";
 
-/// Everything together at the end of each of the last eleven months, without
-/// the archived accounts.
+/// Everything together at the end of each of the last eleven months. An archived
+/// account only counts if it was emptied before, since its money is on another
+/// one then and would seem to have come from nowhere.
 pub fn worth(db: &Connection, today: Date) -> Result<Vec<Worth>> {
-    const USED: &str = "(SELECT id FROM account WHERE id IN temp.visible AND NOT archived)";
-    let first: Option<Date> = db.query_row(&format!("SELECT min(day) FROM temp.seen_booking WHERE account_id IN {USED}"), [], |r| r.get(0))?;
+    const USED: &str = "(SELECT id FROM account WHERE id IN temp.visible AND (NOT archived
+        OR opening + coalesce((SELECT sum(amount) FROM booking WHERE account_id = account.id), 0) = 0
+           AND NOT EXISTS (SELECT 1 FROM holding WHERE account_id = account.id AND pieces <> 0)
+           AND NOT EXISTS (SELECT 1 FROM coin WHERE account_id = account.id)))";
+    let first: Option<Date> = db.query_row(
+        &format!(
+            "SELECT min(day) FROM (SELECT min(day) AS day FROM temp.seen_booking WHERE account_id IN {USED}
+                                   UNION ALL SELECT min(month) || '-01' FROM worth WHERE account_id IN {USED})"
+        ),
+        [],
+        |r| r.get(0),
+    )?;
     let now: i64 = db.query_row(
         &format!(
             "SELECT coalesce((SELECT sum(opening) FROM account WHERE id IN {USED}), 0)
@@ -254,14 +279,17 @@ pub fn worth(db: &Connection, today: Date) -> Result<Vec<Worth>> {
         |r| r.get(0),
     )?;
     let mut sum = db.prepare(
-        // Before its first known month a depot counts as it was then, so that
-        // connecting one does not look like getting rich.
+        // Before its first known month a depot counts as it was when it came, so
+        // that connecting one does not look like getting rich. What was bought
+        // until then was money on another account before.
         &format!(
             "SELECT coalesce(-(SELECT CAST(round(sum({VALUED})) AS INTEGER) FROM temp.seen_booking b JOIN account a ON a.id = b.account_id
                                WHERE b.day > ?1 AND b.account_id IN {USED}), 0)
                   + coalesce((SELECT sum(coalesce(
                         (SELECT value FROM worth WHERE account_id = v.id AND month <= ?2 ORDER BY month DESC LIMIT 1),
-                        (SELECT value FROM worth WHERE account_id = v.id ORDER BY month LIMIT 1))) FROM {USED} v), 0)"
+                        max(0, v.first_worth + coalesce((SELECT sum(b.amount) FROM temp.seen_booking b JOIN holding h ON h.id = b.trade_id
+                                                         WHERE h.account_id = v.id AND b.account_id IN {USED} AND b.day > ?1 AND b.day <= v.first_day), 0))))
+                     FROM account v WHERE v.id IN {USED}), 0)"
         ),
     )?;
     let this = today.first_of_month();
@@ -273,60 +301,4 @@ pub fn worth(db: &Connection, today: Date) -> Result<Vec<Worth>> {
         at = months_later(at, 1);
     }
     Ok(list)
-}
-
-#[derive(Serialize)]
-pub struct Position {
-    id: Id,
-    account: Id,
-    name: String,
-    isin: String,
-    pieces: f64,
-    price: f64,
-    paid: Option<f64>,
-    pays: Pays,
-}
-
-/// The months a share paid out in during the last year and what one piece
-/// brought each time.
-#[derive(Serialize)]
-struct Pays {
-    months: Vec<i8>,
-    each: f64,
-}
-
-/// Finds out which share a payout belongs to. Banks name the ISIN or the share
-/// in the purpose, often on another account than the depot.
-pub fn tie_payouts(db: &Connection) -> Result {
-    db.execute(
-        "UPDATE booking SET holding_id = h.id FROM holding h, (SELECT id, upper(name || ' ' || purpose) AS text FROM booking WHERE holding_id IS NULL AND amount > 0) t
-         WHERE booking.id = t.id AND (instr(t.text, upper(h.isin)) OR length(h.name) > 3 AND instr(t.text, upper(h.name))) AND pays_out(t.text)",
-        [],
-    )?;
-    Ok(())
-}
-
-/// Whether a text speaks of money a share pays out. Umlauts reach here in many
-/// spellings, so only the letters around them count.
-pub fn pays_out(text: &str) -> bool {
-    let text = text.to_lowercase();
-    let has = |start: &str, end: &str| text.split_once(start).is_some_and(|(_, rest)| rest.contains(end));
-    ["dividend", "distribution", "coupon"].iter().any(|word| text.contains(word)) || has("aussch", "ttung") || has("ertr", "g") && !has("vertr", "g")
-}
-
-pub fn positions(db: &Connection, today: Date) -> Result<Vec<Position>> {
-    let mut payouts = db.prepare("SELECT day, amount FROM booking WHERE holding_id = ? AND amount > 0 AND day > ? ORDER BY day")?;
-    let mut read =
-        db.prepare("SELECT id, account_id, name, isin, pieces, price, paid FROM holding WHERE account_id IN temp.visible ORDER BY pieces * price DESC")?;
-    let list = read.query_map([], |r| {
-        let (id, isin, pieces): (Id, String, f64) = (r.get(0)?, r.get(3)?, r.get(4)?);
-        let paid = payouts.query_map(params![id, months_later(today, -12)], |p| Ok((p.get(0)?, p.get(1)?)))?.collect::<rusqlite::Result<Vec<(Date, i64)>>>()?;
-        let mut months: Vec<i8> = paid.iter().map(|p| p.0.month()).collect();
-        months.sort_unstable();
-        months.dedup();
-        let sum = paid.iter().map(|p| p.1).sum::<i64>() as f64 / 100.0;
-        let each = if months.is_empty() || pieces == 0.0 { 0.0 } else { sum / months.len() as f64 / pieces };
-        Ok(Position { id, account: r.get(1)?, name: r.get(2)?, isin, pieces, price: r.get(5)?, paid: r.get(6)?, pays: Pays { months, each } })
-    })?;
-    Ok(list.collect::<rusqlite::Result<_>>()?)
 }

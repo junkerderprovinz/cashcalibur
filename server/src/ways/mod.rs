@@ -23,7 +23,6 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::accounts::tie_payouts;
 use crate::app::{App, show_accounts};
 use crate::auth::Who;
 use crate::calendar::{day_of, days_later, month};
@@ -32,7 +31,7 @@ use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::intake::{self, Entry, Origin, Statement};
 use crate::sorting::Sorter;
-use crate::{prices, rates};
+use crate::{prices, rates, shares};
 
 /// How far a fetch reaches back behind the last one, for bookings a bank
 /// enters late.
@@ -676,7 +675,14 @@ fn hold(db: &Connection, account: Id, holdings: Vec<Holding>) -> Result {
     let holdings = joined(holdings);
     let before = Sorter::new(db)?;
     let kept: Vec<String> = holdings.iter().map(|h| h.isin.clone()).collect();
-    db.execute("DELETE FROM holding WHERE account_id = ? AND isin NOT IN (SELECT value FROM json_each(?))", params![account, serde_json::to_string(&kept)?])?;
+    let sold = "UPDATE holding SET pieces = 0 WHERE account_id = ? AND isin NOT IN (SELECT value FROM json_each(?))";
+    db.execute(sold, params![account, serde_json::to_string(&kept)?])?;
+    // A split changes how many pieces every earlier payout was for.
+    let mut split = db.prepare(
+        "UPDATE booking SET held = held * ?3 / h.pieces FROM holding h
+         WHERE h.id = booking.holding_id AND h.account_id = ?1 AND h.isin = ?2 AND max(?3 / h.pieces, h.pieces / ?3) >= 2
+           AND ?3 * ?4 BETWEEN h.pieces * h.price * 0.8 AND h.pieces * h.price * 1.25",
+    )?;
     // The last trade is newer than what a bank says for about a day. A price
     // that is far off means a split, or a bond that is counted differently.
     let traded = "?5 IS NULL OR julianday(traded_at) > julianday(?7) - 1 AND ?5 BETWEEN price / 2 AND price * 2";
@@ -690,12 +696,19 @@ fn hold(db: &Connection, account: Id, holdings: Vec<Holding>) -> Result {
     for h in holdings {
         // Some services only know a ticker, which is part of many a word.
         new += db.execute("INSERT OR IGNORE INTO share SELECT ?1 WHERE length(?1) = 12", [&h.isin])?;
+        split.execute(params![account, h.isin, h.pieces, h.price])?;
         hold.execute(params![account, h.isin, h.name, h.pieces, h.price, h.paid, Timestamp::now()])?;
     }
     if new > 0 {
         intake::sort_trades(db, &before)?;
     }
-    tie_payouts(db)
+    shares::tie(db)?;
+    // What was sold stays for as long as bookings tell of it.
+    db.execute(
+        "DELETE FROM holding WHERE account_id = ? AND pieces = 0 AND NOT EXISTS (SELECT 1 FROM booking WHERE holding.id IN (holding_id, trade_id))",
+        [account],
+    )?;
+    Ok(())
 }
 
 /// Writes down what coins and shares are worth, so that the past keeps its
@@ -710,6 +723,11 @@ pub fn remember_worth(db: &Connection, today: Date) -> Result {
              UNION ALL SELECT account_id, 0 FROM worth
          ) GROUP BY account_id",
         [month(today)],
+    )?;
+    db.execute(
+        "UPDATE account SET first_worth = w.value, first_day = ?1 FROM worth w
+         WHERE w.account_id = account.id AND w.month = ?2 AND w.value > 0 AND first_day IS NULL",
+        params![today, month(today)],
     )?;
     Ok(())
 }

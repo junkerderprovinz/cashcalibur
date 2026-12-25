@@ -200,3 +200,41 @@ async fn a_divided_debit_leaves_the_price_of_its_contract_alone() {
     assert_eq!(contract().await, (json!(3995), Value::Null));
     assert_eq!(c.bookings().await.iter().filter(|b| b["contract"] == "Internet Nord").count(), 2);
 }
+
+#[tokio::test]
+async fn archiving_an_account_after_moving_its_money_changes_no_month() {
+    let c = Client::stranger();
+    for name in ["Giro", "Neu"] {
+        c.act(json!({ "do": "addAccount", "name": name })).await;
+    }
+    c.import("Giro", &["15.10.2026;Muster GmbH;950,00", "10.12.2026;Umzug;-950,00"]).await;
+    c.import("Neu", &["10.12.2026;Umzug;950,00"]).await;
+    let before = c.state().await["worth"].clone();
+    assert_eq!(before, json!([{ "month": "2026-10", "value": 95000 }, { "month": "2026-11", "value": 95000 }]));
+    c.act(json!({ "do": "patchAccount", "id": c.account("Giro").await["id"], "archived": true })).await;
+    assert_eq!(c.state().await["worth"], before);
+}
+
+#[tokio::test]
+async fn contracts_go_with_their_account_when_asked_to() {
+    for along in [false, true] {
+        let c = Client::new().await;
+        c.act(json!({ "do": "addAccount", "name": "Neu" })).await;
+        for (name, amount) in [("Strom Nord", 6000), ("Handy", 1500), ("Verein", 500)] {
+            c.act(json!({ "do": "putContract", "contract": { "name": name, "amount": amount, "day": 28, "from": "2026-11" } })).await;
+        }
+        let loan = json!({ "name": "Autokredit", "art": "auto", "sum": 900000, "rate": 4.9, "pay": 16943, "from": "2024-03", "extras": [] });
+        c.act(json!({ "do": "putLoan", "loan": loan, "now": { "pay": 16943, "end": "2029-02" } })).await;
+        c.import("Giro", &["02.11.2026;Strom Nord;-60,00", "03.11.2026;Handy;-15,00", "04.11.2026;Autokredit;-169,43"]).await;
+        c.import("Neu", &["02.12.2026;Strom Nord;-60,00"]).await;
+        assert_eq!(c.booking("Autokredit").await["contract"], "Autokredit");
+        c.act(json!({ "do": "deleteAccount", "id": c.account("Giro").await["id"], "contracts": along })).await;
+        let state = c.state().await;
+        let mut left: Vec<_> = state["contracts"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
+        left.sort_unstable();
+        assert_eq!(left.contains(&"Handy"), !along);
+        left.retain(|name| *name != "Handy");
+        assert_eq!(left, ["Autokredit", "Strom Nord", "Verein"]);
+        assert_eq!(state["upcoming"].to_string().contains("Handy"), !along);
+    }
+}

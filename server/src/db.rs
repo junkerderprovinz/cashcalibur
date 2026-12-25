@@ -4,7 +4,6 @@ use anyhow::{Context, bail};
 use rusqlite::Connection;
 use rusqlite::functions::FunctionFlags;
 
-use crate::accounts::pays_out;
 use crate::sorting::holds;
 
 type Key = [u8; 32];
@@ -102,7 +101,6 @@ fn prepare(mut db: Connection) -> anyhow::Result<Connection> {
     let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
     db.create_scalar_function("fold", 1, flags, |c| Ok(c.get::<Option<String>>(0)?.map(|t| t.to_lowercase())))?;
     db.create_scalar_function("holds", 2, flags, |c| Ok(holds(&c.get::<String>(0)?, &c.get::<String>(1)?)))?;
-    db.create_scalar_function("pays_out", 1, flags, |c| Ok(pays_out(&c.get::<String>(0)?)))?;
     let done: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
     if done > newest() {
         bail!("the database was written by a newer version of CoinRealm");

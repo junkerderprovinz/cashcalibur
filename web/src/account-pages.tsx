@@ -2,7 +2,7 @@ import { Card, EmptyState, Selector } from "@glimstone/solid";
 import { For, Match, Show, Switch, createMemo, createSignal, type JSX } from "solid-js";
 import { bringBack } from "./account-window.tsx";
 import { AccountCard, AccountHead, AccountLine } from "./accounts.tsx";
-import { fetched } from "./bank-times.ts";
+import { balanceFrom } from "./bank-times.ts";
 import { thisMonth, today } from "./calendar.ts";
 import { CoinTile } from "./coins.tsx";
 import type { Account } from "./data.ts";
@@ -13,7 +13,7 @@ import { Glyph } from "./glyph.tsx";
 import { daysIn } from "./periods.ts";
 import { doubts, worthText } from "./prices.ts";
 import { state } from "./state.ts";
-import { active, bankOf, closeWithout, effect, inMonth, open, placeOf, positionsOf, prefer, showBookings, synced, typeOf, worthOf } from "./store.ts";
+import { active, bankOf, closeWithout, effect, heldIn, inMonth, open, placeOf, positionsOf, prefer, showBookings, synced, typeOf, worthOf } from "./store.ts";
 import { Action, BookingRow, CategoryTile, Curve, Facts, Hero, Limited, Row, Seg, SheetFrame } from "./ui.tsx";
 import { WealthPager } from "./wealth.tsx";
 
@@ -57,8 +57,8 @@ export function Worth() {
 
 const Depot = (props: { a: Account }) => (
   <Card title="Im Depot" hueIndex={1}>
-    <div class="rows"><For each={positionsOf(props.a)}>{(p) => <Row name={p.name} sub={p.paid === null ? undefined : `${signed((p.price - p.paid) * p.pieces)} seit dem Kauf`} value={money(p.pieces * p.price)} onClick={() => open({ kind: "position", id: p.id })} />}</For></div>
-    <Show when={!positionsOf(props.a).length}><EmptyState nested art="empty" title="Hier liegt gerade nichts." /></Show>
+    <div class="rows"><For each={heldIn(props.a)}>{(p) => <Row name={p.name} sub={p.paid === null ? undefined : `${signed((p.price - p.paid) * p.pieces)} seit dem Kauf`} value={money(p.pieces * p.price)} onClick={() => open({ kind: "position", id: p.id })} />}</For></div>
+    <Show when={!heldIn(props.a).length}><EmptyState nested art="empty" title={props.a.balance && !positionsOf(props.a).length ? "Einzelne Anlagen sind hier nicht bekannt." : "Hier liegt gerade nichts."} /></Show>
   </Card>
 );
 
@@ -73,7 +73,7 @@ function Coins(props: { a: Account }) {
 }
 
 const mineOf = (id: string) => state.bookings.filter((b) => b.account === id);
-const lastFetch = (a: Account) => { const bank = bankOf(a); return bank && `abgerufen ${fetched(bank)}`; };
+const from = (a: Account) => balanceFrom(a, bankOf(a));
 const Latest = (props: { id: string }) => (
   <Card title="Zuletzt" hueIndex={0}>
     <Limited items={mineOf(props.id)} all="Alle anzeigen" to={() => showBookings({}, props.id)} render={(b) => <BookingRow b={b} day={relativeDay(b.day, today())} />} />
@@ -91,7 +91,7 @@ export function AccountPage(props: { id: string }) {
           <Match when={typeOf(a()) === "krypto"}>
             <div class="grid two">
               <div class="stack">
-                <AccountHead a={a()}><Hero label="Wert heute" value={worthOf(a())} format={() => worthText(a())}><span class="hero-line">{lastFetch(a()) ?? "nicht mehr verbunden"}</span><Doubts of={[a()]} /></Hero></AccountHead>
+                <AccountHead a={a()}><Hero label="Wert heute" value={worthOf(a())} format={() => worthText(a())}><span class="hero-line">{from(a())}</span><Doubts of={[a()]} /></Hero></AccountHead>
                 <Show when={a().address}>{(address) => <p class="from center">{address().slice(0, 6)}…{address().slice(-4)}</p>}</Show>
                 <Back a={a()} />
                 <Edit a={a()} />
@@ -102,7 +102,7 @@ export function AccountPage(props: { id: string }) {
           <Match when={typeOf(a()) === "depot"}>
             <div class="grid two">
               <div class="stack">
-                <AccountHead a={a()}><Hero label="Wert heute" value={worthOf(a())} format={money}><span class="hero-line">davon {money(a().balance)} nicht angelegt</span></Hero></AccountHead>
+                <AccountHead a={a()}><Hero label="Wert heute" value={worthOf(a())} format={money}><span class="hero-line">{positionsOf(a()).length ? `davon ${money(a().balance)} nicht angelegt` : from(a())}</span></Hero></AccountHead>
                 <Back a={a()} />
                 <Edit a={a()} />
               </div>
@@ -133,7 +133,7 @@ function MoneyPage(props: { a: Account }) {
     });
   });
   const here = () => points()[at()];
-  const line = () => (at() === now() ? (lastFetch(props.a) ?? "von dir eingetragen") : here().list.length ? here().list.map((b) => b.name || "Korrektur").join(", ") : "Keine Buchung an diesem Tag");
+  const line = () => (at() === now() ? from(props.a) : here().list.length ? here().list.map((b) => b.name || "Korrektur").join(", ") : "Keine Buchung an diesem Tag");
   const looksAhead = () => typeOf(props.a) === "giro" && !props.a.archived && recent().length > 0;
   const choice = () => <Show when={looksAhead()}><Seg label="Zeitraum" items={[["month", "Dieser Monat"], ["far", "Nächste 3 Monate"]]} value={far() ? "far" : "month"} onChange={(v) => setFar(v === "far")} /></Show>;
   const forward = () => far() && looksAhead();
@@ -199,7 +199,7 @@ export function PositionSheet(props: { id: string }) {
     <Show when={position()}>
       {(p) => (
         <SheetFrame title={p().name}>
-          <div class="head"><p class="big glim-num">{money(p().pieces * p().price)}</p><Show when={p().paid !== null}><p class="quiet">{signed((p().price - p().paid!) * p().pieces)} seit dem Kauf</p></Show></div>
+          <div class="head"><p class="big glim-num">{money(p().pieces * p().price)}</p><Show when={p().paid !== null && p().pieces}><p class="quiet">{signed((p().price - p().paid!) * p().pieces)} seit dem Kauf</p></Show></div>
           <Facts list={[["Stück", p().pieces.toLocaleString("de-DE", { maximumFractionDigits: 6 })], ["Kurs", price(p().price)], ...(p().paid === null ? [] : [["Kaufkurs", price(p().paid!)] as [string, string]]), ["ISIN", p().isin]]} />
         </SheetFrame>
       )}

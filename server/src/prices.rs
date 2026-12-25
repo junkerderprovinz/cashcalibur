@@ -104,7 +104,8 @@ pub async fn refresh_shares(app: &App) -> Result {
     let newest = (Timestamp::now().as_second() - DELAY) / SLOT * SLOT;
     let (mut wanted, read, main) = {
         let db = app.db();
-        let wanted = db.prepare("SELECT DISTINCT isin FROM holding")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<HashSet<String>>>()?;
+        let wanted =
+            db.prepare("SELECT DISTINCT isin FROM holding WHERE pieces <> 0")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<HashSet<String>>>()?;
         (wanted, settings::read(&db, "trades_read")?.unwrap_or(0), rates::main(&db)?)
     };
     if wanted.is_empty() || newest - read < 4 * SLOT {

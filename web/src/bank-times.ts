@@ -1,5 +1,5 @@
 import { today } from "./calendar.ts";
-import type { Bank } from "./data.ts";
+import type { Account, Bank } from "./data.ts";
 import { daysBetween, shortDay } from "./format.ts";
 
 /** An access that ends within a week has to be allowed again soon. */
@@ -15,6 +15,8 @@ const LOCKED = ["access_missing", "access_expired", "access_refused", "pin_wrong
 export const isCut = (b: Bank) => !!b.trouble && LOCKED.includes(b.trouble);
 /** When a bank was last asked. */
 export const fetched = (b: Bank, now = Date.now()) => (b.synced ? ago(b.synced, now) : "noch nie");
+/** Where the balance of an account is from, with the bank that brings it. */
+export const balanceFrom = (a: Account, bank?: Bank) => (bank ? `abgerufen ${fetched(bank)}` : a.bank === null ? "von dir eingetragen" : "nicht mehr verbunden");
 /** A moment the way somebody would say it. */
 export function ago(moment: string, now = Date.now()) {
   const at = new Date(moment);

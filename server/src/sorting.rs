@@ -1,9 +1,9 @@
 use rusqlite::{Connection, params};
 
-use crate::accounts::pays_out;
 use crate::error::{Error, Result};
 use crate::payee::words;
 use crate::places;
+use crate::shares::is_payout;
 
 /// Lines of `pictures of the category | picture of the subcategory | what it
 /// may be called | words in the name of a shop`.
@@ -35,7 +35,7 @@ impl Sorter {
         })?;
         let mut rules = db.prepare("SELECT w.key, r.category_id FROM rule_word w JOIN rule r ON r.id = w.rule_id ORDER BY length(w.key) DESC, w.key")?;
         let rules = rules.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        let mut shares = db.prepare("SELECT isin FROM share")?;
+        let mut shares = db.prepare("SELECT fold(isin) FROM share")?;
         let shares = shares.query_map([], |r| r.get(0))?;
         Ok(Sorter {
             all: all.collect::<rusqlite::Result<_>>()?,
@@ -59,11 +59,11 @@ impl Sorter {
     }
 
     /// Money that went into a share or came back out of it, which is neither
-    /// spent nor earned. The word for a payout can be a part of a fund's name.
+    /// spent nor earned.
     fn is_trade(&self, text: &str, amount: i64) -> bool {
-        let text = text.to_uppercase();
-        let earned = amount > 0 && !text.contains("KAUF") && (text.contains("ZINS") || pays_out(&text));
-        self.shares.iter().any(|isin| text.contains(isin)) && !earned
+        let text = text.to_lowercase();
+        let interest = amount > 0 && text.contains("zins") && !text.contains("kauf");
+        self.shares.iter().any(|isin| text.contains(isin)) && !interest && !is_payout(&text, amount)
     }
 
     /// The longest word knows best, and of two as long the first by the alphabet.

@@ -38,16 +38,32 @@ pub fn code(written: &str) -> Option<String> {
     }
 }
 
-/// The first accounts decide, as long as nothing has been written down yet. The
-/// euro goes first, and then the currency most of them have.
+/// Whether the currency is fixed, because there are accounts or amounts that
+/// were written down in it.
+pub fn settled(db: &Connection) -> Result<bool> {
+    let sql = "SELECT EXISTS (SELECT 1 FROM account) OR EXISTS (SELECT 1 FROM setting WHERE key = 'currency')
+                   AND (EXISTS (SELECT 1 FROM contract) OR EXISTS (SELECT 1 FROM loan) OR EXISTS (SELECT 1 FROM category WHERE monthly_limit IS NOT NULL)
+                        OR EXISTS (SELECT 1 FROM project WHERE budget IS NOT NULL))";
+    Ok(db.query_row(sql, [], |r| r.get(0))?)
+}
+
+/// The first accounts decide. The euro goes first, and then the currency most of
+/// them have.
 pub fn settle<'a>(db: &Connection, currencies: impl Iterator<Item = &'a str>) -> Result {
-    let used = "SELECT EXISTS (SELECT 1 FROM account)";
-    if db.query_row(used, [], |r| r.get(0))? {
+    if settled(db)? {
         return Ok(());
     }
     let list: Vec<&str> = currencies.collect();
     let main = list.iter().rev().max_by_key(|c| (**c == "EUR", list.iter().filter(|other| other == c).count()));
     main.map_or(Ok(()), |main| settings::write(db, "currency", main))
+}
+
+/// Lets the next account decide again once nothing is left of the last ones.
+pub fn unsettle(db: &Connection) -> Result {
+    if !settled(db)? {
+        db.execute("DELETE FROM setting WHERE key = 'currency'", [])?;
+    }
+    Ok(())
 }
 
 /// Whether the rates have been fetched before.

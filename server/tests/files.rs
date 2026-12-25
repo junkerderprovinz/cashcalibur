@@ -380,3 +380,33 @@ async fn umlauts_written_out_are_the_same_shop() {
     let again = c.import("Giro", &["20.12.2026;Bäckerei Müllerstraße;-38,66"]).await;
     assert_eq!((&again["added"], &again["known"]), (&json!(0), &json!(1)));
 }
+
+const FRANC_LINE: &[u8] = b"Datum;Name;Betrag (CHF)\n02.12.2026;Bergbahn;-100,00\n";
+
+async fn delete_all(c: &Client) {
+    for account in c.state().await["accounts"].as_array().unwrap() {
+        c.act(json!({ "do": "deleteAccount", "id": account["id"] })).await;
+    }
+}
+
+#[tokio::test]
+async fn amounts_that_outlive_the_accounts_keep_their_currency() {
+    let fake = Fake::start().await;
+    fake.answer_text("GET /stats/eurofxref/eurofxref-daily.xml", FRANCS);
+    let c = Client::with(&fake);
+    c.act(json!({ "do": "addAccount", "name": "Giro", "balance": 0 })).await;
+    c.act(json!({ "do": "putContract", "contract": { "name": "Verein", "amount": 1500, "day": 4, "from": "2026-12" } })).await;
+    delete_all(&c).await;
+    c.file("name=Schweiz", FRANC_LINE).await;
+    assert_eq!((&c.state().await["currency"], &c.booking("Bergbahn").await["amount"]), (&json!("EUR"), &json!(-12500)));
+}
+
+#[tokio::test]
+async fn whoever_deletes_everything_begins_in_euros_again() {
+    let c = Client::stranger();
+    c.file("name=Schweiz", FRANC_LINE).await;
+    assert_eq!(c.state().await["currency"], "CHF");
+    delete_all(&c).await;
+    c.act(json!({ "do": "addAccount", "name": "Bargeld", "balance": 5000 })).await;
+    assert_eq!(c.state().await["currency"], "EUR");
+}

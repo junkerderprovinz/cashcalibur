@@ -9,13 +9,12 @@ import { daysBetween, euros, farDay, farMonth, longDay, money, monthName, monthS
 import { Glyph } from "./glyph.tsx";
 import { usePane } from "./pane.ts";
 import { hearNews } from "./push.ts";
-import { RHYTHMS, foundRhythm, monthAfter, nextDebit, rhythmOf } from "./rhythm.ts";
+import { RHYTHMS, foundRhythm, monthAfter, nextDebit, over, rhythmOf } from "./rhythm.ts";
 import { state } from "./state.ts";
 import { close, closeWithout, held, open, patchContract, placeOf, say, tell } from "./store.ts";
 import { Action, CategoryTile, Facts, Hero, Row, SheetFrame, Switch, Tile, accountName, useWidth } from "./ui.tsx";
 
 const monthly = (c: Contract) => (c.every ?? 1) === 1;
-const over = (c: Contract) => !!c.until && c.until < thisMonth();
 /** "Alle 2 Monate" as it stands within a sentence. */
 const inside = (rhythm: string) => rhythm[0].toLowerCase() + rhythm.slice(1);
 /** A debit that is more than a year away needs its year. */

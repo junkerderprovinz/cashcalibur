@@ -18,6 +18,8 @@ export const monthAfter = (month: string, by = 1) => {
 };
 /** The day of a debit in this month. The 31st falls on the last day of a shorter one. */
 export const dayIn = (month: string, day: number) => `${month}-${pad(Math.min(day, daysIn(month)))}`;
+/** Whether a contract has taken its last debit. */
+export const over = (c: Contract) => !!c.until && c.until < thisMonth();
 /** Nothing once a contract has taken its last one. */
 export function nextDebit(c: Contract) {
   for (let m = thisMonth(); !c.until || m <= c.until; m = monthAfter(m)) if (isDue(c, m) && dayIn(m, c.day) > today()) return dayIn(m, c.day);

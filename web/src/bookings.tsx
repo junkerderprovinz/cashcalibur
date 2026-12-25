@@ -53,7 +53,7 @@ export function Bookings() {
   };
   const { current, pick } = usePane(list);
   const filtered = () => Object.values(state.filter).some(Boolean);
-  const none = () => (choice().every((a) => state.off.includes(a.id)) ? "Tipp oben ein Konto an." : state.find.trim() ? `Nichts gefunden zu „${state.find.trim()}“.` : filtered() ? "Zu diesem Filter passt keine Buchung." : "Hier gibt es noch keine Buchungen.");
+  const none = () => (!choice().length && shelved().length ? "Deine Buchungen liegen im Archiv." : choice().every((a) => state.off.includes(a.id)) ? "Tipp oben ein Konto an." : state.find.trim() ? `Nichts gefunden zu „${state.find.trim()}“.` : filtered() ? "Zu diesem Filter passt keine Buchung." : "Hier gibt es noch keine Buchungen.");
   return (
     <div class={wide() ? "panes" : undefined}>
       <div class="glim-hue">

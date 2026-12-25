@@ -4,15 +4,15 @@ import { thisMonth, today } from "./calendar.ts";
 import { deadlines } from "./cancel.tsx";
 import { toCategory } from "./charts.tsx";
 import { total } from "./data.ts";
-import { nextPayout, paid } from "./dividends.tsx";
 import { ordinary } from "./flows.ts";
 import { daysBetween, euros, farDay, farMonth, money, monthName, relativeDay } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { LoanRow, debts } from "./loan-pages.tsx";
+import { bestDepot, nextPayout, paid } from "./payouts.ts";
 import { monthRange } from "./periods.ts";
 import { ProjectRow } from "./projects.tsx";
 import { state, type CardId } from "./state.ts";
-import { inMonth, isDepot, open, showBookings, spending, spentParts } from "./store.ts";
+import { inMonth, open, showBookings, spending, spentParts } from "./store.ts";
 import { Action, Bar, BookingRow, CategoryTile, PicRing, Picture, Rolling, Row, go } from "./ui.tsx";
 
 /** A card of the overview. Without `when` it always has something to say. */
@@ -127,7 +127,7 @@ const ProjectsCard = () => (
 
 const DividendsCard = () => (
   <Card title="Dividenden" hueIndex={3}>
-    <Lead name="Dividenden" value={paid()} to={`konto/${state.accounts.find(isDepot)?.id ?? ""}`} sub="in diesem Jahr ausgezahlt" />
+    <Lead name="Dividenden" value={paid()} to={bestDepot() ? `konto/${bestDepot().id}` : "vermoegen"} sub="in diesem Jahr ausgezahlt" />
     <Show when={nextPayout()}>{(next) => <p class="from after">Im {farMonth(next().month)} kommen voraussichtlich {money(next().sum)} dazu.</p>}</Show>
   </Card>
 );
