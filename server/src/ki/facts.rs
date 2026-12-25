@@ -80,10 +80,10 @@ impl Months {
         let list = (0..=PAST).map(|back| month(months_later(last.first_of_month(), -back))).filter(|m| oldest.as_ref().is_some_and(|o| m >= o)).collect();
         let mut read = db.prepare(
             "SELECT c.name, substr(s.day, 1, 7), -sum(s.amount) FROM spending s JOIN category c ON c.id = s.top_id
-             WHERE s.account_id IN temp.visible AND s.day >= ? GROUP BY 1, 2",
+             WHERE s.account_id IN temp.visible AND s.day BETWEEN ? AND ? GROUP BY 1, 2",
         )?;
         let from = months_later(last.first_of_month(), -PAST);
-        let spent = read.query_map([from], |r| Ok(((r.get(0)?, r.get(1)?), r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
+        let spent = read.query_map([from, last], |r| Ok(((r.get(0)?, r.get(1)?), r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
         let mut names = db.prepare("SELECT name FROM category WHERE parent_id IS NULL AND kind IS NULL ORDER BY position, id")?;
         let names = names.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         Ok(Months { list, spent, names })
@@ -147,11 +147,11 @@ impl Facts {
         let mut facts = Facts::new(db, german)?;
         let this = month(last);
         let months = Months::read(db, last)?;
-        let sql = "SELECT (SELECT -coalesce(sum(amount), 0) FROM spending WHERE account_id IN temp.visible AND substr(day, 1, 7) = ?1),
+        let sql = "SELECT (SELECT -coalesce(sum(amount), 0) FROM spending WHERE account_id IN temp.visible AND substr(day, 1, 7) = ?1 AND day <= ?2),
                           (SELECT coalesce(sum(b.amount), 0) FROM temp.seen_booking b JOIN category c ON c.id = b.category_id
                            WHERE c.kind = 'in' AND substr(b.day, 1, 7) = ?1),
                           (SELECT count(*) FROM temp.seen_booking WHERE substr(day, 1, 7) = ?1)";
-        let (out, income, count) = db.query_row(sql, [&this], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        let (out, income, count) = db.query_row(sql, params![this, last], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         facts.basis = Basis { bookings: count, ..Basis::default() };
         facts.say("month", this.clone());
         let running = this == month(today);
@@ -191,7 +191,7 @@ impl Facts {
     /// month.
     fn free(&mut self, db: &Connection, contracts: &[Contract], today: Date) -> Result<i64> {
         let free = Free::of(db, contracts, today)?;
-        let sql = "SELECT -coalesce(sum(amount), 0) FROM spending WHERE account_id IN temp.visible AND contract_id IS NULL AND day >= ? AND day <= ?";
+        let sql = "SELECT -coalesce(sum(amount), 0) FROM spending WHERE account_id IN temp.visible AND paid_contract IS NULL AND day BETWEEN ? AND ?";
         let spent: i64 = db.query_row(sql, params![today.first_of_month(), today], |r| r.get(0))?;
         let days = i64::from(days_between(today, free.until));
         let at_payday = free.left - spent * days / i64::from(today.day());
@@ -237,9 +237,9 @@ impl Facts {
         let mut subs = db.prepare(
             "SELECT c.name, p.name, substr(b.day, 1, 7) AS month, -sum(b.amount)
              FROM temp.seen_booking b JOIN category c ON c.id = b.category_id JOIN category p ON p.id = c.parent_id
-             WHERE c.kind IS NULL AND NOT b.aside AND b.day >= ? GROUP BY c.id, month ORDER BY p.position, c.position, month DESC",
+             WHERE c.kind IS NULL AND NOT b.aside AND b.day BETWEEN ? AND ? GROUP BY c.id, month ORDER BY p.position, c.position, month DESC",
         )?;
-        let mut rows = subs.query([months_later(today.first_of_month(), -3)])?;
+        let mut rows = subs.query([months_later(today.first_of_month(), -3), today])?;
         while let Some(r) = rows.next()? {
             let (name, category, amount): (String, String, i64) = (r.get(0)?, r.get(1)?, r.get(3)?);
             if about(question, &name) {
@@ -277,9 +277,9 @@ impl Facts {
         let since = self.basis.since.clone().max(Some(month(from)));
         let mut read = db.prepare(
             "SELECT s.name, -sum(s.amount) AS spent, c.name FROM spending s LEFT JOIN category c ON c.id = s.top_id
-             WHERE s.account_id IN temp.visible AND s.day >= ? AND s.contract_id IS NULL AND NOT s.fix GROUP BY s.payee_key HAVING spent > 0 ORDER BY spent DESC",
+             WHERE s.account_id IN temp.visible AND s.day BETWEEN ? AND ? AND s.paid_contract IS NULL AND NOT s.fix GROUP BY s.payee_key HAVING spent > 0 ORDER BY spent DESC",
         )?;
-        let mut rows = read.query([from])?;
+        let mut rows = read.query([from, today])?;
         let mut place = 0;
         while let Some(r) = rows.next()? {
             let name: String = r.get(0)?;

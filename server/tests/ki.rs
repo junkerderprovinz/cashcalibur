@@ -401,6 +401,40 @@ async fn a_wish_is_held_against_the_money_that_is_left() {
     assert!(sent["messages"][0]["content"].as_str().unwrap().contains("Write in English"));
 }
 
+/// The facts that went along with the last question.
+fn told(fake: &Fake) -> Value {
+    let text: Value = serde_json::from_str(asked(fake)["messages"][1]["content"].as_str().unwrap()).unwrap();
+    text["facts"].clone()
+}
+
+#[tokio::test]
+async fn every_part_of_a_divided_debit_belongs_to_its_contract() {
+    let (fake, c) = assisted().await;
+    let rent = json!({ "name": "Lindenhof", "amount": 30000, "day": 3, "category": "Wohnen", "from": "2026-12", "every": 1, "notice": "", "remind": false });
+    c.act(json!({ "do": "putContract", "was": null, "contract": rent })).await;
+    c.import("Giro Lina", &["03.12.2026;Lindenhof;-300,00", "05.12.2026;Rewe;-22,00"]).await;
+    let whole = c.booking("Lindenhof").await["id"].clone();
+    c.act(json!({ "do": "split", "id": whole, "parts": [{ "category": "Lebensmittel", "amount": 12000 }] })).await;
+    fake.answer(OLLAMA, says(json!({ "text": "Das reicht.", "rows": [] })));
+    c.ok("POST", "/ki/ask", json!({ "question": "Reicht mein Geld?" })).await;
+    let facts = told(&fake);
+    assert_eq!(facts["figures"]["left on payday if spending goes on like this month"], "991,00 €");
+    let paid = facts["rows"].as_array().unwrap().iter().filter(|r| r["about"].as_str().unwrap().starts_with("paid there"));
+    assert_eq!(paid.map(|r| &r["name"]).collect::<Vec<_>>(), ["Rewe"]);
+}
+
+#[tokio::test]
+async fn a_booking_dated_ahead_is_not_spent_yet() {
+    let (fake, c) = assisted().await;
+    c.import("Giro Lina", &["05.12.2026;Rewe;-22,00", "28.12.2026;Rewe;-500,00"]).await;
+    fake.answer(OLLAMA, says(json!({ "text": "Bisher waren es 22 €.", "rows": [] })));
+    c.ok("POST", "/ki/ask", json!({ "question": "Was ging im Supermarkt weg?" })).await;
+    let rows = told(&fake)["rows"].clone();
+    assert!(rows.as_array().unwrap().iter().all(|r| r["amount"] == "22,00 €"), "{rows}");
+    c.ok("POST", "/ki/review", json!({})).await;
+    assert_eq!(told(&fake)["figures"]["spent"], "22,00 €");
+}
+
 #[tokio::test]
 async fn the_same_facts_are_put_into_words_once() {
     let (fake, c) = assisted().await;

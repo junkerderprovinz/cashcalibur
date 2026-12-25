@@ -437,8 +437,10 @@ CREATE TABLE rule_word (
     position INTEGER NOT NULL
 ) STRICT;
 
+-- paid_contract is set on every part of a divided debit, contract_id only on
+-- the first.
 CREATE VIEW spending AS
-SELECT b.*, coalesce(c.parent_id, c.id) AS top_id
+SELECT b.*, coalesce(c.parent_id, c.id) AS top_id, coalesce(b.contract_id, (SELECT contract_id FROM booking w WHERE w.id = b.split_of)) AS paid_contract
 FROM booking b
 LEFT JOIN category c ON c.id = b.category_id
 WHERE NOT b.aside AND c.kind IS NULL;
