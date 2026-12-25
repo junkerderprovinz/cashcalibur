@@ -26,21 +26,31 @@ impl Money {
         if self.currency == "EUR" { "€" } else { &self.currency }
     }
 
-    /// Every sum in a text, without its sign.
+    /// Every sum in a text, without its sign. A number is one when the currency
+    /// stands right before or behind it, as in "€ 9", "9€/Jahr" or "9-Euro-Ticket".
     pub fn sums(&self, text: &str) -> Vec<i64> {
-        let words: Vec<&str> = text.split_whitespace().collect();
-        let number = |w: &str| w.starts_with(|c: char| c.is_ascii_digit() || c == '-').then(|| cents(w)).flatten();
         let mut sums = vec![];
-        for (i, word) in words.iter().enumerate() {
-            let bare = word.trim_matches(|c: char| !c.is_alphanumeric() && c != '€' && c != '-');
-            let names = |w: &str| w == self.sign() || w == self.currency || self.currency == "EUR" && w.to_lowercase().starts_with("euro");
-            if let Some(rest) = bare.strip_prefix(self.sign()).or_else(|| bare.strip_suffix(self.sign())).filter(|r| !r.is_empty()) {
-                sums.extend(number(rest));
-            } else if names(bare) && i > 0 {
-                sums.extend(number(words[i - 1].trim_start_matches(|c: char| !c.is_ascii_digit() && c != '-')));
+        let mut rest = text;
+        while let Some(start) = rest.find(|c: char| c.is_ascii_digit()) {
+            let (before, number) = rest.split_at(start);
+            let end = number.find(|c: char| !c.is_ascii_digit() && !matches!(c, '.' | ',')).unwrap_or(number.len());
+            let (number, after) = number.split_at(end);
+            let before = before.trim_end();
+            let leads = before.ends_with(self.sign()) || self.is_name(before.rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or_default());
+            let behind = after.trim_start_matches(|c: char| c.is_whitespace() || c == '-');
+            let word = behind.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+            let follows = if self.is_name(word) { Some(&behind[word.len()..]) } else { behind.strip_prefix(self.sign()) };
+            if leads || follows.is_some() {
+                sums.extend(cents(number.trim_end_matches(['.', ','])));
             }
+            rest = follows.unwrap_or(after);
         }
-        sums.into_iter().map(i64::abs).collect()
+        sums
+    }
+
+    /// Whether a word is the currency written out.
+    pub fn is_name(&self, word: &str) -> bool {
+        word.eq_ignore_ascii_case(&self.currency) || self.currency == "EUR" && ["euro", "euros"].contains(&word.to_lowercase().as_str())
     }
 
     /// Whether a text only names sums that are known, exactly or rounded to
@@ -68,6 +78,10 @@ mod tests {
     fn sums_are_found_in_a_sentence() {
         assert_eq!(EURO(true).sums("Im Dezember 2026 waren es 1.234,50 €, sonst 80 Euro (etwa 40€)."), [123_450, 8000, 4000]);
         assert_eq!(EURO(false).sums("You spent €12.50 on 3 trips."), [1250]);
+        assert_eq!(EURO(true).sums("9.999,99 €/Jahr, 50€/Monat oder ein 7€-Abo"), [999_999, 5000, 700]);
+        assert_eq!(EURO(true).sums("Statt € 12,50 sind es EUR 9.999,99 für 30 Tage mit dem 49-Euro-Ticket"), [1250, 999_999, 4900]);
+        assert_eq!(EURO(true).sums("Am 20.12. waren es 12 € bei 30 Einkäufen, dazu 10\u{2013}15 €"), [1200, 1500]);
+        assert_eq!(Money { currency: "CHF".into(), german: true }.sums("CHF 80.\u{2013} und 1.200 CHF, nicht 7 €"), [8000, 120_000]);
     }
 
     #[test]

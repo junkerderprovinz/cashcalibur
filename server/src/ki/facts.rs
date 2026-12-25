@@ -9,7 +9,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use super::money::Money;
-use super::plain::Plain;
+use super::plain::{DIGITS, Plain};
 use crate::calendar::{days_between, month, months_later};
 use crate::error::Result;
 use crate::payee::words;
@@ -21,9 +21,6 @@ const PAST: i32 = 5;
 const MUCH: i64 = 1000;
 /// How many of the latest bookings the model gets to see one by one.
 const LATEST: i64 = 30;
-/// How many digits a number in the name of a shop may have before it could be
-/// one of an account.
-const DIGITS: usize = 5;
 
 /// A sum with a name, which the client shows as a line under an answer.
 #[derive(Serialize, Clone, PartialEq, Debug)]
@@ -50,6 +47,7 @@ pub struct Basis {
 
 pub struct Facts {
     money: Money,
+    plain: Plain,
     /// Single figures by what they are.
     figures: Map<String, Value>,
     latest: Vec<Value>,
@@ -127,7 +125,7 @@ impl Facts {
         let money = Money { currency: rates::main(db)?, german };
         let sql = "SELECT count(*), min(substr(day, 1, 7)), (SELECT count(*) FROM temp.seen_contract) FROM temp.seen_booking";
         let basis = db.query_row(sql, [], |r| Ok(Basis { bookings: r.get(0)?, since: r.get(1)?, contracts: r.get(2)? }))?;
-        Ok(Facts { money, figures: Map::new(), latest: vec![], rows: vec![], known: vec![], basis })
+        Ok(Facts { money, plain: Plain::new(db)?, figures: Map::new(), latest: vec![], rows: vec![], known: vec![], basis })
     }
 
     fn sum(&mut self, what: &str, cents: i64) {
@@ -140,26 +138,17 @@ impl Facts {
     }
 
     fn row(&mut self, about: impl Into<String>, row: Row) {
-        let name = row.name.clone();
-        self.tell(about.into(), name, row);
-    }
-
-    fn tell(&mut self, about: String, name: String, row: Row) {
+        let name = self.name(&row.name);
         self.known.push(row.amount);
-        self.rows.push(Told { row, about, name });
+        self.rows.push(Told { row, about: about.into(), name });
     }
 
-    /// What is said at the top of the overview.
-    pub fn now(db: &Connection, german: bool, today: Date) -> Result<Facts> {
-        let mut facts = Facts::new(db, german)?;
-        facts.free(&free(db, today)?);
-        for (name, more) in Months::read(db, today)?.above().into_iter().take(2) {
-            facts.row(
-                "more than usual this month",
-                Row { kind: "more", name: name.into(), amount: more, category: Some(name.into()), month: Some(month(today)) },
-            );
-        }
-        Ok(facts)
+    /// A name as the model gets it. A sum in it, as in "49 Euro Ticket", may
+    /// stand in an answer.
+    fn name(&mut self, name: &str) -> String {
+        let name = self.plain.text(name, DIGITS);
+        self.known.extend(self.money.sums(&name));
+        name
     }
 
     /// How a month went.
@@ -190,7 +179,6 @@ impl Facts {
     /// Everything a question may be about.
     pub fn all(db: &Connection, german: bool, today: Date, question: &str) -> Result<Facts> {
         let mut facts = Facts::new(db, german)?;
-        let plain = Plain::new(db)?;
         facts.say("today", today.to_string());
         let free = free(db, today)?;
         facts.free(&free);
@@ -201,10 +189,10 @@ impl Facts {
         }
         facts.savings(db)?;
         facts.categories(db, today, question)?;
-        facts.contracts(db, &plain)?;
-        facts.payees(db, &plain, today, question)?;
+        facts.contracts(db)?;
+        facts.payees(db, today, question)?;
         facts.goals(db)?;
-        facts.latest(db, &plain)?;
+        facts.latest(db)?;
         Ok(facts)
     }
 
@@ -262,9 +250,8 @@ impl Facts {
         Ok(())
     }
 
-    fn contracts(&mut self, db: &Connection, plain: &Plain) -> Result {
+    fn contracts(&mut self, db: &Connection) -> Result {
         for c in contracts::list(db)? {
-            let name = plain.text(&c.name, DIGITS);
             let row = Row { kind: "contract", name: c.name, amount: c.amount, category: c.category, month: None };
             let mut about = match c.every {
                 1 => "contract, taken every month".to_owned(),
@@ -279,16 +266,17 @@ impl Facts {
                 about += &format!(", {} until {}, a difference of {}", self.money.text(before.amount), before.until, self.money.text(more));
             }
             if !c.notice.is_empty() {
-                about += &format!(", notice: {}", plain.text(&c.notice, DIGITS));
+                about += &format!(", notice: {}", self.plain.text(&c.notice, DIGITS));
             }
-            self.tell(about, name, row);
+            self.row(about, row);
         }
         Ok(())
     }
 
     /// Where the most went lately, and whom the question names.
-    fn payees(&mut self, db: &Connection, plain: &Plain, today: Date, question: &str) -> Result {
+    fn payees(&mut self, db: &Connection, today: Date, question: &str) -> Result {
         let from = months_later(today.first_of_month(), -2);
+        let since = self.basis.since.clone().max(Some(month(from)));
         let mut read = db.prepare(
             "SELECT s.name, -sum(s.amount) AS spent, c.name FROM spending s LEFT JOIN category c ON c.id = s.top_id
              WHERE s.account_id IN temp.visible AND s.day >= ? AND s.contract_id IS NULL AND NOT s.fix GROUP BY s.payee_key HAVING spent > 0 ORDER BY spent DESC",
@@ -299,9 +287,8 @@ impl Facts {
             let name: String = r.get(0)?;
             place += 1;
             if place <= 8 || about(question, &name) {
-                let shown = plain.text(&name, DIGITS);
-                let row = Row { kind: "payee", name, amount: r.get(1)?, category: r.get(2)?, month: Some(month(from)) };
-                self.tell("paid there in total since the start of this month".into(), shown, row);
+                let row = Row { kind: "payee", name, amount: r.get(1)?, category: r.get(2)?, month: since.clone() };
+                self.row("paid there in total since the start of this month", row);
             }
         }
         Ok(())
@@ -319,13 +306,14 @@ impl Facts {
         Ok(())
     }
 
-    fn latest(&mut self, db: &Connection, plain: &Plain) -> Result {
+    fn latest(&mut self, db: &Connection) -> Result {
         let mut read = db.prepare("SELECT day, name, amount FROM temp.seen_booking WHERE NOT fix ORDER BY day DESC, id DESC LIMIT ?")?;
         let mut rows = read.query([LATEST])?;
         while let Some(r) = rows.next()? {
             let (day, name, amount): (String, String, i64) = (r.get(0)?, r.get(1)?, r.get(2)?);
             self.known.push(amount);
-            self.latest.push(json!({ "day": day, "name": plain.text(&name, DIGITS), "amount": self.money.text(amount) }));
+            let name = self.name(&name);
+            self.latest.push(json!({ "day": day, "name": name, "amount": self.money.text(amount) }));
         }
         Ok(())
     }

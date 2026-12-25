@@ -2,10 +2,11 @@ import { For, Show, createEffect, createSignal, onCleanup, type JSX } from "soli
 import { thisMonth } from "./calendar.ts";
 import { monthName, signed } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
-import { QUESTIONS, finds, headline, review, told, type Answer, type Entry, type Find, type Said } from "./ki.ts";
+import { QUESTIONS, finds, headline, review, told, type Answer, type AnswerRow, type Entry, type Find, type Said } from "./ki.ts";
+import { lastOf, monthRange, ownRange } from "./periods.ts";
 import { sentence } from "./refusals.ts";
 import { act, set, state } from "./state.ts";
-import { attempt, close, open, setMonth } from "./store.ts";
+import { attempt, close, open, setRange } from "./store.ts";
 import { Action, CategoryTile, Row, SheetFrame, Tile, Typing, go } from "./ui.tsx";
 import { Hearing, hears, useVoice } from "./voice.tsx";
 import { ask, fromCents, type Refused } from "./wire.ts";
@@ -85,13 +86,17 @@ function Reply(props: { a: Answer; done?: string; onDone: (id: string) => void }
 }
 const EntryRow = (props: { e: Entry; onClick?: () => void }) => <Row name={props.e.name} sub={props.e.sub ?? props.e.category ?? "Ohne Kategorie"} tile={<CategoryTile name={props.e.category} sub={props.e.sub} />} value={signed(props.e.amount)} onClick={props.onClick} />;
 
-/** What was said, the figures it rests on and where they come from. A category leads to its page in the month it is about. */
+/** What was said, the figures it rests on and where they come from. A category leads to its page in the time it is about. */
 export function AnswerBody(props: { a: Answer; month?: string; extra?: JSX.Element }) {
-  const lead = (category: string, month?: string) => () => { close(); setMonth(month ?? props.month ?? thisMonth()); go(`auswertung/${encodeURIComponent(category)}`); };
+  const lead = (r: AnswerRow) => () => {
+    close();
+    setRange(r.since ? ownRange(`${r.since}-01`, lastOf(thisMonth())) : monthRange(r.month ?? props.month ?? thisMonth()));
+    go(`auswertung/${encodeURIComponent(r.category!)}`);
+  };
   return (
     <>
       <p class="said">{props.a.text}</p>
-      <Show when={props.a.rows?.length}><div class="rows"><For each={props.a.rows}>{(r) => <Row name={r.name} value={r.value} tile={r.category ? <CategoryTile name={r.category} /> : undefined} onClick={r.category ? lead(r.category, r.month) : undefined} />}</For></div></Show>
+      <Show when={props.a.rows?.length}><div class="rows"><For each={props.a.rows}>{(r) => <Row name={r.name} value={r.value} tile={r.category ? <CategoryTile name={r.category} /> : undefined} onClick={r.category ? lead(r) : undefined} />}</For></div></Show>
       <p class="from">{props.a.from}</p>
       {props.extra}
     </>

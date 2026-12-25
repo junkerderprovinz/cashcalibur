@@ -18,6 +18,7 @@ import { signOut, state } from "./state.ts";
 import { active, attempt, open, prefer, setKi } from "./store.ts";
 import { Together } from "./together.tsx";
 import { Action, Row, SheetFrame, Switch, Tile, go, useWidth } from "./ui.tsx";
+import { hears } from "./voice.tsx";
 import { WidgetPage } from "./widget.tsx";
 import { ask } from "./wire.ts";
 
@@ -84,7 +85,7 @@ function KiPage() {
         </Card>
       </Show>
       <Show when={state.ki.on}>
-        <Card title="Was sie macht" hint="Überweisen kann sie nichts. Notizen trägt sie gleich ein, alles andere schlägt sie dir nur vor." hueIndex={1}>
+        <Card title="Was sie macht" hint={`Überweisen kann sie nichts. Notizen trägt sie gleich ein, alles andere schlägt sie dir nur vor.${hears ? " Wenn du sprichst, schickt dein Browser die Aufnahme oft an seinen Hersteller, der sie in Text umwandelt." : ""}`} hueIndex={1}>
           <div class="rows">
             <Switch label="Den Monat erklären" art="z-kalender" checked={state.ki.review} onChange={(review) => setKi({ review })} />
             <Switch label="Fragen beantworten" art="z-fragezeichen" checked={state.ki.ask} onChange={(ask) => setKi({ ask })} />

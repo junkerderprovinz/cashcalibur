@@ -2,12 +2,16 @@ use rusqlite::Connection;
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use super::plain::{DIGITS, Plain};
 use crate::error::Result;
 use crate::places::Place;
 
 /// The categories money can be spent in, numbered for the model. It answers
 /// with a number, so it can only pick one that is there.
-pub struct Choices(Vec<Choice>);
+pub struct Choices {
+    list: Vec<Choice>,
+    plain: Plain,
+}
 
 struct Choice {
     id: i64,
@@ -16,13 +20,13 @@ struct Choice {
 }
 
 #[derive(Serialize)]
-struct Shown<'a> {
+struct Shown {
     number: usize,
-    category: &'a str,
+    category: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    sub: Option<&'a str>,
-    #[serde(skip_serializing_if = "str::is_empty")]
-    includes: &'a str,
+    sub: Option<String>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    includes: String,
 }
 
 impl Choices {
@@ -33,16 +37,22 @@ impl Choices {
              ORDER BY coalesce(p.position, c.position), coalesce(p.id, c.id), p.id IS NOT NULL, c.position, c.id",
         )?;
         let list = read.query_map([], |r| Ok(Choice { id: r.get(0)?, place: Place { category: r.get(1)?, sub: r.get(2)? }, words: r.get(3)? }))?;
-        Ok(Choices(list.collect::<rusqlite::Result<_>>()?))
+        Ok(Choices { list: list.collect::<rusqlite::Result<_>>()?, plain: Plain::new(db)? })
     }
 
     pub fn shown(&self) -> Value {
-        let list = (1..).zip(&self.0);
-        json!(list.map(|(number, c)| Shown { number, category: &c.place.category, sub: c.place.sub.as_deref(), includes: &c.words }).collect::<Vec<_>>())
+        let plain = |text: &str| self.plain.text(text, DIGITS);
+        let shown = |(number, c): (usize, &Choice)| Shown {
+            number,
+            category: plain(&c.place.category),
+            sub: c.place.sub.as_deref().map(plain),
+            includes: plain(&c.words),
+        };
+        json!((1..).zip(&self.list).map(shown).collect::<Vec<_>>())
     }
 
     fn get(&self, number: usize) -> Option<&Choice> {
-        self.0.get(number.checked_sub(1)?)
+        self.list.get(number.checked_sub(1)?)
     }
 
     pub fn id(&self, number: usize) -> Option<i64> {

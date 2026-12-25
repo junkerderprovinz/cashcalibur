@@ -3,12 +3,13 @@ import { MCP_MARKS } from "@glimstone/core/mcpMarks";
 import { ConnectionRow } from "@glimstone/solid";
 import { For, Show, createSignal, untrack } from "solid-js";
 import { AI_MARKS } from "./ai-marks.ts";
+import { goesTo } from "./at-home.ts";
 import { useBusy } from "./busy.ts";
 import { Field } from "./fields.tsx";
 import { Glyph } from "./glyph.tsx";
 import { MARKS } from "./marks.ts";
 import { state } from "./state.ts";
-import { attempt, close, open, say, setKi } from "./store.ts";
+import { attempt, close, connectKi, open, say, setKi } from "./store.ts";
 import { STATES, SURE, buttons, useSure, useTest } from "./sure.ts";
 import { SearchField, Tiles, type Choice } from "./tiles.tsx";
 import { Action, Row, SheetFrame, Tile, steps, type FrameParts } from "./ui.tsx";
@@ -69,7 +70,7 @@ export function KiConnect(props: { edit?: boolean }) {
     setStep("models");
   });
   const take = (s: Service, model: string) => run(async () => {
-    if (!(await attempt(ask("POST", "ki/check", { ...access(s), model }))) || !(await setKi({ on: true, ...access(s), model }))) return;
+    if (!(await attempt(ask("POST", "ki/check", { ...access(s), model }))) || !(await connectKi({ ...access(s), model }))) return;
     close();
     say(`${s.name} ist verbunden.`);
   });
@@ -89,13 +90,15 @@ export function KiConnect(props: { edit?: boolean }) {
   };
   const form = (s: Service): FrameParts => {
     const back = () => setStep("tiles");
+    /** Who gets to see the bookings. A server of one's own can stand anywhere, so its address decides. */
+    const reader = () => (s.own ? goesTo(address()) : s.name);
     return {
       title: s.name, back,
       body: (
         <div class="stack">
           <Show when={asksAddress(s)}><Field label="Adresse" glyph="IconServer" hint={`Adresse, etwa ${s.address ?? "http://ki-server:11434"}`} value={address()} onChange={setAddress} /></Show>
           <Show when={!s.own || LOCKABLE.includes(s.id)}><Field label={s.own ? "Schlüssel, falls nötig" : "Schlüssel"} hint={kept(s) ? "Schlüssel ist gespeichert" : undefined} glyph="IconKey" secret value={key()} onChange={setKey} /></Show>
-          <p class={s.own ? "note ok" : "note warn"}>{s.own ? "Deine Buchungen bleiben auf deinem Server." : `Für jede Auswertung gehen Buchungen an ${s.name}.`}</p>
+          <p class={reader() ? "note warn" : "note ok"}>{reader() ? `Für jede Auswertung gehen Buchungen an ${reader()}.` : "Deine Buchungen bleiben auf deinem Server."}</p>
         </div>
       ),
       foot: <><Action label="Zurück" glyph="IconBack" onClick={back} /><Action label={busy() ? "Wird geprüft" : "Weiter"} glyph={busy() ? "IconSync" : "IconForward"} main disabled={!ready(s) || busy()} onClick={() => void list(s)} /></>,

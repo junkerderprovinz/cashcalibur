@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use tokio::time::{sleep, timeout};
 
 use super::choices::{Choices, number_or_null, text_or_null};
-use super::plain::Plain;
+use super::plain::{DIGITS, Plain};
 use super::{Model, Question, Setup, ask, object};
 use crate::app::App;
 use crate::auth::Who;
@@ -139,7 +139,7 @@ fn unseen(db: &Connection, setup: &Setup, year: &str) -> Result<Vec<Group>> {
     let plain = Plain::new(db)?;
     let mut groups: Vec<Group> = vec![];
     while let Some(r) = rows.next()? {
-        let (name, purpose) = (plain.text(&r.get::<_, String>(1)?, 5), plain.text(&r.get::<_, String>(2)?, 5));
+        let (name, purpose) = (plain.text(&r.get::<_, String>(1)?, DIGITS), plain.text(&r.get::<_, String>(2)?, DIGITS));
         if !r.get::<_, bool>(3)? && !says_something(&purpose, &name) {
             continue;
         }

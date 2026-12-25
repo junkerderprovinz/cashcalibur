@@ -3,7 +3,7 @@ import { useBusy } from "./busy.ts";
 import type { Booking } from "./data.ts";
 import { money } from "./format.ts";
 import { pickFile } from "./pick-file.ts";
-import { othersOn, partsOf, type Reading } from "./receipt-parts.ts";
+import { othersOn, partsOf, whyWhole, type Reading } from "./receipt-parts.ts";
 import { send, set, state } from "./state.ts";
 import { attempt, nameOfBooking, say, setKi, tell } from "./store.ts";
 import { Action, CategoryTile, Row, Tile, Typing, type FrameParts } from "./ui.tsx";
@@ -58,7 +58,8 @@ export function useReceipt(b: Accessor<Booking>, done: () => void) {
     let photo!: HTMLImageElement;
     onMount(() => { photo.onerror = () => setPaper(true); photo.src = `${url}?at=${Date.now()}`; });
     const reading = (): Reading | undefined => state.readings[id];
-    const others = () => (reading() && !b().split ? othersOn(reading()!, b(), state.categories.map((c) => c.name)) : []);
+    const known = () => state.categories.map((c) => c.name);
+    const others = () => (reading() && !b().split ? othersOn(reading()!, b(), known()) : []);
     const again = async () => {
       if (!state.ki.receipts && !(await setKi({ receipts: true }))) return;
       const kept = await attempt(fetch(url).then((r) => r.blob()));
@@ -90,8 +91,9 @@ export function useReceipt(b: Accessor<Booking>, done: () => void) {
             <div class="rows"><For each={others()}>{(i) => <Row name={i.name} sub={i.place.sub ?? i.place.category} tile={<CategoryTile name={i.place.category} sub={i.place.sub} />} value={money(i.amount / 100)} />}</For></div>
             <Action label="So aufteilen" glyph="IconModules" main wide disabled={upload.busy()} onClick={divide} />
           </Match>
-          <Match when={reading()}>{(r) => <p class="from center">{r().complete ? "Auf dem Zettel ist nichts, was woanders hingehört." : "Deine KI konnte nicht alles auf dem Zettel lesen."}</p>}</Match>
-          <Match when={state.ki.on && !paper() && !b().split}><div class="rows"><Row name="Von der KI lesen lassen" tile={<Tile art="c-ki" />} plain onClick={again} /></div></Match>
+          <Match when={b().split}>{null}</Match>
+          <Match when={reading()}>{(r) => <p class="from center">{whyWhole(r(), b(), known())}</p>}</Match>
+          <Match when={state.ki.on && !paper()}><div class="rows"><Row name="Von der KI lesen lassen" tile={<Tile art="c-ki" />} plain onClick={again} /></div></Match>
         </Switch>
       </div>
     ) };

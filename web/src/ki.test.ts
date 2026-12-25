@@ -12,10 +12,11 @@ afterEach(() => state.forget());
 
 type Line = [day: string, name: string, cents: number, category?: string];
 let rev = 0;
+let reply: object;
 /** Fills the page the way the server does, in cents. */
 async function fill(lines: Line[], more: object = {}) {
   const bookings = lines.map(([day, name, amount, category = null], i) => ({ id: String(i + 1), day, name, amount, category, account: "1" }));
-  const reply = {
+  reply = {
     rev: ++rev, full: true, gone: [], today: "2026-12-24", currency: "EUR", person: { name: "", owner: true }, bookings, prefs: {}, ki: {},
     accounts: [{ id: "1", name: "Girokonto", bank: "Von Hand", balance: 100000 }], banks: [], contracts: [], candidates: [], rules: [], goals: [], loans: [], projects: [], positions: [], coins: {}, upcoming: [], worth: [], partner: null, locked: false,
     categories: [{ name: "Lebensmittel", art: null, hue: 1, limit: null, subs: [] }, { name: "Einkommen", kind: "in", art: null, hue: 3, limit: null, subs: [] }],
@@ -52,8 +53,38 @@ describe("an answer", () => {
   });
   test("asks for what is missing", () => {
     expect(ki.told({ rows: [], from: FROM, missing: "amount" } satisfies Said).text).toContain("Wie viel war es denn");
-    expect(ki.told({ rows: [], from: FROM, missing: "account" } satisfies Said).text).toBe("Dafür brauche ich erst ein Konto.");
+    expect(ki.told({ rows: [], from: FROM, missing: "account" } satisfies Said).text).toContain("ein Konto, das du von Hand führst");
+    expect(ki.told({ rows: [], from: FROM, missing: "day" } satisfies Said).text).toContain("Den Tag habe ich nicht verstanden.");
   });
+  test("says since when a shop's sum counts, and leads to all of those months", async () => {
+    await fill([["2026-10-02", "Rewe", -1000]]);
+    const [row] = ki.told({ text: "", rows: [{ kind: "payee", name: "Rewe", amount: 312.5, category: "Lebensmittel", month: "2026-10" }], from: FROM }).rows!;
+    expect(text(row.value)).toBe("312,50 € seit Oktober");
+    expect([row.month, row.since]).toEqual([undefined, "2026-10"]);
+  });
+  test("calls an unnamed entry by what it is", () => {
+    const entry = { name: null, amount: 30, account: "1", day: "2026-12-24" };
+    expect(ki.told({ rows: [], from: FROM, entry }).entry?.name).toBe("Einnahme");
+    expect(ki.told({ rows: [], from: FROM, entry: { ...entry, amount: -30 } }).entry?.name).toBe("Ausgabe");
+  });
+});
+
+describe("a dictated sentence", () => {
+  test("becomes an order unless it is one", () => {
+    expect(ki.asOrder("Buchhandlung 12 Euro")).toBe("Trag Buchhandlung 12 Euro ein");
+    expect(ki.asOrder("Schreibwaren 5 Euro")).toBe("Trag Schreibwaren 5 Euro ein");
+    for (const order of ["Trag 5 Euro beim Bäcker ein", "Bitte notiere 5 Euro für Kaffee", "schreib 5 Euro auf"]) expect(ki.asOrder(order)).toBe(order);
+  });
+});
+
+test("connecting an assistant switches on what is shown as on", async () => {
+  await fill([], { ki: { notes: false } });
+  const { connectKi } = await import("./store.ts");
+  const answer = vi.fn(async (_path: string, _init: RequestInit) => Response.json({ result: null, state: reply }));
+  vi.stubGlobal("fetch", answer);
+  await connectKi({ service: "ollama", address: "http://ki-server:11434", model: "small" });
+  const { command } = JSON.parse(answer.mock.calls[0][1].body as string);
+  expect(command.patch).toEqual({ on: true, service: "ollama", address: "http://ki-server:11434", model: "small", ask: true, review: true, sort: true, notes: false, receipts: true, finds: true, saving: true, entry: true });
 });
 
 describe("the figures worked out without the assistant", () => {

@@ -142,7 +142,7 @@ impl Line {
             _ => format!("{}/models", self.base),
         };
         let response = key_taken(outside::reach(self.signed(outside.get(&url))).await?).await?;
-        let answer: Value = outside::accept(response)?.json().await.map_err(|_| Error::Upstream("service_unclear"))?;
+        let answer: Value = self.accept(response)?.json().await.map_err(|_| Error::Upstream("service_unclear"))?;
         let list = ["data", "models"].iter().find_map(|k| answer[k].as_array()).or(answer.as_array()).ok_or(Error::Upstream("service_unclear"))?;
         let listed = list.iter().filter_map(|m| {
             let id = m["id"].as_str().or(m["name"].as_str())?;
@@ -189,8 +189,19 @@ impl Line {
         if refused(&response) && question.picture.is_some() {
             return Err(Error::Upstream("model_blind"));
         }
-        let answer: Value = outside::accept(response)?.json().await.map_err(|_| Error::Upstream("service_unclear"))?;
+        let answer: Value = self.accept(response)?.json().await.map_err(|_| Error::Upstream("service_unclear"))?;
         self.written(&answer)
+    }
+
+    /// Logs a refusal under the name of the service, since the log is part of a
+    /// report that must not give away where a server of one's own stands.
+    fn accept(&self, response: Response) -> Result<Response> {
+        let status = response.status();
+        if status.is_success() {
+            return Ok(response);
+        }
+        tracing::warn!("{} answered {status}", self.service.id);
+        Err(outside::refusal(status))
     }
 
     fn request(&self, outside: &Outside, model: &str, question: &Question, full: bool) -> RequestBuilder {

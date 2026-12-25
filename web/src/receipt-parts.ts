@@ -1,15 +1,25 @@
 import type { Booking } from "./data.ts";
+import { money } from "./format.ts";
 import type { Place } from "./state.ts";
 
 /** What the assistant read on a receipt, with its sums in cents. `complete` means that the items add up to the total. */
 export interface Reading { total: number; day: string | null; shop: string | null; place: Place | null; items: Item[]; complete: boolean }
 export interface Item { name: string; amount: number; place: Place | null }
 
+type Paid = Pick<Booking, "amount" | "category">;
+const fits = (reading: Reading, b: Paid) => reading.total === Math.round(-b.amount * 100);
+const elsewhere = (reading: Reading, b: Paid, known: string[]) => reading.items.filter((i): i is Item & { place: Place } => !!i.place && i.place.category !== b.category && known.includes(i.place.category));
 /** The items that belong to another category than the booking they were paid with. Nothing where the receipt was read in part or shows another sum, since a split has to add up. */
-export function othersOn(reading: Reading, b: Pick<Booking, "amount" | "category">, known: string[]) {
-  if (!reading.complete || reading.total !== Math.round(-b.amount * 100)) return [];
-  const others = reading.items.filter((i): i is Item & { place: Place } => !!i.place && i.place.category !== b.category && known.includes(i.place.category));
+export function othersOn(reading: Reading, b: Paid, known: string[]) {
+  if (!reading.complete || !fits(reading, b)) return [];
+  const others = elsewhere(reading, b, known);
   return others.reduce((s, i) => s + i.amount, 0) < reading.total ? others : [];
+}
+/** Why a receipt offers nothing to split. */
+export function whyWhole(reading: Reading, b: Paid, known: string[]) {
+  if (!reading.complete) return "Deine KI konnte nicht alles auf dem Zettel lesen.";
+  if (!fits(reading, b)) return `Auf dem Zettel stehen ${money(reading.total / 100)}, gebucht sind ${money(-b.amount)}. Deshalb kann ich das nicht aufteilen.`;
+  return elsewhere(reading, b, known).length ? "Alles auf dem Zettel gehört in eine andere Kategorie." : "Auf dem Zettel ist nichts, was woanders hingehört.";
 }
 /** One part for each place, in euros. A discount lowers the place it belongs to. */
 export function partsOf(items: (Item & { place: Place })[]) {

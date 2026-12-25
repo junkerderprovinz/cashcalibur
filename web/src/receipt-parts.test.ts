@@ -1,5 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { othersOn, partsOf, type Item, type Reading } from "./receipt-parts.ts";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import type { Item, Reading } from "./receipt-parts.ts";
+
+vi.stubGlobal("localStorage", { getItem: () => null });
+let othersOn: typeof import("./receipt-parts.ts").othersOn;
+let partsOf: typeof import("./receipt-parts.ts").partsOf;
+let whyWhole: typeof import("./receipt-parts.ts").whyWhole;
+beforeAll(async () => { ({ othersOn, partsOf, whyWhole } = await import("./receipt-parts.ts")); });
 
 const care = { category: "Gesundheit & Pflege", sub: "Drogerie" };
 const item = (name: string, amount: number, place: Item["place"] = null): Item => ({ name, amount, place });
@@ -21,6 +27,19 @@ describe("items of another category", () => {
   });
   it("need a category that is there", () => {
     expect(othersOn(reading(items), booking, ["Lebensmittel"])).toEqual([]);
+  });
+});
+
+describe("a receipt with nothing to split", () => {
+  const bread = item("Brot", 800, { category: "Lebensmittel" });
+  const why = (r: Reading, amount = -12.95) => whyWhole(r, { ...booking, amount }, known).replaceAll("\u00a0", " ");
+  it("says that it shows another sum than the booking", () => {
+    expect(why(reading([bread, item("Shampoo", 4000, care)]), -50)).toBe("Auf dem Zettel stehen 48,00 €, gebucht sind 50,00 €. Deshalb kann ich das nicht aufteilen.");
+  });
+  it("says when all of it belongs elsewhere, and when nothing does", () => {
+    expect(why(reading([item("Shampoo", 1295, care)]))).toBe("Alles auf dem Zettel gehört in eine andere Kategorie.");
+    expect(why(reading([item("Brot", 1295, { category: "Lebensmittel" })]))).toBe("Auf dem Zettel ist nichts, was woanders hingehört.");
+    expect(why(reading([bread], { complete: false }))).toBe("Deine KI konnte nicht alles auf dem Zettel lesen.");
   });
 });
 

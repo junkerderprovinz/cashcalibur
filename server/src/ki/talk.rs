@@ -92,15 +92,8 @@ pub struct About {
     month: Option<String>,
 }
 
-/// One or two sentences for the top of the overview.
-pub async fn headline(State(app): State<App>, Extension(who): Extension<Who>, Json(about): Json<About>) -> Result<Json<Answer>> {
-    let task = "Say in one sentence whether the money lasts until payday and about how much will be left, in whole numbers. \
-                If there are rows, say in a second sentence which categories took more than usual.";
-    let today = app.today();
-    story(&app, &who, about.language, task, |db, german| Facts::now(db, german, today)).await
-}
-
-/// How a month went, the running one if none is named.
+/// How a month went, the running one if none is named. The same facts get the
+/// same words again without asking twice.
 pub async fn review(State(app): State<App>, Extension(who): Extension<Who>, Json(about): Json<About>) -> Result<Json<Answer>> {
     let task = "Sum the month up in two or three sentences: what was spent, what was earned if that is among the facts, and what stands out most \
                 against the usual. Put the three largest rows into rows.";
@@ -109,23 +102,10 @@ pub async fn review(State(app): State<App>, Extension(who): Extension<Who>, Json
         None => today,
         Some(month) => format!("{month}-01").parse::<Date>().map_err(|_| Error::Invalid("month_unknown"))?.last_of_month().min(today),
     };
-    story(&app, &who, about.language, task, |db, german| Facts::month(db, german, last, today)).await
-}
-
-/// A text the app shows by itself. The same facts get the same words again
-/// without asking twice.
-async fn story(
-    app: &App,
-    who: &Who,
-    language: Option<String>,
-    task: &str,
-    facts: impl FnOnce(&rusqlite::Connection, bool) -> Result<Facts>,
-) -> Result<Json<Answer>> {
     let (model, facts, language) = {
-        let db = app.read(who)?;
-        let setup = Setup::with(&db, |s| s.review)?;
-        let language = setup.language(language);
-        (Model::kept(app, &db)?, facts(&db, language.starts_with("de"))?, language)
+        let db = app.read(&who)?;
+        let language = Setup::with(&db, |s| s.review)?.language(about.language);
+        (Model::kept(&app, &db)?, Facts::month(&db, language.starts_with("de"), last, today)?, language)
     };
     let shown = facts.shown();
     let key = hex::encode(Sha256::digest(json!([model.name, language, task, shown]).to_string()));
@@ -133,7 +113,7 @@ async fn story(
     let said = match known {
         Some(said) => serde_json::from_str(&said)?,
         None => {
-            let said = say(app, &model, &facts, &language, task, &json!({ "facts": shown })).await?;
+            let said = say(&app, &model, &facts, &language, task, &json!({ "facts": shown })).await?;
             let db = app.db();
             db.execute("DELETE FROM said WHERE day < ?", [days_later(app.today(), -KEPT)])?;
             db.execute("INSERT OR REPLACE INTO said VALUES (?, ?, ?)", params![key, app.today(), serde_json::to_string(&said)?])?;
