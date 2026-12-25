@@ -69,6 +69,12 @@ describe("an answer", () => {
   });
 });
 
+test("the examples name the currency the accounts are in", async () => {
+  await fill([], { currency: "CHF" });
+  expect(ki.questions()).toContain("Trag 12 CHF beim Bäcker ein");
+  expect(ki.told({ rows: [], from: FROM, missing: "amount" }).text).toContain("„Trag 12 CHF beim Bäcker ein“");
+});
+
 describe("a dictated sentence", () => {
   test("becomes an order unless it is one", () => {
     expect(ki.asOrder("Buchhandlung 12 Euro")).toBe("Trag Buchhandlung 12 Euro ein");

@@ -2,7 +2,7 @@ import { For, Show, createEffect, createSignal, onCleanup, type JSX } from "soli
 import { thisMonth } from "./calendar.ts";
 import { monthName, signed } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
-import { QUESTIONS, finds, headline, review, told, type Answer, type AnswerRow, type Entry, type Find, type Said } from "./ki.ts";
+import { finds, headline, questions, review, told, type Answer, type AnswerRow, type Entry, type Find, type Said } from "./ki.ts";
 import { lastOf, monthRange, ownRange } from "./periods.ts";
 import { sentence } from "./refusals.ts";
 import { act, set, state } from "./state.ts";
@@ -39,7 +39,7 @@ export function Ask() {
     void send(question);
   };
   const voice = useVoice(say);
-  const ideas = () => QUESTIONS.filter((q) => !state.chat.some((c) => c.who === "me" && c.q === q) && (state.ki.entry || !q.startsWith("Trag")));
+  const ideas = () => questions().filter((q) => !state.chat.some((c) => c.who === "me" && c.q === q) && (state.ki.entry || !q.startsWith("Trag")));
   return (
     <Show when={state.ki.on} fallback={<div class="blank glim-hue"><Tile glyph="IconKi" /><h2>Hier kannst du deine Finanzen etwas fragen</h2><Action label="KI einrichten" glyph="IconKi" main onClick={() => go("einstellungen/ki")} /></div>}>
       <div class="chat glim-hue">

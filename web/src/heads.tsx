@@ -3,7 +3,7 @@ import { thisMonth, today } from "./calendar.ts";
 import { toCategory } from "./charts.tsx";
 import { coinWorth, drawCoin, stepCoins, type Coin, type Jar } from "./coin-jar.ts";
 import type { Art, Expected, Tint } from "./data.ts";
-import { daysBetween, euros, money, shortDay, tinyDay } from "./format.ts";
+import { currencySign, daysBetween, euros, money, shortDay, tinyDay } from "./format.ts";
 import { span, still } from "./motion.ts";
 import { monthRange, nextDayOf } from "./periods.ts";
 import { freeLabel, freeLine, isShort, leftLabel, paid } from "./shortfall.ts";
@@ -166,7 +166,7 @@ const PULL = 0.34;
 /** The coins fall at the same speed on every screen, however often it draws. */
 const STEP = 1000 / 60;
 /** Pours the coins into the glass and keeps them moving for as long as somebody can see it. Returns what stops it. */
-function pour(canvas: HTMLCanvasElement, gold: number, grey: number) {
+function pour(canvas: HTMLCanvasElement, gold: number, grey: number, sign: string) {
   const dots = Math.min(3, devicePixelRatio || 1) * 1.5;
   canvas.width = W * dots;
   canvas.height = H * dots;
@@ -174,7 +174,7 @@ function pour(canvas: HTMLCanvasElement, gold: number, grey: number) {
   const n = gold + grey;
   const jar: Jar = { left: 15, right: W - 15, floor: H - 15, round: 46, neck: 54, gx: 0, gy: PULL };
   const r = Math.min(17, Math.sqrt((0.62 * (W - 30) * (H - 72)) / (Math.max(1, n) * Math.PI)));
-  const faces = [drawCoin(r, dots, "gold"), drawCoin(r, dots, "silver")];
+  const faces = [drawCoin(r, dots, "gold", sign), drawCoin(r, dots, "silver", sign)];
   const coins: Coin[] = [];
   const add = () => { const i = coins.length; const x = W / 2 + (((i * 53) % 100) / 100 - 0.5) * (W - 150); coins.push({ x, y: -r - (i % 3) * r, px: x - (((i * 31) % 10) - 5) * 0.12, py: -r - (i % 3) * r - 2, r, a: i * 1.7, silver: i >= gold }); };
   const paint = () => {
@@ -244,7 +244,7 @@ function JarHead() {
   const gold = createMemo(() => Math.max(0, Math.round(f().left / each())));
   const grey = createMemo(() => Math.round(f().owed / each()));
   let view!: HTMLCanvasElement;
-  createEffect(on([gold, grey], ([g, s]) => onCleanup(pour(view, g, s))));
+  createEffect(on([gold, grey, currencySign], (all) => onCleanup(pour(view, ...all))));
   return (
     <section class="head-jar">
       <Figure label={freeLabel()} value={f().left} line={freeLine()} />

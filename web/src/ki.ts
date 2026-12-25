@@ -1,11 +1,11 @@
 import { finished, thisMonth, today } from "./calendar.ts";
 import { total, type Booking } from "./data.ts";
-import { count, euros, money, monthName, relativeDay, shortDay } from "./format.ts";
+import { count, currencySign, euros, money, monthName, relativeDay, shortDay } from "./format.ts";
 import { monthAfter, rhythmOf } from "./rhythm.ts";
 import { state, type Sheet } from "./state.ts";
 import { free, inMonth, kindOf, payday, spending, spentOn, usual } from "./store.ts";
 
-export const QUESTIONS = ["Reicht mein Geld bis zum Gehalt?", "Was ist teurer geworden?", "Wo kann ich sparen?", "Kann ich mir 300 € leisten?", "Trag 12 € beim Bäcker ein"];
+export const questions = () => ["Reicht mein Geld bis zum Gehalt?", "Was ist teurer geworden?", "Wo kann ich sparen?", `Kann ich mir 300 ${currencySign()} leisten?`, `Trag 12 ${currencySign()} beim Bäcker ein`];
 
 export type Entry = Pick<Booking, "name" | "amount" | "category" | "sub" | "account" | "day">;
 /** `month` is the one a sum is from, `since` the first of several that it adds up. */
@@ -28,8 +28,8 @@ export const asOrder = (text: string) => (/^(bitte\s+)?(trage?|buche?|notiere?|s
 
 export function told(said: Said): Answer {
   if (said.missing === "account") return { text: "Dafür brauche ich ein Konto, das du von Hand führst, etwa für Bargeld. Das legst du bei den Konten an.", from: NOTHING_YET };
-  if (said.missing === "day") return { text: "Den Tag habe ich nicht verstanden. Sag es am besten so: „Trag am 20. Dezember 12 € beim Bäcker ein“.", from: NOTHING_YET };
-  if (said.missing) return { text: "Gern. Wie viel war es denn, und wo? Zum Beispiel „Trag 12 € beim Bäcker ein“.", from: NOTHING_YET };
+  if (said.missing === "day") return { text: `Den Tag habe ich nicht verstanden. Sag es am besten so: „Trag am 20. Dezember 12 ${currencySign()} beim Bäcker ein“.`, from: NOTHING_YET };
+  if (said.missing) return { text: `Gern. Wie viel war es denn, und wo? Zum Beispiel „Trag 12 ${currencySign()} beim Bäcker ein“.`, from: NOTHING_YET };
   if (said.entry) {
     const { entry } = said;
     const account = state.accounts.find((a) => a.id === entry.account)?.name;
