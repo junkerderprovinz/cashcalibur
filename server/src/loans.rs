@@ -185,7 +185,7 @@ fn debits(db: &Connection) -> Result<Vec<Debit>> {
     let known = read.query_map([], |r| Ok(Debit { contract: r.get(0)?, payee_key: r.get(1)?, category: r.get(2)?, amount: r.get(3)?, second: r.get(4)? }))?;
     let mut list = known.collect::<rusqlite::Result<Vec<_>>>()?;
     if let Some(newest) = db.query_row("SELECT max(day) FROM temp.seen_booking", [], |r| r.get(0))? {
-        let offered = recurring::candidates(db, newest)?.into_iter().filter(|c| c.every == 1);
+        let offered = recurring::regular(db, newest)?.into_iter().filter(|c| c.every == 1);
         list.extend(offered.map(|c| Debit {
             contract: None,
             payee_key: c.key,
