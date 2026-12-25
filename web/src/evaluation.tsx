@@ -1,14 +1,15 @@
-import { For, Show, createMemo } from "solid-js";
+import { For, Show, createEffect, createMemo, untrack } from "solid-js";
 import { Card, EmptyState } from "@glimstone/solid";
 import { today } from "./calendar.ts";
+import { categoryPage } from "./categories.tsx";
 import { CourseCards, CourseTop, FlowCards, FlowTop, toCategory } from "./charts.tsx";
 import { INCOME, total, type Booking, type Category, type Tint } from "./data.ts";
 import { euros, longDay, money, relativeDay, shortDay } from "./format.ts";
 import { DayLine, MonthLine, PeriodSelect, monthSteps, useDay } from "./monthline.tsx";
 import { isLong, monthCount, monthOf, running, when, type Range } from "./periods.ts";
 import { ProjectRow } from "./projects.tsx";
-import { state } from "./state.ts";
-import { bookingsIn, filterOf, open, openComing, payday, range, showBookings, shownRange, spending, spentIn, spentParts, usual } from "./store.ts";
+import { WHOLE, state } from "./state.ts";
+import { bookingsIn, filterOf, held, open, openComing, payday, range, showBookings, shownRange, spending, spentIn, spentParts, usual } from "./store.ts";
 import { Swipes, type SwipePage } from "./swipe.tsx";
 import { Action, Bar, BookingRow, CategoryTile, Hero, Limited, Picture, Row, Tile, go, nav } from "./ui.tsx";
 
@@ -118,7 +119,11 @@ export function Analysis(props: { view: string }) {
 }
 
 export function CategoryPage(props: { name: string }) {
-  const c = () => state.categories.find((x) => x.name === props.name);
+  const c = held(() => state.categories, untrack(() => props.name));
+  createEffect(() => {
+    const now = c()?.name ?? props.name;
+    if (now !== props.name) { nav.replaced = true; location.replace(categoryPage(now)); }
+  });
   return <Show when={c()} fallback={<p class="nothing">Diese Kategorie gibt es nicht.</p>}>{(c) => <CategoryView c={c()} />}</Show>;
 }
 function CategoryView(props: { c: Category }) {
@@ -155,7 +160,7 @@ function CategoryView(props: { c: Category }) {
         <div class="stack gap">
           <Show when={parts().length > 0 && props.c.subs.length > 0}>
             <Card title="Aufgeteilt" hueIndex={1}>
-              <div class="rows"><For each={parts()}>{({ sub, sum }) => <Row name={sub ?? "Ohne Unterkategorie"} tile={<CategoryTile name={name()} sub={sub} />} value={euros(sum)} below={<Bar share={sum / parts()[0].sum} tint={props.c.hue} />} onClick={() => showBookings({ category: name(), sub: sub ?? "Ohne Unterkategorie", ...filterOf(shown()) })} />}</For></div>
+              <div class="rows"><For each={parts()}>{({ sub, sum }) => <Row name={sub ?? WHOLE} tile={<CategoryTile name={name()} sub={sub} />} value={euros(sum)} below={<Bar share={sum / parts()[0].sum} tint={props.c.hue} />} onClick={() => showBookings({ category: name(), sub: sub ?? WHOLE, ...filterOf(shown()) })} />}</For></div>
             </Card>
           </Show>
           <Card title="Buchungen" hueIndex={0}>

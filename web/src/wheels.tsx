@@ -1,6 +1,6 @@
 import { For, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 import { enableWheelStep } from "@glimstone/core";
-import { history, today } from "./calendar.ts";
+import { today } from "./calendar.ts";
 import { drag } from "./drag.ts";
 import { longDay } from "./format.ts";
 import { still } from "./motion.ts";
@@ -41,16 +41,17 @@ function Wheel(props: { label: string; items: string[]; at: number; onPick: (i: 
 const MONTH_NAMES = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 const pad = (n: number) => String(n).padStart(2, "0");
 
-/** Day, month and year side by side. Days nobody has bookings for yet are out of reach. */
-export function DateWheels(props: { name: string; value: string; onPick: (iso: string) => void; last: string }) {
+/** Day, month and year side by side. Without a `first` day they begin with the first month that has bookings. */
+export function DateWheels(props: { name: string; value: string; onPick: (iso: string) => void; first?: string; last: string }) {
+  const first = () => props.first ?? firstDay();
   const at = () => props.value.split("-");
   const years = () => {
-    const from = Number(history()[0].slice(0, 4));
+    const from = Number(first().slice(0, 4));
     return Array.from({ length: Number(props.last.slice(0, 4)) - from + 1 }, (_, i) => String(from + i));
   };
   const put = (year: string, month: number, day: number) => {
     const iso = `${year}-${pad(month)}-${pad(Math.min(day, daysIn(`${year}-${pad(month)}`)))}`;
-    props.onPick(iso > props.last ? props.last : iso < firstDay() ? firstDay() : iso);
+    props.onPick(iso > props.last ? props.last : iso < first() ? first() : iso);
   };
   return (
     <section class="labelled">
@@ -80,12 +81,12 @@ export function YearDayWheels(props: { name: string; value: string; onPick: (day
 }
 
 /** The end never lies before the beginning: the other one comes along. */
-export function RangeWheels(props: { from: string; to: string; onPick: (from: string, to: string) => void; last?: string }) {
+export function RangeWheels(props: { from: string; to: string; onPick: (from: string, to: string) => void; first?: string; last?: string }) {
   const last = () => props.last ?? today();
   return (
     <div class="stack rangewheels">
-      <DateWheels name="Beginn" last={last()} value={props.from} onPick={(d) => props.onPick(d, d > props.to ? d : props.to)} />
-      <DateWheels name="Ende" last={last()} value={props.to} onPick={(d) => props.onPick(d < props.from ? d : props.from, d)} />
+      <DateWheels name="Beginn" first={props.first} last={last()} value={props.from} onPick={(d) => props.onPick(d, d > props.to ? d : props.to)} />
+      <DateWheels name="Ende" first={props.first} last={last()} value={props.to} onPick={(d) => props.onPick(d < props.from ? d : props.from, d)} />
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { For, Show, createMemo, createSignal, untrack } from "solid-js";
 import { Card, EmptyState } from "@glimstone/solid";
 import { finished, isPartial, today } from "./calendar.ts";
 import type { Tint } from "./data.ts";
-import { euros, longDay, money, monthName, monthShort, shortDay } from "./format.ts";
+import { currencySign, euros, longDay, money, monthName, monthShort, shortDay } from "./format.ts";
 import { byDay, changes, course, flowOf, ordinary } from "./flows.ts";
 import { DayLine, MonthLine, WEEK, leadOf, monthSteps, useDay } from "./monthline.tsx";
 import { isLong, monthCount, monthOf, monthsOf, nameOf, running, when, within, type Range } from "./periods.ts";
@@ -86,7 +86,7 @@ function Hundred(props: { range: Range }) {
   const list = () => ([["Verträge", f().fixed, FIXED], ["Alles andere", f().out - f().fixed, DAILY], ["Zurückgelegt", f().saved, SAVED], ["Übrig", Math.max(0, f().left), undefined]] as [string, number, number | undefined][]).filter(([, sum]) => sum > 0);
   return (
     <Show when={whole() > 0}>
-      <Card title="Von 100 €" hint={f().left < 0 ? "Gerechnet auf alles, was du ausgegeben hast. Das war mehr als deine Einnahmen." : "So verteilen sich je 100 € deiner Einnahmen."} hueIndex={1}>
+      <Card title={`Von 100 ${currencySign()}`} hint={f().left < 0 ? "Gerechnet auf alles, was du ausgegeben hast. Das war mehr als deine Einnahmen." : `So verteilen sich je 100 ${currencySign()} deiner Einnahmen.`} hueIndex={1}>
         <div class="split" aria-hidden="true"><For each={list()}>{([, sum, tint]) => <i class={tint === undefined ? undefined : "glim-hue-own"} style={{ ...hue(tint), "flex-grow": sum }} />}</For></div>
         <dl class="legend"><For each={list()}>{([name, sum, tint]) => <div><dt><i class={tint === undefined ? undefined : "glim-hue-own"} style={hue(tint)} aria-hidden="true" />{name}</dt><dd class="glim-num">{euros((sum / whole()) * 100)}</dd></div>}</For></dl>
       </Card>

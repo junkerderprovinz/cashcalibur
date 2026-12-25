@@ -15,6 +15,9 @@ use crate::recurring::{self, Candidate};
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Contract {
+    /// None for one that is only offered.
+    #[serde(skip_serializing_if = "Option::is_none", skip_deserializing)]
+    pub id: Option<Id>,
     pub name: String,
     pub amount: i64,
     #[serde(skip_serializing_if = "Option::is_none", skip_deserializing)]
@@ -68,6 +71,7 @@ pub fn list(db: &Connection) -> Result<Vec<Contract>> {
         let (category, sub) = place.map_or((None, None), |p| (Some(p.category), p.sub));
         let papers: Option<String> = r.get(13)?;
         list.push(Contract {
+            id: Some(Id(id)),
             name: r.get(1)?,
             amount: r.get(2)?,
             before: before(db, id)?,

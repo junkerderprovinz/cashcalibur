@@ -30,6 +30,7 @@ impl Candidate {
         let place = self.category.map(|c| Place::of(db, c)).transpose()?;
         let (category, sub) = place.map_or((None, None), |p| (Some(p.category), p.sub));
         Ok(Contract {
+            id: None,
             name: self.name,
             amount: self.amount,
             before: None,
@@ -111,7 +112,7 @@ fn salary(db: &Connection, today: Date) -> Result<Option<Expected>> {
         db,
         "SELECT b.payee_key, b.name, b.day, b.amount, b.category_id, b.account_id
          FROM booking b JOIN category c ON c.id = b.category_id
-         WHERE c.kind = 'in' AND b.amount > 0 AND NOT b.aside AND b.day >= ? AND b.account_id IN temp.visible ORDER BY b.day",
+         WHERE c.kind = 'in' AND b.amount > 0 AND b.day >= ? AND b.account_id IN temp.visible ORDER BY b.day",
         days_later(today, -200),
     )?;
     let regular = groups.into_values().filter(|seen| rhythm(seen) == Some(1) && seen.last().is_some_and(|last| days_between(last.day, today) <= 45));

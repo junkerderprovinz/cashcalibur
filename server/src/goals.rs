@@ -79,6 +79,9 @@ pub fn put(db: &Connection, goal: Goal) -> Result<Id> {
     if goal.name.trim().is_empty() {
         return Err(Error::Invalid("name_missing"));
     }
+    if goal.target < 0 || goal.monthly < 0 || goal.feeds.iter().any(|f| f.amount < 0) {
+        return Err(Error::Invalid("amount_negative"));
+    }
     let id = match goal.id {
         Some(id) => {
             must_see(db, id)?;

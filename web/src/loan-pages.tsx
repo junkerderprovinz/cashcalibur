@@ -5,11 +5,12 @@ import { thisMonth, today } from "./calendar.ts";
 import { ArtGrid, guess } from "./categories.tsx";
 import { OPTIONAL } from "./catalog.ts";
 import { fromEntry, type Extra, type Loan } from "./data.ts";
-import { AmountInput, Field, MonthPick, Options, SymbolButton, euroInput, type Option } from "./fields.tsx";
-import { euros, farMonth, money, plainAmount, shortDay, toNumber } from "./format.ts";
+import { AmountInput, Field, MonthPick, Options, SymbolButton, amountOnly, type Option } from "./fields.tsx";
+import { currencySign, euros, farMonth, money, plainAmount, shortDay, toNumber, toRate } from "./format.ts";
 import { covers, loanNow, putLoan, withExtra, type LoanNow } from "./loans.ts";
+import { onlyChanges } from "./merge.ts";
 import { state } from "./state.ts";
-import { attempt, close, closeWithout, open, say, tell } from "./store.ts";
+import { attempt, close, closeWithout, open, say, tell, useSent } from "./store.ts";
 import { Portrait, ThingRow } from "./things.tsx";
 import { Action, Bar, Curve, Facts, Hero, Row, SheetFrame, Tile, saveFoot, steps, type FrameParts } from "./ui.tsx";
 
@@ -77,27 +78,42 @@ function LoanSteps(props: { old?: Accessor<Loan> }) {
   const start = untrack(() => loan?.());
   const { busy, run } = useBusy();
   const [step, setStep] = createSignal<"view" | "form" | "art" | "month" | "extra">(start ? "view" : "form");
-  const [name, setName] = createSignal(start?.name ?? "");
-  const [art, setArt] = createSignal(start?.art);
-  const [sum, setSum] = createSignal(start ? plainAmount(start.sum) : "");
-  const [rate, setRate] = createSignal(start ? String(start.rate).replace(".", ",") : "");
-  const [pay, setPay] = createSignal(start ? plainAmount(start.pay) : "");
-  const [from, setFrom] = createSignal(start?.from ?? thisMonth());
+  const { sent, send } = useSent();
+  const own = () => start?.id ?? state.loans.find((x) => x.name === sent())?.id;
+  const [name, setName] = createSignal("");
+  const [art, setArt] = createSignal<string>();
+  const [sum, setSum] = createSignal("");
+  const [rate, setRate] = createSignal("");
+  const [pay, setPay] = createSignal("");
+  const [from, setFrom] = createSignal(thisMonth());
   const shown = () => art() ?? guess(name()) ?? "kredit";
   const view = () => setStep("view");
   const form = () => setStep("form");
 
+  const fields = () => ({ name: name().trim(), art: shown(), sum: toNumber(sum()), rate: toRate(rate()), pay: toNumber(pay()), from: from() });
+  const [opened, setOpened] = createSignal<ReturnType<typeof fields>>();
+  const edit = () => {
+    const l = loan!();
+    setName(l.name);
+    setArt(l.art);
+    setSum(plainAmount(l.sum));
+    setRate(String(l.rate).replace(".", ","));
+    setPay(plainAmount(l.pay));
+    setFrom(l.from);
+    setOpened(fields());
+    form();
+  };
   const typed = createMemo(() => {
-    const num = (text: string) => toNumber(text || "0") || 0;
-    const l = { id: start?.id, name: name().trim(), art: shown(), sum: num(sum()), rate: num(rate()), pay: num(pay()), from: from(), extras: loan?.().extras ?? [] };
-    const filled = l.sum > 0 && l.pay > 0;
+    const [now, before] = [loan?.(), opened()];
+    const l = { id: own(), ...(now && before ? onlyChanges(before, fields(), now) : fields()), extras: now?.extras ?? [] };
+    const filled = l.sum > 0 && l.pay > 0 && l.rate >= 0;
     const endless = filled && !covers(l.sum, l.rate, l.pay);
     return { l, endless, now: filled && !endless ? loanNow(l as Loan) : null };
   });
-  const twice = () => !busy() && state.loans.some((x) => x.id !== start?.id && x.name.toLowerCase() === typed().l.name.toLowerCase());
+  const twice = () => !busy() && state.loans.some((x) => x.id !== own() && x.name.toLowerCase() === typed().l.name.toLowerCase());
   const save = () => run(async () => {
     const { l } = typed();
-    if (!(await withCategory()) || !(await attempt(putLoan(l)))) return;
+    if (!(await withCategory()) || !(await send(l.name, putLoan(l)))) return;
     if (start) view(); else close();
     say(start ? `${l.name} ist gespeichert.` : `${l.name} ist eingetragen, auch bei den Verträgen.`);
   });
@@ -110,9 +126,9 @@ function LoanSteps(props: { old?: Accessor<Loan> }) {
       <SymbolButton art={shown()} onClick={() => setStep("art")} />
       <Field label="Name" hint="Name, etwa Autokredit" value={name()} onChange={setName} />
       <Show when={twice()}><p class="note warn" role="alert">Den Namen gibt es schon.</p></Show>
-      <Field label="€ geliehen" hint="Geliehener Betrag, in €" value={sum()} onChange={setSum} clean={euroInput} number />
-      <Field label="% Zinsen im Jahr" hint="Zinsen im Jahr, in %" value={rate()} onChange={setRate} clean={euroInput} number />
-      <Field label="€ im Monat" hint="Rate im Monat, in €" value={pay()} onChange={setPay} clean={euroInput} number />
+      <Field label={`${currencySign()} geliehen`} hint={`Geliehener Betrag, in ${currencySign()}`} value={sum()} onChange={setSum} clean={amountOnly} number />
+      <Field label="% Zinsen im Jahr" hint="Zinsen im Jahr, in %" value={rate()} onChange={setRate} clean={amountOnly} number />
+      <Field label={`${currencySign()} im Monat`} hint={`Rate im Monat, in ${currencySign()}`} value={pay()} onChange={setPay} clean={amountOnly} number />
       <div class="rows"><Row name="Erste Rate" sub={farMonth(from())} tile={<Tile art="z-kalender" />} onClick={() => setStep("month")} /></div>
       <Show when={typed().endless}><p class="note warn" role="alert">Diese Rate deckt nicht einmal die Zinsen. So wird der Kredit nie abbezahlt.</p></Show>
       <Show when={typed().now}>{(n) => <p class="note ok" role="status">{n().left > 0 ? `Heute sind noch ${euros(n().left)} offen, die letzte Rate kommt im ${farMonth(n().end)}.` : "Dieser Kredit ist schon abbezahlt."}</p>}</Show>
@@ -125,7 +141,7 @@ function LoanSteps(props: { old?: Accessor<Loan> }) {
       case "month": return { title: "Wann war die erste Rate?", back: form, foot: <Action label="Zurück" glyph="IconBack" onClick={form} />, body: <MonthPick value={from()} last={`${Number(thisMonth().slice(0, 4)) + 1}-12`} onPick={(m) => { setFrom(m); form(); }} /> };
       case "form": return { title: start ? "Kredit bearbeiten" : "Kredit eintragen", back: start && view, body: formBody(), foot: saveFoot(start ? "Speichern" : "Eintragen", save, () => !typed().l.name || !typed().now || twice() || busy(), start ? "IconSave" : "IconCheck") };
       case "extra": return extraStep(loan!, view);
-      case "view": return { get title() { return loan!().name; }, body: <LoanView l={loan!()} onExtra={() => setStep("extra")} />, foot: <><Action label="Schließen" glyph="IconClose" onClick={close} /><Action label="Bearbeiten" glyph="IconPencil" onClick={form} /></> };
+      case "view": return { get title() { return loan!().name; }, body: <LoanView l={loan!()} onExtra={() => setStep("extra")} />, foot: <><Action label="Schließen" glyph="IconClose" onClick={close} /><Action label="Bearbeiten" glyph="IconPencil" onClick={edit} /></> };
     }
   });
   return <SheetFrame steady title={parts().title!} at={step()} back={parts().back} foot={parts().foot}>{parts().body}</SheetFrame>;
@@ -168,7 +184,7 @@ function extraStep(loan: Accessor<Loan>, back: () => void): FrameParts {
   const [text, setText] = createSignal("");
   const [mode, setMode] = createSignal<Extra["mode"]>("less");
   const n = createMemo(() => loanNow(loan()));
-  const amount = () => toNumber(text() || "0") || 0;
+  const amount = () => toNumber(text());
   const all = () => amount() >= n().left;
   const by = (mode: Extra["mode"]) => createMemo(() => loanNow(withExtra(loan(), { day: today(), amount: amount(), mode })));
   const [less, sooner] = [by("less"), by("sooner")];

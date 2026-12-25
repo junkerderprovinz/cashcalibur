@@ -2,6 +2,7 @@ import { For, Show, createMemo, createSignal, onCleanup, untrack, type Accessor,
 import { Select } from "@glimstone/solid/Select";
 import { useBusy } from "./busy.ts";
 import { history, thisMonth, today } from "./calendar.ts";
+import type { Kind } from "./catalog.ts";
 import { ArtGrid, CategoryPick, count } from "./categories.tsx";
 import { INCOME, perMonth, type Art, type Booking, type Rhythm } from "./data.ts";
 import { AmountInput, Field, SymbolButton } from "./fields.tsx";
@@ -10,13 +11,14 @@ import { Glyph } from "./glyph.tsx";
 import { goalStep } from "./goals.tsx";
 import { told, type Said } from "./ki.ts";
 import { Ties, useLink, useSplit } from "./parts.tsx";
+import { longAgo } from "./periods.ts";
 import { pictureOf } from "./pictures.ts";
 import { projectStep } from "./projects.tsx";
 import { attachReceipt, pickReceipt, readReceipt, smaller, useReceipt } from "./receipt.tsx";
 import { RHYTHMS } from "./rhythm.ts";
 import { fedBy, standingOf } from "./standing.ts";
 import { act, actAll, set, state, type Filter, type Place } from "./state.ts";
-import { active, attempt, bookingOf, close, closeWithout, due, free, ideaOf, kindOf, nameOfBooking, noteOf, open, patchBooking, payday, related, routeOf, ruleFor, say, sortBooking, synced, tell } from "./store.ts";
+import { active, attempt, bookingOf, close, closeWithout, due, free, ideaOf, nameOfBooking, noteOf, open, patchBooking, payday, related, routeOf, ruleFor, say, sortBooking, synced, tell } from "./store.ts";
 import { Action, CategoryTile, Facts, Row, Seg, SheetFrame, Switch, Tile, Typing, accountName, go, steps, type FrameParts } from "./ui.tsx";
 import { Hearing, hears, useVoice } from "./voice.tsx";
 import { DateWheels } from "./wheels.tsx";
@@ -24,6 +26,8 @@ import { ask, fromCents } from "./wire.ts";
 
 /** A day without its weekday. */
 const plainDay = (iso: string) => longDay(iso).replace(/^\S+ /, "");
+/** What a kind of category never is, whatever somebody sets. */
+const NO_SPENDING: Record<Kind, string> = { in: "Einnahmen zählen nie als Ausgabe.", save: "Was du zurücklegst, zählt nie als Ausgabe.", move: "Umbuchungen zählen nie als Ausgabe." };
 
 type Frame = (p: Accessor<FrameParts>) => JSX.Element;
 export function BookingBody(props: { id: string; frame: Frame }) {
@@ -51,6 +55,7 @@ function BookingSteps(props: { b: Accessor<Booking>; frame: Frame }) {
   });
   const project = () => state.projects.find((p) => p.id === b().project);
   const category = () => state.categories.find((c) => c.name === b().category);
+  const kind = () => category()?.kind;
   const art = () => pictureOf(b()) ?? category()?.subs.find((s) => s.name === b().sub)?.art ?? category()?.art ?? "z-fragezeichen";
   const fed = () => (steady() ? fedBy(steady()!.key).map((g) => g.name) : []);
   /** This booking and those like it. A transfer is there once on each account and counts once. */
@@ -92,11 +97,11 @@ function BookingSteps(props: { b: Accessor<Booking>; frame: Frame }) {
     <div class="stack">
       <Show when={!b().route}><SymbolButton art={art()} onClick={() => setStep("art")} /></Show>
       <Amount b={b()} />
-      <Show when={b().amount > 0 && !kindOf(b().category)}><p class="note">Geld zurück. Der Betrag wird bei {b().category} abgezogen.</p></Show>
+      <Show when={b().amount > 0 && !kind()}><p class="note">Geld zurück. Der Betrag wird bei {b().category} abgezogen.</p></Show>
       <div class="rows">
         <Row class="at-place" name={b().sub ?? b().category} sub={b().sub ? b().category : "Kategorie"} tile={<CategoryTile name={b().category} sub={b().sub} />} onClick={() => setStep("choose")} />
         <Show when={b().contract}>{(name) => <Row name="Zum Vertrag" tile={<Tile art="y-vertrag" />} onClick={() => open({ kind: "contract", id: name() })} />}</Show>
-        <Switch label="Zählt als Ausgabe" art="b-kasse" checked={!b().aside} onChange={(on) => patchBooking(b().id, { aside: !on })} />
+        <Switch label="Zählt als Ausgabe" art="b-kasse" checked={!b().aside && !kind()} onChange={(on) => (kind() ? say(NO_SPENDING[kind()!]) : patchBooking(b().id, { aside: !on }))} />
       </div>
       {ties()}
       <Show when={b().amount < 0 && !b().route}>
@@ -166,7 +171,7 @@ function useEdit(b: Accessor<Booking>, done: () => void) {
         <p class="note">Den Betrag kannst du ändern, sobald die Teile wieder zusammengefügt sind.</p>
       </Show>
       <Field label={b().amount < 0 ? "Wofür" : "Woher"} value={name()} onChange={setName} />
-      <DateWheels name="Tag" value={day()} last={b().day > today() ? b().day : today()} onPick={setDay} />
+      <DateWheels name="Tag" value={day()} first={longAgo()} last={b().day > today() ? b().day : today()} onPick={setDay} />
       <AccountPick value={account()} onPick={setAccount} />
     </div>
   ), foot: (
@@ -274,7 +279,8 @@ export function AddSheet(props: { monthly?: boolean; account?: string }) {
   const [kind, setKind] = createSignal("out");
   const [each, setEach] = createSignal(untrack(() => props.monthly) ? "1" : "0");
   const [auto, setAuto] = createSignal(false);
-  const [day, setDay] = createSignal(today());
+  const [picked, setDay] = createSignal<string>();
+  const day = () => picked() ?? today();
   const [dictated, setDictated] = createSignal(false);
   const [paper, setPaper] = createSignal<"read" | "kept">();
   const [photo, setPhoto] = createSignal<Blob>();
@@ -320,6 +326,7 @@ export function AddSheet(props: { monthly?: boolean; account?: string }) {
   const save = () => saving.run(async () => {
     const category = out() ? place()!.category : INCOME;
     const title = name().trim() || (out() ? category : "Einnahme");
+    const sum = money(value());
     const every = out() ? (Number(each()) as Rhythm | 0) : 0;
     const id = account()!;
     const booking = { do: "addBooking", name: title, amount: out() ? -value() : value(), category, sub: place()?.sub, account: id, day: day(), contract: every ? title : undefined };
@@ -327,9 +334,9 @@ export function AddSheet(props: { monthly?: boolean; account?: string }) {
     const added = await attempt(every ? actAll<[null, string]>([{ do: "putContract", was: null, contract }, booking]).then((done) => done[1]) : act<string>(booking));
     if (!added) return;
     // Without its photo the booking still stands, and the reason has been said.
-    const whole = !photo() || (await attachReceipt(added, photo()!));
+    const whole = !out() || !photo() || (await attachReceipt(added, photo()!));
     close();
-    if (whole) say(`${title} ist bei ${accountName(id)} eingetragen.`);
+    if (whole) say(`${title} ist mit ${sum} bei ${accountName(id)} eingetragen.`);
   });
   const rhythms = (): [string, string][] => [...(props.monthly ? [] : [["0", "Einmal"] as [string, string]]), ...RHYTHMS.map(([n, label]): [string, string] => [String(n), label])];
   const foot = () => (
@@ -355,7 +362,7 @@ export function AddSheet(props: { monthly?: boolean; account?: string }) {
             </Show>
           </Show>
         </Show>
-        <Show when={day() !== today()}><div class="chips"><button type="button" class="chip" aria-label={`${shortDay(day())}, auf heute ändern`} title="Auf heute ändern" onClick={() => setDay(today())}>{shortDay(day())}<Glyph name="IconClose" size={12} /></button></div></Show>
+        <Show when={day() !== today()}><div class="chips"><button type="button" class="chip" aria-label={`${shortDay(day())}, auf heute ändern`} title="Auf heute ändern" onClick={() => setDay()}>{shortDay(day())}<Glyph name="IconClose" size={12} /></button></div></Show>
         <Show when={auto() && place()}><p class="from">Die Kategorie kommt aus deinen Regeln.</p></Show>
         <AccountPick value={account()} onPick={setAccount} />
         <Show when={out()} fallback={<CategoryPick live only={INCOME} value={place()} onPick={setPlace} />}>

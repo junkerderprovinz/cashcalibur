@@ -4,10 +4,11 @@ import { useBusy } from "./busy.ts";
 import { today } from "./calendar.ts";
 import { ArtGrid, count, guess } from "./categories.tsx";
 import { total, type Booking, type Project } from "./data.ts";
-import { Field, SymbolButton } from "./fields.tsx";
-import { daysBetween, euros, money, relativeDay, shortDay, signed } from "./format.ts";
+import { Field, SymbolButton, amountOnly } from "./fields.tsx";
+import { asTyped, currencySign, daysBetween, euros, exact, money, relativeDay, shortDay, signed, toNumber } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
-import { nextDayOf, spell } from "./periods.ts";
+import { onlyChanges } from "./merge.ts";
+import { longAgo, nextDayOf, spell } from "./periods.ts";
 import { act, state } from "./state.ts";
 import { attempt, bookingOf, close, closeWithout, nameOfBooking, noteOf, open, patchBooking, say, spending, tell } from "./store.ts";
 import { Portrait, ThingRow } from "./things.tsx";
@@ -29,7 +30,7 @@ const gathers = (p: Required<Pick<Project, "from" | "to" | "words" | "early">>, 
 export function ProjectRow(props: { p: Project }) {
   const cost = () => costOf(props.p.id);
   const budget = () => props.p.budget;
-  return <ThingRow art={props.p.art} name={props.p.name} sub={isOn(props.p) ? `läuft bis ${shortDay(props.p.to)}` : spell(props.p.from, props.p.to)} value={euros(cost())} under={budget() ? `von ${euros(budget()!)}` : undefined} share={budget() ? cost() / budget()! : undefined} over={!!budget() && cost() > budget()!} onClick={() => go(pageOf(props.p.id))} />;
+  return <ThingRow art={props.p.art} name={props.p.name} sub={isOn(props.p) ? `läuft bis ${shortDay(props.p.to)}` : spell(props.p.from, props.p.to)} value={euros(cost())} under={budget() ? `von ${exact(budget()!)}` : undefined} share={budget() ? cost() / budget()! : undefined} over={!!budget() && cost() > budget()!} onClick={() => go(pageOf(props.p.id))} />;
 }
 export function Projects() {
   return (
@@ -54,7 +55,7 @@ function Collected(props: { p: Project }) {
   const days = () => daysBetween(props.p.from, props.p.to < today() ? props.p.to : today()) + 1;
   const parts = () => state.categories.map((c) => ({ c, sum: spentOf(list().filter((b) => b.category === c.name)) })).filter((x) => x.sum > 0).sort((a, b) => b.sum - a.sum);
   const line = () => {
-    if (budget()) return cost() > budget()! ? `${euros(cost() - budget()!)} mehr als geplant` : `noch ${euros(budget()! - cost())} von ${euros(budget()!)}`;
+    if (budget()) return cost() > budget()! ? `${euros(cost() - budget()!)} mehr als geplant` : `noch ${euros(budget()! - cost())} von ${exact(budget()!)}`;
     return list().length && days() > 0 ? `${euros(cost() / days())} am Tag` : "Noch keine Buchung dabei";
   };
   return (
@@ -83,15 +84,16 @@ function Collected(props: { p: Project }) {
 
 export function ProjectWindow(props: { id?: string }) {
   const id = untrack(() => props.id);
-  const old = untrack(() => state.projects.find((p) => p.id === id));
-  if (id) closeWithout(() => state.projects.some((p) => p.id === id));
+  const project = () => state.projects.find((p) => p.id === id);
+  const old = untrack(project);
+  if (id) closeWithout(project);
   const { busy, run } = useBusy();
   const [step, setStep] = createSignal<"form" | "art" | "days">("form");
   const [name, setName] = createSignal(old?.name ?? "");
   const [art, setArt] = createSignal(old?.art);
   const [from, setFrom] = createSignal(old?.from ?? today());
   const [to, setTo] = createSignal(old?.to ?? nextDayOf(today(), 7));
-  const [budget, setBudget] = createSignal(old?.budget ? String(old.budget) : "");
+  const [budget, setBudget] = createSignal(old?.budget ? asTyped(old.budget) : "");
   const [words, setWords] = createSignal(old?.words ?? []);
   const [text, setText] = createSignal("");
   const [early, setEarly] = createSignal(old?.early ?? false);
@@ -104,29 +106,33 @@ export function ProjectWindow(props: { id?: string }) {
     const hits = state.bookings.filter((b) => gathers(rule, b)).length;
     return hits ? `Passt auf ${count(hits)}, neue kommen von selbst dazu.` : "Bisher passt keine Buchung, neue kommen von selbst dazu.";
   };
+  const typed = () => ({ name: name().trim(), art: shown(), from: from(), to: to(), budget: toNumber(budget()) || null, words: all(), early: early() });
+  const opened = untrack(typed);
   const save = () => run(async () => {
-    const project = { id: id ?? null, name: name().trim(), art: shown(), from: from(), to: to(), budget: Number(budget()) || null, words: all(), early: early() };
-    const saved = await attempt(act<{ id: string; added: number }>({ do: "putProject", project }));
+    const now = project();
+    const next = now ? onlyChanges(opened, typed(), { ...now, budget: now.budget ?? null, words: now.words ?? [], early: now.early ?? false }) : typed();
+    const saved = await attempt(act<{ id: string; added: number }>({ do: "putProject", project: { ...next, id: id ?? null } }));
     if (!saved) return;
-    say(`${project.name} ist ${id ? "gespeichert" : "angelegt"}${saved.added ? `, ${count(saved.added)} ${saved.added === 1 ? "ist" : "sind"} dazugekommen` : ""}.`);
+    say(`${next.name} ist ${id ? "gespeichert" : "angelegt"}${saved.added ? `, ${count(saved.added)} ${saved.added === 1 ? "ist" : "sind"} dazugekommen` : ""}.`);
     close();
     if (id) return;
     go(pageOf(saved.id));
-    if (project.from <= today()) setTimeout(() => open({ kind: "collect", id: saved.id }), 60);
+    if (next.from <= today()) setTimeout(() => open({ kind: "collect", id: saved.id }), 60);
   });
   const drop = () => run(async () => {
+    const gone = project()!.name;
     const onPage = location.hash.startsWith("#/projekte/");
     if (!(await tell({ do: "deleteProject", id }))) return;
     close();
     if (onPage) { nav.replaced = true; location.replace("#/projekte"); }
-    say(`${old!.name} ist gelöscht. Die Buchungen bleiben.`);
+    say(`${gone} ist gelöscht. Die Buchungen bleiben.`);
   });
   const formBody = () => (
     <div class="stack">
       <SymbolButton art={shown()} onClick={() => setStep("art")} />
       <Field label="Name" hint="Name, etwa Italien im Mai" value={name()} onChange={setName} />
       <div class="rows"><Row name="Zeitraum" sub={spell(from(), to())} tile={<Tile art="z-kalender" />} onClick={() => setStep("days")} /></div>
-      <Field label="€ Budget" hint="Budget in €, wenn du eins hast" value={budget()} onChange={setBudget} clean={(v) => v.replace(/\D/g, "")} number />
+      <Field label={`${currencySign()} Budget`} hint={`Budget in ${currencySign()}, wenn du eins hast`} value={budget()} onChange={setBudget} clean={amountOnly} number />
       <div class="labelled"><span class="cap">Regel</span>
         <Words words={words()} text={text()} onWords={setWords} onText={setText} hint={`Stichwort, etwa ${name().trim() || "Peru"}`}><p class="from">{said()}</p></Words>
         <Show when={all().length}><div class="rows"><Switch label="Auch vor dem Zeitraum, etwa Anzahlungen" art="z-kalender" checked={early()} onChange={setEarly} /></div></Show>
@@ -137,8 +143,8 @@ export function ProjectWindow(props: { id?: string }) {
   const parts = steps(step, (at): FrameParts => {
     switch (at) {
       case "art": return { title: "Bild wählen", back: form, body: <ArtGrid value={shown()} onPick={(a) => { setArt(a); form(); }} hint="Zum Beispiel Italien oder Umzug" /> };
-      case "days": return { title: "Von wann bis wann?", back: form, foot: <Action label="Fertig" glyph="IconCheck" main onClick={form} />, body: <RangeWheels from={from()} to={to()} last={`${Number(today().slice(0, 4)) + 2}-12-31`} onPick={(a, b) => { setFrom(a); setTo(b); }} /> };
-      case "form": return { title: id ? "Sammlung bearbeiten" : "Neue Sammlung", body: formBody(), foot: saveFoot(id ? "Speichern" : "Anlegen", save, () => !name().trim() || busy(), id ? "IconSave" : "IconCheck") };
+      case "days": return { title: "Von wann bis wann?", back: form, foot: <Action label="Fertig" glyph="IconCheck" main onClick={form} />, body: <RangeWheels first={longAgo()} from={from()} to={to()} last={`${Number(today().slice(0, 4)) + 2}-12-31`} onPick={(a, b) => { setFrom(a); setTo(b); }} /> };
+      case "form": return { title: id ? "Sammlung bearbeiten" : "Neue Sammlung", body: formBody(), foot: saveFoot(id ? "Speichern" : "Anlegen", save, () => !name().trim() || Number.isNaN(toNumber(budget())) || busy(), id ? "IconSave" : "IconCheck") };
     }
   });
   return <SheetFrame steady title={parts().title!} at={step()} back={parts().back} foot={parts().foot}>{parts().body}</SheetFrame>;

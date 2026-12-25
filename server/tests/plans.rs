@@ -162,3 +162,25 @@ async fn what_an_account_began_with_can_be_put_right() {
     c.act(json!({ "do": "patchAccount", "id": id, "opening": 120000 })).await;
     assert_eq!(c.account("Giro").await["balance"], 115000);
 }
+
+#[tokio::test]
+async fn a_salary_stays_expected_whatever_counts_as_spending() {
+    let c = Client::new().await;
+    c.import("Giro", HALF_A_YEAR).await;
+    let before = c.state().await["upcoming"].clone();
+    assert!(before.to_string().contains("Muster GmbH"), "{before}");
+    let salary = c.booking("Muster GmbH").await["id"].clone();
+    c.act(json!({ "do": "patchBooking", "id": salary, "aside": true })).await;
+    assert_eq!(c.state().await["upcoming"], before);
+}
+
+#[tokio::test]
+async fn a_goal_takes_no_amounts_below_zero() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    let goal = |target: i64, monthly: i64| json!({ "do": "putGoal", "goal": { "name": "Rad", "art": "fahrrad", "target": target, "monthly": monthly, "account": giro } });
+    assert_eq!(c.refused(goal(100000, -5000)).await, "amount_negative");
+    assert_eq!(c.refused(goal(-100000, 5000)).await, "amount_negative");
+    assert_eq!(c.state().await["goals"], json!([]));
+    c.act(goal(100000, 0)).await;
+}

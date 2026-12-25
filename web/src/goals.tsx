@@ -2,16 +2,17 @@ import { For, Show, createSignal, untrack, type Accessor } from "solid-js";
 import { Card } from "@glimstone/solid";
 import { Select } from "@glimstone/solid/Select";
 import { useBusy } from "./busy.ts";
-import { finished, thisMonth } from "./calendar.ts";
+import { finished } from "./calendar.ts";
 import { ArtGrid, guess } from "./categories.tsx";
 import type { Feed, Goal } from "./data.ts";
-import { AmountInput, Field, SymbolButton, euroInput } from "./fields.tsx";
+import { AmountInput, Field, SymbolButton, amountOnly } from "./fields.tsx";
 import { flowOf } from "./flows.ts";
-import { euros, farMonth, money, plainAmount, toNumber } from "./format.ts";
+import { asTyped, currencySign, euros, farMonth, money, toNumber } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
+import { done, goalEnd, goalLine } from "./goal-end.ts";
+import { onlyChanges } from "./merge.ts";
 import { burst } from "./motion.ts";
 import { monthRange } from "./periods.ts";
-import { monthAfter } from "./rhythm.ts";
 import { spareOf, standing, withFeeds, type Standing } from "./standing.ts";
 import { state } from "./state.ts";
 import { active, close, closeWithout, isDepot, open, prefer, say, tell, typeOf } from "./store.ts";
@@ -19,15 +20,6 @@ import { Portrait, ThingRow } from "./things.tsx";
 import { Action, Bar, Facts, Hero, Picture, Row, Seg, SheetFrame, Tile, accountName, saveFoot, steps, type FrameParts } from "./ui.tsx";
 
 const cents = (n: number) => Math.round(n * 100) / 100;
-const typedNumber = (text: string) => toNumber(text || "0") || 0;
-/** An amount as somebody would type it. */
-const short = (n: number) => plainAmount(n).replace(",00", "");
-const done = (g: Goal) => g.saved >= g.target;
-export const goalEnd = (g: Pick<Goal, "target" | "saved" | "monthly">) => (g.monthly > 0 ? monthAfter(thisMonth(), Math.ceil((g.target - g.saved) / g.monthly)) : null);
-export function goalLine(g: Goal) {
-  const end = goalEnd(g);
-  return done(g) ? "geschafft" : end ? `fertig im ${farMonth(end)}` : "ohne festen Betrag im Monat";
-}
 /** What lies on an account and is not meant for a goal yet. */
 const unplanned = (account: string, but?: string) => cents((state.accounts.find((a) => a.id === account)?.balance ?? 0) - state.goals.filter((g) => g.account === account && g.id !== but).reduce((s, g) => s + g.saved, 0));
 const putGoal = (goal: Omit<Goal, "id"> & { id: string | null }) => tell({ do: "putGoal", goal });
@@ -44,8 +36,8 @@ export function savingIdea() {
   const more = Math.min(80, Math.floor(over / 20) * 10);
   const g = state.goals.filter((x) => !done(x) && x.monthly > 0).sort((a, b) => a.target - a.saved - (b.target - b.saved))[0];
   if (!g || more < 10) return null;
-  const end = goalEnd({ ...g, monthly: g.monthly + more })!;
-  return end === goalEnd(g) ? null : { g, more, over, end };
+  const end = goalEnd({ ...g, monthly: g.monthly + more });
+  return !end || end === goalEnd(g) ? null : { g, more, over, end };
 }
 
 export function Goals() {
@@ -123,27 +115,38 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
   const streams = () => (old ? standing().filter((s) => s.lands === old().account) : []);
   const [step, setStep] = createSignal<Step>(!start ? "form" : untrack(streams).some((s) => s.key === feed) ? "feedsum" : "view");
   const [key, setKey] = createSignal(feed);
-  const [name, setName] = createSignal(start?.name ?? "");
-  const [art, setArt] = createSignal(start?.art);
-  const [target, setTarget] = createSignal(start ? short(start.target) : "");
-  const [monthly, setMonthly] = createSignal(start?.monthly ? short(start.monthly) : "");
-  const [account, setAccount] = createSignal(start?.account ?? untrack(canHold).find((a) => typeOf(a) === "sparen")?.id ?? untrack(canHold)[0]?.id ?? "");
+  const [name, setName] = createSignal("");
+  const [art, setArt] = createSignal<string>();
+  const [target, setTarget] = createSignal("");
+  const [monthly, setMonthly] = createSignal("");
+  const [account, setAccount] = createSignal(untrack(canHold).find((a) => typeOf(a) === "sparen")?.id ?? untrack(canHold)[0]?.id ?? "");
   const shown = () => art() ?? guess(name()) ?? "z-zielscheibe";
   const view = () => setStep("view");
-  const goal = () => ({ target: typedNumber(target()), monthly: typedNumber(monthly()), saved: old?.().saved ?? 0 });
-  const end = () => (goal().target > goal().saved ? goalEnd(goal()) : null);
-  const fed = () => !!old?.().feeds?.length && old().account === account();
-  const feedOn = async (feeds: Feed[]) => {
-    const { monthly } = withFeeds(feeds);
-    if (!(await putGoal({ ...old!(), ...withFeeds(feeds) }))) return false;
-    setMonthly(monthly ? short(monthly) : "");
-    return true;
+  const typed = () => ({ name: name().trim(), art: shown(), account: account(), target: toNumber(target()), monthly: toNumber(monthly()) });
+  let opened: ReturnType<typeof typed>;
+  const edit = () => {
+    const g = old!();
+    setName(g.name);
+    setArt(g.art);
+    setTarget(asTyped(g.target));
+    setMonthly(g.monthly ? asTyped(g.monthly) : "");
+    setAccount(g.account);
+    opened = typed();
+    setStep("form");
   };
+  const end = () => {
+    const [goal, saved] = [typed(), old?.().saved ?? 0];
+    return goal.target > saved ? goalEnd({ ...goal, saved }) : null;
+  };
+  const fed = () => !!old?.().feeds?.length && old().account === account();
+  const feedOn = (feeds: Feed[]) => putGoal({ ...old!(), ...withFeeds(feeds) });
   const cheer = () => setTimeout(() => burst(document.querySelector(".sheet .portrait")), 80);
 
   const save = () => run(async () => {
-    const next = { name: name().trim(), art: shown(), account: account(), ...goal(), ...(fed() ? { monthly: old!().monthly, feeds: old!().feeds } : {}) };
-    if (!(await putGoal({ ...next, id: start?.id ?? null }))) return;
+    const now = old?.();
+    const next = now ? onlyChanges(opened, typed(), now) : typed();
+    const feeds = now?.feeds?.length && now.account === next.account ? { monthly: now.monthly, feeds: now.feeds } : {};
+    if (!(await putGoal({ ...next, saved: now?.saved ?? 0, ...feeds, id: start?.id ?? null }))) return;
     if (start) view(); else close();
     say(start ? `${next.name} ist gespeichert.` : `${next.name} ist angelegt.`);
   });
@@ -155,8 +158,8 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
     <div class="stack">
       <SymbolButton art={shown()} onClick={() => setStep("art")} />
       <Field label="Name" hint="Name, etwa Urlaub am Meer" value={name()} onChange={setName} />
-      <Field label="€ insgesamt" hint="So viel brauchst du, in €" value={target()} onChange={setTarget} clean={euroInput} number />
-      <Show when={fed()} fallback={<Field label="€ jeden Monat" hint="Jeden Monat, in €" value={monthly()} onChange={setMonthly} clean={euroInput} number />}><p class="from center">Jeden Monat kommen {euros(old!().monthly)} aus deinen Buchungen dazu.</p></Show>
+      <Field label={`${currencySign()} insgesamt`} hint={`So viel brauchst du, in ${currencySign()}`} value={target()} onChange={setTarget} clean={amountOnly} number />
+      <Show when={fed()} fallback={<Field label={`${currencySign()} jeden Monat`} hint={`Jeden Monat, in ${currencySign()}`} value={monthly()} onChange={setMonthly} clean={amountOnly} number />}><p class="from center">Jeden Monat kommen {euros(old!().monthly)} aus deinen Buchungen dazu.</p></Show>
       <Show when={canHold().length > 1}><Select label="Konto" hideLabel width="fill" options={canHold().map((a) => ({ value: a.id, label: `Liegt auf ${a.name}`, glyph: () => <Glyph name="IconWallet" size={16} /> }))} value={account()} onChange={setAccount} /></Show>
       <Show when={end()}>{(end) => <p class="note ok" role="status">Damit hast du es im {farMonth(end())} geschafft.</p>}</Show>
       <Show when={start}><Action label="Sparziel löschen" ask="Wirklich löschen?" glyph="IconTrash" wide disabled={busy()} onClick={drop} /></Show>
@@ -166,7 +169,7 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
   function moneyStep(): FrameParts {
     const [way, setWay] = createSignal("in");
     const [sum, setSum] = createSignal("");
-    const n = () => typedNumber(sum());
+    const n = () => toNumber(sum());
     const most = () => (way() === "in" ? Math.max(0, unplanned(old!().account)) : old!().saved);
     const move = () => run(async () => {
       const [into, amount] = [way() === "in", n()];
@@ -204,8 +207,8 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
     const chosen = streams().find((s) => s.key === key())!;
     const before = old!().feeds?.find((f) => f.key === chosen.key)?.amount;
     const most = () => spareOf(chosen, start!.id);
-    const [text, setText] = createSignal(short(before ?? Math.min(most(), chosen.amount)));
-    const n = () => typedNumber(text());
+    const [text, setText] = createSignal(asTyped(before ?? Math.min(most(), chosen.amount)));
+    const n = () => toNumber(text());
     const back = () => setStep(feed ? "view" : "feed");
     const put = () => run(async () => {
       const amount = n();
@@ -227,7 +230,7 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
   }
   const viewBody = () => {
     const g = old!;
-    const facts = (): [string, string][] => { const end = goalEnd(g()); return [["Fehlt noch", money(g().target - g().saved)], ["Jeden Monat", g().monthly ? money(g().monthly) : "nichts eingeplant"], ["Fertig", end ? farMonth(end) : "offen"], ["Liegt auf", accountName(g().account)]]; };
+    const facts = (): [string, string][] => { const end = goalEnd(g()); return [["Fehlt noch", money(g().target - g().saved)], ["Jeden Monat", g().monthly ? money(g().monthly) : "nichts eingeplant"], ["Fertig", end ? farMonth(end) : g().monthly ? "in über 100 Jahren" : "offen"], ["Liegt auf", accountName(g().account)]]; };
     const unlink = (key: string) => run(async () => {
       if (await feedOn(g().feeds!.filter((x) => x.key !== key))) say("Die Buchung zählt nicht mehr zu diesem Ziel.");
     });
@@ -254,11 +257,11 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
   const parts = steps(step, (at): FrameParts => {
     switch (at) {
       case "art": return { title: "Bild wählen", back: () => setStep("form"), body: <ArtGrid value={shown()} onPick={(a) => { setArt(a); setStep("form"); }} hint="Zum Beispiel Urlaub oder Auto" /> };
-      case "form": return { title: start ? "Sparziel bearbeiten" : "Neues Sparziel", back: start && view, body: formBody(), foot: saveFoot(start ? "Speichern" : "Anlegen", save, () => !name().trim() || !(goal().target > 0) || !account() || busy(), start ? "IconSave" : "IconCheck") };
+      case "form": return { title: start ? "Sparziel bearbeiten" : "Neues Sparziel", back: start && view, body: formBody(), foot: saveFoot(start ? "Speichern" : "Anlegen", save, () => !name().trim() || !(typed().target > 0) || Number.isNaN(typed().monthly) || !account() || busy(), start ? "IconSave" : "IconCheck") };
       case "money": return moneyStep();
       case "feed": return feedStep();
       case "feedsum": return shareStep();
-      case "view": return { body: viewBody(), foot: <><Action label="Schließen" glyph="IconClose" onClick={close} /><Action label="Bearbeiten" glyph="IconPencil" onClick={() => setStep("form")} /></> };
+      case "view": return { body: viewBody(), foot: <><Action label="Schließen" glyph="IconClose" onClick={close} /><Action label="Bearbeiten" glyph="IconPencil" onClick={edit} /></> };
     }
   });
   return <SheetFrame steady title={parts().title ?? old!().name} at={step()} back={parts().back} foot={parts().foot}>{parts().body}</SheetFrame>;

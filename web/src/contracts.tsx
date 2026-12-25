@@ -1,4 +1,4 @@
-import { For, Show, createSignal, untrack } from "solid-js";
+import { For, Show, untrack } from "solid-js";
 import { Card, EmptyState } from "@glimstone/solid";
 import { Select } from "@glimstone/solid/Select";
 import { useBusy } from "./busy.ts";
@@ -7,11 +7,12 @@ import { PapersFields, Reminder, wayOut } from "./cancel.tsx";
 import { perMonth, priceIn, type Contract, type Rhythm } from "./data.ts";
 import { daysBetween, euros, farDay, farMonth, longDay, money, monthName, monthShort, shortDay } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
+import { usePane } from "./pane.ts";
 import { hearNews } from "./push.ts";
 import { RHYTHMS, foundRhythm, monthAfter, nextDebit, rhythmOf } from "./rhythm.ts";
 import { state } from "./state.ts";
-import { close, closeWithout, open, patchContract, placeOf, say, tell } from "./store.ts";
-import { Action, CategoryTile, Facts, Hero, Row, Switch, Tile, accountName, useWidth } from "./ui.tsx";
+import { close, closeWithout, held, open, patchContract, placeOf, say, tell } from "./store.ts";
+import { Action, CategoryTile, Facts, Hero, Row, SheetFrame, Switch, Tile, accountName, useWidth } from "./ui.tsx";
 
 const monthly = (c: Contract) => (c.every ?? 1) === 1;
 const over = (c: Contract) => !!c.until && c.until < thisMonth();
@@ -32,12 +33,11 @@ export function Contracts() {
   const width = useWidth();
   const wide = () => width() !== "phone";
   const { busy, run } = useBusy();
-  const [shown, setShown] = createSignal<string | null>(null);
   const list = () => {
     const [ahead, done] = [state.contracts.filter(nextDebit), state.contracts.filter((c) => !nextDebit(c))];
     return [...ahead.sort((a, b) => nextDebit(a)!.localeCompare(nextDebit(b)!)), ...done.sort((a, b) => b.until!.localeCompare(a.until!))];
   };
-  const current = () => list().find((c) => c.name === shown()) ?? list().at(0);
+  const { current, pick } = usePane(list);
   const sum = () => state.contracts.filter((c) => !over(c)).reduce((s, c) => s + perMonth(c), 0);
   const when = (c: Contract) => {
     const next = nextDebit(c);
@@ -67,31 +67,30 @@ export function Contracts() {
           <Show when={list().length} fallback={<EmptyState nested art="empty-protocol" title="Noch kein Vertrag." />}>
             <div class="rows">
               <For each={list()}>
-                {(c) => <Row name={c.name} sub={when(c)} tile={<PlaceTile b={c} />} value={money(c.amount)} under={under(c)} picked={wide() ? c.name === current()?.name : undefined} onClick={() => (wide() ? setShown(c.name) : open({ kind: "contract", id: c.name }))} />}
+                {(c) => <Row name={c.name} sub={when(c)} tile={<PlaceTile b={c} />} value={money(c.amount)} under={under(c)} picked={wide() ? c.id === current()?.id : undefined} onClick={() => (wide() ? pick(c.id) : open({ kind: "contract", id: c.name }))} />}
               </For>
             </div>
           </Show>
         </Card>
       </div>
-      <Show when={wide() && current()?.name} keyed>{(name) => <aside class="pane glim-hue"><h2>{name}</h2><ContractBody name={name} /></aside>}</Show>
+      <Show when={wide() && current()?.id} keyed>{(_) => <aside class="pane glim-hue"><h2>{current()!.name}</h2><Body c={current()!} /></aside>}</Show>
     </div>
   );
 }
 
-export function ContractBody(props: { name: string }) {
-  const name = untrack(() => props.name);
-  const contract = () => state.contracts.find((x) => x.name === name);
+export function ContractWindow(props: { name: string }) {
+  const contract = held(() => state.contracts, untrack(() => props.name));
   closeWithout(contract);
-  return <Show when={contract()}>{(c) => <Body c={c()} />}</Show>;
+  return <Show when={contract()}>{(c) => <SheetFrame title={c().name}><Body c={c()} /></SheetFrame>}</Show>;
 }
 function Body(props: { c: Contract }) {
-  const name = untrack(() => props.c.name);
+  const name = () => props.c.name;
   const { busy, run } = useBusy();
-  const loan = () => state.loans.find((l) => l.name === name);
-  const bookings = () => state.bookings.filter((b) => b.contract === name);
+  const loan = () => state.loans.find((l) => l.name === name());
+  const bookings = () => state.bookings.filter((b) => b.contract === name());
   const found = () => foundRhythm(bookings().map((b) => b.day));
   const next = () => nextDebit(props.c);
-  const change = (patch: Partial<Contract>) => patchContract(name, () => patch);
+  const change = (patch: Partial<Contract>) => patchContract(props.c.id!, () => patch);
   const head = () => (monthly(props.c) ? `im Monat, ${euros(props.c.amount * 12)} im Jahr` : `${rhythmOf(props.c)[2]}, auf den Monat gerechnet ${money(perMonth(props.c))}`);
   const facts = () => {
     const { from, until, notice, account } = props.c;
@@ -101,7 +100,7 @@ function Body(props: { c: Contract }) {
     list.push(["Läuft seit", farMonth(from)]);
     if (until) list.push([over(props.c) ? "Beendet" : "Endet", farMonth(until)]);
     if (loan()) list.push(["Kündigungsfrist", notice || "endet mit der letzten Rate"]);
-    else list.push(["Kündigungsfrist", notice || "noch nicht bekannt", () => open({ kind: "notice", id: name })]);
+    else list.push(["Kündigungsfrist", notice || "noch nicht bekannt", () => open({ kind: "notice", id: name() })]);
     return list;
   };
   const why = () => {
@@ -114,7 +113,8 @@ function Body(props: { c: Contract }) {
     void change({ remind: on, ...(on && { remindFrom: today() }) });
   };
   const drop = () => run(async () => {
-    if (await tell({ do: "deleteContract", name })) { close(); say(`${name} steht nicht mehr bei den Verträgen.`); }
+    const gone = name();
+    if (await tell({ do: "deleteContract", name: gone })) { close(); say(`${gone} steht nicht mehr bei den Verträgen.`); }
   });
   return (
     <div class="stack">
@@ -139,8 +139,8 @@ function Body(props: { c: Contract }) {
         </div>
         <Show when={props.c.remind && !props.c.until}><Reminder c={props.c} onChange={change} /></Show>
         <Show when={wayOut(props.c)}>
-          <PapersFields id={name} papers={props.c.papers} />
-          <Action label={props.c.until ? "Kündigung ansehen" : "Kündigung vorbereiten"} glyph="IconMail" wide class="at-cancel" onClick={() => open({ kind: "cancel", id: name })} />
+          <PapersFields id={props.c.id!} />
+          <Action label={props.c.until ? "Kündigung ansehen" : "Kündigung vorbereiten"} glyph="IconMail" wide class="at-cancel" onClick={() => open({ kind: "cancel", id: name() })} />
         </Show>
       </Show>
       <Action label="Kein Vertrag" ask="Wirklich entfernen?" glyph="IconTrash" wide disabled={busy()} onClick={drop} />

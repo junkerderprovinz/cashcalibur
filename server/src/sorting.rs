@@ -75,11 +75,15 @@ fn meet(a: &[String], b: &[String]) -> bool {
     a.iter().any(|x| b.iter().any(|y| x == y && x.chars().count() > 2 || long(x) && long(y) && (x.starts_with(y.as_str()) || y.starts_with(x.as_str()))))
 }
 
-/// Writes a rule down. The words leave the rules that had them before, and a
-/// rule without words goes.
+/// Writes a rule down.
 pub fn learn(db: &Connection, words: &[String], category: i64, by: &str) -> Result {
     db.execute("INSERT INTO rule (category_id, by, made_by) VALUES (?, ?, (SELECT person_id FROM temp.me))", params![category, by])?;
-    let rule = db.last_insert_rowid();
+    teach(db, db.last_insert_rowid(), words)
+}
+
+/// Gives words to a rule. They leave the rules that had them before, and a rule
+/// without words goes.
+pub fn teach(db: &Connection, rule: i64, words: &[String]) -> Result {
     for (i, word) in (0i64..).zip(words) {
         db.execute("INSERT OR REPLACE INTO rule_word (key, word, rule_id, position) VALUES (?1, ?2, ?3, ?4)", params![word.to_lowercase(), word, rule, i])?;
     }

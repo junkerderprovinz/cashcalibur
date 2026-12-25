@@ -91,3 +91,23 @@ async fn bookings_from_before_the_first_categories_are_sorted_into_them() {
     let state = c.state().await;
     assert!(state["upcoming"].to_string().contains("Nordwerk Lohn"), "{}", state["upcoming"]);
 }
+
+#[tokio::test]
+async fn categories_rules_and_contracts_are_the_same_ones_under_a_new_name() {
+    let c = Client::new().await;
+    c.act(json!({ "do": "putRule", "words": ["Lichtspiel"], "place": { "category": "Freizeit" }, "old": false })).await;
+    c.act(json!({ "do": "putRule", "words": ["Kiosk"], "place": { "category": "Wohnen" }, "old": false })).await;
+    c.act(json!({ "do": "putContract", "contract": { "name": "Verein", "amount": 1500, "day": 4, "from": "2026-12", "category": "Freizeit" } })).await;
+    let before = c.state().await;
+    c.act(json!({ "do": "putCategory", "was": "Freizeit", "category": { "name": "Hobby", "hue": 1, "subs": [] } })).await;
+    c.act(json!({ "do": "putRule", "words": ["Kino"], "place": { "category": "Hobby" }, "old": false, "was": "Lichtspiel" })).await;
+    let mut contract = named(&before["contracts"], "Verein");
+    (contract["name"], contract["category"]) = (json!("Sportverein"), json!("Hobby"));
+    c.act(json!({ "do": "putContract", "was": "Verein", "contract": contract })).await;
+    let after = c.state().await;
+    for (what, was, is) in [("categories", "Freizeit", "Hobby"), ("rules", "Lichtspiel", "Kino"), ("contracts", "Verein", "Sportverein")] {
+        let id = named(&before[what], was)["id"].clone();
+        assert!(id.is_string(), "{what}: {id}");
+        assert_eq!(named(&after[what], is)["id"], id, "{what}");
+    }
+}

@@ -48,8 +48,8 @@ export type Art = string;
 export interface Sub { name: string; art: Art | null }
 /** A place in the palette, or a colour of its own as a hex. */
 export type Tint = number | string;
-/** `words` tells the assistant what belongs here. */
-export interface Category { name: string; limit: number | null; art: Art | null; hue: Tint; subs: Sub[]; kind?: Kind; words: string }
+/** `words` tells the assistant what belongs here. Without an `id` it is about to be added. */
+export interface Category { id?: string; name: string; limit: number | null; art: Art | null; hue: Tint; subs: Sub[]; kind?: Kind; words: string }
 /** What an account is, for the split of the wealth. */
 export type AccountKind = "giro" | "sparen" | "depot" | "krypto" | "bar";
 /** An account without a bank is kept by hand. */
@@ -76,11 +76,11 @@ export interface Project { id: string; name: string; art: Art; from: string; to:
   /** Bookings with one of these words come in by themselves, `early` also those from before its first day. */
   words?: string[]; early?: boolean }
 export type Rhythm = 1 | 2 | 3 | 6 | 12 | 24;
-/** `remindIn` says how long before the deadline the reminder comes. Without a deadline it counts from the day in `remindFrom`.
+/** One that is only offered has no `id`. `remindIn` says how long before the deadline the reminder comes. Without a deadline it counts from the day in `remindFrom`.
  *  `amount` is what one debit takes, `every` how many months lie between two, `from` the month of the first. `reserve` puts a yearly one aside month by month. */
-export interface Contract { name: string; amount: number; before?: { amount: number; until: string }; day: number; category: string | null; sub?: string; from: string; until?: string; every?: Rhythm; reserve?: boolean; notice: string; remind: boolean; remindIn?: string; remindFrom?: string; papers?: Papers; account?: string }
+export interface Contract { id?: string; name: string; amount: number; before?: { amount: number; until: string }; day: number; category: string | null; sub?: string; from: string; until?: string; every?: Rhythm; reserve?: boolean; notice: string; remind: boolean; remindIn?: string; remindFrom?: string; papers?: Papers; account?: string }
 /** Who fills in a category by itself: every booking whose name contains `name` or one of the words in `also`. */
-export interface Rule { name: string; also?: string[]; category: string; sub?: string; by: "ki" | "du" }
+export interface Rule { id: string; name: string; also?: string[]; category: string; sub?: string; by: "ki" | "du" }
 export interface Partner { name: string; sees: string[]; joined: boolean }
 
 export const ARTS: [id: Art, name: string, words: string][] = [

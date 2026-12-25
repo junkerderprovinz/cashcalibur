@@ -7,7 +7,7 @@ import { CancelWindow, NoticeWindow } from "./cancel.tsx";
 import { CardsWindow } from "./cards.tsx";
 import { CategoryWindow, LimitSheet, SortInWindow } from "./categories.tsx";
 import { BankSheet, ConnectSteps, connected } from "./connect.tsx";
-import { ContractBody } from "./contracts.tsx";
+import { ContractWindow } from "./contracts.tsx";
 import { GoalWindow } from "./goals.tsx";
 import { KiConnect } from "./ki-connect.tsx";
 import { KiMonth } from "./ask.tsx";
@@ -46,7 +46,7 @@ function windowOf(sheet: Sheet): JSX.Element {
     case "balance": return <BalanceWindow id={sheet.id} />;
     case "bulk": return <BulkSheet />;
     case "booking": return <BookingBody id={sheet.id} frame={steady(() => { const b = bookingOf(sheet.id); return b ? nameOfBooking(b) : ""; })} />;
-    case "contract": return <SheetFrame title={sheet.id}><ContractBody name={sheet.id} /></SheetFrame>;
+    case "contract": return <ContractWindow name={sheet.id} />;
     case "limit": return <LimitSheet name={sheet.id} />;
     case "goal": return <GoalWindow id={sheet.id} feed={sheet.feed} />;
     case "loan": return <LoanWindow id={sheet.id} />;
@@ -54,8 +54,8 @@ function windowOf(sheet: Sheet): JSX.Element {
     case "import": return <MoveInWindow />;
     case "unlock": return <UnlockWindow file={sheet.file} />;
     case "invite": return <InviteWindow />;
-    case "cancel": return <CancelWindow id={sheet.id} />;
-    case "notice": return <NoticeWindow id={sheet.id} />;
+    case "cancel": return <CancelWindow name={sheet.id} />;
+    case "notice": return <NoticeWindow name={sheet.id} />;
     case "collect": return <CollectWindow id={sheet.id} />;
     case "position": return <PositionSheet id={sheet.id} />;
     case "bank": return <BankSheet name={sheet.id} />;

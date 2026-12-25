@@ -135,3 +135,25 @@ test("coming back to a server that is gone is told once", async () => {
   expect(unheard).toHaveBeenCalledTimes(1);
   stop();
 });
+
+test("asks for the new day after midnight, and again while the server still has the old one", async () => {
+  vi.setSystemTime("2026-12-24T23:50");
+  let today = "2026-12-24";
+  fetched.mockImplementation(async () => Response.json(answer({ rev: 1, today })));
+  await sync();
+  fetched.mockClear();
+  const stop = listen(() => {});
+  await vi.advanceTimersByTimeAsync(9 * 60_000);
+  expect(fetched).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(2 * 60_000);
+  expect([fetched.mock.calls.length, state.today]).toEqual([1, "2026-12-24"]);
+  today = "2026-12-25";
+  await vi.advanceTimersByTimeAsync(20 * 60_000);
+  expect([fetched.mock.calls.length, state.today]).toEqual([2, "2026-12-25"]);
+  await vi.advanceTimersByTimeAsync(24 * 60 * 60_000);
+  expect(fetched.mock.calls.length).toBeGreaterThan(2);
+  stop();
+  fetched.mockClear();
+  await vi.advanceTimersByTimeAsync(48 * 60 * 60_000);
+  expect(fetched).not.toHaveBeenCalled();
+});

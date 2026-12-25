@@ -2,7 +2,7 @@ import { For, Show, children, createContext, createEffect, createMemo, createSig
 import { hueStyle, hueVars } from "@glimstone/core";
 import { Selector } from "@glimstone/solid";
 import { type Art, type Booking, type Tint } from "./data.ts";
-import { money, signed } from "./format.ts";
+import { currencySign, money, signed } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { look } from "./look.ts";
 import { pictureOf } from "./pictures.ts";
@@ -71,11 +71,17 @@ export function Row(props: RowProps) {
   let skip = false;
   const drop = () => clearTimeout(held);
   onCleanup(drop);
+  const key = (e: KeyboardEvent) => {
+    if (!props.onHold || !((e.shiftKey && (e.key === "Enter" || e.key === "F10")) || e.key === "ContextMenu")) return;
+    e.preventDefault();
+    if (!e.repeat) props.onHold();
+  };
   return (
     <button
       type="button"
       class={`row ${props.picked ? "picked" : ""} ${props.class ?? ""}`}
       aria-pressed={props.picked}
+      aria-keyshortcuts={props.onHold ? "Shift+Enter" : undefined}
       data-konto={props.mark}
       onClick={(e) => { if (skip) skip = false; else props.onClick!(e.currentTarget); }}
       onPointerDown={() => { skip = false; if (props.onHold) held = window.setTimeout(() => { skip = true; props.onHold!(); }, 450); }}
@@ -83,6 +89,7 @@ export function Row(props: RowProps) {
       onPointerLeave={drop}
       onPointerCancel={drop}
       onContextMenu={(e) => { if (props.onHold) e.preventDefault(); }}
+      onKeyDown={key}
     >
       {inner()}
     </button>
@@ -213,6 +220,19 @@ export function Facts(props: { list: [string, JSX.Element, (() => void)?][] }) {
 export interface FrameParts { title?: string; body: JSX.Element; foot?: JSX.Element; back?: () => void; at?: string }
 /** The parts of a window for the step it is at. Only another step draws them anew, so a field keeps its focus while somebody types. */
 export const steps = <T,>(step: Accessor<T>, draw: (step: T) => FrameParts): Accessor<FrameParts> => createMemo(on(step, draw));
+/** Where the first of several windows in a row was opened. */
+let opener: { button: HTMLElement; row: HTMLElement; at: number } | undefined;
+function noteOpener() {
+  const button = document.activeElement as HTMLElement;
+  if (button.closest(".body")) opener = { button, row: button.parentElement!, at: [...button.parentElement!.children].indexOf(button) };
+}
+/** Gives the focus back once the page takes it again. A row that was drawn anew meanwhile is found by its place. */
+const giveBack = () => queueMicrotask(() => {
+  if (state.sheet || !opener) return;
+  const { button, row, at } = opener;
+  opener = undefined;
+  ((button.isConnected ? button : row.children[at]) as HTMLElement | undefined)?.focus({ preventScroll: true });
+});
 /** Slides up over the app on a phone and stands in the middle where there is room. A `steady` one keeps its height through all of its steps, `at` names the step. */
 export function SheetFrame(props: { title: string; children: JSX.Element; foot?: JSX.Element; back?: () => void; steady?: boolean; at?: string }) {
   let box!: HTMLDivElement;
@@ -223,8 +243,8 @@ export function SheetFrame(props: { title: string; children: JSX.Element; foot?:
     if (document.activeElement === document.body) box.focus({ preventScroll: true });
   }, { defer: true }));
   onMount(() => {
-    const before = document.activeElement as HTMLElement | null;
-    if (!box.contains(before)) box.focus({ preventScroll: true });
+    noteOpener();
+    if (!box.contains(document.activeElement)) box.focus({ preventScroll: true });
     const key = (e: KeyboardEvent) => {
       // A window above this one has used the key already.
       if (e.defaultPrevented) return;
@@ -236,7 +256,7 @@ export function SheetFrame(props: { title: string; children: JSX.Element; foot?:
       else if (!e.shiftKey && document.activeElement === last) { first?.focus(); e.preventDefault(); }
     };
     addEventListener("keydown", key);
-    onCleanup(() => { removeEventListener("keydown", key); before?.focus?.({ preventScroll: true }); });
+    onCleanup(() => { removeEventListener("keydown", key); giveBack(); });
   });
   let from: number | null = null;
   const move = (e: PointerEvent) => { if (from !== null) box.style.transform = `translateY(${Math.max(0, e.clientY - from)}px)`; };
@@ -317,7 +337,7 @@ export function Curve(props: { points: Point[]; now?: number; at: number; onPick
           <path class="line" d={line(0, last())} />
           <Show when={last() < props.points.length - 1}><path class={last() ? "ahead" : "ahead own"} d={line(last(), props.points.length - 1)} /></Show>
         </svg>
-        <Show when={ends().low < 0}><span class="limitline" style={{ top: `${(y(0) / H) * 100}%` }} aria-hidden="true"><b>0 €</b></span></Show>
+        <Show when={ends().low < 0}><span class="limitline" style={{ top: `${(y(0) / H) * 100}%` }} aria-hidden="true"><b>0 {currencySign()}</b></span></Show>
         <span class="cursor" style={{ "inset-inline-start": `${(at() / steps()) * 100}%` }} aria-hidden="true"><i style={{ top: `${(y(props.points[at()].v) / H) * 100}%` }} /></span>
         <input type="range" min={0} max={props.points.length - 1} value={at()} aria-label={props.label} aria-valuetext={props.points[at()].say ?? props.points[at()].label} onInput={(e) => props.onPick(Number(e.currentTarget.value))} />
       </div>
