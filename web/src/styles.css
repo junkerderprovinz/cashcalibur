@@ -553,7 +553,12 @@ section > .rows { padding-inline: 8px; }
 
 /* A field's name stands in the field: as its placeholder first, then behind what was typed */
 .field .tail { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--stone-text-muted); font-size: 0.8125rem; }
-.part { align-items: center; }
+.share .field { flex: none; width: 8rem; gap: 6px; min-height: 44px; }
+.app .share .field input { width: 100%; height: 44px; font-family: inherit; text-align: end; }
+.ownpick { display: flex; gap: 8px; }
+.ownpick > * { flex: 1; min-width: 0; }
+.app .glim-num-wrap { min-height: 48px; border-radius: var(--radius-control); }
+.app .glim-num-wrap .glim-num-input { height: 48px; padding-inline-start: 14px; font-size: 0.9375rem; font-weight: 500; }
 .app .exchanges .glim-provider-pick { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
 /* Accounts as low lines, and the head an account's card grows into */

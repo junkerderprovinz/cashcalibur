@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Account, Booking, Pot } from "./data.ts";
-import { arrived, byMonth, evenly, givenLine, giveLine, isEven, owes, standingLine, withWhom } from "./pot.ts";
+import { arrived, byMonth, evenly, givenLine, giveLine, isEven, owes, shareOut, standingLine, withWhom } from "./pot.ts";
 
 const { shared } = vi.hoisted(() => ({
   shared: { person: { id: "1" }, today: "2026-12-24", currency: "EUR", hide: false, bookings: [] as Booking[], accounts: [] as Partial<Account>[], people: [] as { id: string; name: string; joined: boolean }[], categories: [], pot: undefined as Pot | undefined },
@@ -28,6 +28,25 @@ test("a cent more does not make a split uneven", () => {
   expect(isEven([3.34, 3.33, 3.33])).toBe(true);
   expect(isEven([12])).toBe(true);
   expect(isEven([3.35, 3.33])).toBe(false);
+});
+
+const WG = ["1", "2", "3"];
+test("whoever has no amount of their own bears an even part of what is left", () => {
+  expect(shareOut(90, WG, [], 0)).toEqual({ parts: { 1: 30, 2: 30, 3: 30 }, left: 0 });
+  expect(shareOut(90, WG, [["1", 50]], 0)).toEqual({ parts: { 1: 50, 2: 20, 3: 20 }, left: 0 });
+  expect(shareOut(10, WG, [["2", 0]], 0)).toEqual({ parts: { 1: 5, 2: 0, 3: 5 }, left: 0 });
+});
+test("once everybody has an amount, the one typed first makes up the rest", () => {
+  expect(shareOut(100, ["1", "2"], [["1", 40], ["2", 70]], 0)).toEqual({ parts: { 1: 30, 2: 70 }, left: 0 });
+  expect(shareOut(90, WG, [["3", 10], ["1", 50], ["2", 30]], 0)).toEqual({ parts: { 1: 50, 2: 30, 3: 10 }, left: 0 });
+});
+test("says how much of a split is too much or missing", () => {
+  expect(shareOut(100, ["1", "2"], [["1", 120.5]], 0)).toEqual({ parts: { 1: 120.5, 2: 0 }, left: -20.5 });
+  expect(shareOut(100, ["2"], [["2", 40]], 0)).toEqual({ parts: { 2: 40 }, left: 60 });
+  expect(shareOut(100, [], [], 0)).toEqual({ parts: {}, left: 100 });
+});
+test("an amount of somebody who is left out does not count", () => {
+  expect(shareOut(100, ["1", "2"], [["3", 40]], 0)).toEqual({ parts: { 1: 50, 2: 50 }, left: 0 });
 });
 
 test("says in one line how somebody stands", () => {

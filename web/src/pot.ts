@@ -11,6 +11,17 @@ export function evenly(amount: number, count: number, turn: number): number[] {
   return Array.from({ length: count }, (_, i) => (Math.floor(cents / count) + ((i + count - (turn % count)) % count < rest ? 1 : 0)) / 100);
 }
 export const isEven = (amounts: number[]) => Math.round((Math.max(...amounts) - Math.min(...amounts)) * 100) <= 1;
+/** Gives everybody in `among` their part of a sum: what was typed for them, and an even part of the rest for the others. Once each has an amount of their own, the one typed first makes up the rest. `left` is what is missing from the sum, below zero when it is too much. */
+export function shareOut(sum: number, among: string[], typed: [person: string, amount: number][], turn: number): { parts: Record<string, number>; left: number } {
+  const cents = (amount: number) => Math.round(amount * 100);
+  const own = typed.filter(([id]) => among.includes(id));
+  const set = own.length === among.length ? own.slice(among.length > 1 ? 1 : 0) : own;
+  const rest = cents(sum) - set.reduce((s, [, amount]) => s + cents(amount), 0);
+  const others = among.filter((id) => !set.some(([own]) => own === id));
+  const each = evenly(Math.max(0, rest) / 100, others.length, turn);
+  const parts = Object.fromEntries([...set, ...others.map((id, i): [string, number] => [id, each[i]])]);
+  return { parts, left: others.length && rest > 0 ? 0 : rest / 100 };
+}
 
 const me = () => state.person.id;
 /** Those who can bear a part, in the order the server gives out the odd cents. */

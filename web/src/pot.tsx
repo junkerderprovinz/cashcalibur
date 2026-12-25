@@ -1,16 +1,15 @@
 import { For, Show, createEffect, createMemo, createSignal, untrack, type Accessor } from "solid-js";
-import { createStore } from "solid-js/store";
-import { Card } from "@glimstone/solid";
+import { Card, Toggle } from "@glimstone/solid";
 import { useBusy } from "./busy.ts";
 import type { Booking, Contract, Expense, Portion, Settlement, Transfer } from "./data.ts";
-import { AmountInput, Field, Options, amountOnly } from "./fields.tsx";
+import { AmountInput, Options, amountOnly } from "./fields.tsx";
 import { asTyped, currencySign, farMonth, money, shortDay, toNumber } from "./format.ts";
-import { arrived, byMonth, evenly, giveLine, givenLine, inOrder, isAbout, isEven, members, nameFor, owes, standingLine, transfers, withWhom } from "./pot.ts";
+import { arrived, byMonth, giveLine, givenLine, inOrder, isAbout, isEven, members, nameFor, owes, shareOut, standingLine, transfers, withWhom } from "./pot.ts";
 import { over } from "./rhythm.ts";
 import { state } from "./state.ts";
 import { bookingOf, close, closeWithout, held, isMine, kindOf, nameOfBooking, open, say, stillPaid, tell } from "./store.ts";
 import { Portrait } from "./things.tsx";
-import { Action, BookingTile, Hero, Limited, Row, Seg, SheetFrame, Shut, Tile, accountName, go, saveFoot, useWidth, type FrameParts } from "./ui.tsx";
+import { Action, BookingTile, Hero, Limited, Row, SheetFrame, Shut, Tile, accountName, go, saveFoot, useWidth, type FrameParts } from "./ui.tsx";
 
 const ART = "z-hand";
 const Who = (props: { id: string }) => <Tile text={nameFor(props.id).charAt(0).toUpperCase()} />;
@@ -86,56 +85,56 @@ interface Splitting {
   undo: () => Promise<void>;
 }
 /** Asks who bears how much of a sum. */
-function portionParts({ before, sum, turn: first, said, note, leave, save, undo }: Splitting): FrameParts {
+function portionParts({ before, sum, turn: first, said: heading, note, leave, save, undo }: Splitting): FrameParts {
   const { busy, run } = useBusy();
   const everybody = members();
-  const [way, setWay] = createSignal(before && !isEven(before.map((p) => p.amount)) ? "own" : "even");
-  const [on, setOn] = createSignal(before ? before.map((p) => p.person) : everybody.map((p) => p.id));
-  const [typed, setTyped] = createStore<Record<string, string>>(Object.fromEntries((before ?? []).map((p) => [p.person, asTyped(p.amount)])));
-  const among = () => everybody.filter((p) => on().includes(p.id));
-  const evenOf = (id: string) => evenly(sum(), among().length, first)[among().findIndex((p) => p.id === id)];
-  const own = () => everybody.map((p) => ({ person: p.id, amount: toNumber(typed[p.id] ?? "") || 0 }));
-  const rest = () => Math.round((sum() - own().reduce((s, p) => s + p.amount, 0)) * 100) / 100;
-  const turn = (id: string) => setOn(on().includes(id) ? on().filter((x) => x !== id) : [...on(), id]);
-  const change = (to: string) => {
-    if (to === "own") setTyped(Object.fromEntries(everybody.map((p) => [p.id, on().includes(p.id) ? asTyped(evenOf(p.id)) : ""])));
-    else setOn(own().filter((p) => p.amount > 0).map((p) => p.person));
-    setWay(to);
+  const uneven = before && !isEven(before.map((p) => p.amount));
+  const [on, setOn] = createSignal((before ?? everybody.map((p) => ({ person: p.id }))).map((p) => p.person));
+  const [typed, setTyped] = createSignal<[person: string, text: string][]>(uneven ? before.map((p) => [p.person, asTyped(p.amount)]) : []);
+  const among = () => everybody.map((p) => p.id).filter((id) => on().includes(id));
+  const split = createMemo(() => shareOut(sum(), among(), typed().map(([id, text]) => [id, toNumber(text) || 0]), first));
+  const others = (id: string) => typed().filter(([person]) => person !== id);
+  const turn = (id: string) => { setTyped(others(id)); setOn(on().includes(id) ? on().filter((x) => x !== id) : [...on(), id]); };
+  const chosen = () => {
+    const parts = among().map((person) => ({ person, amount: split().parts[person] }));
+    return isEven(parts.map((p) => p.amount)) ? parts.map(({ person }) => ({ person })) : parts.filter((p) => p.amount > 0);
   };
-  const chosen = () => (way() === "own" ? own().filter((p) => p.amount > 0) : among().map((p) => ({ person: p.id })));
   const alone = () => chosen().every((p) => isMe(p.person));
+  const said = () => (split().left < 0 ? `Das sind ${money(-split().left)} zu viel.` : alone() ? "Schalte noch jemanden dazu, dann könnt ihr teilen." : split().left > 0 ? `Es fehlen noch ${money(split().left)}.` : "Das geht genau auf.");
+  const type = (id: string, field: HTMLInputElement) => {
+    field.value = amountOnly(field.value);
+    setTyped([...others(id), [id, field.value]]);
+  };
+  /** A field that is left empty goes back to an even part. */
+  const settle = (id: string) => { if (typed().some(([person, text]) => person === id && !text.trim())) setTyped(others(id)); };
+  /** The latest amount keeps what was typed, the others show what they come to. */
+  const shown = (id: string) => (typed().at(-1)?.[0] === id ? typed().at(-1)![1] : asTyped(split().parts[id]));
   return {
     title: "Für alle", at: "pot", back: leave,
     foot: (
       <>
         <Show when={before}><Action label="Aufheben" glyph="IconUndo" class="away" disabled={busy()} onClick={() => run(undo)} /></Show>
         <Action label="Abbrechen" glyph="IconClose" onClick={leave} />
-        <Action label={before ? "Speichern" : "Teilen"} glyph={before ? "IconSave" : "IconCheck"} main disabled={busy() || alone() || (way() === "own" && rest() !== 0)} onClick={() => run(() => save(chosen()))} />
+        <Action label={before ? "Speichern" : "Teilen"} glyph={before ? "IconSave" : "IconCheck"} main disabled={busy() || alone() || split().left !== 0} onClick={() => run(() => save(chosen()))} />
       </>
     ),
     body: (
       <div class="stack">
-        <div class="head"><p class="big glim-num">{money(sum())}</p><p class="quiet">{said()}</p></div>
-        <Seg label="Wie geteilt wird" items={[["even", "Gleichmäßig"], ["own", "Eigene Beträge"]]} value={way()} onChange={change} />
-        <Show when={way() === "even"} fallback={
-          <>
-            <For each={everybody}>{(p) => <div class="subfield part"><Who id={p.id} /><Field label={nameFor(p.id)} hint={`${nameFor(p.id)}, in ${currencySign()}`} value={typed[p.id] ?? ""} onChange={(text) => setTyped(p.id, text)} clean={amountOnly} number /></div>}</For>
-            <p class={rest() < 0 ? "note warn" : "quiet center"} role={rest() < 0 ? "alert" : "status"}>{rest() < 0 ? `Das sind ${money(-rest())} zu viel.` : rest() > 0 ? `Es fehlen noch ${money(rest())}.` : "Das geht genau auf."}</p>
-          </>
-        }>
-          <div class="rows">
-            <For each={everybody}>
-              {(p) => (
-                <button type="button" role="switch" aria-checked={on().includes(p.id)} class="row" onClick={() => turn(p.id)}>
-                  <Who id={p.id} /><span class="tx"><span class="nm">{nameFor(p.id)}</span></span>
-                  <Show when={on().includes(p.id)}><span class="val glim-num">{money(evenOf(p.id))}</span></Show>
-                  <span class="sw" aria-hidden="true"><i /></span>
-                </button>
-              )}
-            </For>
-          </div>
-          <Show when={alone()}><p class="quiet center">Schalte noch jemanden dazu, dann könnt ihr teilen.</p></Show>
-        </Show>
+        <div class="head"><p class="big glim-num">{money(sum())}</p><p class="quiet">{heading()}</p></div>
+        <div class="rows">
+          <For each={everybody}>
+            {(p) => (
+              <div class="row share">
+                <Who id={p.id} /><span class="tx"><span class="nm">{nameFor(p.id)}</span></span>
+                <Show when={on().includes(p.id)}>
+                  <label class="field"><input class="glim-num" aria-label={`${nameFor(p.id)}, Anteil in ${currencySign()}`} autocomplete="off" inputMode="decimal" value={shown(p.id)} onInput={(e) => type(p.id, e.currentTarget)} onBlur={() => settle(p.id)} /><span aria-hidden="true">{currencySign()}</span></label>
+                </Show>
+                <Toggle label={`${nameFor(p.id)} ist dabei`} hideLabel checked={on().includes(p.id)} onChange={() => turn(p.id)} />
+              </div>
+            )}
+          </For>
+        </div>
+        <p class={split().left < 0 ? "note warn" : "quiet center"} role={split().left < 0 ? "alert" : "status"}>{said()}</p>
         <Show when={note}><p class="from">{note}</p></Show>
       </div>
     ),
