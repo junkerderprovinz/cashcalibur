@@ -9,7 +9,8 @@ import { BankRow } from "./connect.tsx";
 import { saveFile } from "./files.ts";
 import { money } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
-import { KiRow, serviceOf } from "./ki-connect.tsx";
+import { KiRow } from "./ki-connect.tsx";
+import { serviceOf } from "./ki-services.ts";
 import { Lock } from "./lock.tsx";
 import { Looks } from "./looks.tsx";
 import { People } from "./people.tsx";
@@ -80,7 +81,7 @@ const WHAT_IT_IS = "Eine KI erklärt dir deine Zahlen, ordnet Buchungen zu und b
 /** Whoever was invited decides only whether the assistant hears of their accounts. */
 function InvitedKi() {
   const service = () => serviceOf(state.ki.service);
-  const goes = () => (service()?.own ? "Deine Buchungen gehen dafür an den KI-Server, den ihr hier benutzt." : `Deine Buchungen gehen dafür an ${service()?.name}.`);
+  const goes = () => (service()?.own ? "Deine Buchungen gehen dafür an den KI-Server, den ihr hier benutzt." : `Deine Buchungen gehen dafür an ${service()?.reader}.`);
   return (
     <Card title="Assistent" hueIndex={4}>
       <div class="stack">

@@ -15,9 +15,9 @@ import { Action, CategoryTile, Facts, Row, SheetFrame, Tile, accountName, type F
 import { forwardFoot, walk } from "./way.tsx";
 import { ask } from "./wire.ts";
 
-const source = (id: keyof typeof APP_MARKS, name: string, sub = "CSV-Datei"): Choice => ({ id, name, sub, group: "Aus einer App", mark: APP_MARKS[id] });
-const APPS = [source("finanzguru", "Finanzguru"), source("wallet", "Wallet", "von BudgetBakers"), source("ynab", "YNAB"), source("moneymoney", "MoneyMoney"), source("outbank", "Outbank"), source("monarch", "Monarch"), source("securo", "Securo"), source("firefly", "Firefly III")];
-const FROM: Choice[] = [...APPS, { id: "tabelle", name: "Tabelle", sub: "Excel oder CSV", group: "Aus einer Datei", mark: "IconFileSheet" }];
+const source = (id: keyof typeof APP_MARKS, name: string): Choice => ({ id, name, group: "Aus einer App", mark: APP_MARKS[id] });
+const APPS = [source("finanzguru", "Finanzguru"), source("wallet", "Wallet"), source("ynab", "YNAB"), source("moneymoney", "MoneyMoney"), source("outbank", "Outbank"), source("monarch", "Monarch"), source("securo", "Securo"), source("firefly", "Firefly III")];
+const FROM: Choice[] = [...APPS, { id: "tabelle", name: "Tabelle", group: "Aus einer Datei", mark: "IconFileSheet" }];
 
 const NEW = "Ein neues Konto";
 /** What a file holds and where the server would put it. Without a booking there is no first and last day. */
@@ -76,7 +76,7 @@ export function MoveInWindow() {
     title: app().name, back: toTiles,
     body: (
       <div class="stack">
-        <p class="said">{from() === "tabelle" ? "Die Tabelle braucht mindestens Datum, Name und Betrag. Alles andere ist willkommen, aber nicht nötig." : `Speicher deine Buchungen in ${app().name} als CSV-Datei und wähl sie dann hier aus.`}</p>
+        <p class="said">{from() === "tabelle" ? "Die Tabelle aus Excel oder als CSV-Datei braucht mindestens Datum, Name und Betrag. Alles andere ist willkommen, aber nicht nötig." : `Speicher deine Buchungen in ${app().name}${from() === "wallet" ? " von BudgetBakers" : ""} als CSV-Datei und wähl sie dann hier aus.`}</p>
         <Action label="Datei wählen" glyph="IconUpload" main wide disabled={busy()} onClick={() => void choose()} />
         <p class="from">Bevor etwas übernommen wird, siehst du, was wohin kommt. Was schon da ist, kommt nicht doppelt.</p>
       </div>

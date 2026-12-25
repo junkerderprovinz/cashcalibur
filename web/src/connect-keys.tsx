@@ -77,7 +77,7 @@ export function byExchange(way: Way, first?: Exchange) {
       body: (
         <div class="stack exchanges">
           <SearchField label="Börse suchen" hint="Name deiner Börse" value={find()} onChange={setFind} />
-          <Tiles groups={[""]} items={hits().map((e) => ({ id: e.id, name: e.name, sub: state.banks.some((b) => b.via === e.id) ? "Schon verbunden" : "Mit API-Key", group: "", mark: exchangeMark(e.name)! }))} onPick={pick} />
+          <Tiles groups={[""]} items={hits().map((e) => ({ id: e.id, name: e.name, group: "", mark: exchangeMark(e.name)! }))} onPick={pick} />
           <Show when={!hits().length}><p class="nothing">Diese Börse ist nicht dabei. Deine Coins kannst du über die Wallet-Adresse oder von Hand eintragen.</p></Show>
         </div>
       ),
@@ -100,7 +100,7 @@ function withKey(x: Exchange, way: Way, back: () => void): FrameParts {
     title: x.name, back,
     body: (
       <div class="stack">
-        <p class="said">Leg bei {x.name} einen API-Key an und erlaube ihm nur {x.rights ?? "das Lesen"}. So kann die App lesen, aber nichts handeln und nichts auszahlen.</p>
+        <p class="said">{state.banks.some((b) => b.via === x.id && b.name !== way.bank) ? `${x.name} ist schon verbunden. Für ein weiteres Konto leg dort einen API-Key an` : `Leg bei ${x.name} einen API-Key an`} und erlaube ihm nur {x.rights ?? "das Lesen"}. So kann die App lesen, aber nichts handeln und nichts auszahlen.</p>
         <Field label="API-Key" glyph="IconKey" value={key()} onChange={setKey} />
         <Show when={x.secret !== false}><Field label="API-Secret" glyph="IconKey" secret value={secret()} onChange={setSecret} /></Show>
         <Show when={x.phrase}><Field label="Passphrase" glyph="IconKey" secret value={phrase()} onChange={setPhrase} /></Show>

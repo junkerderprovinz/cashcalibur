@@ -380,6 +380,11 @@ section > .rows { padding-inline: 8px; }
 .app .tiles .glim-readme-btn-unit { border-radius: var(--radius-control); background: var(--stone-surface2); }
 .app .tiles .glim-readme-btn-mark:not(.glim-readme-btn-mark--wordmark) { width: 2.25rem; height: 2.25rem; inset-inline-start: 0.875rem; }
 .app .tiles .glim-readme-btn-mark:not(.glim-readme-btn-mark--wordmark) ~ .glim-readme-btn-text { inset-inline-start: 3.875rem; }
+/* A finger has no pointer to hover with, so a press lights the tile the same way, and so does the keyboard's focus. */
+.app .tiles .glim-brand-tile:is(:focus-visible, :active) { background-color: var(--tile); color: var(--tile-ink); --mark-ink: var(--tile-ink); --mark-cut: var(--tile); }
+.app .tiles .glim-brand-tile:is(:focus-visible, :active) .glim-readme-btn-mark { color: var(--tile-ink); }
+.app .tiles .glim-brand-tile:is(:focus-visible, :active) .glim-mark-rest:not(:only-child) { display: none; }
+.app .tiles .glim-brand-tile:is(:focus-visible, :active) .glim-mark-hover { display: block; }
 .app .glim-connection .glim-connection-name { flex-basis: 6rem; }
 .app .glim-connection .glim-connection-foot > .glim-connection-about { flex-basis: 100%; }
 .app .glim-connection-actions > button { min-width: 44px; height: 44px; }

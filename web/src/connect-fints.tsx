@@ -40,7 +40,7 @@ export function byFints(way: Way, byStatement: (bank: string) => void) {
     const go = () => run(async () => { if (await attempt(send("fints", { product: number().trim() }, "PUT").then(() => true))) setAt(lost ? "banks" : "again"); });
     return {
       title: "FinTS einrichten", back: way.back,
-      body: <div class="stack"><p class="said">Das machst du nur einmal, danach reicht es für alle Banken. Für FinTS brauchst du eine Registriernummer. Die gibt es kostenlos auf fints.org.</p><Field label="Registriernummer" glyph="IconKey" value={number()} onChange={setNumber} /></div>,
+      body: <div class="stack"><p class="said">Mit FinTS holt die App deine Buchungen ohne Umweg bei der Bank. Dafür brauchst du einmal eine Registriernummer, die dann für alle Banken reicht. Die gibt es kostenlos auf fints.org.</p><Field label="Registriernummer" glyph="IconKey" value={number()} onChange={setNumber} /></div>,
       foot: forwardFoot(way.back, "Weiter", "IconForward", () => void go(), () => busy() || !number().trim()),
     };
   };

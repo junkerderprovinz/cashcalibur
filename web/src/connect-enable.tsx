@@ -85,7 +85,7 @@ export function byEnable(way: Way, byStatement: (bank: string) => void) {
       title: "Enable Banking einrichten", back: way.back,
       body: (
         <div class="stack">
-          <p class="said">Das machst du nur einmal, danach reicht es für alle Banken. Beides bekommst du in deinem Konto bei Enable Banking.</p>
+          <p class="said">Das machst du nur einmal, danach reicht es für Banken in ganz Europa. Beides bekommst du in deinem Konto bei Enable Banking.</p>
           <Field label="Anwendungs-ID" glyph="IconKey" value={app()} onChange={setApp} />
           <Action label={key()?.name ?? "Schlüsseldatei wählen"} glyph={key() ? "IconCheck" : "IconUpload"} wide onClick={() => void choose()} />
           <p class="from">Als Rückadresse trägst du dort ein:</p>

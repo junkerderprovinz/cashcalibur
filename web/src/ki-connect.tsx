@@ -1,39 +1,18 @@
-import type { TileMark } from "@glimstone/core";
-import { MCP_MARKS } from "@glimstone/core/mcpMarks";
 import { ConnectionRow } from "@glimstone/solid";
 import { For, Show, createSignal, untrack } from "solid-js";
-import { AI_MARKS } from "./ai-marks.ts";
 import { goesTo } from "./at-home.ts";
 import { useBusy } from "./busy.ts";
 import { Field } from "./fields.tsx";
 import { Glyph } from "./glyph.tsx";
-import { MARKS } from "./marks.ts";
+import { NET, OWN, serviceOf, servicesLike, type Service } from "./ki-services.ts";
 import { state } from "./state.ts";
 import { attempt, close, connectKi, open, say, setKi } from "./store.ts";
 import { STATES, SURE, buttons, useSure, useTest } from "./sure.ts";
-import { SearchField, Tiles, type Choice } from "./tiles.tsx";
+import { SearchField, Tiles } from "./tiles.tsx";
 import { Action, Row, SheetFrame, Tile, steps, type FrameParts } from "./ui.tsx";
 import { ask, type Refused } from "./wire.ts";
 
-/** `port` is where a server of one's own usually listens, `address` asks an online service for the address it has given out. */
-interface Service extends Choice { own: boolean; port?: number; address?: string }
 interface Model { id: string; name: string }
-const OWN = "Auf deinem Server";
-const NET = "Online-Dienst";
-const at = (id: string, name: string, mark: TileMark | string, port?: number, sub = "Eigener Server"): Service => ({ id, name, sub, group: OWN, mark, own: true, port });
-const net = (id: string, name: string, sub: string, mark: TileMark | string, address?: string): Service => ({ id, name, sub, group: NET, mark, own: false, address });
-const SERVICES: Service[] = [
-  at("ollama", "Ollama", MARKS.ollama, 11434), at("lmstudio", "LM Studio", MARKS.lmstudio, 1234), at("openwebui", "Open WebUI", MARKS.openwebui, 3000), at("anythingllm", "AnythingLLM", MCP_MARKS.anythingllm, 3001),
-  at("jan", "Jan", MCP_MARKS.jan, 1337), at("msty", "Msty", MCP_MARKS.msty, 10000), at("vllm", "vLLM", AI_MARKS.vllm, 8000), at("xinference", "Xinference", AI_MARKS.xinference, 9997), at("llamacpp", "llama.cpp", AI_MARKS.llamacpp, 8080), at("localai", "LocalAI", AI_MARKS.localai, 8080),
-  at("eigene", "Anderer", "IconServer", undefined, "Eigene Adresse"),
-  net("claude", "Claude", "von Anthropic", MARKS.claude), net("openai", "OpenAI", "von ChatGPT", MARKS.openai), net("gemini", "Gemini", "von Google", MARKS.gemini), net("mistral", "Mistral", "aus Europa", MARKS.mistral),
-  net("openrouter", "OpenRouter", "Viele Modelle", MARKS.openrouter), net("deepseek", "DeepSeek", "aus China", AI_MARKS.deepseek), net("grok", "Grok", "von xAI", MCP_MARKS.grok), net("groq", "Groq", "Besonders schnell", AI_MARKS.groq),
-  net("perplexity", "Perplexity", "Sucht im Netz", MCP_MARKS.perplexity), net("cohere", "Cohere", "aus Kanada", AI_MARKS.cohere), net("together", "Together AI", "Offene Modelle", AI_MARKS.together), net("fireworks", "Fireworks", "Offene Modelle", AI_MARKS.fireworks),
-  net("huggingface", "Hugging Face", "Offene Modelle", AI_MARKS.huggingface), net("nvidia", "Nvidia", "Offene Modelle", AI_MARKS.nvidia), net("azure", "Azure AI", "von Microsoft", AI_MARKS.azureai, "https://name.openai.azure.com"), net("bedrock", "Bedrock", "von Amazon", AI_MARKS.bedrock, "https://bedrock-mantle.eu-central-1.api.aws"),
-  net("cerebras", "Cerebras", "Besonders schnell", AI_MARKS.cerebras), net("kimi", "Kimi", "von Moonshot", MCP_MARKS.kimi), net("qwen", "Qwen", "von Alibaba", MCP_MARKS.qwen), net("zai", "Z.ai", "GLM-Modelle", AI_MARKS.zai),
-  net("minimax", "MiniMax", "aus China", AI_MARKS.minimax), net("deepinfra", "DeepInfra", "Offene Modelle", AI_MARKS.deepinfra), net("venice", "Venice", "Speichert nichts", AI_MARKS.venice),
-];
-export const serviceOf = (id: string | null) => SERVICES.find((s) => s.id === id);
 /** Servers of one's own that may want a key. */
 const LOCKABLE = ["eigene", "openwebui", "anythingllm", "vllm", "localai"];
 /** A model at home most likely runs on the machine that also runs this app. */
@@ -76,7 +55,7 @@ export function KiConnect(props: { edit?: boolean }) {
   });
 
   const tiles = (): FrameParts => {
-    const hits = () => SERVICES.filter((x) => `${x.name} ${x.sub}`.toLowerCase().includes(find().trim().toLowerCase()));
+    const hits = () => servicesLike(find());
     return {
       title: "KI verbinden", at: "tiles",
       body: (
@@ -91,7 +70,7 @@ export function KiConnect(props: { edit?: boolean }) {
   const form = (s: Service): FrameParts => {
     const back = () => setStep("tiles");
     /** Who gets to see the bookings. A server of one's own can stand anywhere, so its address decides. */
-    const reader = () => (s.own ? goesTo(address()) : s.name);
+    const reader = () => (s.own ? goesTo(address()) : s.reader);
     return {
       title: s.name, back,
       body: (

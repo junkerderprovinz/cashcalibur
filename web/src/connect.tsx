@@ -21,7 +21,7 @@ import { STATES, SURE, buttons, useSure, useTest } from "./sure.ts";
 import { Tiles, type Choice } from "./tiles.tsx";
 import { Action, Facts, SheetFrame, Shut, go, nav, type FrameParts } from "./ui.tsx";
 import { walk, type Way } from "./way.tsx";
-import { WAY_MARKS } from "./way-marks.ts";
+import { MONO, WAY_MARKS } from "./way-marks.ts";
 import { ROUTES } from "./ways.ts";
 import { whichAccount, whoSees } from "./which-account.tsx";
 import { brought, byHand as keptByHand, fresh, newest } from "./whose.ts";
@@ -31,13 +31,13 @@ const LANDS = "Weitere Länder";
 const COINS = "Krypto";
 const ALONE = "Ohne Verbindung";
 const WAYS: Choice[] = [
-  { id: "enable", name: "Enable Banking", sub: "Banken in Europa", group: FETCHES, mark: WAY_MARKS.enable },
-  { id: "fints", name: "FinTS", sub: "Ohne Umweg zur Bank", group: FETCHES, mark: WAY_MARKS.fints },
-  ...ROUTES.map((r): Choice => ({ id: r.id, name: r.name, sub: r.where, group: LANDS, mark: WAY_MARKS[r.id] })),
-  { id: "wallet", name: "Wallet", sub: "Über die Adresse", group: COINS, mark: bankTile("Bitcoin-Adresse")! },
-  { id: "exchange", name: "Börse", sub: "Etwa Kraken", group: COINS, mark: exchangeMark("Kraken")! },
-  { id: "file", name: "Datei", sub: "Kontoauszug", group: ALONE, mark: "IconFileSheet" },
-  { id: "hand", name: "Von Hand", sub: "Etwa Bargeld", group: ALONE, mark: "IconPencil" },
+  { id: "enable", name: "Enable Banking", group: FETCHES, mark: WAY_MARKS.enable },
+  { id: "fints", name: "FinTS", group: FETCHES, mark: WAY_MARKS.fints },
+  ...ROUTES.map((r): Choice => ({ id: r.id, name: r.name, group: LANDS, mark: WAY_MARKS[r.id] })),
+  { id: "wallet", name: "Wallet", group: COINS, mark: bankTile("Bitcoin-Adresse")! },
+  { id: "exchange", name: "Börse", group: COINS, mark: "IconTrend" },
+  { id: "file", name: "Kontoauszug", group: ALONE, mark: "IconFileSheet" },
+  { id: "hand", name: "Von Hand", group: ALONE, mark: "IconPencil" },
 ];
 const VIA: Record<BankWay, string> = { enable: "Enable Banking", fints: "FinTS", api: "einen API-Key", address: "die öffentliche Adresse", simplefin: "SimpleFIN", lunchflow: "Lunch Flow", snaptrade: "SnapTrade", akahu: "Akahu", pluggy: "Pluggy", up: "das Token von Up", monobank: "das Token von Monobank" };
 /** An exchange is named by itself and always reached with a key. */
@@ -115,7 +115,7 @@ async function cut(b: Bank) {
 /** A public address needs no access, so there is nothing to renew. */
 const mayRenew = (b: Bank) => b.via !== "address" && (isCut(b) || !!soon(b));
 const wayGlyph = (b: Bank) => <Glyph name={b.via === "enable" ? "IconBank" : b.via === "fints" ? "IconLink" : "IconBitcoin"} size={32} />;
-const markOf = (b: Bank): TileMark | JSX.Element => exchangeMark(b.name) ?? bankTile(b.name) ?? (WAY_MARKS as Record<string, TileMark | undefined>)[b.via] ?? wayGlyph(b);
+const markOf = (b: Bank): TileMark | JSX.Element => exchangeMark(b.name) ?? bankTile(b.name) ?? ({ ...WAY_MARKS, monobank: MONO } as Record<string, TileMark | undefined>)[b.via] ?? wayGlyph(b);
 
 export function BankRow(props: { bank: Bank }) {
   const { test, run } = useTest("Alles gut");
