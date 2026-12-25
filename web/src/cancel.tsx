@@ -2,16 +2,16 @@ import { Show, createSignal, untrack } from "solid-js";
 import { Select } from "@glimstone/solid/Select";
 import { useAutosave, type Autosave } from "./autosave.ts";
 import { useBusy } from "./busy.ts";
-import { today } from "./calendar.ts";
+import { thisMonth, today } from "./calendar.ts";
 import type { Contract, Me, Papers } from "./data.ts";
-import { Field } from "./fields.tsx";
+import { Field, MonthPick } from "./fields.tsx";
 import { saveFile, toClipboard } from "./files.ts";
 import { daysBetween, farDay, farMonth } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { deadlines, lastMonth, readNotice, reminderOf, spellNotice, wayOut, type Way } from "./notice.ts";
 import { state } from "./state.ts";
 import { close, closeWithout, held, open, patchContract, prefer, say } from "./store.ts";
-import { Action, SheetFrame, Switch, useWidth } from "./ui.tsx";
+import { Action, SheetFrame, Switch, steps, useWidth } from "./ui.tsx";
 import { YearDayWheels } from "./wheels.tsx";
 
 export { deadlines, wayOut, type Way };
@@ -111,6 +111,7 @@ export function CancelWindow(props: { name: string }) {
   closeWithout(contract);
   return <Show when={contract()}>{(c) => <Letter c={c()} />}</Show>;
 }
+const ends = (month: string) => `${month < thisMonth() ? "endete" : "endet"} im ${farMonth(month)}`;
 function Letter(props: { c: Contract }) {
   const id = untrack(() => props.c.id!);
   const wide = useWidth();
@@ -123,32 +124,42 @@ function Letter(props: { c: Contract }) {
   const said = () => {
     const { by, end } = way();
     if (by) return `Bis ${farDay(by)} muss die Kündigung bei ${props.c.name} sein. Dann endet der Vertrag am ${farDay(end!)}.`;
+    if (!end && props.c.until) return `Der Vertrag ${ends(props.c.until)}.`;
     if (!end) return "Die Frist steht hier nicht. Schau am besten in den Vertrag.";
     return end > today() ? `Du kannst jederzeit kündigen. Schickst du es heute ab, endet der Vertrag um den ${farDay(end)}.` : "Du kannst jederzeit kündigen, eine Frist gibt es nicht.";
   };
-  const send = async (on: boolean) => {
-    const until = on ? lastMonth(props.c) : undefined;
-    if (on && !until) {
-      open({ kind: "notice", id: props.c.name });
-      return say("Trag zuerst die Kündigungsfrist ein. Dann weiß die App, wann der Vertrag endet.");
-    }
+  const [step, setStep] = createSignal<"letter" | "end">("letter");
+  const { busy, run } = useBusy();
+  const toLetter = () => setStep("letter");
+  const send = (until?: string) => run(async () => {
     if (!(await patchContract(id, () => ({ until }))) || !until) return;
-    say(`${props.c.name} endet im ${farMonth(until)}.`);
+    say(`${props.c.name} ${ends(until)}.`);
     close();
+  });
+  const mark = (on: boolean) => {
+    const until = on ? lastMonth(props.c) : undefined;
+    if (on && !until) setStep("end");
+    else void send(until);
   };
-  return (
-    <SheetFrame
-      steady title="Kündigung vorbereiten" back={wide() === "phone" ? () => open({ kind: "contract", id: props.c.name }) : undefined}
-      foot={<><Action label="Speichern" glyph="IconSave" disabled={!ready()} onClick={() => saveFile(`Kündigung ${props.c.name}.txt`, "text/plain", letter())} /><Action label="Kopieren" glyph="IconCopy" main disabled={!ready()} onClick={() => toClipboard(letter(), "Das Schreiben ist kopiert.")} /></>}
-    >
+  /** The month of its last debit, before which it cannot have ended. */
+  const first = () => state.bookings.find((b) => b.contract === props.c.name)?.day.slice(0, 7) ?? props.c.from;
+  const year = () => Math.max(Number(first().slice(0, 4)), Number(thisMonth().slice(0, 4)));
+  const parts = steps(step, (at) => (at === "end" ? {
+    title: "Wann endet der Vertrag?", back: toLetter, foot: <Action label="Zurück" glyph="IconBack" onClick={toLetter} />,
+    body: <MonthPick value={String(year())} first={first()} last={`${year() + 5}-12`} onPick={(month) => { if (!busy()) void send(month); }} />,
+  } : {
+    title: "Kündigung vorbereiten", back: wide() === "phone" ? () => open({ kind: "contract", id: props.c.name }) : undefined,
+    foot: <><Action label="Speichern" glyph="IconSave" disabled={!ready()} onClick={() => saveFile(`Kündigung ${props.c.name}.txt`, "text/plain", letter())} /><Action label="Kopieren" glyph="IconCopy" main disabled={!ready()} onClick={() => toClipboard(letter(), "Das Schreiben ist kopiert.")} /></>,
+    body: (
       <div class="stack">
         <p class={way().by && daysBetween(today(), way().by!) <= 60 ? "note warn" : "note"}>{said()}</p>
         <SavedField label="Dein Name" field={name} /><SavedField label="Deine Straße und Nr." field={street} /><SavedField label="Deine PLZ und dein Ort" field={town} />
         <SavedField label="Kundennummer" hint="Kundennummer, wenn du sie hast" field={customer} />
         <p class="letter-text" aria-label="Schreiben">{letter()}</p>
         <p class="from">Abschicken musst du das Schreiben selbst, per Brief, E-Mail oder im Kundenkonto.</p>
-        <div class="rows"><Switch label="Ist abgeschickt" art="o-einschreiben" checked={!!props.c.until} onChange={send} /></div>
+        <div class="rows"><Switch label="Ist abgeschickt" art="o-einschreiben" checked={!!props.c.until} onChange={mark} /></div>
       </div>
-    </SheetFrame>
-  );
+    ),
+  }));
+  return <SheetFrame steady title={parts().title!} at={step()} back={parts().back} foot={parts().foot}>{parts().body}</SheetFrame>;
 }
