@@ -10,7 +10,7 @@ import { DayLine, MonthLine, PeriodSelect, monthSteps, useDay } from "./monthlin
 import { isLong, monthCount, monthOf, running, when, type Range } from "./periods.ts";
 import { ProjectRow } from "./projects.tsx";
 import { WHOLE, state } from "./state.ts";
-import { bookingsIn, filterOf, held, open, openComing, payday, range, showBookings, shownRange, spending, spentIn, spentParts, usual } from "./store.ts";
+import { backParts, bookingsIn, filterOf, held, open, openComing, payday, range, showBookings, shownRange, spending, spentIn, spentParts, usual } from "./store.ts";
 import { Swipes, type SwipePage } from "./swipe.tsx";
 import { Action, Bar, BookingRow, CategoryTile, Hero, Limited, Picture, Row, Tile, go, nav } from "./ui.tsx";
 
@@ -47,9 +47,10 @@ function SpendTop() {
 function SpendCards() {
   const shown = createMemo(shownRange);
   const month = () => monthOf(shown());
-  const list = createMemo(() => spentParts(shown()).map((p) => ({ ...p, often: (month() && p.name && usual(p.name)) || 0 })));
-  const most = createMemo(() => Math.max(...list().map((c) => Math.max(c.sum, c.often))));
-  const under = (c: { sum: number; often: number }) => (isLong(shown()) ? `${euros(c.sum / monthCount(shown()))} im Monat` : c.often > 0 && c.sum - c.often >= 10 ? `${euros(c.sum - c.often)} mehr als sonst` : undefined);
+  const spent = createMemo(() => spentParts(shown()).map((p) => ({ ...p, often: (month() && p.name && usual(p.name)) || 0 })));
+  const list = createMemo(() => [...spent(), ...backParts(shown()).map((p) => ({ ...p, often: 0 }))]);
+  const most = createMemo(() => Math.max(...spent().map((c) => Math.max(c.sum, c.often))));
+  const under = (c: { sum: number; often: number }) => (c.sum < 0 ? undefined : isLong(shown()) ? `${euros(c.sum / monthCount(shown()))} im Monat` : c.often > 0 && c.sum - c.often >= 10 ? `${euros(c.sum - c.often)} mehr als sonst` : undefined);
   const income = createMemo(() => state.categories.filter((c) => c.kind === "in").flatMap((c) => [...c.subs.map((s) => s.name), null].map((sub) => ({ name: c.name, sub: sub ?? undefined, sum: spentIn(c.name, shown(), sub) }))).filter((x) => x.sum > 0).sort((a, b) => b.sum - a.sum));
   const due = () => { const p = payday(); return running(shown()) && p.amount > 0 && p.day <= shown().to ? p : undefined; };
   const aside = createMemo(() => state.categories.filter((c) => c.kind && c.kind !== "in").map((c) => ({ name: c.name, sum: spentIn(c.name, shown()) })).filter((c) => c.sum > 0));
@@ -59,8 +60,8 @@ function SpendCards() {
       <Card title="Ausgaben" hint={month() ? "Der Strich zeigt, was du sonst in einem ganzen Monat ausgibst." : undefined} hueIndex={0}>
         <Show when={list().length} fallback={<EmptyState nested art="empty" title="In dieser Zeit hast du nichts ausgegeben." />}>
           <Limited items={list()} first={6} all="Alle Kategorien" render={(c) => (
-            <Row name={c.name ?? "Ohne Kategorie"} value={euros(c.sum)} under={under(c)} tile={<CategoryTile name={c.name} />}
-              below={<Bar share={c.sum / most()} mark={c.often / most()} tint={state.categories.find((x) => x.name === c.name)?.hue} />}
+            <Row name={c.name ?? "Ohne Kategorie"} value={c.sum < 0 ? `${euros(-c.sum)} zurück` : euros(c.sum)} under={under(c)} tile={<CategoryTile name={c.name} />}
+              below={c.sum > 0 && <Bar share={c.sum / most()} mark={c.often / most()} tint={state.categories.find((x) => x.name === c.name)?.hue} />}
               onClick={() => toCategory(c.name, shown())} />
           )} />
         </Show>

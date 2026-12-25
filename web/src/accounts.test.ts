@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import type { Account, Bank } from "./data.ts";
-import { accountsAt, bankOf, effect, shareable, synced, typeOf } from "./store.ts";
+import { accountsAt, bankOf, effect, overdrawnKinds, shareable, synced, typeOf, worthByKind } from "./store.ts";
 
 const account = (patch: Partial<Account>): Account => ({ id: "1", name: "Giro", bank: "Hafenbank", connected: true, balance: 0, ...patch });
 const { shared } = vi.hoisted(() => ({ shared: { today: "2026-05-20", currency: "EUR", bookings: [], prefs: {}, banks: [] as Bank[], accounts: [] as Account[], positions: [] } }));
@@ -28,4 +28,13 @@ test("an account of a bank stays a current account when the bank stops bringing 
 test("an archived account is offered for sharing only while somebody still sees it", () => {
   shared.accounts = [account({}), account({ id: "2", archived: true }), account({ id: "3", archived: true })];
   expect(shareable(["2"]).map((a) => a.id)).toEqual(["1", "2"]);
+});
+test("a kind in the minus stands apart from those that share the wealth", () => {
+  shared.accounts = [account({ balance: 900 }), account({ id: "2", kind: "sparen", balance: 100.1 }), account({ id: "3", bank: null, connected: false, balance: -313 }), account({ id: "4", kind: "depot" })];
+  expect(worthByKind().map((k) => [k.name, k.sum])).toEqual([["Girokonto", 900], ["Sparen", 100.1]]);
+  expect(overdrawnKinds().map((k) => [k.name, k.sum])).toEqual([["Bargeld", -313]]);
+});
+test("cents that cancel out leave no kind behind", () => {
+  shared.accounts = [account({ balance: 0.1 }), account({ id: "2", balance: 0.2 }), account({ id: "3", balance: -0.3 })];
+  expect([worthByKind(), overdrawnKinds()]).toEqual([[], []]);
 });

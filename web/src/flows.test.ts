@@ -36,6 +36,15 @@ async function fill(lines: Line[], { today = "2026-12-24", upcoming = [] as Line
 }
 const text = (s: string) => s.replaceAll("\u00a0", " ");
 
+test("the categories with money back and those with spending add up to the whole", async () => {
+  await fill([["2026-10-20", "Markt", -20010, "Lebensmittel"], ["2026-11-05", "Markt", -50000, "Lebensmittel"], ["2026-11-06", "Laden", 27315, "Geschenke"], ["2026-11-07", "Kiosk", -480]]);
+  const sums = (r: import("./periods.ts").Range) => [...store.spentParts(r), ...store.backParts(r)].map((p) => [p.name, p.sum]);
+  const november = periods.monthRange("2026-11");
+  expect(sums(november)).toEqual([["Lebensmittel", 500], [null, 4.8], ["Geschenke", -273.15]]);
+  for (const r of [november, { kind: "own" as const, from: "2026-10-01", to: "2026-11-30" }, { kind: "own" as const, from: "2026-11-06", to: "2026-11-06" }])
+    expect(sums(r).reduce((s, [, sum]) => s + Number(sum), 0)).toBeCloseTo(flows.spentAll(r), 2);
+});
+
 describe("where the money of a month went", () => {
   const november = () => periods.monthRange("2026-11");
   /** What came in has to fill the bands it is drawn into. */
