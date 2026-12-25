@@ -8,7 +8,7 @@ use crate::ids::{Id, given};
 use crate::payee::Payee;
 use crate::places::{self, Place};
 use crate::sorting::{Sorter, learn};
-use crate::{contracts, projects};
+use crate::{contracts, goals, projects};
 
 /// Fields a client reads as absent are left out, which keeps years of
 /// bookings small.
@@ -167,6 +167,7 @@ pub fn add(db: &Connection, new: New, today: Date) -> Result<Id> {
     )?;
     let id = Id(db.last_insert_rowid());
     projects::gather(db, id)?;
+    goals::feed(db, id, id)?;
     Ok(id)
 }
 
@@ -275,6 +276,7 @@ fn must_be_own(db: &Connection, id: Id) -> Result {
 pub fn remove(db: &Connection, id: Id) -> Result {
     must_be_own(db, id)?;
     unsettle(db, id, 1)?;
+    goals::take_back(db, id)?;
     db.execute("DELETE FROM booking WHERE id = ?1 OR split_of = (SELECT split_of FROM booking WHERE id = ?1)", [id])?;
     Ok(())
 }

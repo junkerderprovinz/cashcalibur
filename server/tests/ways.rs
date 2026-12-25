@@ -216,6 +216,25 @@ async fn an_account_kept_by_hand_goes_on_as_that_of_the_bank() {
 }
 
 #[tokio::test]
+async fn a_goal_is_fed_on_when_its_account_goes_on_as_that_of_the_bank() {
+    let fake = Fake::start().await;
+    let c = Client::with(&fake).begun().await;
+    let giro = c.account("Giro").await["id"].clone();
+    c.act(json!({ "do": "addBooking", "account": giro, "name": "Sparplan", "amount": -5000, "day": "2026-12-04" })).await;
+    let feeds = json!([{ "key": format!("Sparplan|{}", giro.as_str().unwrap()), "amount": 5000 }]);
+    c.act(json!({ "do": "putGoal", "goal": { "name": "Rad", "art": "fahrrad", "target": 90000, "monthly": 5000, "account": giro, "feeds": feeds } })).await;
+    fake.answer("POST /claim/demo", json!("https://user:pass@bridge.test/simplefin"));
+    let rate = |id: &str, on: i64| json!({ "id": id, "posted": day(on), "amount": "-50.00", "description": "Mara Muster" });
+    fake.answer("GET /simplefin/accounts", bridge(json!([rate("t1", 4)])));
+    connect_with(&c, "aHR0cHM6Ly9icmlkZ2UudGVzdC9jbGFpbS9kZW1v").await;
+    c.act(json!({ "do": "joinAccount", "id": c.account("Checking").await["id"], "with": giro })).await;
+    assert_eq!(c.state().await["goals"][0]["feeds"][0]["key"], format!("Mara Muster|{}", giro.as_str().unwrap()));
+    fake.answer("GET /simplefin/accounts", bridge(json!([rate("t1", 4), rate("t2", 18)])));
+    c.ok("POST", "/banks/SimpleFIN/fetch", json!({ "since": 0 })).await;
+    assert_eq!(c.state().await["goals"][0]["saved"], 5000);
+}
+
+#[tokio::test]
 async fn an_account_filled_from_a_file_goes_on_as_that_of_the_bank_without_doubles() {
     let fake = Fake::start().await;
     let c = Client::with(&fake).begun().await;

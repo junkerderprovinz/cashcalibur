@@ -12,7 +12,7 @@ use crate::error::Result;
 use crate::ids::Id;
 use crate::payee::Payee;
 use crate::sorting::Sorter;
-use crate::{contracts, goals, places, projects};
+use crate::{contracts, goals, loans, places, projects};
 
 /// Days between a payment and the bank having it.
 const LATE: i32 = 4;
@@ -80,9 +80,11 @@ pub fn take(db: &Connection, account: Id, statement: &Statement, origin: &Origin
     let standing = Standing::of(db, account)?;
     let payees: Vec<Payee> = statement.entries.iter().map(|e| Payee::of(&e.payee, &e.purpose)).collect();
     let source = if let Origin::App(name) = origin { Some(name) } else { None };
+    let before = goals::Before::of(db)?;
     let mut taken = Taken::default();
     let mut added = vec![];
     let mut renamed = vec![];
+    let mut feeding = vec![];
     for (i, met) in meet(db, account, &statement.entries, &payees, source.is_some())?.into_iter().enumerate() {
         let (entry, payee) = (&statement.entries[i], &payees[i]);
         let (booking, sorted) = match met {
@@ -91,6 +93,10 @@ pub fn take(db: &Connection, account: Id, statement: &Statement, origin: &Origin
                 continue;
             }
             Met::Takes(here) => {
+                // One that was entered under the name of a feed has had its turn.
+                if here.own && !goals::is_feed(db, here.id)? {
+                    feeding.push(here.id);
+                }
                 db.execute(
                     "UPDATE booking SET own = 0, source = ?1, day = ?2, name = ?3, payee_key = ?4, purpose = ?5, iban = ?6, raw = ?7, currency = ?8, nameless = ?9,
                             bank_ref = ?10, category_id = coalesce(category_id, ?11)
@@ -138,7 +144,9 @@ pub fn take(db: &Connection, account: Id, statement: &Statement, origin: &Origin
                     ],
                 )?;
                 added.push((entry.day, entry.amount));
-                (Id(db.last_insert_rowid()), false)
+                let id = Id(db.last_insert_rowid());
+                feeding.push(id);
+                (id, false)
             }
         };
         taken.fresh.push(Fresh { entry: i, booking, sorted });
@@ -155,6 +163,7 @@ pub fn take(db: &Connection, account: Id, statement: &Statement, origin: &Origin
     }
     tie_transfers(db)?;
     contracts::link(db)?;
+    loans::meet_debits(db)?;
     tie_payouts(db)?;
     for fresh in &taken.fresh {
         if !fresh.sorted {
@@ -163,7 +172,10 @@ pub fn take(db: &Connection, account: Id, statement: &Statement, origin: &Origin
             db.execute(sql, [fresh.booking])?;
         }
         projects::gather(db, fresh.booking)?;
-        goals::feed(db, fresh.booking)?;
+    }
+    before.follow(db)?;
+    for booking in feeding {
+        goals::feed(db, booking, before.newest)?;
     }
     let explained = explain(db, account, &added)?;
     match statement.balance {

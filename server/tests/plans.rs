@@ -184,3 +184,197 @@ async fn a_goal_takes_no_amounts_below_zero() {
     assert_eq!(c.state().await["goals"], json!([]));
     c.act(goal(100000, 0)).await;
 }
+
+fn car_loan() -> Value {
+    json!({ "name": "Autokredit", "art": "auto", "sum": 900000, "rate": 4.9, "pay": 16943, "from": "2024-03", "extras": [] })
+}
+
+fn put_loan(loan: Value) -> Value {
+    json!({ "do": "putLoan", "loan": loan, "now": { "pay": 16943, "end": "2029-02" } })
+}
+
+const RATES: &[&str] = &["15.10.2026;Nordkredit Bank;-169,43", "16.11.2026;Nordkredit Bank;-169,43", "15.12.2026;Nordkredit Bank;-169,43"];
+
+/// One contract, on the day of the debits and tied to them.
+async fn assert_one_rate(c: &Client) {
+    let state = c.state().await;
+    let list = state["contracts"].as_array().unwrap();
+    assert_eq!(list.len(), 1, "{list:?}");
+    assert_eq!((&list[0]["name"], &list[0]["day"], &list[0]["account"]), (&json!("Autokredit"), &json!(15), &c.account("Giro").await["id"]));
+    assert_eq!((&state["candidates"], &c.booking("Nordkredit Bank").await["contract"]), (&json!([]), &json!("Autokredit")));
+}
+
+#[tokio::test]
+async fn a_loan_finds_its_debits_under_the_name_of_the_bank() {
+    let offered = Client::new().await;
+    offered.import("Giro", RATES).await;
+    offered.act(put_loan(car_loan())).await;
+    assert_one_rate(&offered).await;
+
+    let taken = Client::new().await;
+    taken.import("Giro", RATES).await;
+    taken.act(json!({ "do": "takeCandidate", "name": "Nordkredit Bank" })).await;
+    taken.act(put_loan(car_loan())).await;
+    assert_one_rate(&taken).await;
+
+    let later = Client::new().await;
+    later.act(put_loan(car_loan())).await;
+    later.import("Giro", RATES).await;
+    assert_one_rate(&later).await;
+}
+
+#[tokio::test]
+async fn a_loan_takes_the_day_of_debits_that_carry_its_name() {
+    let c = Client::new().await;
+    c.act(put_loan(car_loan())).await;
+    c.import("Giro", &["15.12.2026;Autokredit;-169,43"]).await;
+    assert_eq!(named(&c.state().await["contracts"], "Autokredit")["day"], 15);
+}
+
+#[tokio::test]
+async fn a_loan_leaves_debits_alone_that_may_be_for_something_else() {
+    let two = Client::new().await;
+    let other: Vec<String> = RATES.iter().map(|line| line.replace("Nordkredit Bank", "Werkstatt am Ring")).collect();
+    two.import("Giro", RATES).await;
+    two.import("Giro", &other.iter().map(String::as_str).collect::<Vec<_>>()).await;
+    two.act(put_loan(car_loan())).await;
+    assert_eq!(two.state().await["candidates"].as_array().unwrap().len(), 2);
+
+    let new = Client::new().await;
+    new.import("Giro", RATES).await;
+    let mut loan = car_loan();
+    loan["from"] = json!("2027-02");
+    new.act(put_loan(loan)).await;
+    assert_eq!(new.state().await["candidates"][0]["name"], "Nordkredit Bank");
+}
+
+/// A goal on this account that gets 80 euros of every booking with the key.
+async fn fed_goal(c: &Client, account: &Value, key: String) -> Value {
+    let goal = json!({ "name": "Rad", "art": "fahrrad", "target": 90000, "monthly": 8000, "account": account, "feeds": [{ "key": key, "amount": 8000 }] });
+    c.act(json!({ "do": "putGoal", "goal": goal })).await
+}
+
+async fn saved(c: &Client) -> i64 {
+    c.state().await["goals"][0]["saved"].as_i64().unwrap()
+}
+
+async fn feed_key(c: &Client) -> String {
+    c.state().await["goals"][0]["feeds"][0]["key"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn a_goal_gets_its_share_of_every_month_a_statement_brings() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    c.import("Giro", &["03.09.2026;Sparplan;-100,00"]).await;
+    fed_goal(&c, &giro, format!("Sparplan|{}", giro.as_str().unwrap())).await;
+    let quarter = ["03.10.2026;Sparplan;-100,00", "03.11.2026;Sparplan;-100,00", "03.12.2026;Sparplan;-100,00"];
+    c.import("Giro", &quarter).await;
+    assert_eq!(saved(&c).await, 24000);
+    c.import("Giro", &quarter).await;
+    c.import("Giro", &["03.07.2026;Sparplan;-100,00", "03.08.2026;Sparplan;-100,00"]).await;
+    assert_eq!(saved(&c).await, 24000);
+}
+
+#[tokio::test]
+async fn a_booking_entered_by_hand_feeds_a_goal_once() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    c.import("Giro", &["03.11.2026;Sparplan;-100,00"]).await;
+    fed_goal(&c, &giro, format!("Sparplan|{}", giro.as_str().unwrap())).await;
+    let by_hand = |day: &str| json!({ "do": "addBooking", "account": giro, "name": "Sparplan", "amount": -10000, "day": day });
+    c.act(by_hand("2026-10-03")).await;
+    assert_eq!(saved(&c).await, 0);
+    let wrong = c.act(by_hand("2026-12-01")).await;
+    assert_eq!(saved(&c).await, 8000);
+    c.act(json!({ "do": "deleteBooking", "id": wrong })).await;
+    assert_eq!(saved(&c).await, 0);
+    c.act(by_hand("2026-12-02")).await;
+    c.import("Giro", &["03.12.2026;Sparplan;-100,00"]).await;
+    assert_eq!((saved(&c).await, c.bookings().await.len()), (8000, 3));
+}
+
+const SAVINGS: &str = "DE75512108001245126199";
+
+/// Reads lines of `day;name;amount;iban` into the account of that name.
+async fn import_with_iban(c: &Client, account: &str, lines: &[&str]) {
+    let id = c.account(account).await["id"].as_str().unwrap().to_owned();
+    c.file(&format!("account={id}"), format!("Datum;Name;Betrag;IBAN\n{}\n", lines.join("\n")).as_bytes()).await;
+}
+
+#[tokio::test]
+async fn a_goal_keeps_growing_when_the_bank_renames_its_booking() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    import_with_iban(&c, "Giro", &[&format!("03.11.2026;Sparrate;-100,00;{SAVINGS}")]).await;
+    fed_goal(&c, &giro, format!("Sparrate|{}", giro.as_str().unwrap())).await;
+    import_with_iban(&c, "Giro", &["02.12.2026;Buchladen;-100,00;DE89370400440532013000", &format!("03.12.2026;Mara Muster;-100,00;{SAVINGS}")]).await;
+    assert_eq!((saved(&c).await, feed_key(&c).await), (8000, format!("Mara Muster|{}", giro.as_str().unwrap())));
+}
+
+#[tokio::test]
+async fn a_goal_follows_a_booking_of_another_app_that_the_bank_calls_differently() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    c.import("Giro", &["03.11.2026;Sparrate;-100,00"]).await;
+    c.app.db().execute("UPDATE booking SET source = 'Haushaltsbuch'", []).unwrap();
+    fed_goal(&c, &giro, format!("Sparrate|{}", giro.as_str().unwrap())).await;
+    c.import("Giro", &["03.11.2026;Mara Muster;-100,00", "03.12.2026;Mara Muster;-100,00"]).await;
+    assert_eq!((saved(&c).await, c.bookings().await.len()), (8000, 2));
+}
+
+#[tokio::test]
+async fn a_goal_stays_with_its_booking_when_the_bank_matches_another_payee_to_it() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    c.import("Giro", &["03.11.2026;Sparplan;-100,00"]).await;
+    let key = format!("Sparplan|{}", giro.as_str().unwrap());
+    fed_goal(&c, &giro, key.clone()).await;
+    c.act(json!({ "do": "addBooking", "account": giro, "name": "Sparplan", "amount": -10000, "day": "2026-12-03" })).await;
+    c.import("Giro", &["04.12.2026;Buchladen;-100,00"]).await;
+    assert_eq!(feed_key(&c).await, key);
+}
+
+#[tokio::test]
+async fn a_goal_keeps_growing_once_the_target_account_is_known() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    c.import("Giro", &["03.10.2026;Sparrate;-100,00"]).await;
+    import_with_iban(&c, "Giro", &[&format!("03.11.2026;Sparrate;-100,00;{SAVINGS}")]).await;
+    fed_goal(&c, &giro, format!("Sparrate|{}", giro.as_str().unwrap())).await;
+    let target = c.act(json!({ "do": "addAccount", "name": "Tagesgeld", "balance": 0 })).await;
+    c.app.db().execute("UPDATE account SET iban = ? WHERE name = 'Tagesgeld'", [SAVINGS]).unwrap();
+    import_with_iban(&c, "Giro", &[&format!("03.12.2026;Sparrate;-100,00;{SAVINGS}")]).await;
+    let way = format!("Sparrate|{}>{}", giro.as_str().unwrap(), target.as_str().unwrap());
+    assert_eq!((saved(&c).await, feed_key(&c).await), (8000, way));
+}
+
+#[tokio::test]
+async fn a_goal_follows_a_standing_order_to_a_new_account_once_the_old_one_is_given_up() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].as_str().unwrap().to_owned();
+    let target = c.act(json!({ "do": "addAccount", "name": "Tagesgeld", "balance": 0 })).await;
+    c.app.db().execute("UPDATE account SET iban = ? WHERE name = 'Tagesgeld'", [SAVINGS]).unwrap();
+    let new = c.act(json!({ "do": "addAccount", "name": "Neue Bank", "balance": 0 })).await.as_str().unwrap().to_owned();
+    let line = |day: &str| format!("{day};Ich;-100,00;{SAVINGS}");
+    import_with_iban(&c, "Giro", &[&line("03.10.2026")]).await;
+    let way = |from: &str| format!("Ich|{from}>{}", target.as_str().unwrap());
+    fed_goal(&c, &target, way(&giro)).await;
+
+    import_with_iban(&c, "Neue Bank", &[&line("03.11.2026")]).await;
+    assert_eq!((saved(&c).await, feed_key(&c).await), (0, way(&giro)));
+    c.act(json!({ "do": "patchAccount", "id": giro, "archived": true })).await;
+    import_with_iban(&c, "Neue Bank", &[&line("03.12.2026")]).await;
+    assert_eq!((saved(&c).await, feed_key(&c).await), (8000, way(&new)));
+}
+
+#[tokio::test]
+async fn a_goal_still_names_the_booking_of_a_deleted_account() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    let old = c.act(json!({ "do": "addAccount", "name": "Alt", "balance": 0 })).await;
+    let key = format!("Ich|{}>{}", old.as_str().unwrap(), giro.as_str().unwrap());
+    fed_goal(&c, &giro, key.clone()).await;
+    c.act(json!({ "do": "deleteAccount", "id": old })).await;
+    assert_eq!(feed_key(&c).await, key);
+}

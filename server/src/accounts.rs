@@ -8,6 +8,7 @@ use crate::app::show_accounts;
 use crate::auth::Who;
 use crate::calendar::{month, months_later};
 use crate::error::{Error, Result};
+use crate::goals;
 use crate::ids::{Id, given};
 use crate::intake::{self, Origin, Statement};
 
@@ -158,6 +159,7 @@ pub fn join(db: &Connection, who: &Who, id: Id, by_hand: Id) -> Result {
     let sql = "SELECT a.opening + coalesce((SELECT sum(amount) FROM booking WHERE account_id = a.id), 0) FROM account a, account b
                WHERE a.id = ? AND a.bank_id IS NOT NULL AND b.id = ? AND b.bank_id IS NULL";
     let balance: i64 = db.query_row(sql, [id, by_hand], |r| r.get(0))?;
+    let mut before = goals::Before::of(db)?;
     let mut read = db.prepare("SELECT id FROM booking WHERE account_id = ? AND (split_of IS NULL OR split_of = id) ORDER BY day, id")?;
     let of_bank = read.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<Id>>>()?;
     for booking in of_bank {
@@ -179,11 +181,13 @@ pub fn join(db: &Connection, who: &Who, id: Id, by_hand: Id) -> Result {
         let sql = "UPDATE contract SET payee_key = b.payee_key FROM booking b WHERE b.id = ? AND contract.id = b.contract_id";
         db.execute(sql, [known])?;
         db.execute("DELETE FROM booking WHERE id = ?1 OR split_of = ?1", [booking])?;
+        before.replaced(booking, known);
     }
     for table in ["booking", "goal", "holding", "coin", "worth"] {
         db.execute(&format!("UPDATE OR REPLACE {table} SET account_id = ? WHERE account_id = ?"), [by_hand, id])?;
     }
     db.execute("UPDATE booking SET route_from = iif(route_from = ?1, ?2, route_from), route_to = iif(route_to = ?1, ?2, route_to)", [id, by_hand])?;
+    before.follow(db)?;
     db.execute(
         "UPDATE account SET (bank_id, bank_name, bank_ref, iban, kind, address, currency, rates, synced_at)
              = (SELECT bank_id, bank_name, bank_ref, coalesce(iban, account.iban), coalesce(account.kind, kind), address, currency, rates, synced_at FROM account b WHERE b.id = ?1)
