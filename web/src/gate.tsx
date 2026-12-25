@@ -2,29 +2,26 @@ import { signInCardHandlers, type SignInAnswer, type SignInRemoved } from "@glim
 import { Button, SignInCard, SignInReauthWindow } from "@glimstone/solid";
 import { For, Show, createResource, createSignal, onCleanup, onMount, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
-import { CARD, REAUTH, REFUSED, SHORT, afterReset } from "./access-words.ts";
-import { question, signIn, signOut, unlock } from "./access.ts";
+import { CARD, REAUTH, REFUSED, SHORT, USED_LINK, afterReset } from "./access-words.ts";
+import { accept, question, signIn, unlock } from "./access.ts";
 import { recognise } from "./curtain.ts";
 import { Glyph } from "./glyph.tsx";
-import { sentence } from "./refusals.ts";
-import { AGAIN, forget, setOnDevice, state, sync } from "./state.ts";
+import { AGAIN, enter, setOnDevice, signOut, state, sync } from "./state.ts";
 import { say } from "./store.ts";
 import { Action, go } from "./ui.tsx";
-import { ask, type Refused } from "./wire.ts";
 
-/** How the device appears in the list of sign-ins. */
-const device = () => navigator.userAgent.match(/Android|iPhone|iPad|Windows|Macintosh|Linux/)?.[0] ?? "Browser";
-const enter = async () => { forget(); await sync(); };
+/** Set while somebody is here because of an invitation that counts no more. */
+const [usedLink, setUsedLink] = createSignal(false);
 
 const Mark = () => <Glyph name="IconWallet" size={96} />;
 export function SignIn() {
   const [offer] = createResource(async () => { const said = await signIn.options(); return said.ok ? said.value : undefined; });
   const [removed, setRemoved] = createSignal<SignInRemoved>();
   const card = signInCardHandlers(signIn, { words: REFUSED, onSignedIn: () => undefined, onReset: setRemoved });
-  const inside = async (said: SignInAnswer) => { if (said.ok) await enter(); return said; };
+  const inside = async (said: SignInAnswer) => { if (said.ok) { setUsedLink(false); await enter(); } return said; };
   return (
     <SignInCard
-      class="gate" logo={<Mark />} appName="CoinRealm" text={CARD} autoFocus reset minPassword={offer()?.minPassword}
+      class="gate" logo={<Mark />} appName="CoinRealm" text={CARD} note={usedLink() ? USED_LINK : undefined} autoFocus reset minPassword={offer()?.minPassword}
       onSignIn={(typed) => card.onSignIn(typed).then(inside)} onPasskeyOffer={offer()?.passkeys ? (signal) => card.onPasskeyOffer(signal).then(inside) : undefined}
       onAskCode={card.onAskCode} onSetPassword={card.onSetPassword}
       step={<Show when={removed()}>{(gone) => <ResetDone removed={gone()} />}</Show>}
@@ -53,18 +50,26 @@ export function Moved() {
 export const Invitation = (props: { code: string }) => (
   <SignInCard
     class="gate" logo={<Mark />} appName="CoinRealm" autoFocus note="Such dir ein Passwort aus. Damit meldest du dich künftig an." text={{ ...CARD, signIn: "Einladung annehmen" }}
-    onSignIn={({ password }) => ask<{ short?: boolean }>("POST", "invitation", { code: props.code, password, device: device() }).then(async ({ short }) => {
-      await enter();
-      go("uebersicht");
-      if (short) say(SHORT);
-      return { ok: true };
-    }, (e: Refused) => ({ error: sentence(e.code) }))}
+    onSignIn={async ({ password }) => {
+      const said = await accept(props.code, password);
+      if ("ok" in said) {
+        go("uebersicht");
+        if (said.short) say(SHORT);
+      } else if (said.gone) {
+        setUsedLink(state.stage !== "ready");
+        go("uebersicht");
+        say(said.error);
+      }
+      return said;
+    }}
   />
 );
 
-const Again = () => <Action label="Noch einmal versuchen" glyph="IconRefresh" main wide onClick={() => void sync()} />;
-const Start = (props: { class?: string; glyph: string; title: string; said?: string; children: JSX.Element }) => (
-  <div class={`app ${props.class ?? ""}`}>
+/** Only a new start leads to the sign-in of a proxy in front of the server. It needs the kept page, or the browser would show an error of its own. */
+const retry = () => { if (navigator.serviceWorker?.controller) location.reload(); else void sync(); };
+const Again = () => <Action label="Noch einmal versuchen" glyph="IconRefresh" main wide onClick={retry} />;
+const Start = (props: { glyph: string; title: string; said?: string; children: JSX.Element }) => (
+  <div class="app">
     <div class="start glim-hue">
       <div class="start-body"><span class="mark"><Glyph name={props.glyph} size={36} /></span><h1>{props.title}</h1><Show when={props.said}><p class="said">{props.said}</p></Show></div>
       <div class="start-foot">{props.children}</div>
@@ -114,10 +119,21 @@ export function Curtain() {
   return (
     <Show when={shut() && state.lock}>
       <Portal>
-        <Start class="curtain" glyph="IconTabSecurity" title="CoinRealm ist gesperrt.">
-          <Action label="Entsperren" glyph="IconCheck" main wide onClick={() => void lift()} /><Action label="Mit Passwort anmelden" glyph="IconKey" wide onClick={() => void byPassword()} />
-        </Start>
+        <Shutter>
+          <Start glyph="IconTabSecurity" title="CoinRealm ist gesperrt.">
+            <Action label="Entsperren" glyph="IconCheck" main wide onClick={() => void lift()} /><Action label="Mit Passwort anmelden" glyph="IconKey" wide onClick={() => void byPassword()} />
+          </Start>
+        </Shutter>
       </Portal>
     </Show>
   );
+}
+/** A modal dialog of the browser keeps the keyboard and a screen reader away from everything behind it, open windows included. */
+function Shutter(props: { children: JSX.Element }) {
+  let box!: HTMLDialogElement;
+  onMount(() => { box.setAttribute("closedby", "none"); box.showModal(); });
+  onCleanup(() => box.close());
+  // The windows behind it listen for keys as well.
+  const key = (e: KeyboardEvent) => { e.stopPropagation(); if (e.key === "Escape") e.preventDefault(); };
+  return <dialog ref={box} class="curtain" aria-label="CoinRealm ist gesperrt." on:keydown={key}>{props.children}</dialog>;
 }

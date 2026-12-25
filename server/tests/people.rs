@@ -52,7 +52,7 @@ async fn the_second_person_sees_only_the_accounts_picked_for_them() {
     let text = state.to_string();
     assert!(text.contains("Kino am Ring") && !text.contains("Juwelier") && !text.contains("Geheim"), "{text}");
     assert_eq!(state["worth"], json!([]));
-    assert_eq!(state["person"], json!({ "name": "Mara", "owner": false }));
+    assert_eq!(state["person"], json!({ "id": "2", "name": "Mara", "owner": false }));
 
     let hidden = owner.booking("Juwelier Gold").await["id"].clone();
     assert_eq!(mara.refused(json!({ "do": "patchBooking", "id": hidden, "note": "?" })).await, "not_found");

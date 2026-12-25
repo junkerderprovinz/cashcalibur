@@ -1,10 +1,11 @@
 import { signInErrorText } from "@glimstone/core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { REFUSED } from "./access-words.ts";
+import { answer, shelf } from "./fake-state.ts";
 
-vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
-const { confirmed, question, signIn, signOut, unlock } = await import("./access.ts");
-const { set, state, sync } = await import("./state.ts");
+vi.stubGlobal("localStorage", shelf());
+const { accept, confirmed, question, signIn, unlock } = await import("./access.ts");
+const { forget, set, signOut, state, sync } = await import("./state.ts");
 const { sentence } = await import("./refusals.ts");
 const { ask } = await import("./wire.ts");
 
@@ -20,7 +21,7 @@ function server(...said: Said[]) {
   });
 }
 beforeEach(() => { vi.useFakeTimers(); set({ stage: "ready" }); });
-afterEach(() => vi.useRealTimers());
+afterEach(() => { vi.useRealTimers(); forget(); });
 
 test("a session that was ended elsewhere leads to the sign-in", async () => {
   server([401, { error: "signInFirst" }]);
@@ -31,8 +32,7 @@ test("a session that was ended elsewhere leads to the sign-in", async () => {
 });
 
 test("a session that was renewed meanwhile stays", async () => {
-  const answer = { full: true, rev: 1, bookings: [], gone: [], accounts: [], categories: [], contracts: [], candidates: [], goals: [], loans: [], projects: [], upcoming: [], worth: [] };
-  server([401, { error: "signed_out" }], [200, answer]);
+  server([401, { error: "signed_out" }], [200, answer()]);
   const synced = sync();
   await vi.advanceTimersByTimeAsync(1000);
   await synced;
@@ -46,8 +46,9 @@ test("a session that was renewed meanwhile stays", async () => {
 
 test("signing out forgets the bookings and leads to the sign-in", async () => {
   server([200, {}], [401, { error: "signed_out" }]);
-  expect(await signOut()).toBe(true);
+  const out = signOut();
   await vi.advanceTimersByTimeAsync(1000);
+  expect(await out).toBe(true);
   expect(asked.slice(0, 2)).toEqual(["POST /api/signin/v1/logout", "GET /api/state?since=0"]);
   expect(state.stage).toBe("locked");
 });
@@ -64,6 +65,24 @@ test.each([[1, "2 Sekunden"], [45, "45 Sekunden"], [89, "89 Sekunden"], [90, "2 
   server([429, { error: "throttled", retryAfter }]);
   const said = await signIn.confirm("falsch");
   expect(said.ok ? "" : signInErrorText(REFUSED, said)).toBe(`Zu viele Versuche. In ${told} geht es weiter.`);
+});
+
+test.each([[3539, "59 Minuten"], [5, "5 Sekunden"]])("too many tries with an invitation tell a pause of %i seconds as %s", async (retryAfter, told) => {
+  server([429, { error: "throttled", retryAfter }]);
+  expect(await accept("code", "geheim")).toEqual({ error: `Zu viele Versuche. In ${told} geht es weiter.`, gone: false });
+});
+
+test("a used invitation is told apart from a password that does not do", async () => {
+  server([422, { error: "invitation_gone" }]);
+  expect(await accept("code", "geheim")).toMatchObject({ gone: true });
+  server([422, { error: "password_taken" }]);
+  expect(await accept("code", "geheim")).toMatchObject({ gone: false });
+});
+
+test("an invitation opens the app", async () => {
+  server([200, { short: true }], [200, answer()]);
+  expect(await accept("code", "geheim")).toEqual({ ok: true, short: true });
+  expect(asked).toEqual(["POST /api/invitation", "GET /api/state?since=0"]);
 });
 
 test("a wrong password leaves the page as it is", async () => {

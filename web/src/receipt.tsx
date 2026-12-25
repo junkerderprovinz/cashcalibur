@@ -4,7 +4,7 @@ import type { Booking } from "./data.ts";
 import { money } from "./format.ts";
 import { pickFile } from "./pick-file.ts";
 import { othersOn, partsOf, type Reading } from "./receipt-parts.ts";
-import { send, state } from "./state.ts";
+import { send, set, state } from "./state.ts";
 import { attempt, nameOfBooking, say, setKi, tell } from "./store.ts";
 import { Action, CategoryTile, Row, Tile, Typing, type FrameParts } from "./ui.tsx";
 import { ask } from "./wire.ts";
@@ -28,9 +28,6 @@ export async function pickReceipt(from: "camera" | "files", then: (file: File) =
   if (file) then(file);
 }
 
-/** What was read stays until the app is closed, so nobody pays for reading the same receipt twice. */
-const [readings, setReadings] = createSignal<Record<string, Reading>>({});
-
 /** The step in a booking's window for the photo of its receipt. */
 export function useReceipt(b: Accessor<Booking>, done: () => void) {
   const upload = useBusy();
@@ -39,7 +36,7 @@ export function useReceipt(b: Accessor<Booking>, done: () => void) {
   const name = () => nameOfBooking(b());
   const read = (id: string, photo: Blob) => reader.run(async () => {
     const reading = await readReceipt(photo);
-    if (reading) setReadings({ ...readings(), [id]: reading });
+    if (reading) set({ readings: { ...state.readings, [id]: reading } });
   });
   const take = async (file: File) => {
     const { id } = b();
@@ -60,7 +57,7 @@ export function useReceipt(b: Accessor<Booking>, done: () => void) {
     const [paper, setPaper] = createSignal(false);
     let photo!: HTMLImageElement;
     onMount(() => { photo.onerror = () => setPaper(true); photo.src = `${url}?at=${Date.now()}`; });
-    const reading = () => readings()[id];
+    const reading = (): Reading | undefined => state.readings[id];
     const others = () => (reading() && !b().split ? othersOn(reading()!, b(), state.categories.map((c) => c.name)) : []);
     const again = async () => {
       if (!state.ki.receipts && !(await setKi({ receipts: true }))) return;
@@ -69,8 +66,8 @@ export function useReceipt(b: Accessor<Booking>, done: () => void) {
     };
     const remove = async () => {
       if (!(await upload.run(() => attempt(send(`bookings/${id}/receipt?since=${state.rev}`, {}, "DELETE").then(() => true))))) return;
-      const { [id]: _gone, ...rest } = readings();
-      setReadings(rest);
+      const { [id]: _gone, ...readings } = state.readings;
+      set({ readings });
       done();
       say("Der Kassenzettel ist entfernt.");
     };

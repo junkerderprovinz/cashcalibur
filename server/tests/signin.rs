@@ -68,7 +68,7 @@ async fn any_password_is_taken_and_a_short_one_with_a_hint() {
     let guest = c.guest();
     assert_eq!(guest.send("POST", "/invitation", json!({ "code": code, "password": "" })).await.1, json!({ "error": "password_missing" }));
     assert_eq!(guest.send("POST", "/invitation", json!({ "code": code, "password": "a".repeat(1025) })).await.1, json!({ "error": "password_too_long" }));
-    assert_eq!(guest.ok("POST", "/invitation", json!({ "code": code, "password": "meer", "device": "Telefon" })).await, json!({ "short": true }));
+    assert_eq!(guest.ok("POST", "/invitation", json!({ "code": code, "password": "meer" })).await, json!({ "short": true }));
     guest.state().await;
 }
 

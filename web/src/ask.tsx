@@ -19,9 +19,11 @@ const hear = (path: string, body: object) => ask<Said>("POST", `ki/${path}`, bod
 async function send(question: string) {
   const { chat } = state;
   const before = chat.flatMap((c) => (c.a && !c.a.entry ? [{ question: c.q, text: c.a.text }] : [])).slice(-4);
-  set({ chat: [...chat, { who: "me", q: question }] });
+  const mine = { who: "me" as const, q: question };
+  set({ chat: [...chat, mine] });
   const a = await hear("ask", { question, before }).catch((e: Refused): Answer => ({ text: sentence(e.code), from: "Dazu habe ich nichts gerechnet" }));
-  set({ chat: [...state.chat, { who: "ki", q: question, a }] });
+  // Whoever has signed out meanwhile leaves no answer behind for the next person.
+  if (state.chat.includes(mine)) set({ chat: [...state.chat, { who: "ki", q: question, a }] });
 }
 
 export function Ask() {

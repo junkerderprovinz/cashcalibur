@@ -41,6 +41,8 @@ const errors: Record<string, string> = {
 };
 /** Told once somebody has chosen a short password with an invitation. */
 export const SHORT = "Dein Passwort ist ziemlich kurz. Ein längeres wäre schwerer zu erraten.";
+/** Told at the sign-in to whoever comes from an invitation that counts no more. */
+export const USED_LINK = `${sentence("invitation_gone")} Hast du schon ein Passwort, melde dich damit an. Sonst lass dir einen neuen Link schicken.`;
 export const REFUSED = { errors, failed };
 
 export const CARD: SignInText = {
