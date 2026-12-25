@@ -551,3 +551,45 @@ async fn a_small_file_that_unpacks_without_end_is_turned_down() {
     file[entry + 24..entry + 28].copy_from_slice(&0xf000_0000_u32.to_le_bytes());
     assert_eq!(refused(&Client::new().await, "tabelle", &file).await, "file_too_large");
 }
+
+/// Moves of a month from Checking to Savings, as YNAB writes them.
+fn ynab_moves(months: &[(u32, u32)]) -> String {
+    let mut file =
+        "\"Account\",\"Flag\",\"Date\",\"Payee\",\"Category Group/Category\",\"Category Group\",\"Category\",\"Memo\",\"Outflow\",\"Inflow\",\"Cleared\"\n"
+            .to_owned();
+    for (month, euros) in months {
+        file += &format!("\"Checking\",\"\",\"{month}/13/2026\",\"Transfer : Savings\",\"\",\"\",\"\",\"\",€{euros}.00,€0.00,\"Cleared\"\n");
+        file += &format!("\"Savings\",\"\",\"{month}/13/2026\",\"Transfer : Checking\",\"\",\"\",\"\",\"\",€0.00,€{euros}.00,\"Cleared\"\n");
+    }
+    file
+}
+
+#[tokio::test]
+async fn a_goal_goes_on_with_the_moves_of_the_next_export() {
+    for euros in [50, 75] {
+        let c = Client::new().await;
+        take(&c, "ynab", json!({}), ynab_moves(&[(9, 50), (10, 50)]).as_bytes()).await;
+        let (from, to) = (c.account("Checking").await["id"].clone(), c.account("Savings").await["id"].clone());
+        let feeds = json!([{ "key": format!("Savings|{}>{}", from.as_str().unwrap(), to.as_str().unwrap()), "amount": 5000 }]);
+        c.act(json!({ "do": "putGoal", "goal": { "name": "Rad", "art": "fahrrad", "target": 90000, "monthly": 5000, "account": to, "feeds": feeds } })).await;
+        let more = ynab_moves(&[(9, 50), (10, 50), (11, euros), (12, euros)]);
+        for _ in 0..2 {
+            take(&c, "ynab", json!({}), more.as_bytes()).await;
+            let goal = c.state().await["goals"][0].clone();
+            assert_eq!((&goal["saved"], &goal["feeds"]), (&json!(10000), &feeds), "{euros}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_refund_follows_its_purchase_into_the_category_of_the_file() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    let enter =
+        async |name: &str, amount: i64| c.act(json!({ "do": "addBooking", "account": giro, "name": name, "amount": amount, "day": "2026-11-03" })).await;
+    let (paid, back) = (enter("Einkauf", -4250).await, enter("Zurück", 1000).await);
+    c.act(json!({ "do": "linkRefund", "id": back, "to": paid })).await;
+    let choices = json!({ "accounts": [{ "name": "Haushalt", "to": giro }], "places": [{ "name": "Groceries", "place": { "category": "Wohnen" } }] });
+    take(&c, "wallet", choices, WALLET.as_bytes()).await;
+    assert_eq!((&c.booking("Markthalle").await["category"], &c.booking("Zurück").await["category"]), (&json!("Wohnen"), &json!("Wohnen")));
+}

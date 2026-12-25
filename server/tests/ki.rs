@@ -438,13 +438,19 @@ async fn the_partner_may_ask_but_only_about_accounts_they_see() {
     c.import("Giro Lina", &["01.12.2026;Kino am Ring;-10,00"]).await;
     c.import("Geheim", &["02.12.2026;Juwelier Gold;-300,00"]).await;
     let owner = c.locked("correct horse").await;
-    let link = owner.act(json!({ "do": "invite", "name": "Mara", "sees": [owner.account("Giro Lina").await["id"]] })).await;
+    let (giro, hidden) = (owner.account("Giro Lina").await["id"].clone(), owner.account("Geheim").await["id"].clone());
+    let feeds = json!([{ "key": format!("Fonds|{}", hidden.as_str().unwrap()), "amount": 10000 }]);
+    owner
+        .act(json!({ "do": "putGoal", "goal": { "name": "Rad", "art": "fahrrad", "target": 90000, "monthly": 14700, "account": giro, "feeds": feeds } }))
+        .await;
+    let link = owner.act(json!({ "do": "invite", "name": "Mara", "sees": [giro] })).await;
     let mara = c.accept(&link, "mara mag meer").await;
 
     fake.answer(OLLAMA, says(json!({ "text": "Das weiß ich nicht.", "rows": [] })));
     mara.ok("POST", "/ki/ask", json!({ "question": "Was kostete der Juwelier?" })).await;
     let sent = fake.last(OLLAMA).body;
     assert!(sent.contains("Kino am Ring") && !sent.contains("Juwelier Gold") && !sent.contains("300,00"), "{sent}");
+    assert!(sent.contains("47,00") && !sent.contains("147,00"), "{sent}");
     for path in ["/ki/models", "/ki/check"] {
         assert_eq!(refused(&mara, path, json!({})).await, "owner_only");
     }

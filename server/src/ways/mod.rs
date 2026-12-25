@@ -31,7 +31,7 @@ use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::intake::{self, Entry, Origin, Statement};
 use crate::sorting::Sorter;
-use crate::{prices, rates, shares};
+use crate::{bookings, prices, rates, shares};
 
 /// How far a fetch reaches back behind the last one, for bookings a bank
 /// enters late.
@@ -701,6 +701,7 @@ fn hold(db: &Connection, account: Id, holdings: Vec<Holding>) -> Result {
     }
     if new > 0 {
         intake::sort_trades(db, &before)?;
+        bookings::follow_purchases(db)?;
     }
     shares::tie(db)?;
     // What was sold stays for as long as bookings tell of it.
