@@ -104,6 +104,24 @@ async fn ether_comes_with_its_tokens() {
 }
 
 #[tokio::test]
+async fn the_second_ethereum_host_is_asked_when_one_call_failed_at_the_first() {
+    let whole = |wei: &str| -> Value { (0..=30).map(|id| json!({ "id": id, "result": if id == 0 { wei } else { "0x0" } })).collect() };
+    let mut broken = whole("0xde0b6b3a7640000");
+    broken[7] = json!({ "id": 7, "error": { "code": -32005, "message": "limit exceeded" } });
+
+    let fake = Fake::start().await;
+    fake.answers("POST /", &[(200, broken.clone()), (200, whole("0x1bc16d674ec80000"))]);
+    let c = Client::with(&fake);
+    connect(&c, "Ethereum-Adresse", ETHER, "").await;
+    assert_eq!(c.account("Wallet").await["coins"], json!([["ETH", 2.0]]));
+    assert_eq!(fake.asked().iter().filter(|a| a.what == "POST /").count(), 2);
+
+    let fake = Fake::start().await;
+    fake.answer("POST /", broken);
+    assert_eq!(connect(&Client::with(&fake), "Ethereum-Adresse", ETHER, "").await.1, json!({ "error": "service_unclear" }));
+}
+
+#[tokio::test]
 async fn solana_comes_with_tokens_and_what_is_staked() {
     let fake = Fake::start().await;
     let token =

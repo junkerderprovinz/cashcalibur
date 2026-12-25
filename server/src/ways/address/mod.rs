@@ -210,13 +210,17 @@ async fn solana(outside: &Outside, address: &str) -> Result<Vec<(String, f64)>> 
 
 /// Sends calls together and returns their results in the same order.
 async fn batch(outside: &Outside, hosts: &[&str], calls: &[Value]) -> Result<Vec<Value>> {
-    let mut answer = Err(UNCLEAR);
+    let mut results = Err(UNCLEAR);
     for host in hosts {
-        answer = outside::json::<Vec<Value>>(outside.post(host).json(calls)).await;
-        if answer.is_ok() {
+        // A single call can fail for want of capacity while the others came.
+        results = outside::json(outside.post(host).json(calls)).await.and_then(|answers| in_order(answers, calls));
+        if results.is_ok() {
             break;
         }
     }
-    let mut answers = answer?;
+    results
+}
+
+fn in_order(mut answers: Vec<Value>, calls: &[Value]) -> Result<Vec<Value>> {
     calls.iter().map(|call| answers.iter_mut().find(|a| a["id"] == call["id"]).and_then(|a| a.get_mut("result")).map(Value::take).ok_or(UNCLEAR)).collect()
 }
