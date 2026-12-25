@@ -1,3 +1,4 @@
+import { createEffect, createRoot, onCleanup } from "solid-js";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { answer, booking, shelf } from "./fake-state.ts";
 
@@ -6,7 +7,7 @@ vi.stubGlobal("window", globalThis);
 let changed: (e: { key: string; newValue: string }) => void;
 vi.stubGlobal("addEventListener", (_: string, heard: typeof changed) => { changed = heard; });
 const { act, arrange, enter, followTabs, forget, set, signOut, state, sync } = await import("./state.ts");
-const { fetchNow } = await import("./store.ts");
+const { fetchNow, prefer } = await import("./store.ts");
 
 const OWNER = answer({ rev: 26, bookings: [booking("1", "Markt")], backups: { carry: false } });
 const MARA = { person: { id: "2", name: "Mara", owner: false } };
@@ -36,14 +37,27 @@ test("whoever signs in while an older request is under way gets everything", asy
   const entered = enter();
   await give({ ...OWNER, full: false, bookings: [] });
   expect(names()).toEqual([]);
-  await give(answer({ ...MARA, rev: 27, bookings: [booking("1", "Markt"), booking("2", "Kiosk")] }));
+  await give({ ...OWNER, rev: 27, bookings: [booking("1", "Markt"), booking("2", "Kiosk")] });
   await entered;
   expect(asked).toEqual(["GET /api/state?since=26", "GET /api/state?since=0"]);
   expect(names()).toEqual(["Kiosk", "Markt"]);
 });
 
+test("an answer for the person before that comes late changes nothing", async () => {
+  void sync();
+  const entered = enter();
+  const late = waiting.shift()!;
+  await give(answer({ ...MARA, rev: 27 }));
+  await give(answer({ ...MARA, rev: 27 }));
+  await entered;
+  late(Response.json(OWNER));
+  await new Promise((go) => setTimeout(go));
+  expect([state.stage, state.person.name, names()]).toEqual(["ready", "Mara", []]);
+});
+
 test("the next person finds nothing of the one before", async () => {
   const entered = enter();
+  await give(answer({ ...MARA, rev: 27 }));
   await give(answer({ ...MARA, rev: 27 }));
   await entered;
   untouched();
@@ -67,11 +81,26 @@ test("a tab that slept through a change of person starts over", async () => {
   expect(names()).toEqual(["Bäcker"]);
 });
 
+test("a window that closes with a change of person saves nothing for the next one", async () => {
+  const close = createRoot((dispose) => {
+    createEffect(() => { if (state.stage === "ready") onCleanup(() => void prefer({ me: { name: "Kim", street: "Lindenweg 5", town: "" } })); });
+    return dispose;
+  });
+  void sync();
+  await give(answer({ ...MARA, rev: 30, full: false }));
+  expect(asked).toEqual(["GET /api/state?since=26", "GET /api/state?since=0"]);
+  await give(answer({ ...MARA, rev: 30 }));
+  expect([state.stage, state.me.name, state.toast]).toEqual(["ready", "", null]);
+  serve(() => Response.json({}));
+  close();
+});
+
 test("an arrangement that fails after a change of person does not come back", async () => {
   const arranged = arrange({ hidden: ["ki"] }).catch(() => undefined);
   const entered = enter();
   await give({ error: "signed_out" }, 403);
   await arranged;
+  await give(answer({ ...MARA, prefs: { hidden: ["offen"] } }));
   await give(answer({ ...MARA, prefs: { hidden: ["offen"] } }));
   await entered;
   expect(state.hidden).toEqual(["offen"]);

@@ -114,7 +114,7 @@ function take(raw: Reply, asked: number): Promise<void> | void {
   if (state.person.id && raw.person.id !== state.person.id) {
     // Somebody else has signed in, perhaps in another tab.
     leave();
-    if (!raw.full) return sync();
+    return sync();
   }
   const reply = readReply(raw);
   const { full: _full, gone: _gone, bookings: _bookings, prefs, ki, ...rest } = reply;
@@ -202,6 +202,8 @@ export function listen(unheard: () => void) {
 
 /** Sends something that changes data to an endpoint of its own and takes over what comes back. */
 export async function send<T = null>(path: string, body: object, method: "POST" | "PUT" | "DELETE" = "POST"): Promise<T> {
+  // A window that closes with a change of person still wants to save what was typed there, and that is nothing for the next one.
+  if (!state.person.id) throw new Refused("signed_out");
   const from = era;
   try {
     const { result, state: reply } = await ask<{ result: T; state: Reply }>(method, path, body, state.rev);

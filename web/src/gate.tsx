@@ -18,7 +18,8 @@ export function SignIn() {
   const [offer] = createResource(async () => { const said = await signIn.options(); return said.ok ? said.value : undefined; });
   const [removed, setRemoved] = createSignal<SignInRemoved>();
   const card = signInCardHandlers(signIn, { words: REFUSED, onSignedIn: () => undefined, onReset: setRemoved });
-  const inside = async (said: SignInAnswer) => { if (said.ok) { setUsedLink(false); await enter(); } return said; };
+  const inside = async (said: SignInAnswer) => { if (said.ok) await enter(); return said; };
+  onCleanup(() => setUsedLink(false));
   return (
     <SignInCard
       class="gate" logo={<Mark />} appName="CoinRealm" text={CARD} note={usedLink() ? USED_LINK : undefined} autoFocus reset minPassword={offer()?.minPassword}

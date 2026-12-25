@@ -24,7 +24,8 @@ export async function attempt<T>(run: Promise<T>): Promise<T | undefined> {
   try {
     return await run;
   } catch (e) {
-    say(sentence((e as Refused).code));
+    // Nobody is left to read it after a sign-out.
+    if (state.person.id) say(sentence((e as Refused).code));
   }
 }
 /** A command whose refusal is told by itself. Resolves to whether it went through. */
