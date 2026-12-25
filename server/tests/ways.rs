@@ -31,10 +31,14 @@ async fn connected() -> (Client, Fake) {
     );
     let c = Client::with(&fake);
     c.act(json!({ "do": "start", "categories": common::categories() })).await;
+    connect(&c).await;
+    (c, fake)
+}
+
+async fn connect(c: &Client) {
     // https://bridge.test/claim/demo
     c.ok("POST", "/banks", json!({ "since": 0, "way": "simplefin", "name": "SimpleFIN", "fields": { "token": "aHR0cHM6Ly9icmlkZ2UudGVzdC9jbGFpbS9kZW1v" } }))
         .await;
-    (c, fake)
 }
 
 #[tokio::test]
@@ -103,6 +107,22 @@ async fn a_foreign_account_is_shown_in_the_main_currency_and_counted_once() {
     fake.answer_text("GET /stats/eurofxref/eurofxref-daily.xml", &dollars("1.00"));
     c.ok("POST", "/banks/SimpleFIN%202/fetch", json!({ "since": 0 })).await;
     assert_eq!(c.bookings().await.iter().filter(|b| b["name"] == "Diner").count(), 1);
+}
+
+#[tokio::test]
+async fn an_archived_account_comes_back_with_a_new_connection_only() {
+    let (c, _fake) = connected().await;
+    let archive = async |name: &str| {
+        c.act(json!({ "do": "patchAccount", "id": c.account(name).await["id"], "archived": true })).await;
+    };
+    archive("Savings").await;
+    c.ok("POST", "/banks/SimpleFIN/fetch", json!({ "since": 0 })).await;
+    connect(&c).await;
+    assert_eq!(c.account("Savings").await["archived"], true, "its bank was never gone");
+
+    c.act(json!({ "do": "dropBank", "name": "SimpleFIN" })).await;
+    connect(&c).await;
+    assert_eq!(c.account("Savings").await["archived"], false);
 }
 
 #[tokio::test]

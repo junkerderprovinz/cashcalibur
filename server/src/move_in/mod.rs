@@ -260,6 +260,7 @@ fn run(db: &Connection, who: &Who, from: &str, found: &Found, choices: &Choices,
         let id = match account.account {
             Some(id) => {
                 accounts::must_see(db, id)?;
+                accounts::bring_back(db, id)?;
                 id
             }
             None => create(db, who, from, &account.name, iban, &currency, choices)?,
