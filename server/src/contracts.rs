@@ -285,3 +285,14 @@ pub fn link(db: &Connection) -> Result {
     }
     Ok(())
 }
+
+/// Takes back a price that came from a payment which was entered wrongly.
+pub fn put_right(db: &Connection, contract: Option<i64>, wrong: i64) -> Result {
+    db.execute(
+        "UPDATE contract SET amount = -b.amount
+         FROM (SELECT coalesce(split_sum, amount) AS amount FROM booking WHERE contract_id = ?1 ORDER BY day DESC, id DESC LIMIT 1) b
+         WHERE id = ?1 AND contract.amount = -?2",
+        params![contract, wrong],
+    )?;
+    Ok(())
+}

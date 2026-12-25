@@ -134,6 +134,24 @@ async fn a_contract_paid_by_hand_knows_its_payment() {
 }
 
 #[tokio::test]
+async fn a_payment_that_is_put_right_puts_the_price_right() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    let lesson = json!({ "name": "Klavierlehrer", "amount": 8000, "day": 23, "from": "2026-11", "category": "Freizeit" });
+    c.act(json!({ "do": "putContract", "contract": lesson })).await;
+    let pay = async |amount: i64, day: &str| c.act(json!({ "do": "addBooking", "account": giro, "name": "Klavierlehrer", "amount": amount, "day": day })).await;
+    let price = async || named(&c.state().await["contracts"], "Klavierlehrer")["amount"].clone();
+    pay(-8000, "2026-11-23").await;
+    let wrong = pay(-8500, "2026-12-22").await;
+    assert_eq!(price().await, 8500);
+    let edit = |amount: i64| json!({ "do": "editBooking", "id": wrong, "account": giro, "name": "Klavierlehrer", "amount": amount, "day": "2026-12-22" });
+    c.act(edit(8200)).await;
+    assert_eq!(price().await, 8200);
+    c.act(json!({ "do": "deleteBooking", "id": wrong })).await;
+    assert_eq!(price().await, 8000);
+}
+
+#[tokio::test]
 async fn a_new_contract_has_the_price_that_was_typed() {
     let c = Client::new().await;
     c.import("Giro", &["20.11.2026;Streaming Eins;-9,99"]).await;
