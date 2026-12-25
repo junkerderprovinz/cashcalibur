@@ -81,6 +81,8 @@ const SENTENCES: Record<string, string> = {
   backup_locked: "Diese Sicherung ist mit einem Passwort geschützt.",
   backups_plan: "Mit diesen Angaben geht der Plan nicht auf.",
   folder_unusable: "In diesen Ordner kann ich nicht schreiben.",
+  folder_unmapped: "Dieser Ordner liegt im Container selbst. Beim nächsten Update wären die Sicherungen darin weg. Binde ihn zuerst in den Container ein.",
+  backup_before_failed: "Dein jetziger Stand ließ sich vorher nicht sichern, deshalb ist alles geblieben, wie es war. Schau bitte nach dem Ordner für die Sicherungen.",
   no_data_folder: "Der Server hat keinen Ordner für seine Daten.",
   ki_service_unknown: "Diesen KI-Dienst kenne ich nicht.",
   ki_address_missing: "Es fehlt noch die Adresse der KI.",

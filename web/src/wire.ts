@@ -63,6 +63,18 @@ export async function ask<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: st
     if (typeof said?.error === "string") throw new Refused(said.error);
     return said;
   }
+  throw await refusal(answer);
+}
+async function refusal(answer: Response) {
   const { error, askPassword }: { error?: string; askPassword?: boolean } = await answer.json().catch(() => ({}));
-  throw new Refused(error ?? (answer.status >= 502 ? "offline" : "internal"), askPassword);
+  return new Refused(error ?? (answer.status >= 502 ? "offline" : "internal"), askPassword);
+}
+
+/** Fetches a file whole, under the name the server gives it. */
+export async function load(path: string): Promise<{ name: string; file: Blob }> {
+  const lost = () => { throw new Refused("offline"); };
+  const answer = await reach(`/api/${path}`).catch(lost);
+  if (!answer.ok) throw await refusal(answer);
+  const name = answer.headers.get("content-disposition")?.match(/filename="(.+)"/)?.[1] ?? path;
+  return { name, file: await answer.blob().catch(lost) };
 }

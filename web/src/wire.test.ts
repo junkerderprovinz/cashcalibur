@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { ask, fromCents, readReply, toCents, type Reply } from "./wire.ts";
+import { ask, fromCents, load, readReply, toCents, type Reply } from "./wire.ts";
 
 test("sums become euros and go back as whole cents", () => {
   const goal = { name: "Rad", target: 120050, feeds: [{ key: "a", amount: 1999 }], account: "3" };
@@ -23,5 +23,20 @@ test("prices of shares and coins stay as they came", () => {
 test("a refusal that comes late, after the answer has begun, is still one", async () => {
   vi.stubGlobal("fetch", async () => new Response('   {"error":"ki_unclear"}', { headers: { "content-type": "application/json" } }));
   await expect(ask("POST", "ki/receipt")).rejects.toMatchObject({ code: "ki_unclear" });
+  vi.unstubAllGlobals();
+});
+
+test("a file comes under the name the server gives it", async () => {
+  vi.stubGlobal("fetch", async () => new Response("a;b", { headers: { "content-disposition": 'attachment; filename="coinrealm-2026-12-22.csv"' } }));
+  const { name, file } = await load("export.csv");
+  expect([name, await file.text()]).toEqual(["coinrealm-2026-12-22.csv", "a;b"]);
+  vi.unstubAllGlobals();
+});
+
+test("a file the server cannot make is refused and not saved", async () => {
+  vi.stubGlobal("fetch", async () => Response.json({ error: "internal" }, { status: 500 }));
+  await expect(load("backup")).rejects.toMatchObject({ code: "internal" });
+  vi.stubGlobal("fetch", async () => new Response(new ReadableStream({ start: (c) => c.error(new Error("cut off")) })));
+  await expect(load("backup")).rejects.toMatchObject({ code: "offline" });
   vi.unstubAllGlobals();
 });

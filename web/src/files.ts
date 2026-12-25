@@ -1,9 +1,12 @@
 import { say } from "./store.ts";
 
-export function saveFile(name: string, type: string, text: string) {
-  const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([text], { type })), download: name });
+export function save(name: string, file: Blob) {
+  const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(file), download: name });
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+export function saveFile(name: string, type: string, text: string) {
+  save(name, new Blob([text], { type }));
   say(`${name} liegt in deinen Downloads.`);
 }
 export async function toClipboard(text: string, done: string) {
