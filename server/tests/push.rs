@@ -135,10 +135,10 @@ async fn a_higher_price_and_scarce_money() {
     silence(&client, "low").await;
     tell(&client).await;
     assert_eq!(phone.asked(&fake).len(), 1);
-    let rent = json!({ "name": "Miete", "amount": 95000, "day": 28, "category": "Wohnen", "from": "2026-12" });
+    let rent = json!({ "name": "Miete", "amount": 105000, "day": 28, "category": "Wohnen", "from": "2026-12" });
     client.act(json!({ "do": "putContract", "contract": rent })).await;
     tell(&client).await;
-    assert_eq!(phone.got(&fake)[1]["values"], json!({ "left": 100000 - 10985 - 95000, "until": "2027-01-01", "currency": "EUR" }));
+    assert_eq!(phone.got(&fake)[1]["values"], json!({ "left": 100000 - 105000, "until": "2027-01-01", "currency": "EUR" }));
 }
 
 #[tokio::test]

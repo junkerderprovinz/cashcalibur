@@ -99,7 +99,7 @@ async fn the_past_of_an_account_leaves_its_balance_alone() {
     // The bank's name for the shop differs, day and amount do not.
     assert_eq!((&done["added"], &done["known"]), (&json!(1), &json!(1)));
     assert_eq!(client.account("Giro").await["balance"], before);
-    take(&client, "tabelle", json!({}), "Tag;Name;Betrag;Konto\n05.12.2026;Kino;-10,00;Giro\n".as_bytes()).await;
+    take(&client, "tabelle", json!({}), "Tag;Name;Betrag;Konto\n23.12.2026;Kino;-10,00;Giro\n".as_bytes()).await;
     assert_eq!(client.account("Giro").await["balance"], before.as_i64().unwrap() - 1000);
 }
 
@@ -352,4 +352,183 @@ async fn a_move_that_arrives_twice_says_the_same_twice() {
     }
     assert_eq!((&said[0], &said[0]["added"]), (&said[1], &json!(5)));
     assert_eq!(client.bookings().await.len(), 5);
+}
+
+async fn table(client: &Client, text: &str) -> Value {
+    take(client, "tabelle", json!({}), text.as_bytes()).await
+}
+
+#[tokio::test]
+async fn a_balance_kept_by_hand_stays_when_the_file_has_another_day() {
+    for day in ["28.11.2026", "01.12.2026", "03.12.2026"] {
+        let client = Client::new().await;
+        let giro = client.account("Giro").await["id"].clone();
+        client.act(json!({ "do": "addBooking", "account": giro, "name": "Kino", "amount": -1000, "category": "Freizeit", "day": "2026-12-01" })).await;
+        table(&client, &format!("Tag;Name;Betrag;Konto\n{day};Kino;-10,00;Giro\n20.11.2026;Markt;-5,00;Giro\n")).await;
+        assert_eq!((&client.account("Giro").await["balance"], client.bookings().await.len()), (&json!(99000), 2), "{day}");
+    }
+}
+
+#[tokio::test]
+async fn a_category_given_by_hand_stays_when_the_file_has_another() {
+    let client = Client::new().await;
+    let giro = client.account("Giro").await["id"].clone();
+    let add =
+        |name: &str, amount: i64| json!({ "do": "addBooking", "account": giro, "name": name, "amount": amount, "category": "Freizeit", "day": "2026-12-01" });
+    client.act(add("Kino", -1000)).await;
+    client.act(add("Tierpark", -2000)).await;
+    let mut unsorted = add("Peters", -3000);
+    unsorted.as_object_mut().unwrap().remove("category");
+    client.act(unsorted).await;
+    table(
+        &client,
+        "Tag;Name;Betrag;Konto;Kategorie\n01.12.2026;Kino;-10,00;Giro;Xyz\n01.12.2026;Tierpark;-20,00;Giro;Miete\n01.12.2026;Peters;-30,00;Giro;Miete\n",
+    )
+    .await;
+    let place = async |name: &str| client.booking(name).await["category"].clone();
+    assert_eq!((place("Kino").await, place("Tierpark").await, place("Peters").await), (json!("Freizeit"), json!("Freizeit"), json!("Wohnen")));
+}
+
+#[tokio::test]
+async fn an_account_with_nothing_but_a_starting_balance_comes_along() {
+    let head = "Account,Date,Payee,Category Group,Category,Memo,Outflow,Inflow\n";
+    let savings = "Savings,11/01/2026,Starting Balance,Inflow,Ready to Assign,,0.00,\"7,000.00\"\n";
+    let checking = "Checking,11/01/2026,Starting Balance,Inflow,Ready to Assign,,0.00,\"1,000.00\"\nChecking,11/02/2026,Kiosk,,,,5.00,0.00\n";
+    let client = Client::new().await;
+    let file = format!("{head}{savings}{checking}");
+    let seen = look(&client, "ynab", json!({}), file.as_bytes()).await;
+    assert_eq!(seen["accounts"], json!([{ "name": "Checking", "account": null, "count": 1 }, { "name": "Savings", "account": null, "count": 0 }]));
+    let done = take(&client, "ynab", json!({}), file.as_bytes()).await;
+    assert_eq!((&done["added"], done["accounts"].as_array().unwrap().len()), (&json!(1), 2));
+    assert_eq!((&client.account("Savings").await["balance"], &client.account("Checking").await["balance"]), (&json!(700000), &json!(99500)));
+    take(&client, "ynab", json!({}), file.as_bytes()).await;
+    assert_eq!(client.account("Savings").await["balance"], 700000);
+
+    let client = Client::new().await;
+    let seen = look(&client, "ynab", json!({}), format!("{head}{savings}").as_bytes()).await;
+    assert_eq!((&seen["count"], &seen["from"]), (&json!(0), &Value::Null));
+    take(&client, "ynab", json!({}), format!("{head}{savings}").as_bytes()).await;
+    assert_eq!(client.account("Savings").await["balance"], 700000);
+}
+
+#[tokio::test]
+async fn an_opening_balance_in_firefly_brings_its_currency() {
+    let fake = Fake::start().await;
+    fake.answer_text("GET /stats/eurofxref/eurofxref-daily.xml", "<Cube><Cube currency='USD' rate='1.25'/></Cube>");
+    let client = Client::with(&fake).begun().await;
+    let file = "journal_id,type,currency_code,amount,description,date,source_name,source_type,destination_name,destination_type\n\
+        1,Opening balance,USD,500.00,Start,2026-10-01,Initial,Initial balance account,Travel,Asset account\n";
+    take(&client, "firefly", json!({}), file.as_bytes()).await;
+    assert_eq!(client.account("Travel").await["balance"], 40000);
+}
+
+#[tokio::test]
+async fn a_currency_is_known_by_its_sign_or_turned_down() {
+    let file = |currency: &str| format!("Konto;Datum;Name;Betrag;Währung\nKasse;01.12.2026;Kiosk;-5,00;{currency}\n");
+    for written in ["€", "eur", "Euro", "EUR"] {
+        let client = Client::stranger();
+        table(&client, &file(written)).await;
+        assert_eq!(client.state().await["currency"], "EUR", "{written}");
+    }
+    let client = Client::stranger();
+    table(&client, &file("$")).await;
+    assert_eq!(client.state().await["currency"], "USD");
+    let client = Client::stranger();
+    assert_eq!(refused(&client, "tabelle", file("Taler").as_bytes()).await, "currency_unknown");
+    assert_eq!(client.state().await["accounts"], json!([]));
+}
+
+#[tokio::test]
+async fn days_are_read_one_by_one() {
+    let days = async |lines: &[&str]| {
+        let client = Client::new().await;
+        let lines: String = lines.iter().map(|day| format!("{day};Kiosk;-5,00\n")).collect();
+        table(&client, &format!("Datum;Name;Betrag\n{lines}")).await;
+        let mut days: Vec<_> = client.bookings().await.iter().map(|b| b["day"].as_str().unwrap().to_owned()).collect();
+        days.sort();
+        days
+    };
+    assert_eq!(days(&["03.11.26", "05.12.2026", "2026-12-04"]).await, ["2026-11-03", "2026-12-04", "2026-12-05"]);
+    assert_eq!(days(&["03/11/2026", "04/12/2026", "31/11/2026"]).await, ["2026-11-03", "2026-12-04"]);
+    assert_eq!(days(&["11/03/2026", "11/14/26"]).await, ["2026-11-03", "2026-11-14"]);
+}
+
+#[tokio::test]
+async fn a_table_without_a_single_readable_day_is_turned_down() {
+    let file = "Datum;Name;Betrag\nHeiligabend;Kiosk;-5,00\n";
+    assert_eq!(refused(&Client::new().await, "tabelle", file.as_bytes()).await, "days_unclear");
+}
+
+#[tokio::test]
+async fn an_impossible_day_does_not_turn_the_american_order_around() {
+    let row = |day: &str| format!("Checking,{day},Kiosk,,,,5.00,0.00\n");
+    let file = format!("Account,Date,Payee,Category Group,Category,Memo,Outflow,Inflow\n{}{}{}", row("03/11/2026"), row("04/12/2026"), row("31/11/2026"));
+    let client = Client::new().await;
+    take(&client, "ynab", json!({}), file.as_bytes()).await;
+    assert_eq!(lines(&client).await, ["2026-04-12 Kiosk -500", "2026-03-11 Kiosk -500"]);
+}
+
+#[tokio::test]
+async fn excel_may_mix_real_days_with_typed_ones() {
+    let mut book = Workbook::new();
+    let sheet = book.add_worksheet();
+    let date = Format::new().set_num_format("dd.mm.yyyy");
+    for (i, name) in ["Datum", "Name", "Betrag"].into_iter().enumerate() {
+        sheet.write_string(0, i as u16, name).unwrap();
+    }
+    for (row, day) in [(1, 1), (2, 2)] {
+        sheet.write_with_format(row, 0, ExcelDateTime::from_ymd(2026, 12, day).unwrap(), &date).unwrap();
+    }
+    sheet.write_string(3, 0, "03.12.2026").unwrap();
+    sheet.write_string(4, 0, "irgendwann").unwrap();
+    for row in 1..5 {
+        sheet.write_string(row, 1, "Kiosk").unwrap();
+        sheet.write_number(row, 2, -12.5).unwrap();
+    }
+    sheet.write_string(3, 2, "-1.200 €").unwrap();
+    let file = book.save_to_buffer().unwrap();
+    let client = Client::new().await;
+    let seen = look(&client, "tabelle", json!({}), &file).await;
+    assert_eq!((&seen["count"], &seen["undated"]), (&json!(3), &json!(1)));
+    take(&client, "tabelle", json!({}), &file).await;
+    assert_eq!(client.bookings().await[0]["amount"], -120000);
+}
+
+const MONEYMONEY: &str = "Datum;Wertstellung;Kategorie;Name;Verwendungszweck;Konto;Bank;Betrag;Währung;Notiz\n";
+
+#[tokio::test]
+async fn a_file_without_an_account_finds_the_one_that_has_its_bookings() {
+    let client = Client::new().await;
+    client.import("Giro", &["01.12.2026;KIOSK AM TOR 4711;-2,00", "02.12.2026;EDEKA SAGT DANKE;-50,00", "04.12.2026;Kino;-12,00"]).await;
+    let row = |day: &str, name: &str, amount: &str| format!("{day}.12.26;{day}.12.26;;{name};;;;{amount};EUR;\n");
+    let file = format!("{MONEYMONEY}{}{}{}", row("01", "Kiosk", "-2,00"), row("02", "Edeka", "-50,00"), row("03", "Markt", "-7,00"));
+    let seen = look(&client, "moneymoney", json!({}), file.as_bytes()).await;
+    assert_eq!((&seen["accounts"][0]["account"], &seen["known"]), (&client.account("Giro").await["id"], &json!(2)));
+    assert_eq!(take(&client, "moneymoney", json!({}), file.as_bytes()).await["added"], 1);
+    assert_eq!((client.bookings().await.len(), &client.account("Giro").await["balance"]), (4, &json!(100000)));
+}
+
+#[tokio::test]
+async fn two_files_without_an_account_stay_apart_unless_they_overlap() {
+    let client = Client::new().await;
+    let first = format!("{MONEYMONEY}03.12.26;03.12.26;;Kiosk;;;;-5,00;EUR;\n");
+    let second = format!("{MONEYMONEY}03.12.26;03.12.26;;Spende;;;;-5,00;EUR;\n04.12.26;04.12.26;;Zins;;;;1,00;EUR;\n");
+    take(&client, "moneymoney", json!({}), first.as_bytes()).await;
+    let done = take(&client, "moneymoney", json!({}), second.as_bytes()).await;
+    assert_eq!((&done["added"], &done["known"]), (&json!(2), &json!(0)));
+    assert_eq!(done["accounts"], json!([client.account("MoneyMoney 2").await["id"]]));
+    let more = format!("{second}05.12.26;05.12.26;;Zins;;;;1,00;EUR;\n");
+    let done = take(&client, "moneymoney", json!({}), more.as_bytes()).await;
+    assert_eq!((&done["added"], &done["known"]), (&json!(1), &json!(2)));
+}
+
+#[tokio::test]
+async fn a_small_file_that_unpacks_without_end_is_turned_down() {
+    let mut book = Workbook::new();
+    book.add_worksheet().write(0, 0, "Datum").unwrap();
+    let mut file = book.save_to_buffer().unwrap();
+    // The size of the first entry as the directory at the end names it.
+    let entry = file.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+    file[entry + 24..entry + 28].copy_from_slice(&0xf000_0000_u32.to_le_bytes());
+    assert_eq!(refused(&Client::new().await, "tabelle", &file).await, "file_too_large");
 }

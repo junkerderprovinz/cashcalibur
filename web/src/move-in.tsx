@@ -1,4 +1,5 @@
-import { For, createSignal } from "solid-js";
+import { For, Show, createSignal } from "solid-js";
+import { arrived, hints, type Arriving } from "./arrival.ts";
 import { useBusy } from "./busy.ts";
 import { CategoryPick } from "./categories.tsx";
 import { AMOUNT, CATEGORY, DAY, NAME, askColumns, type Columns, type Table } from "./columns.tsx";
@@ -14,8 +15,8 @@ import { ask } from "./wire.ts";
 const APPS = [["finanzguru", "Finanzguru", "CSV-Datei"], ["wallet", "Wallet", "von BudgetBakers"], ["ynab", "YNAB", "CSV-Datei"], ["moneymoney", "MoneyMoney", "CSV-Datei"], ["outbank", "Outbank", "CSV-Datei"], ["monarch", "Monarch", "CSV-Datei"], ["securo", "Securo", "CSV-Datei"], ["firefly", "Firefly III", "CSV-Datei"]].map(([id, name, sub]) => ({ id, name, sub, group: "Aus einer App", mark: "IconImport" }));
 const FROM = [...APPS, { id: "tabelle", name: "Tabelle", sub: "Excel oder CSV", group: "Aus einer Datei", mark: "IconFileSheet" }];
 
-/** What a file holds and where the server would put it. */
-interface Look { count: number; known: number; from: string; to: string; accounts: { name: string }[]; categories: { group: string; name: string; count: number; place: Place | null }[] }
+/** What a file holds and where the server would put it. Without a booking there is no first and last day. */
+interface Look { count: number; known: number; from: string | null; to: string | null; undated: number; accounts: Arriving[]; categories: { group: string; name: string; count: number; place: Place | null }[] }
 
 export function MoveInWindow() {
   const [from, setFrom] = createSignal<string>();
@@ -48,7 +49,7 @@ export function MoveInWindow() {
     }
   });
   const choose = async () => {
-    const picked = await pickFile(from() === "tabelle" ? ".csv,.txt,.xlsx,.xls,.ods" : ".csv,.txt,.xlsx,.xls");
+    const picked = await pickFile(".csv,.txt,.xlsx,.xls");
     if (!picked) return;
     setFile(picked);
     setColumns();
@@ -59,7 +60,7 @@ export function MoveInWindow() {
     const done = await attempt(send<{ added: number }>(`move-in?from=${from()}`, form({ places })));
     if (!done) return;
     close();
-    say(done.added ? `${count(done.added)} aus ${app().name} ${done.added === 1 ? "ist" : "sind"} jetzt hier.` : "Es war schon alles da.");
+    say(arrived(done.added, found()!.accounts, app().name));
   });
 
   const chooseFile = (): FrameParts => ({
@@ -75,14 +76,14 @@ export function MoveInWindow() {
   });
   const map = (): FrameParts => {
     const { count: all, known, from: first, to, accounts, categories } = found()!;
-    const [begin, end] = [first.slice(0, 7), to.slice(0, 7)];
-    const till = end >= state.today.slice(0, 7) ? "heute" : farMonth(end);
+    const period = (begin: string, end: string) => (begin === end ? farMonth(end) : `${farMonth(begin)} bis ${end >= state.today.slice(0, 7) ? "heute" : farMonth(end)}`);
     return {
       title: "Passt das so?", back: toFile,
       body: (
         <div class="stack">
-          <Facts list={[["Buchungen", `${all.toLocaleString("de-DE")}${known ? `, ${known.toLocaleString("de-DE")} schon da` : ""}`], ["Konten", accounts.length], ["Zeitraum", begin === end ? farMonth(end) : `${farMonth(begin)} bis ${till}`]]} />
-          <p class="from">Links steht der Name aus der Datei. Tipp eine Zeile an, wenn sie woanders hingehört.</p>
+          <Facts list={[["Buchungen", `${all.toLocaleString("de-DE")}${known ? `, ${known.toLocaleString("de-DE")} schon da` : ""}`], ["Konten", accounts.length], ...(first && to ? [["Zeitraum", period(first.slice(0, 7), to.slice(0, 7))] as [string, string]] : [])]} />
+          <Show when={hints(found()!, state.accounts)}>{(said) => <p class="from">{said()}</p>}</Show>
+          <Show when={categories.length}><p class="from">Links steht der Name aus der Datei. Tipp eine Zeile an, wenn sie woanders hingehört.</p></Show>
           <div class="rows">
             <For each={categories}>{({ name, count: n, place }, i) => <Row name={name} sub={place ? `zu ${place.sub ?? place.category}` : "bleibt ohne Kategorie"} ask={!place} tile={<CategoryTile name={place?.category ?? null} sub={place?.sub} />} under={count(n)} onClick={() => setStep(i())} />}</For>
           </div>

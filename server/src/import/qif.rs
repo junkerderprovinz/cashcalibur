@@ -107,16 +107,16 @@ fn statement(section: Section) -> Result<Statement> {
 
 /// A date of which the order is not known yet.
 #[derive(Clone, Copy)]
-struct Written {
+pub struct Written {
     first: i8,
     second: i8,
     year: i16,
     /// Written in a way that only exists with the day first.
-    certain: bool,
+    pub certain: bool,
 }
 
 impl Written {
-    fn read(text: &str) -> Option<Written> {
+    pub fn read(text: &str) -> Option<Written> {
         if text.len() == 8 && text.bytes().all(|b| b.is_ascii_digit()) {
             return Some(Written { first: text[6..].parse().ok()?, second: text[4..6].parse().ok()?, year: text[..4].parse().ok()?, certain: true });
         }
@@ -133,7 +133,7 @@ impl Written {
         Some(Written { first: a.parse().ok()?, second: b.parse().ok()?, year, certain: text.contains('.') })
     }
 
-    fn day(self, day_first: bool) -> Option<Date> {
+    pub fn day(self, day_first: bool) -> Option<Date> {
         let (day, month) = if day_first || self.certain { (self.first, self.second) } else { (self.second, self.first) };
         Date::new(self.year, month, day).ok()
     }

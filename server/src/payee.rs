@@ -15,7 +15,7 @@ impl Payee {
         let name = readable(shop.trim());
         let words = words(&name).into_iter().filter(|w| !w.chars().any(|c| c.is_ascii_digit()) && !FILLER.contains(&w.as_str()));
         let key = words.collect::<Vec<_>>().join(" ");
-        let key = if key.is_empty() { name.to_lowercase() } else { key };
+        let key = without_umlauts(&if key.is_empty() { name.to_lowercase() } else { key });
         Payee { name, key }
     }
 }
@@ -51,6 +51,11 @@ pub fn words(text: &str) -> Vec<String> {
     text.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_owned).collect()
 }
 
+/// Many banks write them out. The text has to be in lower case.
+pub fn without_umlauts(text: &str) -> String {
+    text.replace('ä', "ae").replace('ö', "oe").replace('ü', "ue").replace('ß', "ss")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -64,6 +69,12 @@ mod tests {
     #[test]
     fn branches_of_a_shop_share_a_key() {
         assert_eq!(Payee::of("Bäckerei Korn GmbH", "").key, Payee::of("BÄCKEREI KORN 0815", "").key);
+    }
+
+    #[test]
+    fn umlauts_written_out_share_a_key_but_not_the_name() {
+        let (short, long) = (Payee::of("Bäckerei Müllerstraße", ""), Payee::of("BAECKEREI MUELLERSTRASSE", ""));
+        assert_eq!((short.name.as_str(), short.key), ("Bäckerei Müllerstraße", long.key));
     }
 
     #[test]

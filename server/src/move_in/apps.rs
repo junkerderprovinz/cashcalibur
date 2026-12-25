@@ -1,10 +1,10 @@
 //! The files other finance apps write.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use jiff::civil::Date;
 
-use super::sheet::{Line, Names, Opened, Sheet, Unclear};
+use super::sheet::{First, Line, Names, Opened, Sheet, Unclear};
 use crate::error::{Error, Result};
 use crate::import::iban;
 use crate::intake::Entry;
@@ -33,19 +33,24 @@ pub struct Row {
 #[derive(Debug, Default)]
 pub struct Found {
     pub rows: Vec<Row>,
-    /// What an account held before its first booking.
-    pub openings: HashMap<String, i64>,
+    pub openings: BTreeMap<String, Opening>,
     pub balances: HashMap<String, (Date, i64)>,
+    /// Lines with an amount whose day nobody can read.
+    pub undated: usize,
+}
+
+/// What an account held before its first booking.
+#[derive(Debug, Default)]
+pub struct Opening {
+    pub amount: i64,
+    pub iban: Option<String>,
+    pub currency: Option<String>,
 }
 
 pub enum Read {
     Found(Found),
     Unclear(Unclear),
 }
-
-/// Days as Germans, then the English, then Americans write them.
-const DAY_FIRST: &[&str] = &["%Y-%m-%d", "%Y/%m/%d", "%d.%m.%y", "%d.%m.%Y", "%d/%m/%y", "%d/%m/%Y", "%d-%m-%y", "%d-%m-%Y", "%m/%d/%y", "%m/%d/%Y"];
-const MONTH_FIRST: &[&str] = &["%Y-%m-%d", "%Y/%m/%d", "%d.%m.%y", "%d.%m.%Y", "%m/%d/%y", "%m/%d/%Y", "%d/%m/%y", "%d/%m/%Y", "%d-%m-%y", "%d-%m-%Y"];
 
 pub fn read(from: &str, bytes: &[u8], columns: Option<&HashMap<String, usize>>, today: Date) -> Result<Read> {
     if from == "tabelle" {
@@ -79,7 +84,7 @@ fn label(group: &str, name: &str) -> Option<Label> {
 
 fn finanzguru(bytes: &[u8], today: Date) -> Result<Found> {
     let sheet = open(bytes, &[&["buchungstag"], &["referenzkonto"], &["betrag"], &["analyse-hauptkategorie"]])?;
-    let days = sheet.days(&["buchungstag"], DAY_FIRST)?;
+    let days = sheet.days(&["buchungstag"], First::Day);
     let mut found = Found::default();
     for line in sheet.rows() {
         // The parts of a divided booking follow as lines of their own.
@@ -118,7 +123,7 @@ fn finanzguru(bytes: &[u8], today: Date) -> Result<Found> {
 
 fn wallet(bytes: &[u8]) -> Result<Found> {
     let sheet = open(bytes, &[&["account"], &["category"], &["amount"], &["type"], &["date"]])?;
-    let days = sheet.days(&["date"], DAY_FIRST)?;
+    let days = sheet.days(&["date"], First::Day);
     let mut found = Found::default();
     for line in sheet.rows() {
         let (Some(day), Some(amount)) = (days.of(&line), line.cents(&["amount"])) else { continue };
@@ -146,14 +151,14 @@ fn wallet(bytes: &[u8]) -> Result<Found> {
 
 fn ynab(bytes: &[u8]) -> Result<Found> {
     let sheet = open(bytes, &[&["account"], &["date"], &["payee"], &["outflow"], &["inflow"]])?;
-    let days = sheet.days(&["date"], MONTH_FIRST)?;
+    let days = sheet.days(&["date"], First::Month);
     let mut found = Found::default();
     for line in sheet.rows() {
         let (Some(day), Some(out), Some(back)) = (days.of(&line), line.cents(&["outflow"]), line.cents(&["inflow"])) else { continue };
         let account = line.get(&["account"]).to_owned();
         let (payee, amount) = (line.get(&["payee"]), back - out);
         if payee == "Starting Balance" {
-            *found.openings.entry(account).or_default() += amount;
+            found.openings.entry(account).or_default().amount += amount;
             continue;
         }
         let other = payee.strip_prefix("Transfer : ").map(str::to_owned);
@@ -173,7 +178,7 @@ fn ynab(bytes: &[u8]) -> Result<Found> {
 fn moneymoney(bytes: &[u8]) -> Result<Found> {
     const DAY: Names = &["datum", "date"];
     let sheet = open(bytes, &[DAY, &["kategorie", "category"], &["betrag", "amount"], &["verwendungszweck", "purpose"]])?;
-    let days = sheet.days(DAY, DAY_FIRST)?;
+    let days = sheet.days(DAY, First::Day);
     let mut found = Found::default();
     for line in sheet.rows() {
         let (Some(day), Some(amount)) = (days.of(&line), line.cents(&["betrag", "amount"])) else { continue };
@@ -199,7 +204,7 @@ fn moneymoney(bytes: &[u8]) -> Result<Found> {
 
 fn outbank(bytes: &[u8]) -> Result<Found> {
     let sheet = open(bytes, &[&["account"], &["date"], &["amount"], &["reason"], &["category"]])?;
-    let days = sheet.days(&["date"], MONTH_FIRST)?;
+    let days = sheet.days(&["date"], First::Month);
     let mut found = Found::default();
     for line in sheet.rows() {
         let (Some(day), Some(amount)) = (days.of(&line), line.cents(&["amount"])) else { continue };
@@ -226,7 +231,7 @@ fn outbank(bytes: &[u8]) -> Result<Found> {
 
 fn monarch(bytes: &[u8]) -> Result<Found> {
     let sheet = open(bytes, &[&["date"], &["merchant"], &["category"], &["account"], &["amount"]])?;
-    let days = sheet.days(&["date"], MONTH_FIRST)?;
+    let days = sheet.days(&["date"], First::Month);
     let mut found = Found::default();
     for line in sheet.rows() {
         let (Some(day), Some(amount)) = (days.of(&line), line.cents(&["amount"])) else { continue };
@@ -252,7 +257,7 @@ fn monarch(bytes: &[u8]) -> Result<Found> {
 
 fn securo(bytes: &[u8]) -> Result<Found> {
     let sheet = open(bytes, &[&["date"], &["description"], &["amount"], &["type"], &["account"]])?;
-    let days = sheet.days(&["date"], DAY_FIRST)?;
+    let days = sheet.days(&["date"], First::Day);
     let mut found = Found::default();
     for line in sheet.rows() {
         let (Some(day), Some(amount)) = (days.of(&line), line.cents(&["amount"])) else { continue };
@@ -276,7 +281,7 @@ fn securo(bytes: &[u8]) -> Result<Found> {
 
 fn firefly(bytes: &[u8]) -> Result<Found> {
     let sheet = open(bytes, &[&["type"], &["amount"], &["date"], &["source_name"], &["destination_name"]])?;
-    let days = sheet.days(&["date"], DAY_FIRST)?;
+    let days = sheet.days(&["date"], First::Day);
     let mut found = Found::default();
     for line in sheet.rows() {
         let (Some(day), Some(amount)) = (days.of(&line), line.cents(&["amount"]).map(i64::abs)) else { continue };
@@ -306,6 +311,11 @@ fn firefly(bytes: &[u8]) -> Result<Found> {
             }
         };
         let ours = |kind: Names| line.get(kind) == "Asset account";
+        let mut opening = |out: bool| {
+            let Row { account, iban, currency, entry, .. } = side(out);
+            let opening = found.openings.entry(account).or_default();
+            *opening = Opening { amount: opening.amount + entry.amount, iban, currency };
+        };
         match line.get(&["type"]) {
             "Withdrawal" => found.rows.push(side(true)),
             "Deposit" => found.rows.push(side(false)),
@@ -313,8 +323,7 @@ fn firefly(bytes: &[u8]) -> Result<Found> {
                 found.rows.push(Row { moved: true, other: Some(destination.to_owned()), ..side(true) });
                 found.rows.push(Row { moved: true, other: Some(source.to_owned()), ..side(false) });
             }
-            "Opening balance" if ours(&["destination_type"]) => *found.openings.entry(destination.to_owned()).or_default() += amount,
-            "Opening balance" => *found.openings.entry(source.to_owned()).or_default() -= amount,
+            "Opening balance" => opening(!ours(&["destination_type"])),
             "Reconciliation" => found.rows.push(Row { moved: true, ..side(!ours(&["destination_type"])) }),
             _ => {}
         }
@@ -337,7 +346,7 @@ fn table(bytes: &[u8], picked: Option<&HashMap<String, usize>>) -> Result<Read> 
             Opened::Unclear(unclear) => return Ok(Read::Unclear(unclear)),
         },
     };
-    let days = sheet.days(DAY, DAY_FIRST)?;
+    let days = sheet.days(DAY, First::Day);
     let row = |line: Line| {
         let (day, amount) = (days.of(&line)?, line.cents(AMOUNT)?);
         Some(Row {
@@ -356,5 +365,6 @@ fn table(bytes: &[u8], picked: Option<&HashMap<String, usize>>) -> Result<Read> 
             ..Row::default()
         })
     };
-    Ok(Read::Found(Found { rows: sheet.rows().filter_map(row).collect(), ..Found::default() }))
+    let undated = sheet.rows().filter(|line| days.of(line).is_none() && line.cents(AMOUNT).is_some_and(|amount| amount != 0)).count();
+    Ok(Read::Found(Found { rows: sheet.rows().filter_map(row).collect(), undated, ..Found::default() }))
 }

@@ -622,6 +622,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "webauthn-rs-core",
+ "zip",
 ]
 
 [[package]]

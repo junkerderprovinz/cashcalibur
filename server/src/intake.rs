@@ -1,18 +1,25 @@
 //! Takes over what a bank or a statement file delivers.
 
 use std::collections::HashMap;
-use std::collections::hash_map::Entry as MapEntry;
 
 use jiff::civil::Date;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
 use crate::accounts::{set_balance, tie_payouts};
+use crate::calendar::{days_between, days_later};
 use crate::error::Result;
 use crate::ids::Id;
 use crate::payee::Payee;
 use crate::sorting::Sorter;
 use crate::{contracts, goals, places, projects};
+
+/// Days between a payment and the bank having it.
+const LATE: i32 = 4;
+
+/// How many days before a new account was typed in a closing balance may be and
+/// still count more, since people often type a round figure.
+const FRESH: i32 = 14;
 
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Entry {
@@ -32,82 +39,127 @@ pub struct Statement {
     pub entries: Vec<Entry>,
     /// The balance at the end of a day.
     pub balance: Option<(Date, i64)>,
-    /// The payees may be called differently here, so that day and amount have
-    /// to do.
-    pub loose: bool,
+}
+
+pub enum Origin {
+    /// The bank itself, whose balance is always the latest.
+    Bank,
+    File,
+    /// Another app, which may call the payees differently than the bank.
+    App(String),
 }
 
 #[derive(Serialize, Deserialize, Default)]
 pub struct Taken {
     pub added: usize,
     pub known: usize,
-    /// Which entry became which booking.
     #[serde(skip)]
-    pub fresh: Vec<(usize, Id)>,
+    pub fresh: Vec<Fresh>,
+}
+
+/// An entry that became a booking or took over one entered by hand.
+pub struct Fresh {
+    pub entry: usize,
+    pub booking: Id,
+    /// The user had given it a category before.
+    pub sorted: bool,
 }
 
 /// Adds what is new. Two statements may overlap and a file may repeat what the
-/// bank has sent. A reference tells bookings apart, but not every format has
-/// one and not every bank keeps it, so what looks alike is also counted against
-/// each other per day.
-pub fn take(db: &Connection, account: Id, statement: &Statement) -> Result<Taken> {
+/// bank has sent.
+pub fn take(db: &Connection, account: Id, statement: &Statement, origin: &Origin) -> Result<Taken> {
     let sorter = Sorter::new(db)?;
+    let standing = Standing::of(db, account)?;
+    let payees: Vec<Payee> = statement.entries.iter().map(|e| Payee::of(&e.payee, &e.purpose)).collect();
+    let source = if let Origin::App(name) = origin { Some(name) } else { None };
     let mut taken = Taken::default();
-    let mut left = HashMap::new();
-    let mut referenced = db.prepare("SELECT EXISTS (SELECT 1 FROM booking WHERE account_id = ? AND bank_ref = ?)")?;
-    let mut others = vec![];
-    for (i, entry) in statement.entries.iter().enumerate() {
-        let payee = Payee::of(&entry.payee, &entry.purpose);
-        let key = (!statement.loose).then(|| payee.key.clone());
-        if entry.reference.is_some() && referenced.query_row(params![account, entry.reference], |r| r.get(0))? {
-            *alike(db, &mut left, account, entry, key)? -= 1;
-            taken.known += 1;
-        } else {
-            others.push((i, entry, payee, key));
-        }
-    }
-    for (i, entry, payee, key) in others {
-        let left = alike(db, &mut left, account, entry, key)?;
-        *left -= 1;
-        if *left >= 0 {
-            taken.known += 1;
-            continue;
-        }
-        let category = sorter.place(&payee.name, entry.amount);
-        let id = match written_down(db, account, entry)? {
-            Some(id) => {
-                db.execute(
-                    "UPDATE booking SET own = 0, day = ?1, name = ?2, payee_key = ?3, purpose = ?4, iban = ?5, bank_ref = ?6, category_id = coalesce(category_id, ?7)
-                     WHERE id = ?8 OR split_of = ?8",
-                    params![entry.day, payee.name, payee.key, entry.purpose, entry.iban, entry.reference, category, id],
-                )?;
-                // The bank may call the other side of a contract differently.
-                db.execute("UPDATE contract SET payee_key = ? WHERE id = (SELECT contract_id FROM booking WHERE id = ?)", params![payee.key, id])?;
-                id
+    let mut added = vec![];
+    let mut renamed = vec![];
+    for (i, met) in meet(db, account, &statement.entries, &payees, source.is_some())?.into_iter().enumerate() {
+        let (entry, payee) = (&statement.entries[i], &payees[i]);
+        let (booking, sorted) = match met {
+            Met::Known => {
+                taken.known += 1;
+                continue;
             }
-            None => {
+            Met::Takes(here) => {
                 db.execute(
-                    "INSERT INTO booking (account_id, day, name, payee_key, purpose, iban, amount, raw, category_id, bank_ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    params![account, entry.day, payee.name, payee.key, entry.purpose, entry.iban, entry.amount, entry.raw, category, entry.reference],
+                    "UPDATE booking SET own = 0, source = ?1, day = ?2, name = ?3, payee_key = ?4, purpose = ?5, iban = ?6, raw = ?7, bank_ref = ?8,
+                            category_id = coalesce(category_id, ?9)
+                     WHERE id = ?10 OR split_of = ?10",
+                    params![
+                        source,
+                        entry.day,
+                        payee.name,
+                        payee.key,
+                        entry.purpose,
+                        entry.iban,
+                        entry.raw,
+                        entry.reference,
+                        sorter.place(&payee.name, entry.amount),
+                        here.id
+                    ],
                 )?;
-                Id(db.last_insert_rowid())
+                renamed.push((here.id, &payee.key));
+                if !here.own {
+                    taken.known += 1;
+                    continue;
+                }
+                (here.id, here.sorted)
+            }
+            Met::Nobody => {
+                db.execute(
+                    "INSERT INTO booking (account_id, day, name, payee_key, purpose, iban, amount, raw, category_id, bank_ref, source)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    params![
+                        account,
+                        entry.day,
+                        payee.name,
+                        payee.key,
+                        entry.purpose,
+                        entry.iban,
+                        entry.amount,
+                        entry.raw,
+                        sorter.place(&payee.name, entry.amount),
+                        entry.reference,
+                        source
+                    ],
+                )?;
+                added.push((entry.day, entry.amount));
+                (Id(db.last_insert_rowid()), false)
             }
         };
-        taken.fresh.push((i, id));
+        taken.fresh.push(Fresh { entry: i, booking, sorted });
         taken.added += 1;
+    }
+    for (booking, key) in renamed {
+        // The bank may call the other side of a contract differently, unless it
+        // already sends bookings under the name the contract has.
+        db.execute(
+            "UPDATE contract SET payee_key = ?1 WHERE id = (SELECT contract_id FROM booking WHERE id = ?2)
+             AND NOT EXISTS (SELECT 1 FROM booking WHERE payee_key = contract.payee_key AND NOT own AND (source IS NULL OR source = ?3))",
+            params![key, booking, source],
+        )?;
     }
     tie_transfers(db)?;
     contracts::link(db)?;
     tie_payouts(db)?;
-    for (_, id) in &taken.fresh {
-        let sql = "UPDATE booking SET category_id = c.category_id FROM contract c
-                   WHERE booking.id = ? AND c.id = booking.contract_id AND c.category_id IS NOT NULL";
-        db.execute(sql, [id])?;
-        projects::gather(db, *id)?;
-        goals::feed(db, *id)?;
+    for fresh in &taken.fresh {
+        if !fresh.sorted {
+            let sql = "UPDATE booking SET category_id = c.category_id FROM contract c
+                       WHERE booking.id = ? AND c.id = booking.contract_id AND c.category_id IS NOT NULL";
+            db.execute(sql, [fresh.booking])?;
+        }
+        projects::gather(db, fresh.booking)?;
+        goals::feed(db, fresh.booking)?;
     }
-    if let Some((day, balance)) = statement.balance {
-        set_balance(db, account, balance, day)?;
+    let explained = explain(db, account, &added)?;
+    match statement.balance {
+        Some((day, balance)) if matches!(origin, Origin::Bank) || standing.closed.is_none_or(|closed| day >= closed) => set_balance(db, account, balance, day)?,
+        _ => {
+            let counted: i64 = added.iter().filter(|(day, _)| standing.counted.is_some_and(|counted| *day <= counted)).map(|(_, amount)| amount).sum();
+            db.execute("UPDATE account SET opening = opening - ? WHERE id = ?", params![counted - explained, account])?;
+        }
     }
     Ok(taken)
 }
@@ -124,22 +176,138 @@ pub fn sort(db: &Connection) -> Result {
     Ok(())
 }
 
-type Left = HashMap<(Date, i64, Option<String>), i64>;
+/// How far the balance of an account is known.
+struct Standing {
+    /// A closing balance from before this day is out of date.
+    closed: Option<Date>,
+    /// What turns up from this day or before it is in the balance already.
+    counted: Option<Date>,
+}
 
-/// How many bookings like this one are there that no entry was matched with.
-fn alike<'a>(db: &Connection, left: &'a mut Left, account: Id, entry: &Entry, key: Option<String>) -> Result<&'a mut i64> {
-    let amount = entry.raw.unwrap_or(entry.amount);
-    Ok(match left.entry((entry.day, amount, key)) {
-        MapEntry::Occupied(o) => o.into_mut(),
-        // One that was divided still counts with its whole sum.
-        MapEntry::Vacant(v) => {
-            let sql =
-                "SELECT count(*) FROM booking WHERE account_id = ? AND day = ? AND coalesce(raw, split_sum, amount) = ? AND payee_key = coalesce(?, payee_key)
-                       AND NOT own AND (split_of IS NULL OR split_of = id)";
-            let count = db.query_row(sql, params![account, entry.day, amount, v.key().2], |r| r.get(0))?;
-            v.insert(count)
+impl Standing {
+    fn of(db: &Connection, account: Id) -> Result<Standing> {
+        let sql = "SELECT typed_day, stated_day, (SELECT max(day) FROM booking WHERE account_id = a.id AND NOT own),
+                          (SELECT max(day) FROM booking WHERE account_id = a.id)
+                   FROM account a WHERE id = ?";
+        let [typed, stated, booked, newest]: [Option<Date>; 4] = db.query_row(sql, [account], |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?]))?;
+        Ok(Standing {
+            closed: stated.or(typed.map(|day| days_later(day, -FRESH))).max(booked).or(newest),
+            // The last day of a statement may go on after it was saved.
+            counted: stated.or(typed).max(booked.map(|day| days_later(day, -1))).or(newest),
+        })
+    }
+}
+
+/// A correction stands for bookings that were missing, so it shrinks by those
+/// that turn up. Returns by how much.
+fn explain(db: &Connection, account: Id, added: &[(Date, i64)]) -> Result<i64> {
+    let mut read = db.prepare("SELECT id, day, amount FROM booking WHERE account_id = ? AND fix ORDER BY day, id")?;
+    let corrections = read.query_map([account], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<(Id, Date, i64)>>>()?;
+    let mut explained = 0;
+    for (id, day, off) in corrections {
+        let sum = added.iter().filter(|e| e.0 <= day).map(|e| e.1).sum::<i64>() - explained;
+        let part = if off < 0 { sum.clamp(off, 0) } else { sum.clamp(0, off) };
+        if part == off {
+            db.execute("DELETE FROM booking WHERE id = ?", [id])?;
+        } else if part != 0 {
+            db.execute("UPDATE booking SET amount = amount - ? WHERE id = ?", params![part, id])?;
         }
-    })
+        explained += part;
+    }
+    Ok(explained)
+}
+
+/// What an entry of a statement met here.
+enum Met {
+    Nobody,
+    Known,
+    /// The same payment from another app or entered by hand, which the entry
+    /// says more about.
+    Takes(Here),
+}
+
+struct Here {
+    id: Id,
+    day: Date,
+    amount: i64,
+    key: String,
+    own: bool,
+    from_app: bool,
+    sorted: bool,
+}
+
+/// Finds the booking behind every entry. A reference tells bookings apart, but
+/// not every format has one and not every bank keeps it, so what looks alike is
+/// also held against each other, and every booking stands for one entry only.
+/// The nearest pairs come first, whatever the order of the statement is.
+fn meet(db: &Connection, account: Id, entries: &[Entry], payees: &[Payee], app: bool) -> Result<Vec<Met>> {
+    let mut met: Vec<Met> = entries.iter().map(|_| Met::Nobody).collect();
+    let mut own = vec![];
+    let mut alike: HashMap<(Date, i64), Vec<Here>> = HashMap::new();
+    for here in around(db, account, entries)? {
+        if here.own { own.push(Some(here)) } else { alike.entry((here.day, here.amount)).or_default().push(here) }
+    }
+    let spot = |entry: &Entry| (entry.day, entry.raw.unwrap_or(entry.amount));
+
+    let mut referenced = db.prepare("SELECT id FROM booking WHERE account_id = ? AND bank_ref = ?")?;
+    for (entry, met) in entries.iter().zip(&mut met) {
+        let Some(reference) = &entry.reference else { continue };
+        let ids = referenced.query_map(params![account, reference], |r| r.get(0))?.collect::<rusqlite::Result<Vec<Id>>>()?;
+        if ids.is_empty() {
+            continue;
+        }
+        *met = Met::Known;
+        if let Some(list) = alike.get_mut(&spot(entry))
+            && let Some(at) = list.iter().position(|h| ids.contains(&h.id))
+        {
+            list.remove(at);
+        }
+    }
+    for same_payee in [true, false] {
+        for (i, entry) in entries.iter().enumerate() {
+            let (Met::Nobody, Some(list)) = (&met[i], alike.get_mut(&spot(entry))) else { continue };
+            let fits = |h: &Here| h.key == payees[i].key || !same_payee && (app || h.from_app);
+            if let Some(at) = list.iter().position(fits) {
+                let here = list.remove(at);
+                met[i] = if here.from_app && !app { Met::Takes(here) } else { Met::Known };
+            }
+        }
+    }
+
+    let mut pairs = vec![];
+    for (i, entry) in entries.iter().enumerate().filter(|(i, _)| matches!(met[*i], Met::Nobody)) {
+        for (at, here) in own.iter().enumerate() {
+            let Some(here) = here.as_ref().filter(|h| h.amount == entry.amount) else { continue };
+            let apart = days_between(here.day, entry.day).abs();
+            if apart <= LATE {
+                pairs.push((here.key != payees[i].key, apart, i, at));
+            }
+        }
+    }
+    pairs.sort_unstable();
+    for (.., i, at) in pairs {
+        if matches!(met[i], Met::Nobody)
+            && let Some(here) = own[at].take()
+        {
+            met[i] = Met::Takes(here);
+        }
+    }
+    Ok(met)
+}
+
+/// The bookings from the time of these entries. One that was divided counts
+/// with its whole sum.
+fn around(db: &Connection, account: Id, entries: &[Entry]) -> Result<Vec<Here>> {
+    let days = || entries.iter().map(|e| e.day);
+    let (Some(first), Some(last)) = (days().min(), days().max()) else { return Ok(vec![]) };
+    let mut read = db.prepare(
+        "SELECT id, day, coalesce(raw, split_sum, amount), payee_key, own, source IS NOT NULL, category_id IS NOT NULL FROM booking
+         WHERE account_id = ? AND day BETWEEN ? AND ? AND NOT fix AND (split_of IS NULL OR split_of = id) ORDER BY day, id",
+    )?;
+    let list = read.query_map(params![account, days_later(first, -LATE), days_later(last, LATE)], |r| {
+        Ok(Here { id: r.get(0)?, day: r.get(1)?, amount: r.get(2)?, key: r.get(3)?, own: r.get(4)?, from_app: r.get(5)?, sorted: r.get(6)? })
+    })?;
+    Ok(list.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Money between two accounts known here is no spending. The second account
@@ -152,13 +320,4 @@ fn tie_transfers(db: &Connection) -> Result {
         [places::fixed(db, "move")?],
     )?;
     Ok(())
-}
-
-/// A booking the user entered by hand a few days before the bank had it.
-fn written_down(db: &Connection, account: Id, entry: &Entry) -> Result<Option<Id>> {
-    let sql = "SELECT id FROM booking
-               WHERE account_id = ?1 AND own AND NOT fix AND coalesce(split_sum, amount) = ?2 AND (split_of IS NULL OR split_of = id)
-                 AND abs(julianday(day) - julianday(?3)) <= 4
-               ORDER BY abs(julianday(day) - julianday(?3)) LIMIT 1";
-    Ok(db.query_row(sql, params![account, entry.amount, entry.day], |r| r.get(0)).optional()?)
 }

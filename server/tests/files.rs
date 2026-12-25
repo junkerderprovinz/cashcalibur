@@ -89,3 +89,98 @@ async fn a_statement_that_arrives_twice_makes_one_account() {
     assert_eq!(accounts[0], accounts[1]);
     assert_eq!((c.state().await["accounts"].as_array().unwrap().len(), c.bookings().await.len()), (1, 2));
 }
+
+/// Lines of `day;name;amount` with whatever columns come after them.
+fn csv(more: &str, lines: &[&str]) -> Vec<u8> {
+    format!("Buchungstag;Name;Betrag{more}\n{}\n", lines.join("\n")).into_bytes()
+}
+
+#[tokio::test]
+async fn an_older_statement_leaves_the_balance_of_today_alone() {
+    let c = Client::new().await;
+    c.import("Giro", &["15.10.2026;Lohn;2.000,00", "20.11.2026;Miete;-890,00"]).await;
+    assert_eq!(balances(&c).await, [("Giro".to_owned(), 100000)]);
+
+    let c = Client::stranger();
+    c.file("name=Hafenbank", &csv(";Saldo", &["22.12.2026;Kiosk;-5,00;500,00"])).await;
+    let id = c.account("Hafenbank").await["id"].as_str().unwrap().to_owned();
+    c.file(&format!("account={id}"), &csv(";Saldo", &["30.10.2026;Kiosk;-5,00;810,00", "31.10.2026;Kiosk;-10,00;800,00"])).await;
+    assert_eq!(balances(&c).await, [("Hafenbank".to_owned(), 50000)]);
+    c.file(&format!("account={id}"), &csv("", &["01.10.2026;Kiosk;-7,00"])).await;
+    assert_eq!(balances(&c).await, [("Hafenbank".to_owned(), 50000)]);
+}
+
+#[tokio::test]
+async fn an_old_closing_balance_does_not_replace_what_somebody_typed() {
+    let c = Client::new().await;
+    c.act(json!({ "do": "addAccount", "name": "Neu" })).await;
+    for (name, day, expected) in [("Giro", "31.10.2026", 100000), ("Giro", "20.12.2026", 80000), ("Neu", "31.10.2026", 80000)] {
+        let id = c.account(name).await["id"].as_str().unwrap().to_owned();
+        c.file(&format!("account={id}"), &csv(";Saldo", &[&format!("{day};Kiosk;-10,00;800,00")])).await;
+        assert_eq!(c.account(name).await["balance"], expected, "{name} {day}");
+    }
+}
+
+#[tokio::test]
+async fn statements_of_the_past_in_their_order_leave_what_somebody_typed() {
+    let months = ["31.10.2026;Kiosk;-10,00;800,00", "30.11.2026;Kiosk;-20,00;780,00", "21.12.2026;Kiosk;-30,00;750,00"];
+    let without = |line: &str| csv("", &[line.rsplit_once(';').unwrap().0]);
+
+    let c = Client::new().await;
+    let giro = format!("account={}", c.account("Giro").await["id"].as_str().unwrap());
+    for month in months {
+        c.file(&giro, &without(month)).await;
+        assert_eq!(balances(&c).await, [("Giro".to_owned(), 100000)], "{month}");
+    }
+
+    let c = Client::new().await;
+    let giro = format!("account={}", c.account("Giro").await["id"].as_str().unwrap());
+    c.file(&giro, &without(months[0])).await;
+    for (month, expected) in [(months[1], 100000), (months[2], 75000)] {
+        c.file(&giro, &csv(";Saldo", &[month])).await;
+        assert_eq!(balances(&c).await, [("Giro".to_owned(), expected)], "{month}");
+    }
+    c.file(&giro, &csv("", &["22.12.2026;Kiosk;-5,00"])).await;
+    assert_eq!(balances(&c).await, [("Giro".to_owned(), 74500)]);
+}
+
+#[tokio::test]
+async fn a_newer_statement_moves_the_balance_on() {
+    let c = Client::stranger();
+    c.file("name=Giro", &csv("", &["01.12.2026;Lohn;100,00", "03.12.2026;Kiosk;-5,00"])).await;
+    let id = c.account("Giro").await["id"].as_str().unwrap().to_owned();
+    // The last day of the first file may have gone on after it was saved.
+    c.file(&format!("account={id}"), &csv("", &["03.12.2026;Kiosk;-5,00", "03.12.2026;Kino;-10,00", "04.12.2026;Kiosk;-1,00"])).await;
+    assert_eq!(balances(&c).await, [("Giro".to_owned(), 8400)]);
+    c.file(&format!("account={id}"), &csv(";Saldo", &["05.12.2026;Kiosk;-1,00;300,00"])).await;
+    assert_eq!(balances(&c).await, [("Giro".to_owned(), 30000)]);
+}
+
+#[tokio::test]
+async fn another_account_number_never_ends_up_in_the_chosen_account() {
+    let c = Client::stranger();
+    let file = |iban: &str, name: &str| csv(";Auftragskonto", &[&format!("20.12.2026;{name};-5,00;{iban}")]);
+    c.file("name=Hafenbank", &file("DE02120300000000202051", "Kiosk")).await;
+    let id = c.account("Hafenbank").await["id"].as_str().unwrap().to_owned();
+    let done = c.file(&format!("account={id}"), &file("DE89370400440532013000", "Tagesgeldzins")).await;
+    assert_eq!(done["account"], c.account("Hafenbank 3000").await["id"]);
+    assert_eq!(c.booking("Tagesgeldzins").await["account"], done["account"]);
+
+    // An OFX file has the same account under its short number.
+    let done = c.file(&format!("account={id}"), ofx(&[("0000202051", BAKER)]).as_bytes()).await;
+    assert_eq!(done["account"], json!(id));
+
+    // In France two more digits follow the number.
+    c.file("name=Seinebank", &file("FR1420041010050500013M02606", "Kiosk")).await;
+    let id = c.account("Seinebank").await["id"].as_str().unwrap().to_owned();
+    let done = c.file(&format!("account={id}"), ofx(&[("0500013M026", BAKER)]).as_bytes()).await;
+    assert_eq!(done["account"], json!(id));
+}
+
+#[tokio::test]
+async fn umlauts_written_out_are_the_same_shop() {
+    let c = Client::new().await;
+    c.import("Giro", &["20.12.2026;Baeckerei Muellerstrasse;-38,66"]).await;
+    let again = c.import("Giro", &["20.12.2026;Bäckerei Müllerstraße;-38,66"]).await;
+    assert_eq!((&again["added"], &again["known"]), (&json!(0), &json!(1)));
+}

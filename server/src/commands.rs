@@ -232,7 +232,7 @@ fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Valu
         Command::DeleteCategory { name, to } => json!(categories::remove(db, &name, to)?),
         Command::Limit { category, limit } => nothing(categories::limit(db, &category, limit)?),
 
-        Command::AddAccount(new) => json!(accounts::create(db, who, new)?),
+        Command::AddAccount(new) => json!(accounts::create(db, who, new, today)?),
         Command::PatchAccount(change) => nothing(accounts::change(db, who, change)?),
         Command::DeleteAccount { id } => nothing(accounts::remove(db, who, id)?),
         Command::Balance { account, balance } => nothing(accounts::correct(db, account, balance, today)?),

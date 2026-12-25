@@ -4,7 +4,7 @@ mod camt;
 mod mt940;
 mod node;
 mod ofx;
-mod qif;
+pub mod qif;
 mod table;
 
 use std::collections::HashSet;
@@ -21,7 +21,7 @@ use crate::app::App;
 use crate::auth::Who;
 use crate::error::{Error, Result};
 use crate::ids::Id;
-use crate::intake::{self, Statement, Taken};
+use crate::intake::{self, Origin, Statement, Taken};
 use crate::press::Press;
 use table::{Columns, Unclear};
 
@@ -112,8 +112,11 @@ pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, press:
         for statement in &statements {
             let known = statement.iban.as_deref().map(|iban| owner(db, iban)).transpose()?.flatten();
             let first = options.account.or(done.as_ref().map(|d| d.account));
-            // A file can hold several accounts, and they must not run together.
-            let another = first.is_some() && statement.iban.is_some() && statement.iban != statements[0].iban;
+            let its: Option<String> = first.map(|id| db.query_row("SELECT iban FROM account WHERE id = ?", [id], |r| r.get(0))).transpose()?.flatten();
+            // Several accounts can come in one file or one after the other, and
+            // they must not run together.
+            let another = first.is_some()
+                && statement.iban.as_deref().is_some_and(|iban| statement.iban != statements[0].iban || its.is_some_and(|its| !same_account(&its, iban)));
             let account = match known.or(first.filter(|_| !another)) {
                 Some(id) => id,
                 None => {
@@ -135,7 +138,7 @@ pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, press:
             if known.is_none() && who.owner {
                 db.execute("UPDATE account SET iban = coalesce(iban, ?) WHERE id = ?", (&statement.iban, account))?;
             }
-            let taken = intake::take(db, account, statement)?;
+            let taken = intake::take(db, account, statement, &Origin::File)?;
             let done = done.get_or_insert(Done { account, taken: Taken::default() });
             done.taken.added += taken.added;
             done.taken.known += taken.known;
@@ -147,6 +150,12 @@ pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, press:
 
 fn owner(db: &Connection, iban: &str) -> Result<Option<Id>> {
     Ok(db.query_row("SELECT id FROM account WHERE iban = ? AND id IN temp.visible", [iban], |r| r.get(0)).optional()?)
+}
+
+/// Some formats only have the national number, which is a part of the IBAN.
+fn same_account(a: &str, b: &str) -> bool {
+    let holds = |long: &str, short: &str| long.contains(short.trim_start_matches('0'));
+    holds(a, b) || holds(b, a)
 }
 
 /// Reads an amount in German or English notation as cents.
