@@ -10,7 +10,9 @@ const OFTEN = 3;
 
 export function standing(): Standing[] {
   const groups = new Map<string, Booking[]>();
-  for (const b of state.bookings) if (b.amount < 0 && (b.route || kindOf(b.category) === "save")) groups.set(keyOf(b), [...(groups.get(keyOf(b)) ?? []), b]);
+  // A goal cannot lie on an account one does not see.
+  const goesAside = (b: Booking) => (b.route ? b.route[1] !== null : kindOf(b.category) === "save");
+  for (const b of state.bookings) if (b.amount < 0 && goesAside(b)) groups.set(keyOf(b), [...(groups.get(keyOf(b)) ?? []), b]);
   return [...groups].flatMap(([key, list]) => {
     const b = list[0];
     const alike = finished().filter((m) => list.some((x) => x.day.startsWith(m) && x.amount === b.amount));

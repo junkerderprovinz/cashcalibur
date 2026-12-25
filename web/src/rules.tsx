@@ -4,7 +4,7 @@ import { CategoryPick, count } from "./categories.tsx";
 import { Glyph } from "./glyph.tsx";
 import { onlyChanges } from "./merge.ts";
 import { act, state, type Place } from "./state.ts";
-import { attempt, close, closeWithout, held, open, ruleFits, say, tell, wordsOf } from "./store.ts";
+import { attempt, close, closeWithout, held, open, ruleHits, say, tell, wordsOf } from "./store.ts";
 import { Action, CategoryTile, Row, SheetFrame, Switch, Tile, saveFoot } from "./ui.tsx";
 import { Words, allWords } from "./words.tsx";
 
@@ -46,7 +46,7 @@ export function RuleWindow(props: { id?: string }) {
   closeWithout(() => !old || busy() || now());
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
   const all = () => allWords(words(), text());
-  const hits = () => (all().length ? state.bookings.filter((b) => ruleFits(all(), b)).length : 0);
+  const hits = () => (all().length ? ruleHits(all(), old?.id).length : 0);
   // While it is being saved, the rule itself already holds the words.
   const taken = () => (busy() ? undefined : all().find((w) => state.rules.some((r) => r.id !== old?.id && wordsOf(r).some((x) => same(x, w)))));
   const typed = () => ({ words: all(), place: place() });
@@ -71,7 +71,7 @@ export function RuleWindow(props: { id?: string }) {
     <SheetFrame steady title={old ? "Regel bearbeiten" : "Neue Regel"} foot={saveFoot(old ? "Speichern" : "Anlegen", save, () => !all().length || !place() || !!taken() || busy(), old ? "IconSave" : "IconCheck")}>
       <div class="stack">
         <Words words={words()} text={text()} onWords={setWords} onText={setText} hint="Stichwort, etwa Bäckerei">
-          <Show when={taken()} fallback={<p class="from">{all().length > 1 ? "Eines davon im Namen reicht. " : ""}{!all().length ? "Es reicht, wenn das Stichwort im Namen vorkommt." : hits() ? `Passt auf ${count(hits())}.` : "Bisher heißt keine Buchung so."}</p>}><p class="note warn" role="alert">Für „{taken()}“ gibt es schon eine Regel.</p></Show>
+          <Show when={taken()} fallback={<p class="from">{all().length > 1 ? "Eines davon im Namen reicht. " : ""}{!all().length ? "Es reicht, wenn das Stichwort im Namen vorkommt. Mit höchstens vier Buchstaben muss es dort als eigenes Wort stehen." : hits() ? `Passt auf ${count(hits())}.` : "Bisher heißt keine Buchung so."}</p>}><p class="note warn" role="alert">Für „{taken()}“ gibt es schon eine Regel.</p></Show>
         </Words>
         <Show when={!choose() && place()} fallback={<CategoryPick income value={place()} onPick={(p) => { setPlace(p); setChoose(false); }} />}>
           {(p) => <Row name={p().sub ?? p().category} sub={p().sub ? p().category : "Kategorie"} tile={<CategoryTile name={p().category} sub={p().sub} />} onClick={() => setChoose(true)} />}

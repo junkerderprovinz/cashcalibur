@@ -25,8 +25,8 @@ export interface Booking {
   aside?: boolean;
   /** Entered by the user. */
   own?: boolean;
-  /** Both accounts of a transfer, from where to where. */
-  route?: [from: string, to: string];
+  /** Both accounts of a transfer, from where to where. Null for one the person does not see. */
+  route?: [from: string | null, to: string | null];
   /** Brings an account kept by hand back in line with what is really there. */
   fix?: boolean;
   /** One of several parts a booking was divided into: the id and the amount of the whole. */

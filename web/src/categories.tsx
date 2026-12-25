@@ -91,8 +91,9 @@ export function CategoryWindow(props: { id?: string; assign?: string }) {
     const was = now();
     const category = old ? onlyChanges(opened, typed(), { ...was!, subs: was!.subs.map((s) => ({ ...s, was: s.name })) }) : typed();
     const { name: to, words: about, subs: parts } = category;
+    const dropped = opened.subs.filter((s) => !list().some((x) => x.was === s.name)).map((s) => s.name);
     setBusy(true);
-    const done = await send(to, act({ do: "putCategory", was: was?.name ?? null, category }).then(() => true));
+    const done = await send(to, act({ do: "putCategory", was: was?.name ?? null, category, dropped }).then(() => true));
     if (!done) return void setBusy(false);
     if (props.assign && bookingOf(props.assign)) {
       const id = props.assign;

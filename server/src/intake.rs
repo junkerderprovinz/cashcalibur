@@ -106,7 +106,7 @@ pub fn take(db: &Connection, account: Id, statement: &Statement, origin: &Origin
                         entry.currency,
                         entry.nameless,
                         entry.reference,
-                        sorter.place(&payee.name, entry.amount),
+                        sorter.place(&payee.name, &entry.purpose, entry.amount),
                         here.id
                     ],
                 )?;
@@ -132,7 +132,7 @@ pub fn take(db: &Connection, account: Id, statement: &Statement, origin: &Origin
                         entry.raw,
                         entry.currency,
                         entry.nameless,
-                        sorter.place(&payee.name, entry.amount),
+                        sorter.place(&payee.name, &entry.purpose, entry.amount),
                         entry.reference,
                         source
                     ],
@@ -179,12 +179,32 @@ pub fn take(db: &Connection, account: Id, statement: &Statement, origin: &Origin
 /// Gives the bookings a category that came before there was one.
 pub fn sort(db: &Connection) -> Result {
     let sorter = Sorter::new(db)?;
-    let mut read = db.prepare("SELECT id, name, amount FROM booking WHERE category_id IS NULL AND route_from IS NULL AND NOT fix")?;
-    let loose = read.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<(i64, String, i64)>>>()?;
-    for (id, name, amount) in loose {
-        db.execute("UPDATE booking SET category_id = ? WHERE id = ?", params![sorter.place(&name, amount), id])?;
+    let mut read = db.prepare("SELECT id, name, purpose, amount FROM booking WHERE category_id IS NULL AND route_from IS NULL AND NOT fix")?;
+    let loose = read.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<Vec<(i64, String, String, i64)>>>()?;
+    for (id, name, purpose, amount) in loose {
+        db.execute("UPDATE booking SET category_id = ? WHERE id = ?", params![sorter.place(&name, &purpose, amount), id])?;
     }
     db.execute("UPDATE booking SET category_id = ? WHERE category_id IS NULL AND route_from IS NOT NULL", [places::fixed(db, "move")?])?;
+    Ok(())
+}
+
+/// Sorts the older bookings of a share that has just turned up, except those
+/// that somebody has put elsewhere.
+pub fn sort_trades(db: &Connection, before: &Sorter) -> Result {
+    let sorter = Sorter::new(db)?;
+    let mut read = db.prepare(
+        "SELECT id, name, purpose, amount, category_id FROM booking
+         WHERE contract_id IS NULL AND route_from IS NULL AND refund_of IS NULL AND NOT fix
+           AND EXISTS (SELECT 1 FROM share WHERE instr(upper(name || ' ' || purpose), isin))",
+    )?;
+    let mut rows = read.query([])?;
+    while let Some(r) = rows.next()? {
+        let (name, purpose, amount): (String, String, i64) = (r.get(1)?, r.get(2)?, r.get(3)?);
+        let category: Option<i64> = r.get(4)?;
+        if category.is_none() || category == before.place(&name, &purpose, amount) {
+            db.execute("UPDATE booking SET category_id = ? WHERE id = ?", params![sorter.place(&name, &purpose, amount), r.get::<_, Id>(0)?])?;
+        }
+    }
     Ok(())
 }
 

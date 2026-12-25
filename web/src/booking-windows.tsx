@@ -1,5 +1,6 @@
 import { For, Show, createMemo, createSignal, onCleanup, untrack, type Accessor, type JSX } from "solid-js";
 import { Select } from "@glimstone/solid/Select";
+import { dropAsk, dropSaid, sortedSaid } from "./booking-words.ts";
 import { useBusy } from "./busy.ts";
 import { history, thisMonth, today } from "./calendar.ts";
 import type { Kind } from "./catalog.ts";
@@ -18,7 +19,7 @@ import { attachReceipt, pickReceipt, readReceipt, smaller, useReceipt } from "./
 import { RHYTHMS } from "./rhythm.ts";
 import { fedBy, standingOf } from "./standing.ts";
 import { act, actAll, set, state, type Filter, type Place } from "./state.ts";
-import { accountsAt, active, attempt, bookingOf, close, closeWithout, due, free, ideaOf, nameOfBooking, noteOf, open, patchBooking, payday, related, routeOf, ruleFor, say, sortBooking, synced, tell } from "./store.ts";
+import { accountsAt, active, alikeOf, attempt, bookingOf, close, closeWithout, due, free, ideaOf, noteOf, open, patchBooking, payday, routeOf, ruleFor, say, sortBooking, synced, tell } from "./store.ts";
 import { Action, CategoryTile, Facts, Row, Seg, SheetFrame, Switch, Tile, Typing, accountName, go, steps, type FrameParts } from "./ui.tsx";
 import { Hearing, hears, useVoice } from "./voice.tsx";
 import { DateWheels } from "./wheels.tsx";
@@ -58,8 +59,7 @@ function BookingSteps(props: { b: Accessor<Booking>; frame: Frame }) {
   const kind = () => category()?.kind;
   const art = () => pictureOf(b()) ?? category()?.subs.find((s) => s.name === b().sub)?.art ?? category()?.art ?? "z-fragezeichen";
   const fed = () => (steady() ? fedBy(steady()!.key).map((g) => g.name) : []);
-  /** This booking and those like it. A transfer is there once on each account and counts once. */
-  const alike = createMemo(() => { const own = b(); return [own, ...related(own)].filter((x) => !own.route || (routeOf(x) === routeOf(own) && (x.amount < 0) === (own.amount < 0))); });
+  const alike = createMemo(() => alikeOf(b()));
   const since = () => monthName(alike().reduce((d, x) => (x.day < d ? x.day : d), b().day).slice(0, 7));
   const put = (place: Place, always: boolean) => run(async () => { if (await sortBooking(b().id, place, always)) home(); });
   const pick = (p: Place) => {
@@ -74,14 +74,14 @@ function BookingSteps(props: { b: Accessor<Booking>; frame: Frame }) {
   const byHand = () => (
     <Show when={b().own}>
       <div class="acts at-own">
-        <Action label="Löschen" ask="Wirklich löschen?" glyph="IconTrash" disabled={busy()} onClick={drop} />
+        <Action label="Löschen" ask={dropAsk(b())} glyph="IconTrash" disabled={busy()} onClick={drop} />
         <Action label="Bearbeiten" glyph="IconPencil" onClick={() => { edit.fill(); setStep("edit"); }} />
       </div>
     </Show>
   );
   const drop = () => run(async () => {
-    const name = nameOfBooking(b());
-    if (await tell({ do: "deleteBooking", id: b().id })) say(`${name} ist gelöscht.`);
+    const said = dropSaid(b());
+    if (await tell({ do: "deleteBooking", id: b().id })) say(said);
   });
   const back = () => <Action label="Zurück" glyph="IconBack" onClick={home} />;
 
@@ -394,18 +394,18 @@ export function FilterSheet() {
 export function BulkSheet() {
   const { busy, run } = useBusy();
   const ids = () => state.picked.filter(bookingOf);
-  const title = () => (ids().length === 1 ? "1 Buchung" : `${ids().length} Buchungen`);
   const put = (place: Place) => {
     if (busy()) return;
-    const said = `${title()} ${ids().length === 1 ? "zählt" : "zählen"} jetzt zu ${place.sub ?? place.category}.`;
+    const all = ids();
     void run(async () => {
-      if (!(await tell({ do: "sortMany", ids: ids(), place }))) return;
+      const sorted = await attempt(act<number>({ do: "sortMany", ids: all, place }));
+      if (sorted === undefined) return;
       set({ picked: [], sheet: null });
-      say(said);
+      say(sortedSaid(sorted, all.length, place));
     });
   };
   return (
-    <SheetFrame steady title={`${title()} zuordnen`} foot={<Action label="Abbrechen" glyph="IconClose" onClick={close} />}>
+    <SheetFrame steady title={`${count(ids().length)} zuordnen`} foot={<Action label="Abbrechen" glyph="IconClose" onClick={close} />}>
       <CategoryPick income value={null} onPick={put} />
     </SheetFrame>
   );

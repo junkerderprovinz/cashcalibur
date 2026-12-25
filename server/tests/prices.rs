@@ -219,3 +219,51 @@ async fn a_payout_finds_its_share() {
     let tied = state["bookings"].as_array().unwrap().iter().filter(|b| b["position"] == share["id"]).count();
     assert_eq!(tied, 2);
 }
+
+#[tokio::test]
+async fn trading_shares_is_neither_spending_nor_income() {
+    let fake = Fake::start().await;
+    wallet(&fake);
+    let c = Client::with(&fake).begun().await;
+    c.act(json!({ "do": "putRule", "words": ["Sparclub"], "place": { "category": "Freizeit" }, "old": false })).await;
+    let giro = c.account("Giro").await["id"].as_str().unwrap().to_owned();
+    let read = async |lines: &[&str]| {
+        let text = format!("Datum;Name;Verwendungszweck;Betrag\n{}\n", lines.join("\n"));
+        c.file(&format!("account={giro}"), text.as_bytes()).await;
+    };
+    read(&[
+        "10.11.2026;Kauf im November;Wertpapierkauf ISIN US0000000001;-300,00",
+        "11.11.2026;Verkauf im November;Wertpapierverkauf ISIN US0000000001;500,00",
+        "12.11.2026;Aus der Hand;ISIN US0000000001;-10,00",
+    ])
+    .await;
+    let by_hand = c.booking("Aus der Hand").await["id"].clone();
+    c.act(json!({ "do": "sort", "id": by_hand, "place": { "category": "Wohnen" }, "always": false })).await;
+    connect(&c).await;
+    portfolio(&fake, "1", "0", "0");
+    c.ok("POST", "/banks/Bitpanda/fetch", json!({ "since": 0 })).await;
+    read(&[
+        "10.12.2026;Kauf im Dezember;Wertpapierkauf ISIN US0000000001;-300,00",
+        "11.12.2026;Verkauf im Dezember;Wertpapierverkauf ISIN US0000000001;500,00",
+        "12.12.2026;Ertrag;Dividende ISIN US0000000001;8,00",
+        "13.12.2026;Zinsen;ISIN US0000000001;3,00",
+        "14.12.2026;Sparclub;ISIN US0000000001;-20,00",
+        "15.12.2026;Sparplan;Acme High Dividend ISIN US0000000001;-50,00",
+        "16.12.2026;Verkauf eines Fonds;Wertpapierverkauf Acme High Dividend ISIN US0000000001;60,00",
+    ])
+    .await;
+    for (name, category) in [
+        ("Kauf im November", "Ersparnisse"),
+        ("Verkauf im November", "Ersparnisse"),
+        ("Aus der Hand", "Wohnen"),
+        ("Kauf im Dezember", "Ersparnisse"),
+        ("Verkauf im Dezember", "Ersparnisse"),
+        ("Ertrag", "Einkommen"),
+        ("Zinsen", "Einkommen"),
+        ("Sparclub", "Freizeit"),
+        ("Sparplan", "Ersparnisse"),
+        ("Verkauf eines Fonds", "Ersparnisse"),
+    ] {
+        assert_eq!(c.booking(name).await["category"], category, "{name}");
+    }
+}

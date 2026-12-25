@@ -1,6 +1,7 @@
 use rusqlite::{Connection, params};
 
-use crate::error::Result;
+use crate::accounts::pays_out;
+use crate::error::{Error, Result};
 use crate::payee::words;
 use crate::places;
 
@@ -13,7 +14,9 @@ const KEYWORDS: &str = include_str!("keywords.txt");
 pub struct Sorter {
     all: Vec<Known>,
     rules: Vec<(String, i64)>,
+    shares: Vec<String>,
     income: Option<i64>,
+    savings: Option<i64>,
 }
 
 struct Known {
@@ -30,19 +33,43 @@ impl Sorter {
         let all = read.query_map([], |r| {
             Ok(Known { id: r.get(0)?, parent: r.get(1)?, art: r.get(2)?, name: words(&r.get::<_, String>(3)?), words: words(&r.get::<_, String>(4)?) })
         })?;
-        let mut rules = db.prepare("SELECT w.key, r.category_id FROM rule_word w JOIN rule r ON r.id = w.rule_id ORDER BY length(w.key) DESC")?;
+        let mut rules = db.prepare("SELECT w.key, r.category_id FROM rule_word w JOIN rule r ON r.id = w.rule_id ORDER BY length(w.key) DESC, w.key")?;
         let rules = rules.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        Ok(Sorter { all: all.collect::<rusqlite::Result<_>>()?, rules: rules.collect::<rusqlite::Result<_>>()?, income: places::fixed(db, "in")? })
+        let mut shares = db.prepare("SELECT isin FROM share")?;
+        let shares = shares.query_map([], |r| r.get(0))?;
+        Ok(Sorter {
+            all: all.collect::<rusqlite::Result<_>>()?,
+            rules: rules.collect::<rusqlite::Result<_>>()?,
+            shares: shares.collect::<rusqlite::Result<_>>()?,
+            income: places::fixed(db, "in")?,
+            savings: places::fixed(db, "save")?,
+        })
     }
 
-    pub fn place(&self, name: &str, amount: i64) -> Option<i64> {
-        self.by_rule(name).or_else(|| if amount > 0 { self.income } else { self.by_words(name) })
+    pub fn place(&self, name: &str, purpose: &str, amount: i64) -> Option<i64> {
+        self.by_rule(name).or_else(|| {
+            if self.is_trade(&format!("{name} {purpose}"), amount) {
+                self.savings
+            } else if amount > 0 {
+                self.income
+            } else {
+                self.by_words(name)
+            }
+        })
     }
 
-    /// The longest word knows best.
+    /// Money that went into a share or came back out of it, which is neither
+    /// spent nor earned. The word for a payout can be a part of a fund's name.
+    fn is_trade(&self, text: &str, amount: i64) -> bool {
+        let text = text.to_uppercase();
+        let earned = amount > 0 && !text.contains("KAUF") && (text.contains("ZINS") || pays_out(&text));
+        self.shares.iter().any(|isin| text.contains(isin)) && !earned
+    }
+
+    /// The longest word knows best, and of two as long the first by the alphabet.
     pub fn by_rule(&self, name: &str) -> Option<i64> {
         let name = name.to_lowercase();
-        self.rules.iter().find(|(word, _)| name.contains(word.as_str())).map(|(_, category)| *category)
+        self.rules.iter().find(|(word, _)| holds(&name, word)).map(|(_, category)| *category)
     }
 
     pub fn by_words(&self, name: &str) -> Option<i64> {
@@ -69,6 +96,13 @@ impl Sorter {
     }
 }
 
+/// Whether the word of a rule is in a name, both in lower case. Up to four
+/// letters it has to stand alone there, or `Obi` would be in every `mobil`.
+pub fn holds(name: &str, word: &str) -> bool {
+    let alone = |at: usize| !name[..at].ends_with(char::is_alphanumeric) && !name[at + word.len()..].starts_with(char::is_alphanumeric);
+    name.match_indices(word).any(|(at, _)| word.chars().count() > 4 || alone(at))
+}
+
 /// Short words have to be equal, longer ones may also begin alike.
 fn meet(a: &[String], b: &[String]) -> bool {
     let long = |w: &str| w.chars().count() > 4;
@@ -82,9 +116,14 @@ pub fn learn(db: &Connection, words: &[String], category: i64, by: &str) -> Resu
 }
 
 /// Gives words to a rule. They leave the rules that had them before, and a rule
-/// without words goes.
+/// without words goes. Somebody invited cannot take a word from a rule they do
+/// not see.
 pub fn teach(db: &Connection, rule: i64, words: &[String]) -> Result {
+    let hidden = "SELECT EXISTS (SELECT 1 FROM rule_word WHERE key = ? AND rule_id NOT IN (SELECT id FROM temp.seen_rule))";
     for (i, word) in (0i64..).zip(words) {
+        if db.query_row(hidden, [word.to_lowercase()], |r| r.get(0))? {
+            return Err(Error::Invalid("rule_taken"));
+        }
         db.execute("INSERT OR REPLACE INTO rule_word (key, word, rule_id, position) VALUES (?1, ?2, ?3, ?4)", params![word.to_lowercase(), word, rule, i])?;
     }
     db.execute("DELETE FROM rule WHERE id NOT IN (SELECT rule_id FROM rule_word)", [])?;

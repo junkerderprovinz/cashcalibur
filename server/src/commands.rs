@@ -47,6 +47,9 @@ enum Command {
     PutCategory {
         was: Option<String>,
         category: categories::Category,
+        /// Subcategories to delete. One that is named nowhere stays.
+        #[serde(default)]
+        dropped: Vec<String>,
     },
     DeleteCategory {
         name: String,
@@ -233,7 +236,7 @@ fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Valu
     Ok(match command {
         Command::Start { categories } => nothing(categories::start(db, categories)?),
         Command::AddCategories { categories } => nothing(categories::add(db, categories)?),
-        Command::PutCategory { was, category } => json!(categories::put(db, was.as_deref(), category)?),
+        Command::PutCategory { was, category, dropped } => json!(categories::put(db, was.as_deref(), category, &dropped)?),
         Command::DeleteCategory { name, to } => json!(categories::remove(db, &name, to)?),
         Command::Limit { category, limit } => nothing(categories::limit(db, &category, limit)?),
 
@@ -249,7 +252,7 @@ fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Valu
         Command::EditBooking(edit) => nothing(bookings::edit(db, edit)?),
         Command::DeleteBooking { id } => nothing(bookings::remove(db, id)?),
         Command::Sort { id, place, always } => nothing(bookings::sort(db, id, &place, always)?),
-        Command::SortMany { ids, place } => nothing(bookings::sort_many(db, &ids, &place)?),
+        Command::SortMany { ids, place } => json!(bookings::sort_many(db, &ids, &place)?),
         Command::SortIn { hits } => nothing(categories::sort_in(db, &hits)?),
         Command::Split { id, parts } => nothing(bookings::split(db, id, &parts)?),
         Command::Join { id } => nothing(bookings::join(db, id)?),

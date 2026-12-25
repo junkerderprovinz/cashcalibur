@@ -226,7 +226,7 @@ async fn a_category_with_hidden_bookings_is_the_owners_to_delete() {
     assert_eq!(mara.refused(json!({ "do": "deleteCategory", "name": "Freizeit", "to": "auto" })).await, "owner_only");
     let mut category = named(&mara.state().await["categories"], "Freizeit");
     category["subs"] = json!([]);
-    assert_eq!(mara.refused(json!({ "do": "putCategory", "was": "Freizeit", "category": category })).await, "owner_only");
+    assert_eq!(mara.refused(json!({ "do": "putCategory", "was": "Freizeit", "category": category, "dropped": ["Kino"] })).await, "owner_only");
     mara.act(json!({ "do": "deleteCategory", "name": "Wohnen", "to": null })).await;
     owner.act(json!({ "do": "deleteCategory", "name": "Freizeit", "to": "auto" })).await;
 }
@@ -264,4 +264,49 @@ async fn a_statement_from_somebody_invited_does_not_tell_whose_an_iban_is() {
 
     owner.file("", hidden.as_bytes()).await;
     assert!(owner.booking("Probe eins").await["route"].is_array());
+}
+
+#[tokio::test]
+async fn a_booking_moved_to_a_hidden_account_leaves_the_open_page() {
+    let (owner, mara) = couple().await;
+    let (giro, hidden) = (owner.account("Giro").await["id"].clone(), owner.account("Geheim").await["id"].clone());
+    let cash = owner.act(json!({ "do": "addAccount", "name": "Bargeld" })).await;
+    owner.act(json!({ "do": "sees", "sees": [giro, cash] })).await;
+    let id = owner.act(json!({ "do": "addBooking", "account": cash, "name": "Kiosk", "amount": -700, "category": "Freizeit" })).await;
+    owner.act(json!({ "do": "split", "id": id, "parts": [{ "category": "Wohnen", "amount": 200 }] })).await;
+    let moved_to = async |account: &Value| {
+        let rev = mara.state().await["rev"].clone();
+        owner.act(json!({ "do": "editBooking", "id": id, "account": account, "name": "Kiosk", "amount": 500, "day": "2026-12-20" })).await;
+        let news = mara.ok("GET", &format!("/state?since={rev}"), Value::Null).await;
+        (news["full"] == true, news["bookings"].to_string().matches("Kiosk").count())
+    };
+    assert_eq!(moved_to(&giro).await, (false, 2));
+    assert_eq!(moved_to(&hidden).await, (true, 0));
+}
+
+#[tokio::test]
+async fn a_transfer_does_not_tell_where_the_hidden_end_is() {
+    let (owner, mara) = couple().await;
+    let (giro, hidden) = (owner.account("Giro").await["id"].clone(), owner.account("Geheim").await["id"].clone());
+    let table = |name: &str| format!("IBAN;DE75512108001245126199\nDatum;Name;Betrag\n01.11.2026;{name};1,00\n");
+    owner.file(&format!("account={}", hidden.as_str().unwrap()), table("Zinsen").as_bytes()).await;
+    let transfer = "Datum;Name;Betrag;IBAN\n02.12.2026;Rücklage;-50,00;DE75512108001245126199\n";
+    owner.file(&format!("account={}", giro.as_str().unwrap()), transfer.as_bytes()).await;
+    assert_eq!(owner.booking("Rücklage").await["route"], json!([giro, hidden]));
+    assert_eq!(mara.booking("Rücklage").await["route"], json!([giro, null]));
+}
+
+#[tokio::test]
+async fn a_hidden_rule_stays_the_owners() {
+    let (owner, mara) = couple().await;
+    owner.act(json!({ "do": "putRule", "words": ["Zahnarzt"], "place": { "category": "Wohnen", "sub": "Miete" }, "old": false })).await;
+    let before = owner.state().await["rules"].clone();
+    let rule = |word: &str| json!({ "do": "putRule", "words": [word], "place": { "category": "Lebensmittel" }, "old": true });
+    assert_eq!(mara.refused(rule("juwelier")).await, "rule_taken");
+    assert_eq!(mara.refused(json!({ "do": "deleteCategory", "name": "Wohnen", "to": null })).await, "owner_only");
+    assert_eq!(owner.state().await["rules"], before);
+
+    owner.act(json!({ "do": "putRule", "words": ["Kino am Ring"], "place": { "category": "Freizeit" }, "old": false })).await;
+    mara.act(rule("Kino am Ring")).await;
+    assert_eq!(named(&owner.state().await["rules"], "Kino am Ring")["category"], "Lebensmittel");
 }

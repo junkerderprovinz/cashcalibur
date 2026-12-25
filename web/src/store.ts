@@ -84,20 +84,39 @@ export const bookingOf = (id: string) => index.byId().get(id);
 export const inMonth = (month: string) => index.months().get(month) ?? [];
 export const bookingsIn = (r: Range) => [...index.months()].filter(([m]) => m >= r.from.slice(0, 7) && m <= r.to.slice(0, 7)).flatMap(([, list]) => list).filter((b) => b.day >= r.from && b.day <= r.to);
 /** Bookings of the same name. Corrections have none, so nothing ties them together. */
-export const related = (b: Booking) => (b.name ? state.bookings.filter((x) => x.name === b.name && x.id !== b.id) : []);
+const related = (b: Booking) => (b.name ? state.bookings.filter((x) => x.name === b.name && x.id !== b.id) : []);
+/** This booking and those that move along with it. A transfer is there once on each account and counts once, and a refund stays with its purchase. */
+export const alikeOf = (own: Booking) => [own, ...related(own).filter((b) =>
+  own.route ? routeOf(b) === routeOf(own) && (b.amount < 0) === (own.amount < 0) : !b.route && !b.fix && (!b.refundOf || bookingOf(b.refundOf)?.name === own.name))];
 
 export async function sortBooking(id: string, place: Place, always: boolean) {
   const own = bookingOf(id)!;
-  const others = always ? related(own).filter((b) => b.category !== place.category || b.sub !== place.sub).length : 0;
+  const others = always && !own.route ? alikeOf(own).filter((b) => b !== own && (b.category !== place.category || b.sub !== place.sub)).length : 0;
   const done = await tell({ do: "sort", id, place, always });
   if (done) say(`${nameOfBooking(own)} zählt jetzt zu ${place.sub ?? place.category}${others ? ", auch früher" : ""}.`);
   return done;
 }
-const holds = (name: string, word: string) => name.toLowerCase().includes(word.toLowerCase());
+const LETTER = /[\p{Alphabetic}\p{N}]/u;
+/** Whether the word of a rule is in a name. Up to four letters it has to stand alone there, or "Obi" would be in every "mobil". */
+export function holds(name: string, word: string) {
+  const [text, key] = [name.toLowerCase(), word.toLowerCase()];
+  if ([...key].length > 4) return text.includes(key);
+  for (let at = text.indexOf(key); at >= 0; at = text.indexOf(key, at + 1)) {
+    if (!LETTER.test(text[at - 1] ?? "") && !LETTER.test(text[at + key.length] ?? "")) return true;
+  }
+  return false;
+}
 export const wordsOf = (r: { name: string; also?: string[] }) => [r.name, ...(r.also ?? [])];
-export const ruleFits = (words: string[], b: Booking) => !b.contract && !b.route && !b.fix && words.some((w) => holds(b.name, w));
-/** The rule a name falls under. The longest word knows best. */
-export const ruleFor = (name: string) => state.rules.flatMap((rule) => wordsOf(rule).filter((w) => holds(name, w)).map((w) => ({ rule, long: w.length }))).sort((a, b) => b.long - a.long)[0]?.rule;
+/** The longest word knows best, and of two as long the first by the alphabet. */
+const byWeight = (a: string, b: string) => b.length - a.length || (a < b ? -1 : 1);
+const heaviest = (name: string, words: string[]) => words.filter((w) => holds(name, w)).map((w) => w.toLowerCase()).sort(byWeight)[0];
+/** The rule a name falls under. */
+export const ruleFor = (name: string) => state.rules.map((rule) => ({ rule, word: heaviest(name, wordsOf(rule)) })).filter((r) => r.word).sort((a, b) => byWeight(a.word, b.word))[0]?.rule;
+/** The bookings a rule with these words decides on. Those with a weightier word in another rule belong to that one. */
+export const ruleHits = (words: string[], id?: string) => state.bookings.filter((b) => {
+  const word = b.contract || b.route || b.fix || b.refundOf ? undefined : heaviest(b.name, words);
+  return word && !state.rules.some((r) => r.id !== id && byWeight(heaviest(b.name, wordsOf(r)) ?? "", word) < 0);
+});
 
 /** Everything that came back for a purchase. */
 export const backFor = (id: string) => index.refunds().get(id) ?? [];
@@ -151,7 +170,7 @@ export function noteOf(b: Booking): { text: string; ki: boolean } {
 export const ideaOf = (b: Booking) => (state.ki.on && state.ki.sort && !b.category && !b.fix ? b.idea : undefined);
 /** The way of a transfer, such as "Girokonto > Tagesgeld". */
 export function routeOf(b: Booking) {
-  const name = (id: string) => state.accounts.find((a) => a.id === id)?.name ?? "Gelöschtes Konto";
+  const name = (id: string | null) => (id === null ? "Anderes Konto" : (state.accounts.find((a) => a.id === id)?.name ?? "Gelöschtes Konto"));
   return b.route && `${name(b.route[0])} > ${name(b.route[1])}`;
 }
 /** Whether the list of bookings shows this one, after accounts, filter and search. */

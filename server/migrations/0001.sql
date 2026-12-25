@@ -136,7 +136,8 @@ CREATE TABLE consent (
 -- The balance is always opening plus the sum of the bookings, so every past
 -- balance follows from the same two numbers.
 CREATE TABLE account (
-    id        INTEGER PRIMARY KEY,
+    -- Never given twice, since old transfers and feeds of goals keep the number.
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
     bank_id   INTEGER REFERENCES bank ON DELETE SET NULL,
     -- Kept when the connection goes, null for an account kept by hand.
     bank_name TEXT,
@@ -207,6 +208,12 @@ CREATE TABLE holding (
     -- When the price last came from a trade and not from the bank.
     traded_at  TEXT,
     UNIQUE (account_id, isin)
+) STRICT;
+
+-- Every ISIN that was ever held. The money of a sale arrives when the share has
+-- already left the depot.
+CREATE TABLE share (
+    isin TEXT PRIMARY KEY
 ) STRICT;
 
 -- What coins and shares were worth at the end of a month, in cents. The row of
@@ -373,6 +380,10 @@ CREATE TRIGGER booking_new AFTER INSERT ON booking BEGIN
 END;
 CREATE TRIGGER booking_changed AFTER UPDATE ON booking WHEN new.rev = old.rev AND new.rev < (SELECT rev FROM clock) BEGIN
     UPDATE booking SET rev = (SELECT rev FROM clock) WHERE id = new.id;
+END;
+-- Money that came back is on its own again once its purchase is gone.
+CREATE TRIGGER purchase_gone BEFORE DELETE ON booking BEGIN
+    UPDATE booking SET category_id = was_category_id, was_category_id = NULL, refund_of = NULL, aside = 0 WHERE refund_of = old.id;
 END;
 CREATE TRIGGER booking_gone AFTER DELETE ON booking BEGIN
     INSERT OR REPLACE INTO gone VALUES (old.id, (SELECT rev FROM clock));

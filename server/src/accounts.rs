@@ -10,6 +10,7 @@ use crate::calendar::{month, months_later};
 use crate::error::{Error, Result};
 use crate::ids::{Id, given};
 use crate::intake::{self, Origin, Statement};
+use crate::people;
 
 /// More accounts than one file can sensibly hold.
 pub const TOO_MANY: usize = 200;
@@ -183,6 +184,7 @@ pub fn join(db: &Connection, who: &Who, id: Id, by_hand: Id) -> Result {
     for table in ["booking", "goal", "holding", "coin", "worth"] {
         db.execute(&format!("UPDATE OR REPLACE {table} SET account_id = ? WHERE account_id = ?"), [by_hand, id])?;
     }
+    people::start_over(db, id, by_hand)?;
     db.execute("UPDATE booking SET route_from = iif(route_from = ?1, ?2, route_from), route_to = iif(route_to = ?1, ?2, route_to)", [id, by_hand])?;
     db.execute(
         "UPDATE account SET (bank_id, bank_name, bank_ref, iban, kind, address, currency, rates, synced_at)
@@ -298,11 +300,18 @@ struct Pays {
 pub fn tie_payouts(db: &Connection) -> Result {
     db.execute(
         "UPDATE booking SET holding_id = h.id FROM holding h, (SELECT id, upper(name || ' ' || purpose) AS text FROM booking WHERE holding_id IS NULL AND amount > 0) t
-         WHERE booking.id = t.id AND (instr(t.text, upper(h.isin)) OR length(h.name) > 3 AND instr(t.text, upper(h.name)))
-           AND (t.text LIKE '%dividend%' OR t.text LIKE '%aussch%ttung%' OR t.text LIKE '%ertr%g%' AND t.text NOT LIKE '%vertr%g%' OR t.text LIKE '%distribution%' OR t.text LIKE '%coupon%')",
+         WHERE booking.id = t.id AND (instr(t.text, upper(h.isin)) OR length(h.name) > 3 AND instr(t.text, upper(h.name))) AND pays_out(t.text)",
         [],
     )?;
     Ok(())
+}
+
+/// Whether a text speaks of money a share pays out. Umlauts reach here in many
+/// spellings, so only the letters around them count.
+pub fn pays_out(text: &str) -> bool {
+    let text = text.to_lowercase();
+    let has = |start: &str, end: &str| text.split_once(start).is_some_and(|(_, rest)| rest.contains(end));
+    ["dividend", "distribution", "coupon"].iter().any(|word| text.contains(word)) || has("aussch", "ttung") || has("ertr", "g") && !has("vertr", "g")
 }
 
 pub fn positions(db: &Connection, today: Date) -> Result<Vec<Position>> {

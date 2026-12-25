@@ -95,9 +95,8 @@ pub fn list(db: &Connection) -> Result<Vec<Contract>> {
 
 /// The price before the current one and the last month it was paid in.
 fn before(db: &Connection, id: i64) -> Result<Option<Before>> {
-    let sql = "SELECT -amount, substr(day, 1, 7) FROM temp.seen_booking
-               WHERE contract_id = ?1 AND amount <> (SELECT amount FROM temp.seen_booking WHERE contract_id = ?1 ORDER BY day DESC, id DESC LIMIT 1)
-               ORDER BY day DESC LIMIT 1";
+    let sql = "WITH paid AS (SELECT id, day, coalesce(split_sum, amount) AS amount FROM temp.seen_booking WHERE contract_id = ?1)
+               SELECT -amount, substr(day, 1, 7) FROM paid WHERE amount <> (SELECT amount FROM paid ORDER BY day DESC, id DESC LIMIT 1) ORDER BY day DESC LIMIT 1";
     Ok(db.query_row(sql, [id], |r| Ok(Before { amount: r.get(0)?, until: r.get(1)? })).optional()?)
 }
 
@@ -184,15 +183,16 @@ pub fn decline(db: &Connection, name: &str, today: Date) -> Result {
 }
 
 /// Ties bookings to the contract of their payee, leaving out those whose
-/// amount is too far off, and takes over the latest price. Somebody invited
-/// only ties what they see, or a guess would tell them about the rest.
+/// amount is too far off, and takes over the latest price. A divided booking
+/// counts with its whole sum and stands on its first part. Somebody invited only
+/// ties what they see, or a guess would tell them about the rest.
 pub fn link(db: &Connection) -> Result {
     let mut tie = db.prepare(
         "UPDATE booking SET contract_id = c.id FROM contract c
          WHERE booking.contract_id IS NULL AND booking.payee_key = c.payee_key AND booking.route_from IS NULL
-           AND booking.account_id IN temp.visible
+           AND booking.account_id IN temp.visible AND (booking.split_of IS NULL OR booking.split_of = booking.id)
            AND (c.until IS NULL OR substr(booking.day, 1, 7) <= c.until)
-           AND abs(booking.amount + c.amount) * 100 <= c.amount * 40
+           AND abs(coalesce(booking.split_sum, booking.amount) + c.amount) * 100 <= c.amount * 40
          RETURNING contract_id",
     )?;
     let mut tied = tie.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?;
@@ -201,7 +201,7 @@ pub fn link(db: &Connection) -> Result {
     for id in tied {
         db.execute(
             "UPDATE contract SET amount = -b.amount
-             FROM (SELECT amount, account_id FROM booking WHERE contract_id = ?1 ORDER BY day DESC, id DESC LIMIT 1) b
+             FROM (SELECT coalesce(split_sum, amount) AS amount, account_id FROM booking WHERE contract_id = ?1 ORDER BY day DESC, id DESC LIMIT 1) b
              WHERE id = ?1 AND b.account_id IN temp.visible",
             [id],
         )?;
