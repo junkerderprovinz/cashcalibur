@@ -324,6 +324,9 @@ async fn somebody_invited_moves_into_what_they_see() {
     assert_eq!(refused(&partner, "tabelle", file.as_bytes()).await, "owner_only");
     take(&partner, "tabelle", json!({ "accounts": [{ "name": "", "to": giro }] }), file.as_bytes()).await;
     assert_eq!(client.booking("Kino").await["account"], giro);
+    client.act(json!({ "do": "sees", "sees": [] })).await;
+    let (_, answer) = partner.upload("/move-in/look?from=tabelle", &[], file.as_bytes()).await;
+    assert_eq!(answer["error"], "owner_only", "without an account there is nothing to choose");
 }
 
 #[tokio::test]

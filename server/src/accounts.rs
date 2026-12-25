@@ -171,13 +171,28 @@ pub fn bring_back(db: &Connection, id: Id) -> Result {
     Ok(())
 }
 
+pub fn kind(db: &Connection, id: Id) -> Result<String> {
+    Ok(db.query_row(&format!("SELECT {KIND} FROM account a WHERE id = ?"), [id], |r| r.get(0))?)
+}
+
+/// Whether the account of a bank can be the one kept by hand. That passes for
+/// cash where nobody has said the kind, so then it could be any.
+fn could_be(db: &Connection, of_bank: Id, by_hand: Id) -> Result<bool> {
+    let (of_bank, by_hand) = (kind(db, of_bank)?, kind(db, by_hand)?);
+    let plain = |kind: &str| matches!(kind, "giro" | "sparen");
+    Ok(by_hand == "bar" || by_hand == of_bank || plain(&by_hand) && plain(&of_bank))
+}
+
 /// Lets the account of a bank go on as the one the user has kept by hand for it.
 /// What both have becomes one booking and keeps what the user said about it.
 pub fn join(db: &Connection, who: &Who, id: Id, by_hand: Id) -> Result {
     who.must_own()?;
     let sql = "SELECT a.opening + coalesce((SELECT sum(amount) FROM booking WHERE account_id = a.id), 0) FROM account a, account b
-               WHERE a.id = ? AND a.bank_id IS NOT NULL AND b.id = ? AND b.bank_id IS NULL";
+               WHERE a.id = ? AND a.bank_id IS NOT NULL AND b.id = ? AND b.bank_id IS NULL AND NOT b.archived";
     let balance: i64 = db.query_row(sql, [id, by_hand], |r| r.get(0))?;
+    if !could_be(db, id, by_hand)? {
+        return Err(Error::Invalid("kinds_differ"));
+    }
     let sql = "SELECT stated_day, opening + coalesce((SELECT sum(amount) FROM booking WHERE account_id = a.id AND day <= stated_day), 0)
                FROM account a WHERE id = ? AND stated_day IS NOT NULL";
     let stated: Option<(Date, i64)> = db.query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
