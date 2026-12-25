@@ -1,7 +1,11 @@
 // The page and its files stay on the device, so the app also opens without a connection and can say that the server is out of reach. Figures are never kept.
 const PAGE = "page", FILES = "files";
 
-self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("install", (event) => {
+  self.skipWaiting();
+  // The page that brings this worker along was loaded past it, so it is fetched again to be kept.
+  event.waitUntil(stock().catch(() => undefined));
+});
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
 self.addEventListener("fetch", (event) => {
@@ -22,10 +26,19 @@ async function page(request) {
   }
 }
 
+async function stock() {
+  const kept = await caches.open(PAGE), before = await kept.match("/");
+  const page = await (await renew("/", kept, await before?.text())).text();
+  await Promise.all((page.match(/\/assets\/[^"]+/g) ?? []).map((name) => file(new Request(name))));
+}
+
+/** A proxy may ask for a sign-in of its own under the address of the app. That goes to the browser and is never kept. */
+const ours = (answer) => answer.ok && answer.headers.has("x-coinrealm");
+
 async function renew(request, kept, before) {
   const fresh = await fetch(request);
-  if (before && !fresh.ok) throw fresh;
-  if (fresh.ok) {
+  if (before && fresh.status >= 500) throw fresh;
+  if (ours(fresh)) {
     // Another build has other files.
     if (before && before !== await fresh.clone().text()) await caches.delete(FILES);
     await kept.put("/", fresh.clone());
@@ -38,7 +51,7 @@ async function file(request) {
   const known = await kept.match(request);
   if (known) return known;
   const fresh = await fetch(request);
-  if (fresh.ok) await kept.put(request, fresh.clone());
+  if (ours(fresh)) await kept.put(request, fresh.clone());
   return fresh;
 }
 
@@ -53,7 +66,7 @@ const NEWS = {
   price: (v) => [`${v.contract} ist teurer geworden`, `Du zahlst jetzt ${money(v.amount, v.currency)} statt ${money(v.before, v.currency)}.`, "vertraege"],
   access: (v) => ["Bankzugriff läuft ab", `Der Zugriff auf ${v.bank} gilt bis zum ${day(v.until)}. Danach musst du die Bank neu verbinden.`, "vermoegen"],
   remind: (v) => [`${v.contract} kündigen?`, v.by ? `Bis zum ${day(v.by)} kannst du noch kündigen.` : "Du wolltest daran erinnert werden.", "vertraege"],
-  review: (v) => ["Dein Monatsrückblick ist da", `So lief dein ${month(v.month)}.`, "uebersicht"],
+  review: (v) => ["Dein Monatsrückblick ist da", `So lief dein ${month(v.month)}.`, `uebersicht/${v.month}`],
 };
 
 self.addEventListener("push", (event) => {

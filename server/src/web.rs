@@ -1,4 +1,4 @@
-use axum::http::{HeaderMap, StatusCode, Uri, header};
+use axum::http::{HeaderMap, HeaderName, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use rust_embed::RustEmbed;
 
@@ -6,6 +6,10 @@ use rust_embed::RustEmbed;
 #[folder = "../web/dist"]
 #[allow_missing = true]
 struct Assets;
+
+/// Tells the page's service worker that an answer is the app itself and not the
+/// sign-in of a proxy in front of it.
+const OURS: HeaderName = HeaderName::from_static("x-coinrealm");
 
 pub async fn serve(uri: Uri, asked: HeaderMap) -> Response {
     let path = uri.path().trim_start_matches('/');
@@ -17,6 +21,7 @@ pub async fn serve(uri: Uri, asked: HeaderMap) -> Response {
     // Vite puts a hash into every name under assets.
     let keep = if path.starts_with("assets/") { "public, max-age=31536000, immutable" } else { "no-cache" };
     let headers = [
+        (OURS, "app"),
         (header::CONTENT_TYPE, kind.as_ref()),
         (header::CACHE_CONTROL, keep),
         (header::ETAG, tag.as_str()),

@@ -1,0 +1,99 @@
+import { beforeEach, expect, test, vi } from "vitest";
+import worker from "../public/sw.js?raw";
+
+const HOME = "https://coin.example";
+const ours = (body: string) => new Response(body, { headers: { "x-coinrealm": "app" } });
+const theirs = (body: string, status = 200) => new Response(body, { status });
+const away = () => { throw new TypeError("no network"); };
+const PAGE = '<script type="module" src="/assets/index-a1.js"></script><link href="/assets/index-b2.css">';
+
+type Told = { waitUntil: (work: Promise<unknown>) => void; respondWith: (answer: Promise<Response>) => void } & Record<string, unknown>;
+let heard: Record<string, (event: Told) => void>;
+let shelves: Map<string, Map<string, Response>>;
+const registration = { showNotification: (..._: unknown[]) => {} };
+let network: (path: string) => Response;
+
+/** Node knows no request without a host and none that opens a page. */
+class Asked {
+  url: string;
+  constructor(to: string | Asked) { this.url = typeof to === "string" ? HOME + to : to.url; }
+}
+const pathOf = (r: Asked | string) => new URL(new Asked(r).url).pathname;
+beforeEach(async () => {
+  heard = {};
+  shelves = new Map();
+  const caches = {
+    open: async (name: string) => {
+      const shelf = shelves.get(name) ?? shelves.set(name, new Map()).get(name)!;
+      return { match: async (r: Asked | string) => shelf.get(pathOf(r))?.clone(), put: async (r: Asked | string, a: Response) => { shelf.set(pathOf(r), a); } };
+    },
+    delete: async (name: string) => shelves.delete(name),
+  };
+  const self = { addEventListener: (what: string, f: (typeof heard)[string]) => { heard[what] = f; }, skipWaiting: () => {}, clients: {}, registration };
+  const scope = { self, caches, location: { origin: HOME }, fetch: async (r: Asked | string) => network(pathOf(r)), Request: Asked };
+  new Function(...Object.keys(scope), worker)(...Object.values(scope));
+  network = (path) => ours(path === "/" ? PAGE : path);
+  await tell("install");
+});
+async function tell(what: string, more: object = {}) {
+  let work: Promise<unknown> = Promise.resolve();
+  heard[what]({ waitUntil: (w) => { work = w; }, respondWith: (a) => { work = a; }, ...more });
+  return work;
+}
+const open = (path = "/") => tell("fetch", { request: { method: "GET", url: HOME + path, mode: path === "/" ? "navigate" : "cors" } }) as Promise<Response>;
+const visit = async (path = "/") => (await open(path)).text();
+
+test("the app opens without a network after a single visit", async () => {
+  network = away;
+  expect(await visit()).toBe(PAGE);
+  expect(await visit("/assets/index-a1.js")).toBe("/assets/index-a1.js");
+  expect(await visit("/assets/index-b2.css")).toBe("/assets/index-b2.css");
+});
+
+test("an install without a network still goes through", async () => {
+  network = away;
+  await expect(tell("install")).resolves.toBeUndefined();
+});
+
+test.each([401, 403])("a sign-in in front of the server that answers %i is shown and not kept", async (status) => {
+  network = () => theirs("Anmeldung", status);
+  expect(await visit()).toBe("Anmeldung");
+  network = away;
+  expect(await visit()).toBe(PAGE);
+});
+
+test("the way to a sign-in elsewhere is left to the browser", async () => {
+  const elsewhere = { type: "opaqueredirect", ok: false, status: 0, headers: new Headers() } as Response;
+  network = () => elsewhere;
+  expect(await open()).toBe(elsewhere);
+});
+
+test("a foreign page that calls itself fine takes nothing away", async () => {
+  network = () => theirs("Anmeldung");
+  expect(await visit()).toBe("Anmeldung");
+  expect(await visit("/assets/other.js")).toBe("Anmeldung");
+  network = away;
+  expect(await visit()).toBe(PAGE);
+  expect(await visit("/assets/index-a1.js")).toBe("/assets/index-a1.js");
+  await expect(visit("/assets/other.js")).rejects.toThrow();
+});
+
+test.each([502, 504])("a proxy that answers %i for a dead server leaves the kept page", async (status) => {
+  network = () => theirs("Bad Gateway", status);
+  expect(await visit()).toBe(PAGE);
+});
+
+test("another build takes the place of the kept one", async () => {
+  network = (path) => ours(path === "/" ? "neu" : path);
+  expect(await visit()).toBe("neu");
+  network = away;
+  expect(await visit()).toBe("neu");
+  await expect(visit("/assets/index-a1.js")).rejects.toThrow();
+});
+
+test("the message about a review leads to its month", async () => {
+  const shown = vi.fn();
+  registration.showNotification = shown;
+  await tell("push", { data: { json: () => ({ code: "review", tag: "review", values: { month: "2026-12" } }) } });
+  expect(shown.mock.calls[0][1].data).toBe("/#/uebersicht/2026-12");
+});
