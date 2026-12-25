@@ -7,8 +7,9 @@ import { OPTIONAL } from "./catalog.ts";
 import { fromEntry, type Extra, type Loan } from "./data.ts";
 import { AmountInput, Field, MonthPick, Options, SymbolButton, amountOnly, type Option } from "./fields.tsx";
 import { currencySign, euros, farMonth, money, plainAmount, shortDay, toNumber, toRate } from "./format.ts";
-import { covers, loanNow, putLoan, withExtra, type LoanNow } from "./loans.ts";
+import { covers, debts, loanNow, putLoan, withExtra, type LoanNow } from "./loans.ts";
 import { onlyChanges } from "./merge.ts";
+import { nextDebit } from "./rhythm.ts";
 import { state } from "./state.ts";
 import { attempt, close, closeWithout, open, say, tell, useSent } from "./store.ts";
 import { Portrait, ThingRow } from "./things.tsx";
@@ -20,17 +21,6 @@ export function LoanRow(props: { l: Loan }) {
   const owed = () => n().left > 0;
   return <ThingRow art={props.l.art} name={props.l.name} sub={owed() ? `bis ${farMonth(n().end)}` : "abbezahlt"} value={euros(n().left)} under={owed() ? `${money(n().pay)} im Monat` : undefined} share={n().share} onClick={() => open({ kind: "loan", id: props.l.id })} />;
 }
-/** All loans together: what is left at the end of each month until the last one is paid. */
-export function debts(loans: Loan[]) {
-  const all = loans.map(loanNow).filter((n) => n.left > 0);
-  const months = all.reduce<LoanNow["ahead"]>((m, n) => (n.ahead.length > m.length ? n.ahead : m), []).map((s) => s.month);
-  const leftIn = (n: LoanNow, month: string) => n.ahead.find((x) => x.month === month)?.left ?? (n.end < month ? 0 : n.left);
-  return {
-    left: all.reduce((s, n) => s + n.left, 0), pay: all.reduce((s, n) => s + n.pay, 0), end: months.at(-1) ?? "",
-    ahead: months.map((month) => ({ month, left: all.reduce((s, n) => s + leftIn(n, month), 0) })),
-  };
-}
-
 function Ahead(props: { left: number; ahead: { month: string; left: number }[]; at: number; onPick: (i: number) => void }) {
   const points = () => [{ v: props.left, label: "heute", say: `Heute, ${euros(props.left)}` }, ...props.ahead.map((s) => ({ v: s.left, label: farMonth(s.month), say: `${farMonth(s.month)}, ${euros(s.left)}` }))];
   return <Curve now={0} at={props.at} onPick={props.onPick} label="Monat" points={points()} />;
@@ -104,11 +94,13 @@ function LoanSteps(props: { old?: Accessor<Loan> }) {
     form();
   };
   const typed = createMemo(() => {
-    const [now, before] = [loan?.(), opened()];
-    const l = { id: own(), ...(now && before ? onlyChanges(before, fields(), now) : fields()), extras: now?.extras ?? [] };
+    const [old, before] = [loan?.(), opened()];
+    const l = { id: own(), ...(old && before ? onlyChanges(before, fields(), old) : fields()), extras: old?.extras ?? [] };
     const filled = l.sum > 0 && l.pay > 0 && l.rate >= 0;
     const endless = filled && !covers(l.sum, l.rate, l.pay);
-    return { l, endless, now: filled && !endless ? loanNow(l as Loan) : null };
+    const now = filled && !endless ? loanNow(l as Loan) : null;
+    const long = !!now?.left && !now.end;
+    return { l, endless, long, now: long ? null : now };
   });
   const twice = () => !busy() && state.loans.some((x) => x.id !== own() && x.name.toLowerCase() === typed().l.name.toLowerCase());
   const save = () => run(async () => {
@@ -131,6 +123,7 @@ function LoanSteps(props: { old?: Accessor<Loan> }) {
       <Field label={`${currencySign()} im Monat`} hint={`Rate im Monat, in ${currencySign()}`} value={pay()} onChange={setPay} clean={amountOnly} number />
       <div class="rows"><Row name="Erste Rate" sub={farMonth(from())} tile={<Tile art="z-kalender" />} onClick={() => setStep("month")} /></div>
       <Show when={typed().endless}><p class="note warn" role="alert">Diese Rate deckt nicht einmal die Zinsen. So wird der Kredit nie abbezahlt.</p></Show>
+      <Show when={typed().long}><p class="note warn" role="alert">Mit dieser Rate zahlst du länger als 100 Jahre.</p></Show>
       <Show when={typed().now}>{(n) => <p class="note ok" role="status">{n().left > 0 ? `Heute sind noch ${euros(n().left)} offen, die letzte Rate kommt im ${farMonth(n().end)}.` : "Dieser Kredit ist schon abbezahlt."}</p>}</Show>
       <Show when={start}><Action label="Kredit löschen" ask="Wirklich löschen?" glyph="IconTrash" wide disabled={busy()} onClick={drop} /></Show>
     </div>
@@ -152,9 +145,15 @@ function LoanView(props: { l: Loan; onExtra: () => void }) {
   const [at, setAt] = createSignal(0);
   const n = createMemo(() => loanNow(props.l));
   const here = () => (at() ? n().ahead[Math.min(at(), n().ahead.length) - 1] : undefined);
+  /** Until the first debit nobody knows its day. */
+  const debit = (month: string) => {
+    const contract = state.contracts.find((c) => c.name === props.l.name && c.account);
+    const day = contract && nextDebit(contract);
+    return day ? shortDay(day) : farMonth(month);
+  };
   const facts = () => {
     const { pay, next, end, months, interest } = n();
-    const list: [string, string][] = [["Rate im Monat", money(pay)], ["Nächste Rate", shortDay(`${next}-01`)], ["Abbezahlt", farMonth(end)], ["Noch", months === 1 ? "1 Rate" : `${months} Raten`], ["Zinssatz", props.l.rate ? percent(props.l.rate) : "ohne Zinsen"]];
+    const list: [string, string][] = [["Rate im Monat", money(pay)], ["Nächste Rate", debit(next)], ["Abbezahlt", farMonth(end)], ["Noch", months === 1 ? "1 Rate" : `${months} Raten`], ["Zinssatz", props.l.rate ? percent(props.l.rate) : "ohne Zinsen"]];
     return props.l.rate ? [...list, ["Zinsen bis zum Ende", money(interest)] as [string, string]] : list;
   };
   const drop = (e: Extra) => run(async () => {

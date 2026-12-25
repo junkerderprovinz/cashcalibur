@@ -10,35 +10,56 @@ const monthsFor = (sum: number, rate: number, pay: number) => { const r = rate /
 /** A payment that does not even cover the interest never ends the loan. */
 export const covers = (sum: number, rate: number, pay: number) => pay > (sum * rate) / 1200;
 
+const CENTURY = 1200;
 export interface Step { month: string; left: number; interest: number; pay: number }
-/** Month by month from the first payment to the last. An extra one counts after the payment of its month. */
-export function stepsOf(l: Loan): Step[] {
+/** Month by month from the first payment to the last, and what was owed before it. An extra one counts after the payment of its month. */
+function stepsOf(l: Loan) {
   const steps: Step[] = [];
   const extras = [...l.extras].sort((a, b) => a.day.localeCompare(b.day));
   let left = l.sum;
   let pay = l.pay;
-  for (let m = l.from; left > 0 && steps.length < 720; m = monthAfter(m)) {
-    const interest = cents((left * l.rate) / 1200);
-    left = left + interest <= pay * 1.02 ? 0 : cents(left + interest - pay);
-    for (const e of extras.filter((x) => x.day.startsWith(m))) {
+  const payExtra = (list: Extra[]) => {
+    for (const e of list) {
       if (left <= 0) break;
       const n = monthsFor(left, l.rate, pay);
       left = cents(Math.max(0, left - e.amount));
       if (e.mode === "less" && left > 0) pay = paymentFor(left, l.rate, n);
     }
+  };
+  payExtra(extras.filter((e) => e.day < l.from));
+  const start = { left, pay };
+  for (let m = l.from; left > 0 && steps.length < CENTURY; m = monthAfter(m)) {
+    const interest = cents((left * l.rate) / 1200);
+    left = left + interest <= pay * 1.02 ? 0 : cents(left + interest - pay);
+    payExtra(extras.filter((e) => e.day.startsWith(m)));
     steps.push({ month: m, left, interest, pay });
   }
-  return steps;
+  return { start, steps };
 }
+/** `end` is empty when the loan is not paid off within a hundred years. */
 export interface LoanNow { left: number; pay: number; next: string; end: string; months: number; interest: number; share: number; ahead: Step[] }
 export function loanNow(l: Loan): LoanNow {
-  const steps = stepsOf(l);
+  const { start, steps } = stepsOf(l);
   const ahead = steps.filter((s) => s.month > thisMonth());
   const last = steps.filter((s) => s.month <= thisMonth()).at(-1);
-  const left = last?.left ?? l.sum;
-  return { left, pay: last?.pay ?? l.pay, next: ahead[0]?.month ?? "", end: steps[steps.length - 1].month, months: ahead.length, interest: ahead.reduce((s, x) => s + x.interest, 0), share: 1 - left / l.sum, ahead };
+  const { left, pay } = last ?? start;
+  const end = steps.at(-1);
+  return { left, pay, next: ahead[0]?.month ?? "", end: end?.left ? "" : (end?.month ?? ""), months: ahead.length, interest: ahead.reduce((s, x) => s + x.interest, 0), share: 1 - left / l.sum, ahead };
 }
 export const withExtra = (l: Loan, e: Extra): Loan => ({ ...l, extras: [...l.extras, e] });
+
+/** All loans together: what is left at the end of each month until the last one is paid. */
+export function debts(loans: Loan[]) {
+  const all = loans.map(loanNow).filter((n) => n.left > 0);
+  const end = all.reduce((last, n) => (n.end > last ? n.end : last), "");
+  const months: string[] = [];
+  for (let m = monthAfter(thisMonth()); m <= end; m = monthAfter(m)) months.push(m);
+  const leftIn = (n: LoanNow, month: string) => n.ahead.find((x) => x.month === month)?.left ?? (n.end < month ? 0 : n.left);
+  return {
+    left: all.reduce((s, n) => s + n.left, 0), pay: all.reduce((s, n) => s + n.pay, 0), end,
+    ahead: months.map((month) => ({ month, left: all.reduce((s, n) => s + leftIn(n, month), 0) })),
+  };
+}
 
 /** The contract that pays a loan follows it. One that is paid off has none. */
 export function putLoan(l: Omit<Loan, "id"> & { id?: string }) {

@@ -20,6 +20,8 @@ const over = (c: Contract) => !!c.until && c.until < thisMonth();
 const inside = (rhythm: string) => rhythm[0].toLowerCase() + rhythm.slice(1);
 /** A debit that is more than a year away needs its year. */
 const dayAhead = (day: string) => (daysBetween(today(), day) > 365 ? farDay(day) : shortDay(day));
+/** The day a loan is paid on shows with its first debit. */
+const dayOpen = (c: Contract) => !c.account && state.loans.some((l) => l.name === c.name);
 /** The month from which the price of today counts. */
 const since = (c: Contract) => monthAfter(c.before!.until, c.every);
 const dearer = (c: Contract) => !!c.before && c.amount > c.before.amount && months().includes(since(c));
@@ -42,6 +44,7 @@ export function Contracts() {
   const when = (c: Contract) => {
     const next = nextDebit(c);
     if (!next) return `${over(c) ? "beendet" : "endet"} im ${farMonth(c.until!)}`;
+    if (dayOpen(c)) return farMonth(next.slice(0, 7));
     return monthly(c) ? shortDay(next) : `${dayAhead(next)}, ${inside(rhythmOf(c)[1])}`;
   };
   const under = (c: Contract) => (dearer(c) ? "teurer geworden" : monthly(c) ? undefined : `${euros(perMonth(c))} im Monat`);
@@ -95,7 +98,7 @@ function Body(props: { c: Contract }) {
   const facts = () => {
     const { from, until, notice, account } = props.c;
     const list: [string, string, (() => void)?][] = [];
-    if (next()) list.push(["Nächste Abbuchung", dayAhead(next()!)]);
+    if (next()) list.push(["Nächste Abbuchung", dayOpen(props.c) ? farMonth(next()!.slice(0, 7)) : dayAhead(next()!)]);
     if (account) list.push(["Konto", accountName(account)]);
     list.push(["Läuft seit", farMonth(from)]);
     if (until) list.push([over(props.c) ? "Beendet" : "Endet", farMonth(until)]);

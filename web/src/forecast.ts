@@ -3,7 +3,7 @@ import { isDue, total } from "./data.ts";
 import { state } from "./state.ts";
 import { daysIn, nextDayOf } from "./periods.ts";
 import { dayIn } from "./rhythm.ts";
-import { inMonth, payday, spending } from "./store.ts";
+import { inMonth, mainAccount, payday, spending } from "./store.ts";
 
 export interface Event { name: string; amount: number; contract?: string }
 export interface Ahead { day: string; v: number; list: Event[] }
@@ -14,7 +14,8 @@ export function ahead(id: string): Ahead[] {
   const { accounts, bookings, contracts } = state;
   const done = finished();
   const daily = !done.length ? 0 : -done.reduce((s, m) => s + total(spending(inMonth(m)).filter((b) => b.account === id && !b.contract)) / daysIn(m), 0) / done.length;
-  const home = (name: string) => bookings.find((b) => b.contract === name)?.account ?? id;
+  const main = mainAccount()?.id;
+  const home = (name: string) => bookings.find((b) => b.contract === name)?.account ?? main;
   const mine = contracts.filter((c) => home(c.name) === id);
   // A transfer that came in the last two months alike comes again.
   const [before, last] = done.slice(-2).map((m) => inMonth(m).filter((b) => b.route && b.account === id));
