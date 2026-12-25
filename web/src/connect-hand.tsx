@@ -56,7 +56,7 @@ export function byFile(way: Way, bank = "") {
     setFile(picked);
     setTable(found.unclear);
     const known = state.accounts.find((a) => a.id === found.account);
-    if (known) setName(known.name);
+    setName(known?.name ?? bank);
   });
   const choose = async () => {
     const picked = await pickFile(FILES);
@@ -68,9 +68,11 @@ export function byFile(way: Way, bank = "") {
     const called = name().trim();
     const known = state.accounts.find((a) => a.name === called);
     const query = new URLSearchParams({ ...(known ? { account: known.id } : { name: called }), ...(columns && { columns }) });
-    if (!(await attempt(ask("POST", `import?${query}`, file())))) return;
+    const done = await attempt(ask<{ account: string }>("POST", `import?${query}`, file()));
+    if (!done) return;
     await sync();
-    way.done(called);
+    // The IBAN in the file decides, whatever name was typed.
+    way.done(state.accounts.find((a) => a.id === done.account)?.name ?? called);
   });
   return walk(table, (unclear) => {
     if (unclear) return askColumns({ table: unclear, roles: [DAY, AMOUNT, NAME, PURPOSE], busy, back: () => { setFile(); setTable(); }, done: (picked) => { columns = inOrder(picked); void look(file()!); } });
