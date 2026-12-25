@@ -7,24 +7,17 @@ use rusqlite::Connection;
 use tar::{Builder, Header};
 
 use super::file::{Head, Key, Writer};
-use super::{OWN, settings};
+use super::{LOST, OWN, settings};
 use crate::app::{App, DATABASE, KEY_FILE};
 use crate::error::Result;
 use crate::ids::Id;
 use crate::secrets::{Vault, random, reseal};
-use crate::{db, receipts};
+use crate::{db, receipts, settings as stored};
 
-/// What went into a backup.
-pub struct Packed {
-    /// The revision it holds.
-    pub rev: i64,
-    /// Bookings whose receipt could not be read and is missing in it.
-    pub lost: Vec<Id>,
-}
-
-/// Writes a backup, sealed with the key if there is one. What is readable on the
-/// way stays in memory. The caller holds `App::files`.
-pub fn write(app: &App, out: impl Write, made: Timestamp, key: Option<&Key>) -> Result<Packed> {
+/// Writes a backup, sealed with the key if there is one, and returns the revision
+/// it holds. What is readable on the way stays in memory. The caller holds
+/// `App::files`.
+pub fn write(app: &App, out: impl Write, made: Timestamp, key: Option<&Key>) -> Result<i64> {
     let (copy, rev, access) = {
         let mut db = app.db();
         let access = key.is_some() && settings(&db)?.carry;
@@ -52,7 +45,7 @@ pub fn write(app: &App, out: impl Write, made: Timestamp, key: Option<&Key>) -> 
             Err(e) => {
                 tracing::warn!("the backup goes without {}/{name}, the receipt of booking {}: {e:#}", receipts::FOLDER, booking.0);
                 copy.execute("UPDATE booking SET receipt = NULL WHERE id = ?", [booking])?;
-                lost.push(booking);
+                lost.push(name);
             }
         }
     }
@@ -61,7 +54,8 @@ pub fn write(app: &App, out: impl Write, made: Timestamp, key: Option<&Key>) -> 
     // Comes last, since it names only the receipts that could be read.
     add(&mut tar, DATABASE, &copy.serialize("main")?)?;
     tar.into_inner()?.finish()?.finish()?.flush()?;
-    Ok(Packed { rev, lost })
+    stored::write(&app.db(), LOST, &lost)?;
+    Ok(rev)
 }
 
 fn named(db: &Connection) -> Result<Vec<(Id, String)>> {
@@ -86,6 +80,7 @@ fn thin_out(copy: &Connection, access: bool) -> Result {
     for key in OWN {
         copy.execute("DELETE FROM secret WHERE key = ?", [key])?;
     }
+    copy.execute("DELETE FROM setting WHERE key = ?", [LOST])?;
     if !access {
         copy.execute_batch("DELETE FROM secret; UPDATE bank SET access = NULL;")?;
     }
@@ -103,7 +98,6 @@ mod tests {
 
     use super::super::{SETTINGS, Settings, file, lock_with};
     use super::*;
-    use crate::settings as stored;
 
     #[test]
     fn the_key_in_a_backup_opens_nothing_on_the_server() {

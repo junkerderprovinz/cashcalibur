@@ -445,6 +445,8 @@ async fn a_damaged_receipt_is_left_out_of_a_backup_and_named() {
         assert_eq!(other.booking("Kamera").await["receipt"], Value::Null);
         assert_eq!(other.booking("Schuhe").await["receipt"], true);
         assert_eq!(receipts(&other), 1);
+        assert_eq!(client.ok("GET", "/backups", Value::Null).await["lost"], json!([camera]));
+        assert_eq!(other.ok("GET", "/backups", Value::Null).await["lost"], json!([]));
     }
 
     look(&client, datetime(2026, 12, 1, 12, 0, 0, 0)).await;
@@ -453,7 +455,6 @@ async fn a_damaged_receipt_is_left_out_of_a_backup_and_named() {
     assert_eq!((all["list"].as_array().unwrap().len(), &all["trouble"], &all["lost"]), (1, &Value::Null, &json!([camera])));
 
     client.raw("PUT", &format!("/bookings/{}/receipt", camera.as_str().unwrap()), PHOTO.to_vec()).await;
-    look(&client, datetime(2026, 12, 3, 3, 5, 0, 0)).await;
     assert_eq!(client.ok("GET", "/backups", Value::Null).await["lost"], json!([]));
 }
 
@@ -551,6 +552,22 @@ async fn a_restore_keeps_what_it_replaces() {
 }
 
 #[tokio::test]
+async fn a_restore_pushes_out_no_backup() {
+    let client = household().await;
+    client.act(json!({ "do": "backups", "patch": { "plan": { "keep": 1 } } })).await;
+    look(&client, datetime(2026, 12, 1, 12, 0, 0, 0)).await;
+    look(&client, datetime(2026, 12, 2, 3, 5, 0, 0)).await;
+    let name = kept(&client).await[0]["name"].clone();
+    for count in [2, 3] {
+        client.ok("POST", &format!("/backups/{}/restore", name.as_str().unwrap()), json!({})).await;
+        let list = kept(&client).await;
+        assert_eq!((list.len(), list.iter().any(|b| b["name"] == name)), (count, true));
+    }
+    look(&client, datetime(2026, 12, 3, 3, 5, 0, 0)).await;
+    assert_eq!(list(&client).await, 1);
+}
+
+#[tokio::test]
 async fn nothing_is_replaced_that_cannot_be_kept() {
     let client = household().await;
     let old = copy(&client).await;
@@ -559,7 +576,12 @@ async fn nothing_is_replaced_that_cannot_be_kept() {
     client.act(json!({ "do": "backups", "patch": { "plan": { "folder": gone } } })).await;
     std::fs::write(&gone, "not a folder").unwrap();
     assert_eq!(turned_down(&client, "", &old).await, "backup_before_failed");
+
+    let other = household().await;
+    other.change_password("", WORD).await;
+    assert_eq!(turned_down(&client, WORD, &copy(&other).await).await, "backup_before_failed");
     client.account("Später").await;
+    assert_eq!(client.ok("GET", "/encryption", Value::Null).await["sealed"], false);
 }
 
 #[tokio::test]

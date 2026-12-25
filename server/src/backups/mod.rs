@@ -30,7 +30,6 @@ use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::{people, push, secrets, settings as stored};
 pub use file::Key;
-use pack::Packed;
 
 /// The secret that seals backups the way the owner's password would.
 pub const KEY: &str = "backup_key";
@@ -38,6 +37,8 @@ pub const KEY: &str = "backup_key";
 const OWN: [&str; 3] = [KEY, push::KEY, auth::RECOVERY_KEY];
 const SETTINGS: &str = "backups";
 const LAST: &str = "backups_last";
+/// The receipts by name that could not be read for the last backup.
+const LOST: &str = "backups_lost";
 const STAGING: &str = "staging-";
 const NAME: &str = "coinrealm-%Y-%m-%d-%H%M%S.backup";
 /// How a backup is called while it is being written.
@@ -114,9 +115,6 @@ struct Last {
     made: bool,
     rev: i64,
     trouble: Option<String>,
-    /// Bookings whose receipt could not be read for it.
-    #[serde(default)]
-    lost: Vec<Id>,
 }
 
 pub fn settings(db: &Connection) -> Result<Settings> {
@@ -151,6 +149,8 @@ pub fn lock_with(app: &App, db: &Connection, key: Option<&Key>) -> Result {
     }
 }
 
+/// Read while holding `App::files` for anything that is kept, so that `seal_kept`
+/// comes after every backup written without a key.
 fn key(app: &App) -> Result<Option<Key>> {
     app.vault.read(&app.db(), KEY)
 }
@@ -212,8 +212,8 @@ pub async fn fresh(State(app): State<App>, Extension(who): Extension<Who>) -> Re
     let file = blocking(move || {
         let made = Timestamp::now();
         let mut file = tempfile::tempfile_in(app.dir.as_ref().ok_or(Error::Invalid("no_data_folder"))?)?;
-        let key = key(&app)?;
         let _files = app.files.blocking_lock();
+        let key = key(&app)?;
         pack::write(&app, &mut file, made, key.as_ref())?;
         file.seek(SeekFrom::Start(0))?;
         Ok((name(made.to_zoned_datetime(TimeZone::system()).datetime()), file))
@@ -271,15 +271,20 @@ fn kept(folder: &Path) -> Result<Vec<Kept>> {
 
 pub async fn list(State(app): State<App>, Extension(who): Extension<Who>) -> Result<Json<Value>> {
     who.must_own()?;
-    let (settings, last, sealed) = {
+    let (settings, last, lost, sealed) = {
         let db = app.db();
-        (settings(&db)?, stored::read::<Last>(&db, LAST)?, auth::password_set(&db)?)
+        (settings(&db)?, stored::read::<Last>(&db, LAST)?, lost(&db)?, auth::password_set(&db)?)
     };
     let folder = settings.plan.folder(&app);
-    let (trouble, lost) = last.map_or((None, vec![]), |l| (l.trouble, l.lost));
-    let trouble = folder.as_ref().err().map(|e| e.code().to_owned()).or(trouble);
+    let trouble = folder.as_ref().err().map(|e| e.code().to_owned()).or(last.and_then(|l| l.trouble));
     let list = folder.map_or(Ok(vec![]), |f| kept(&f))?;
     Ok(Json(json!({ "plan": settings.plan, "carry": settings.carry, "sealed": sealed, "trouble": trouble, "lost": lost, "list": list })))
+}
+
+/// The bookings that still name a receipt no backup could take along.
+fn lost(db: &Connection) -> Result<Vec<Id>> {
+    let mut read = db.prepare("SELECT id FROM booking WHERE receipt IN (SELECT value FROM json_each((SELECT value FROM setting WHERE key = ?)))")?;
+    Ok(read.query_map([LOST], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Finds a backup by a name from the list, so that no other file can be meant.
@@ -303,11 +308,12 @@ pub async fn remove(State(app): State<App>, Extension(who): Extension<Who>, Name
 pub async fn keep(State(app): State<App>, Extension(who): Extension<Who>) -> Result<Json<Value>> {
     who.must_own()?;
     let kept = blocking(move || {
-        let key = key(&app)?;
         let _files = app.files.blocking_lock();
-        store(&app, ZonedDateTime::now().datetime(), key.as_ref())
+        let (name, _) = store(&app, ZonedDateTime::now().datetime(), key(&app)?.as_ref())?;
+        let_go(&app)?;
+        Ok(name)
     });
-    let (name, _) = kept.await?;
+    let name = kept.await?;
     Ok(Json(json!({ "name": name })))
 }
 
@@ -335,25 +341,31 @@ fn unfinished(folder: &Path) -> std::io::Result<NamedTempFile> {
     new.tempfile_in(folder)
 }
 
-/// Puts a backup into the folder and lets the oldest go. Returns its name and
-/// what is in it. The caller holds `App::files`.
-fn store(app: &App, now: DateTime, key: Option<&Key>) -> Result<(String, Packed)> {
-    let plan = settings(&app.db())?.plan;
-    let folder = plan.folder(app)?;
+/// Puts a backup into the folder. Returns its name and the revision it holds. The
+/// caller holds `App::files`.
+fn store(app: &App, now: DateTime, key: Option<&Key>) -> Result<(String, i64)> {
+    let folder = settings(&app.db())?.plan.folder(app)?;
     std::fs::create_dir_all(&folder).map_err(|_| Error::Invalid("folder_unusable"))?;
     clear_unfinished(&folder)?;
     let mut file = unfinished(&folder)?;
-    let packed = pack::write(app, file.as_file_mut(), Timestamp::now(), key)?;
+    let rev = pack::write(app, file.as_file_mut(), Timestamp::now(), key)?;
     let mut at = now;
     while folder.join(name(at)).exists() {
         at = at.checked_add(1.second())?;
     }
     file.as_file().sync_all()?;
     file.persist(folder.join(name(at)))?;
+    Ok((name(at), rev))
+}
+
+/// Deletes the oldest backups, down to as many as the plan keeps.
+fn let_go(app: &App) -> Result {
+    let plan = settings(&app.db())?.plan;
+    let folder = plan.folder(app)?;
     for old in kept(&folder)?.into_iter().skip(plan.keep) {
         std::fs::remove_file(folder.join(old.name))?;
     }
-    Ok((name(at), packed))
+    Ok(())
 }
 
 /// Whether the newest backup opens with the password of today.
@@ -378,7 +390,7 @@ pub async fn back_up(app: &App, now: DateTime) -> Result {
         if !plan.on {
             return Ok(());
         }
-        let Some(last) = last else { return stored::write(&app.db(), LAST, &Last { at: now, made: false, rev: 0, trouble: None, lost: vec![] }) };
+        let Some(last) = last else { return stored::write(&app.db(), LAST, &Last { at: now, made: false, rev: 0, trouble: None }) };
         let at = plan.time()?;
         let due = match last.at.date().to_datetime(at) {
             _ if last.made => last.at.date().checked_add(plan.every_days.days())?.to_datetime(at),
@@ -389,15 +401,15 @@ pub async fn back_up(app: &App, now: DateTime) -> Result {
             return Ok(());
         }
         seal_kept(&app);
-        let key = key(&app)?;
         let _files = app.files.blocking_lock();
+        let key = key(&app)?;
         let fresh = if last.rev == rev && opens(&plan.folder(&app)?, key.as_ref())? {
-            Ok(Packed { rev, lost: last.lost.clone() })
+            Ok(rev)
         } else {
-            store(&app, now, key.as_ref()).map(|(_, packed)| packed)
+            store(&app, now, key.as_ref()).and_then(|(_, rev)| let_go(&app).map(|()| rev))
         };
         let next = match &fresh {
-            Ok(packed) => Last { at: now, made: true, rev: packed.rev, trouble: None, lost: packed.lost.clone() },
+            Ok(rev) => Last { at: now, made: true, rev: *rev, trouble: None },
             Err(e) => Last { trouble: Some(e.code().to_owned()), ..last },
         };
         stored::write(&app.db(), LAST, &next)?;

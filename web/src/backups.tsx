@@ -50,7 +50,7 @@ export function Backups(props: { hueIndex: number }) {
   return <Show when={settings()}>{(s) => <BackupCard settings={s()} hueIndex={props.hueIndex} />}</Show>;
 }
 function BackupCard(props: { settings: Settings; hueIndex: number }) {
-  const [kept] = createResource(() => [props.settings, state.rev], () => ask<Kept>("GET", "backups").catch(() => undefined));
+  const [kept, { refetch }] = createResource(() => [props.settings, state.rev], () => ask<Kept>("GET", "backups").catch(() => undefined));
   const [typed, setTyped] = createSignal<AutoBackupSettings>();
   const [refused, setRefused] = createSignal<string>();
   const saving = useBusy();
@@ -85,7 +85,7 @@ function BackupCard(props: { settings: Settings; hueIndex: number }) {
       credentials={props.settings.carry} onCredentials={(carry) => void tell({ do: "backups", patch: { carry } })} latest={latest()} stored={kept.latest?.list.length} failures={failures()} folderError={folderError()}
       text={text()} app="CoinRealm" lang="de" folderPlaceholder="/config/backups" hueIndex={props.hueIndex}
     >
-      <Action label="Exportieren" glyph="IconExport" disabled={busy()} onClick={() => void saving.run(() => download("backup", "Die Sicherung"))} />
+      <Action label="Exportieren" glyph="IconExport" disabled={busy()} onClick={() => void saving.run(() => download("backup", "Die Sicherung")).then(() => refetch())} />
       <Action label={restoring.busy() ? "Wird eingespielt" : "Importieren"} ask="Wirklich alles ersetzen?" glyph={restoring.busy() ? "IconSync" : "IconImport"} disabled={busy()} onClick={() => void choose()} />
       <Action label="Als Tabelle speichern" glyph="IconFileSheet" disabled={busy()} onClick={() => void saving.run(() => download("export.csv", "Die Tabelle"))} />
     </AutoBackupCard>

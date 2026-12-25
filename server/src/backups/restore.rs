@@ -28,16 +28,16 @@ pub async fn run(app: App, file: File, password: Option<String>, caller: &Caller
     let inner = app.clone();
     let (taken, before) = blocking(move || {
         let unpacked = unpack(&inner, file, password.as_deref())?;
+        let _files = inner.files.blocking_lock();
         // Without a password here the one of the backup comes along.
         let (key, taken) = if auth::password_set(&inner.db())? { (key(&inner)?, None) } else { (unpacked.key.clone(), password) };
         let taken = taken.filter(|_| key.is_some());
-        if let Some(password) = &taken {
-            inner.keybox.announce(1, password)?;
-        }
-        let _files = inner.files.blocking_lock();
         let used = "SELECT EXISTS (SELECT 1 FROM category) OR EXISTS (SELECT 1 FROM account)";
         let used: bool = inner.db().query_row(used, [], |r| r.get(0))?;
         let before = if used { Some(keep_first(&inner, key.as_ref())?) } else { None };
+        if let Some(password) = &taken {
+            inner.keybox.announce(1, password)?;
+        }
         put_in_place(&inner, unpacked, session)?;
         Ok((taken, before))
     })
@@ -53,6 +53,7 @@ pub async fn run(app: App, file: File, password: Option<String>, caller: &Caller
     Ok((AppendHeaders(cookies.into_iter().map(|c| (SET_COOKIE, c))), Json(serde_json::json!({ "before": before }))).into_response())
 }
 
+/// Lets no older backup go for it, since that may be the next one to try.
 fn keep_first(app: &App, key: Option<&Key>) -> Result<String> {
     let kept = store(app, ZonedDateTime::now().datetime(), key).map_err(|e| {
         tracing::error!("keep what a restore replaces: {e:?}");
