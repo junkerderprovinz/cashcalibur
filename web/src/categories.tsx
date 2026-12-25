@@ -5,12 +5,13 @@ import { Card, ColorPicker, EmptyState } from "@glimstone/solid";
 import { Select } from "@glimstone/solid/Select";
 import { OPTIONAL } from "./catalog.ts";
 import { PICTURES, fromEntry, type Art, type Category, type Tint } from "./data.ts";
-import { Field } from "./fields.tsx";
-import { count, euros } from "./format.ts";
+import { AmountInput, Field, amountOnly } from "./fields.tsx";
+import { asTyped, count, currencySign, euros, exact, toNumber } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { SPARE, guess, plain } from "./guess.ts";
-import { act, set, state, type Hit, type Place } from "./state.ts";
-import { attempt, close, closeWithout, open, say, sortBooking, tell, usual } from "./store.ts";
+import { onlyChanges } from "./merge.ts";
+import { act, state, type Hit, type Place } from "./state.ts";
+import { attempt, bookingOf, close, closeWithout, held, open, say, sortBooking, tell, useSent, usual } from "./store.ts";
 import { Action, CategoryTile, Picture, Row, SheetFrame, Tile, Typing, nav, saveFoot, steps, type FrameParts } from "./ui.tsx";
 import { ask } from "./wire.ts";
 
@@ -55,10 +56,13 @@ type Step = "form" | "art" | "away" | "into" | "sorting";
 
 export function CategoryWindow(props: { id?: string; assign?: string }) {
   const old = untrack(() => state.categories.find((c) => c.name === props.id));
+  const { sent, send } = useSent();
+  const there = held(() => state.categories, old?.name);
+  const now = () => (old ? there() : state.categories.find((c) => c.name === sent()));
   const [name, setName] = createSignal(old?.name ?? "");
   const [art, setArt] = createSignal<Art | null | undefined>(old?.art);
   const [tint, setTint] = createSignal<Tint>(old?.hue ?? untrack(() => state.categories.length % 8));
-  const [limit, setLimit] = createSignal(old?.limit ? String(old.limit) : "");
+  const [limit, setLimit] = createSignal(old?.limit ? asTyped(old.limit) : "");
   const [words, setWords] = createSignal(old?.words ?? "");
   const [subs, setSubs] = createStore<Part[]>((old?.subs ?? []).map((s, key) => ({ key, was: s.name, name: s.name, art: s.art })));
   const [step, setStep] = createSignal<Step>("form");
@@ -66,49 +70,49 @@ export function CategoryWindow(props: { id?: string; assign?: string }) {
   const [busy, setBusy] = createSignal(false);
   let here = true;
   onCleanup(() => { here = false; });
-  closeWithout(() => !old || busy() || state.categories.some((c) => c.name === old.name));
+  closeWithout(() => !old || busy() || now());
 
   const fixed = old?.kind === "in" || old?.kind === "move";
   const shown = () => { const own = art(); return own === undefined ? guess(name()) : own; };
   const pictureOf = (s: Part) => (s.art === undefined ? guess(s.name) : s.art);
   const clean = () => name().trim();
   // While it is being saved, the category itself already carries the name.
-  const taken = () => !busy() && !!clean() && [...state.categories.map((c) => c.name).filter((n) => n !== old?.name), "Ohne Kategorie"].some((n) => same(n, clean()));
+  const taken = () => !busy() && !!clean() && [...state.categories.filter((c) => c !== now()).map((c) => c.name), "Ohne Kategorie"].some((n) => same(n, clean()));
   const list = () => subs.map((s) => ({ ...s, name: s.name.trim() })).filter((s) => s.name);
   const twice = () => list().some((s, i, all) => all.findIndex((x) => same(x.name, s.name)) !== i);
-  const mine = () => (old ? state.bookings.filter((b) => b.category === old.name) : []);
+  const mine = () => (old ? state.bookings.filter((b) => b.category === now()?.name) : []);
   const uses = (sub?: string) => (sub ? mine().filter((b) => b.sub === sub).length : 0);
   const sorts = () => state.ki.on && state.ki.sort;
-  const saved = () => { close(); say(old ? `${clean()} ist gespeichert.` : `${clean()} ist angelegt.`); };
+  const saved = (name: string) => { close(); say(old ? `${name} ist gespeichert.` : `${name} ist angelegt.`); };
+  const typed = () => ({ name: clean(), limit: toNumber(limit()) || null, art: shown(), hue: tint(), subs: list().map((s) => ({ name: s.name, art: pictureOf(s), was: s.was })), words: words().trim() });
+  const opened = untrack(typed);
 
   const save = async () => {
-    const [to, about, parts] = [clean(), words().trim(), list()];
+    const was = now();
+    const category = old ? onlyChanges(opened, typed(), { ...was!, subs: was!.subs.map((s) => ({ ...s, was: s.name })) }) : typed();
+    const { name: to, words: about, subs: parts } = category;
     setBusy(true);
-    const category = { name: to, limit: Number(limit()) || null, art: shown(), hue: tint(), kind: old?.kind, subs: parts.map((s) => ({ name: s.name, art: pictureOf(s), was: s.was })), words: about };
-    const done = await tell({ do: "putCategory", was: old?.name ?? null, category });
+    const done = await send(to, act({ do: "putCategory", was: was?.name ?? null, category }).then(() => true));
     if (!done) return void setBusy(false);
-    set({ filter: {} });
-    follow(old?.name, to);
-    if (props.assign) {
+    if (props.assign && bookingOf(props.assign)) {
       const id = props.assign;
       await sortBooking(id, { category: to }, true);
       return open({ kind: "booking", id });
     }
-    if (!sorts() || fixed) return saved();
+    if (!sorts() || fixed) return saved(to);
     setStep("sorting");
     const found = await ask<{ hits: Hit[] }>("POST", "ki/fitting", { name: to, words: about, subs: parts.map((s) => s.name) }).catch(() => ({ hits: [] }));
     if (!here) return;
     if (found.hits.length) open({ kind: "sort-in", id: to, hits: found.hits });
-    else saved();
+    else saved(to);
   };
   const drop = async (to: Place | "auto" | null) => {
     if (busy()) return;
-    const from = old!.name;
+    const from = now()!.name;
     setBusy(true);
     const moved = await attempt(act<{ all: number; open: number }>({ do: "deleteCategory", name: from, to }));
     if (!moved) return void setBusy(false);
-    set({ filter: {} });
-    follow(from, null);
+    if (location.hash === categoryPage(from)) { nav.replaced = true; location.replace("#/auswertung"); }
     close();
     say(goneSentence(from, to, moved));
   };
@@ -130,7 +134,7 @@ export function CategoryWindow(props: { id?: string; assign?: string }) {
         <Action label="Unterkategorie hinzufügen" glyph="IconAdd" wide onClick={() => setSubs(subs.length, { key: Date.now(), name: "", art: undefined })} />
       </div>
       <Show when={sorts() && !fixed}><Field label="Gehört dazu" glyph="IconKi" hint="Was gehört dazu? Etwa Werkstatt" value={words()} onChange={setWords} /></Show>
-      <Show when={!old?.kind}><Field label="€ höchstens im Monat" hint="Höchstens im Monat, in €" value={limit()} onChange={setLimit} clean={(v) => v.replace(/\D/g, "")} number /></Show>
+      <Show when={!old?.kind}><Field label={`${currencySign()} höchstens im Monat`} hint={`Höchstens im Monat, in ${currencySign()}`} value={limit()} onChange={setLimit} clean={amountOnly} number /></Show>
       <div class="labelled"><span class="cap">Farbe</span>
         <TintChoice value={tint()} onChange={setTint} />
         <p class="from">In dieser Farbe erkennst du die Kategorie in Balken und Diagrammen.</p>
@@ -140,7 +144,7 @@ export function CategoryWindow(props: { id?: string; assign?: string }) {
   );
   const parts = steps(step, (at): FrameParts => {
     switch (at) {
-      case "form": return { title: old ? "Kategorie bearbeiten" : "Neue Kategorie", body: form(), foot: saveFoot(old ? "Speichern" : "Anlegen", save, () => !clean() || taken() || twice() || busy(), old ? "IconSave" : "IconCheck") };
+      case "form": return { title: old ? "Kategorie bearbeiten" : "Neue Kategorie", body: form(), foot: saveFoot(old ? "Speichern" : "Anlegen", save, () => !clean() || taken() || twice() || Number.isNaN(toNumber(limit())) || busy(), old ? "IconSave" : "IconCheck") };
       case "art": {
         const part = target() === null ? undefined : subs.find((s) => s.key === target());
         return { title: "Bild wählen", back: () => setStep("form"), body: <ArtGrid value={part ? part.art : shown()} onPick={(a) => { if (part) setSubs((s) => s.key === part.key, "art", a); else setArt(a); setStep("form"); }} /> };
@@ -156,8 +160,8 @@ export function CategoryWindow(props: { id?: string; assign?: string }) {
           </div>
         ),
       };
-      case "into": return { title: "Wohin damit?", back: () => setStep("away"), body: <OtherPick not={old!.name} onPick={drop} /> };
-      case "sorting": return { title: `Passt das zu ${clean()}?`, body: <Typing />, foot: <Action label="Nicht jetzt" glyph="IconClose" onClick={saved} /> };
+      case "into": return { title: "Wohin damit?", back: () => setStep("away"), body: <OtherPick not={now()!.name} onPick={drop} /> };
+      case "sorting": return { title: `Passt das zu ${clean()}?`, body: <Typing />, foot: <Action label="Nicht jetzt" glyph="IconClose" onClick={() => saved(clean())} /> };
     }
   });
   return <SheetFrame steady title={parts().title!} at={step()} back={parts().back} foot={parts().foot}>{parts().body}</SheetFrame>;
@@ -235,12 +239,7 @@ function OtherPick(props: { not: string; onPick: (p: Place) => void }) {
   return <div class="picks"><For each={state.categories.filter((c) => c.name !== props.not && (!c.kind || c.kind === "save"))}>{(c) => <button type="button" onClick={() => props.onPick({ category: c.name })}><CategoryTile name={c.name} big /><span>{c.name}</span></button>}</For></div>;
 }
 
-/** The page of a renamed or deleted category moves along with it. */
-function follow(from: string | undefined, to: string | null) {
-  if (!from || from === to || location.hash !== `#/auswertung/${encodeURIComponent(from)}`) return;
-  nav.replaced = true;
-  location.replace(to ? `#/auswertung/${encodeURIComponent(to)}` : "#/auswertung");
-}
+export const categoryPage = (name: string) => `#/auswertung/${encodeURIComponent(name)}`;
 
 /** What the assistant would put into a new or changed category. Nothing moves before the yes. */
 export function SortInWindow(props: { id: string; hits: Hit[] }) {
@@ -277,24 +276,23 @@ export function SortInWindow(props: { id: string; hits: Hit[] }) {
 }
 
 export function LimitSheet(props: { name: string }) {
-  const c = () => state.categories.find((x) => x.name === props.name);
-  const [value, setValue] = createSignal(untrack(() => String(c()?.limit ?? "")));
+  const c = held(() => state.categories, untrack(() => props.name));
+  const [value, setValue] = createSignal(untrack(() => (c()?.limit ? asTyped(c()!.limit!) : "")));
   const [busy, setBusy] = createSignal(false);
-  const often = () => usual(props.name);
+  const often = () => usual(c()?.name ?? "");
   closeWithout(c);
   const put = async (limit: number | null) => {
-    const { name } = props;
+    const { name } = c()!;
     setBusy(true);
     const done = await tell({ do: "limit", category: name, limit });
     if (!done) return void setBusy(false);
     close();
-    say(limit ? `${name}: höchstens ${euros(limit)} im Monat.` : `${name} hat kein Limit mehr.`);
+    say(limit ? `${name}: höchstens ${exact(limit)} im Monat.` : `${name} hat kein Limit mehr.`);
   };
-  const type = (input: HTMLInputElement) => { input.value = input.value.replace(/\D/g, ""); setValue(input.value); };
   return (
-    <SheetFrame title={props.name} foot={saveFoot("Speichern", () => put(Number(value())), () => !Number(value()) || busy())}>
+    <SheetFrame title={c()?.name ?? props.name} foot={saveFoot("Speichern", () => put(toNumber(value())), () => !(toNumber(value()) > 0) || busy())}>
       <div class="stack">
-        <label class="amount"><input inputMode="numeric" autocomplete="off" aria-label="Limit im Monat in Euro" placeholder="0" style={{ width: `${Math.max(1, value().length) + 0.3}ch` }} value={value()} onInput={(e) => type(e.currentTarget)} /><span aria-hidden="true">€</span></label>
+        <AmountInput label="Limit im Monat" placeholder="0" value={value()} onChange={setValue} />
         <p class="quiet center">höchstens im Monat<Show when={often() !== null}>, sonst sind es etwa {euros(often()!)}</Show></p>
         <Show when={c()?.limit}><Action label="Limit entfernen" ask="Wirklich entfernen?" glyph="IconTrash" wide disabled={busy()} onClick={() => put(null)} /></Show>
       </div>
@@ -304,7 +302,7 @@ export function LimitSheet(props: { name: string }) {
 
 export function Categories() {
   const [busy, setBusy] = createSignal(false);
-  const row = (c: Category) => <Row name={c.name} tile={<CategoryTile name={c.name} />} value={c.limit ? euros(c.limit) : undefined} under={c.limit ? "im Monat" : undefined} onClick={() => open({ kind: "category", id: c.name })} />;
+  const row = (c: Category) => <Row name={c.name} tile={<CategoryTile name={c.name} />} value={c.limit ? exact(c.limit) : undefined} under={c.limit ? "im Monat" : undefined} onClick={() => open({ kind: "category", id: c.name })} />;
   const mine = () => state.categories.filter((c) => !c.kind);
   const more = () => OPTIONAL.filter((o) => !state.categories.some((c) => c.name === o.name));
   const take = async (o: (typeof OPTIONAL)[number]) => {

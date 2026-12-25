@@ -2,8 +2,9 @@ import { For, Show, createSignal, untrack } from "solid-js";
 import { Card, EmptyState } from "@glimstone/solid";
 import { CategoryPick, count } from "./categories.tsx";
 import { Glyph } from "./glyph.tsx";
+import { onlyChanges } from "./merge.ts";
 import { act, state, type Place } from "./state.ts";
-import { attempt, close, closeWithout, open, ruleFits, say, tell, wordsOf } from "./store.ts";
+import { attempt, close, closeWithout, held, open, ruleFits, say, tell, wordsOf } from "./store.ts";
 import { Action, CategoryTile, Row, SheetFrame, Switch, Tile, saveFoot } from "./ui.tsx";
 import { Words, allWords } from "./words.tsx";
 
@@ -35,30 +36,36 @@ export function Rules() {
 
 export function RuleWindow(props: { id?: string }) {
   const old = untrack(() => state.rules.find((r) => r.name === props.id));
+  const now = held(() => state.rules, old?.name);
   const [words, setWords] = createSignal<string[]>(old ? wordsOf(old) : []);
   const [text, setText] = createSignal("");
   const [place, setPlace] = createSignal<Place | null>(old ? { category: old.category, sub: old.sub } : null);
   const [past, setPast] = createSignal(true);
   const [choose, setChoose] = createSignal(!old);
   const [busy, setBusy] = createSignal(false);
-  closeWithout(() => !old || busy() || state.rules.some((r) => r.name === old.name));
+  closeWithout(() => !old || busy() || now());
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
   const all = () => allWords(words(), text());
   const hits = () => (all().length ? state.bookings.filter((b) => ruleFits(all(), b)).length : 0);
   // While it is being saved, the rule itself already holds the words.
-  const taken = () => (busy() ? undefined : all().find((w) => state.rules.some((r) => r.name !== old?.name && wordsOf(r).some((x) => same(x, w)))));
+  const taken = () => (busy() ? undefined : all().find((w) => state.rules.some((r) => r.id !== old?.id && wordsOf(r).some((x) => same(x, w)))));
+  const typed = () => ({ words: all(), place: place() });
+  const opened = untrack(typed);
   const save = async () => {
     setBusy(true);
-    const n = await attempt(act<number>({ do: "putRule", words: all(), place: place(), old: past(), was: old?.name ?? null }));
+    const was = now();
+    const rule = was ? onlyChanges(opened, typed(), { words: wordsOf(was), place: { category: was.category, sub: was.sub } }) : typed();
+    const n = await attempt(act<number>({ do: "putRule", ...rule, old: past(), was: was?.name ?? null }));
     if (n === undefined) return void setBusy(false);
     close();
     say(n ? `Die Regel gilt, ${count(n)} ${n === 1 ? "ist" : "sind"} neu zugeordnet.` : "Die Regel gilt ab jetzt.");
   };
   const drop = async () => {
     setBusy(true);
-    if (!(await tell({ do: "deleteRule", name: old!.name }))) return void setBusy(false);
+    const gone = wordsOf(now()!);
+    if (!(await tell({ do: "deleteRule", name: gone[0] }))) return void setBusy(false);
     close();
-    say(`Die Regel für ${wordsOf(old!).join(", ")} ist gelöscht.`);
+    say(`Die Regel für ${gone.join(", ")} ist gelöscht.`);
   };
   return (
     <SheetFrame steady title={old ? "Regel bearbeiten" : "Neue Regel"} foot={saveFoot(old ? "Speichern" : "Anlegen", save, () => !all().length || !place() || !!taken() || busy(), old ? "IconSave" : "IconCheck")}>

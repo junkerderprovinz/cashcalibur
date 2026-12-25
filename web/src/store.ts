@@ -1,15 +1,20 @@
-import { createEffect, createMemo, createRoot } from "solid-js";
+import { createEffect, createMemo, createRoot, createSignal, untrack } from "solid-js";
 import { finished, thisMonth, today } from "./calendar.ts";
 import { INCOME, perMonth, total, type Account, type AccountKind, type Booking, type Contract, type Expected } from "./data.ts";
-import { daysBetween, money } from "./format.ts";
+import { daysBetween, hasAmount, money } from "./format.ts";
 import { dayIn } from "./rhythm.ts";
 import { monthRange, monthsOf, within, type Range } from "./periods.ts";
 import { sentence } from "./refusals.ts";
-import { act, arrange, set, state, type Filter, type Ki, type Place, type Prefs, type Sheet } from "./state.ts";
+import { WHOLE, act, arrange, set, state, type Filter, type Ki, type Place, type Prefs, type Sheet } from "./state.ts";
 import type { Refused } from "./wire.ts";
 
 export const open = (sheet: Sheet) => set({ sheet });
 export const close = () => set({ sheet: null });
+/** Finds a thing by its name and keeps to its id from then on, so a window stays with it when another device renames it. */
+export function held<T extends { id?: string; name: string }>(list: () => T[], name: string | undefined) {
+  const id = untrack(() => list().find((x) => x.name === name)?.id);
+  return () => (id === undefined ? undefined : list().find((x) => x.id === id));
+}
 /** Shuts a window whose thing another device has deleted. */
 export const closeWithout = (thing: () => unknown) => createEffect(() => { if (!thing()) close(); });
 
@@ -26,6 +31,15 @@ export async function attempt<T>(run: Promise<T>): Promise<T | undefined> {
   } catch (e) {
     say(sentence((e as Refused).code));
   }
+}
+/** Sends a new thing by its name and remembers that name while nobody knows whether it arrived. What carries it by then came from here, so the next press changes it. */
+export function useSent() {
+  const [sent, setSent] = createSignal<string>();
+  const send = <T>(name: string, run: Promise<T>) => attempt(run.catch((e: Refused) => {
+    if (e.code === "offline") setSent(name);
+    throw e;
+  }));
+  return { sent, send };
 }
 /** A command whose refusal is told by itself. Resolves to whether it went through. */
 export const tell = (command: Parameters<typeof act>[0]) => attempt(act(command).then(() => true));
@@ -96,9 +110,9 @@ export const inTurn = <T>(run: () => Promise<T>) => {
   sending = next.catch(() => undefined);
   return next;
 };
-export const patchContract = (name: string, patch: (c: Contract) => Partial<Contract>) => inTurn(async () => {
-  const c = state.contracts.find((x) => x.name === name);
-  return c && tell({ do: "putContract", was: name, contract: { ...c, ...patch(c) } });
+export const patchContract = (id: string, patch: (c: Contract) => Partial<Contract>) => inTurn(async () => {
+  const c = state.contracts.find((x) => x.id === id);
+  return c && tell({ do: "putContract", was: c.name, contract: { ...c, ...patch(c) } });
 });
 
 /** The next salary, or the end of the month while none is known. */
@@ -130,8 +144,8 @@ export function listed(b: Booking) {
   const { filter, find, off, archive, accounts } = state;
   const q = find.trim().toLowerCase();
   return !off.includes(b.account) && (archive || !accounts.find((a) => a.id === b.account)?.archived) &&
-    (!filter.category || (b.fix ? "Korrektur" : (b.category ?? "Ohne Kategorie")) === filter.category) && (!filter.sub || (b.sub ?? "Ohne Unterkategorie") === filter.sub) && (!filter.month || b.day.startsWith(filter.month)) && (!filter.range || (b.day >= filter.range.from && b.day <= filter.range.to)) &&
-    (!q || `${nameOfBooking(b)} ${b.category ?? (b.fix ? "" : "ohne kategorie")} ${b.sub ?? ""} ${noteOf(b).text} ${b.purpose ?? ""} ${routeOf(b) ?? ""} ${Math.abs(b.amount).toFixed(2).replace(".", ",")}`.toLowerCase().includes(q));
+    (!filter.category || (b.fix ? "Korrektur" : (b.category ?? "Ohne Kategorie")) === filter.category) && (!filter.sub || (b.sub ?? WHOLE) === filter.sub) && (!filter.month || b.day.startsWith(filter.month)) && (!filter.range || (b.day >= filter.range.from && b.day <= filter.range.to)) &&
+    (!q || `${nameOfBooking(b)} ${b.category ?? (b.fix ? "" : "ohne kategorie")} ${b.sub ?? ""} ${noteOf(b).text} ${b.purpose ?? ""} ${routeOf(b) ?? ""}`.toLowerCase().includes(q) || hasAmount(q, b.amount));
 }
 /** Opens the list with just these bookings, or with those of one account. Archived accounts count in every sum a filter comes from, so they show as well. */
 export function showBookings(filter: Filter, account?: string) {

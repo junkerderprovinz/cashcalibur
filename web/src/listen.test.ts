@@ -16,7 +16,7 @@ class Source {
 }
 vi.stubGlobal("EventSource", Source);
 vi.useFakeTimers();
-const { listen, set, state } = await import("./state.ts");
+const { listen, set, state, sync } = await import("./state.ts");
 
 afterEach(() => { Source.all = []; fetched.mockClear(); });
 
@@ -56,4 +56,31 @@ test("stays silent once nobody listens", async () => {
   stop();
   await vi.advanceTimersByTimeAsync(10_000);
   expect(Source.all).toHaveLength(1);
+});
+
+const reply = (today: string) => ({
+  rev: 1, full: false, gone: [], today, currency: "EUR", person: { name: "", owner: true }, bookings: [], prefs: {}, ki: {}, accounts: [], banks: [], categories: [], contracts: [],
+  candidates: [], rules: [], goals: [], loans: [], projects: [], positions: [], coins: {}, upcoming: [], worth: [], partner: null, locked: false,
+});
+
+test("asks for the new day after midnight, and again while the server still has the old one", async () => {
+  vi.setSystemTime("2026-12-24T23:50");
+  let today = "2026-12-24";
+  fetched.mockImplementation(async () => Response.json(reply(today)));
+  await sync();
+  fetched.mockClear();
+  const stop = listen();
+  await vi.advanceTimersByTimeAsync(9 * 60_000);
+  expect(fetched).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(2 * 60_000);
+  expect([fetched.mock.calls.length, state.today]).toEqual([1, "2026-12-24"]);
+  today = "2026-12-25";
+  await vi.advanceTimersByTimeAsync(20 * 60_000);
+  expect([fetched.mock.calls.length, state.today]).toEqual([2, "2026-12-25"]);
+  await vi.advanceTimersByTimeAsync(24 * 60 * 60_000);
+  expect(fetched.mock.calls.length).toBeGreaterThan(2);
+  stop();
+  fetched.mockClear();
+  await vi.advanceTimersByTimeAsync(48 * 60 * 60_000);
+  expect(fetched).not.toHaveBeenCalled();
 });

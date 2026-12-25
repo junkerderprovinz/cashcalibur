@@ -4,9 +4,9 @@ import { useBusy } from "./busy.ts";
 import { ArtGrid, count } from "./categories.tsx";
 import { total, type Account, type Art } from "./data.ts";
 import { Field, SymbolButton, euroInput } from "./fields.tsx";
-import { money, plainAmount, toNumber } from "./format.ts";
+import { currencyName, currencySign, money, plainAmount, toNumber } from "./format.ts";
 import { actAll, set, state } from "./state.ts";
-import { active, attempt, close, say, synced, tell, typeOf, worthOf } from "./store.ts";
+import { active, attempt, close, closeWithout, say, synced, tell, typeOf, worthOf } from "./store.ts";
 import { Action, Row, SheetFrame, Tile, nav, saveFoot, steps } from "./ui.tsx";
 
 /** A bank without an account in use has nothing left to fetch, so its connection goes with the last one. */
@@ -44,6 +44,7 @@ export async function bringBack(a: Account) {
 
 export function AccountWindow(props: { id: string }) {
   const account = () => state.accounts.find((a) => a.id === props.id);
+  closeWithout(account);
   return <Show when={account()}>{(a) => <AccountForm a={a()} />}</Show>;
 }
 function AccountForm(props: { a: Account }) {
@@ -58,7 +59,7 @@ function AccountForm(props: { a: Account }) {
   const [step, setStep] = createSignal<"form" | "art" | "drop">("form");
   const { busy, run } = useBusy();
   const cut = () => cutBy(props.a);
-  const amount = () => toNumber(start() || "0");
+  const amount = () => toNumber(start());
   const save = () => run(async () => {
     const opening = begins() && amount() !== first() ? { opening: amount() } : {};
     if (!(await tell({ do: "patchAccount", id: props.a.id, name: name().trim(), ...(hand() && { art: art() }), ...opening }))) return;
@@ -85,7 +86,7 @@ function AccountForm(props: { a: Account }) {
         <div class="stack">
           <Show when={hand()} fallback={<span class="account-label"><AccountTile a={props.a} />{props.a.bank}</span>}><SymbolButton art={art()} onClick={() => setStep("art")} /></Show>
           <Field label="Name" value={name()} onChange={setName} />
-          <Show when={begins()}><Field label="Anfangsstand" hint="Anfangsstand in €" value={start()} onChange={setStart} clean={euroInput} number /></Show>
+          <Show when={begins()}><Field label="Anfangsstand" hint={`Anfangsstand in ${currencySign()}`} value={start()} onChange={setStart} clean={euroInput} number /></Show>
           <div class="pair">
             <Show when={props.a.archived} fallback={<Action label="Archivieren" glyph="IconArchive" wide disabled={busy()} onClick={() => void run(() => archive(props.a))} />}>
               <Action label="Zurückholen" glyph="IconRestore" wide disabled={busy()} onClick={() => void run(async () => { await bringBack(props.a); close(); })} />
@@ -105,13 +106,14 @@ function AccountForm(props: { a: Account }) {
 export function BalanceWindow(props: { id: string }) {
   let input!: HTMLInputElement;
   const account = () => state.accounts.find((a) => a.id === props.id);
+  closeWithout(account);
   const balance = () => account()?.balance ?? 0;
   const [value, setValue] = createSignal("");
   const { busy, run } = useBusy();
   const now = () => toNumber(value());
   const more = () => Math.round((now() - balance()) * 100) / 100;
   const ready = () => !!value() && !Number.isNaN(now()) && more() !== 0;
-  const hint = () => plainAmount(balance());
+  const hint = () => (state.hide ? "0,00" : plainAmount(balance()));
   const type = () => { input.value = euroInput(input.value); setValue(input.value); };
   onMount(() => input.focus({ preventScroll: true }));
   const save = () => run(async () => {
@@ -123,7 +125,7 @@ export function BalanceWindow(props: { id: string }) {
   return (
     <SheetFrame title="Stand korrigieren" foot={saveFoot("Übernehmen", () => void save(), () => busy() || !account() || !ready(), "IconCheck")}>
       <div class="stack">
-        <label class="amount"><input ref={input} autocomplete="off" inputMode="decimal" aria-label="Was wirklich drauf ist, in Euro" placeholder={hint()} style={{ width: `${Math.max(hint().length, value().length) + 0.3}ch` }} value={value()} onInput={type} /><span aria-hidden="true">€</span></label>
+        <label class="amount"><input ref={input} autocomplete="off" inputMode="decimal" aria-label={`Was wirklich drauf ist, in ${currencyName()}`} placeholder={hint()} style={{ width: `${Math.max(hint().length, value().length) + 0.3}ch` }} value={value()} onInput={type} /><span aria-hidden="true">{currencySign()}</span></label>
         <p class="quiet center">{ready() ? `${money(Math.abs(more()))} ${more() < 0 ? "weniger" : "mehr"} als bisher` : `Bisher ${money(balance())}`}</p>
         <p class="from">Der Unterschied steht als Korrektur in den Buchungen und zählt nicht als Ausgabe.</p>
       </div>

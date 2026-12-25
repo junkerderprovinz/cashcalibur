@@ -12,7 +12,7 @@ import { coins, euros, longDay, money, monthName, relativeDay, shortDay, signed 
 import { Glyph } from "./glyph.tsx";
 import { daysIn } from "./periods.ts";
 import { state } from "./state.ts";
-import { active, inMonth, open, placeOf, positionsOf, prefer, showBookings, synced, typeOf, worthOf } from "./store.ts";
+import { active, closeWithout, inMonth, open, placeOf, positionsOf, prefer, showBookings, synced, typeOf, worthOf } from "./store.ts";
 import { Action, BookingRow, CategoryTile, Curve, Facts, Hero, Limited, Row, Seg, SheetFrame } from "./ui.tsx";
 import { WealthPager } from "./wealth.tsx";
 
@@ -191,6 +191,7 @@ function BigOnes(props: { id: string }) {
 
 export function PositionSheet(props: { id: string }) {
   const position = () => state.positions.find((p) => p.id === props.id);
+  closeWithout(position);
   return (
     <Show when={position()}>
       {(p) => (

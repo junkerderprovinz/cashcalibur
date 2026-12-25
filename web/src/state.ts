@@ -1,5 +1,5 @@
 import { batch, createSignal, type Accessor, type Setter } from "solid-js";
-import type { Booking, Me } from "./data.ts";
+import type { Booking, Category, Me } from "./data.ts";
 import type { Answer } from "./ki.ts";
 import type { Period, Range } from "./periods.ts";
 import { Refused, ask, readReply, toCents, type Reply } from "./wire.ts";
@@ -10,6 +10,8 @@ export type Sheet =
 export type HeadId = "weg" | "glas" | "kreis";
 export interface Place { category: string; sub?: string }
 export interface Hit extends Place { name: string; count: number; from: string | null }
+/** What a filter calls bookings that lie right in the category. */
+export const WHOLE = "Ohne Unterkategorie";
 export interface Filter { category?: string; sub?: string; month?: string; range?: Range }
 export interface Ki { on: boolean; service: string | null; address: string; model: string; hasKey: boolean; ask: boolean; review: boolean; sort: boolean; notes: boolean; receipts: boolean; finds: boolean; saving: boolean; entry: boolean }
 export type CardId = "vermoegen" | "ki" | "grenzen" | "offen" | "kommt" | "ziele" | "kredite" | "jahr" | "monat" | "wofuer" | "zuletzt" | "fristen" | "projekte" | "dividenden";
@@ -97,6 +99,16 @@ function merged(reply: Reply): Booking[] {
   return [...all.values()].sort((a, b) => b.day.localeCompare(a.day) || Number(b.id) - Number(a.id));
 }
 
+/** Another device may have renamed or deleted the category the bookings are filtered by. */
+function filterFor(categories: Category[]): Filter {
+  const { filter } = state;
+  const was = state.categories.find((c) => c.name === filter.category);
+  const now = categories.find((c) => c.id === was?.id);
+  if (!was || now === was) return filter;
+  const { sub } = filter;
+  return { ...filter, category: now?.name, sub: now && (sub === WHOLE || now.subs.some((s) => s.name === sub)) ? sub : undefined };
+}
+
 /** Arrangements on their way to the server. They stay on top of what it sends meanwhile, so a quick second click never builds on an older one. */
 const ahead = new Set<Partial<Prefs>>();
 function take(raw: Reply) {
@@ -107,7 +119,7 @@ function take(raw: Reply) {
   const next = { ...rest, ...NO_PREFS, ...(prefs as Partial<Prefs>), ...(Object.assign({}, ...ahead) as Partial<Prefs>), ki: { ...NO_KI, ...(ki as Partial<Ki>) } };
   next.cards = [...next.cards.filter((c) => CARDS.includes(c)), ...CARDS.filter((c) => !next.cards.includes(c))];
   const patch = Object.fromEntries(Object.entries(next).map(([k, v]) => [k, keep(state[k as keyof Server], v)]));
-  batch(() => { putServer({ ...patch, bookings: merged(reply) }); set({ stage: "ready" }); });
+  batch(() => { set({ stage: "ready", filter: filterFor(patch.categories as Category[]) }); putServer({ ...patch, bookings: merged(reply) }); });
 }
 
 let asking: Promise<void> | null = null;
@@ -124,9 +136,12 @@ export function sync(): Promise<void> {
 
 /** How long to wait before a server that was out of reach is asked again. */
 export const AGAIN = 5000;
+/** How long to wait where the server still has the old day after midnight. */
+const LATER = 10 * 60_000;
+const toMidnight = () => new Date().setHours(24, 0, 5, 0) - Date.now();
 /** Hears about changes from other devices and catches up when the app comes back to the front. */
 export function listen() {
-  let news: EventSource, late = 0;
+  let news: EventSource, late = 0, night = 0;
   const open = () => {
     news = new EventSource("/api/events");
     news.onmessage = (e) => { const rev = Number(e.data); if (!rev || rev > state.rev) void sync(); };
@@ -139,9 +154,18 @@ export function listen() {
     };
   };
   open();
+  // The server only tells of changes, and midnight is none.
+  const wait = (time: number) => { night = setTimeout(turn, time); };
+  const turn = async () => {
+    const day = state.today;
+    const mine = night;
+    await sync();
+    if (night === mine) wait(state.today === day ? LATER : toMidnight());
+  };
+  wait(toMidnight());
   const seen = () => { if (!document.hidden) void sync(); };
   document.addEventListener("visibilitychange", seen);
-  return () => { clearTimeout(late); news.close(); document.removeEventListener("visibilitychange", seen); };
+  return () => { clearTimeout(late); clearTimeout(night); night = 0; news.close(); document.removeEventListener("visibilitychange", seen); };
 }
 
 /** Sends something that changes data to an endpoint of its own and takes over what comes back. */

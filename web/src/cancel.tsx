@@ -10,7 +10,7 @@ import { daysBetween, farDay, farMonth } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { deadlines, readNotice, shift, spellNotice, wayOut, type Way } from "./notice.ts";
 import { state } from "./state.ts";
-import { close, closeWithout, open, patchContract, prefer, say } from "./store.ts";
+import { close, closeWithout, held, open, patchContract, prefer, say } from "./store.ts";
 import { Action, SheetFrame, Switch, useWidth } from "./ui.tsx";
 import { YearDayWheels } from "./wheels.tsx";
 
@@ -32,13 +32,16 @@ function SavedField(props: { label: string; hint?: string; field: Autosave }) {
   return <Field label={props.label} hint={props.hint} value={props.field.text()} onChange={props.field.type} onBlur={props.field.flush} />;
 }
 const paperField = (contract: string, key: keyof Papers) => useAutosave(
-  () => state.contracts.find((c) => c.name === contract)?.papers?.[key] ?? "",
+  () => state.contracts.find((c) => c.id === contract)?.papers?.[key] ?? "",
   (text) => patchContract(contract, (c) => ({ papers: { ...c.papers, [key]: text } })),
 );
 
 /** What the letter to the other side needs, kept with the contract while it is typed. */
-export function PapersFields(props: { id: string; papers?: Papers }) {
-  const field = (label: string, key: keyof Papers) => <SavedField label={label} field={paperField(untrack(() => props.id), key)} />;
+export function PapersFields(props: { id: string }) {
+  const field = (label: string, key: keyof Papers) => {
+    const saved = paperField(untrack(() => props.id), key);
+    return <SavedField label={label} field={saved} />;
+  };
   return (
     <div class="labelled papers">
       <h3 class="cap">Vertragsdaten</h3>
@@ -68,9 +71,8 @@ export function Reminder(props: { c: Contract; onChange: (patch: Partial<Contrac
 const MONTHS_AHEAD: [months: string, label: string][] = [["0", "Keine Frist"], ["1", "1 Monat"], ["2", "2 Monate"], ["3", "3 Monate"], ["6", "6 Monate"], ["12", "12 Monate"]];
 const ENDS: [id: string, label: string][] = [["any", "Jederzeit"], ["month", "Am Monatsende"], ["year", "Am Jahresende"], ["day", "An einem festen Tag"]];
 /** How long before its end a contract has to be cancelled, and when it can end. */
-export function NoticeWindow(props: { id: string }) {
-  const id = untrack(() => props.id);
-  const contract = () => state.contracts.find((x) => x.name === id);
+export function NoticeWindow(props: { name: string }) {
+  const contract = held(() => state.contracts, untrack(() => props.name));
   closeWithout(contract);
   const width = useWidth();
   const { busy, run } = useBusy();
@@ -82,8 +84,8 @@ export function NoticeWindow(props: { id: string }) {
   const [day, setDay] = createSignal(fixed ?? "12-31");
   const notice = () => spellNotice({ months: Number(months()), end: end() === "day" ? day() : end() });
   const lengths = () => (MONTHS_AHEAD.some(([n]) => n === months()) ? MONTHS_AHEAD : [...MONTHS_AHEAD, [months(), `${months()} Monate`]]);
-  const leave = () => (width() === "phone" ? open({ kind: "contract", id }) : close());
-  const save = () => run(async () => { if (await patchContract(id, () => ({ notice: notice() }))) leave(); });
+  const leave = () => (width() === "phone" ? open({ kind: "contract", id: contract()!.name }) : close());
+  const save = () => run(async () => { if (await patchContract(contract()!.id!, () => ({ notice: notice() }))) leave(); });
   const said = () => {
     const way = wayOut({ notice: notice() });
     if (!way?.end || way.end === today()) return "Du kannst jederzeit kündigen, eine Frist gibt es nicht.";
@@ -107,14 +109,13 @@ export function NoticeWindow(props: { id: string }) {
   );
 }
 
-export function CancelWindow(props: { id: string }) {
-  const id = untrack(() => props.id);
-  const contract = () => state.contracts.find((x) => x.name === id);
+export function CancelWindow(props: { name: string }) {
+  const contract = held(() => state.contracts, untrack(() => props.name));
   closeWithout(contract);
   return <Show when={contract()}>{(c) => <Letter c={c()} />}</Show>;
 }
 function Letter(props: { c: Contract }) {
-  const id = untrack(() => props.c.name);
+  const id = untrack(() => props.c.id!);
   const wide = useWidth();
   const mine = (key: keyof Me) => useAutosave(() => state.me[key], (text) => prefer({ me: { ...state.me, [key]: text } }));
   const [name, street, town] = [mine("name"), mine("street"), mine("town")];
@@ -131,13 +132,13 @@ function Letter(props: { c: Contract }) {
   const send = async (on: boolean) => {
     const until = on ? (way().end ?? today()).slice(0, 7) : undefined;
     if (!(await patchContract(id, () => ({ until }))) || !until) return;
+    say(`${props.c.name} endet im ${farMonth(until)}.`);
     close();
-    say(`${id} endet im ${farMonth(until)}.`);
   };
   return (
     <SheetFrame
-      steady title="Kündigung vorbereiten" back={wide() === "phone" ? () => open({ kind: "contract", id }) : undefined}
-      foot={<><Action label="Speichern" glyph="IconSave" disabled={!ready()} onClick={() => saveFile(`Kündigung ${id}.txt`, "text/plain", letter())} /><Action label="Kopieren" glyph="IconCopy" main disabled={!ready()} onClick={() => toClipboard(letter(), "Das Schreiben ist kopiert.")} /></>}
+      steady title="Kündigung vorbereiten" back={wide() === "phone" ? () => open({ kind: "contract", id: props.c.name }) : undefined}
+      foot={<><Action label="Speichern" glyph="IconSave" disabled={!ready()} onClick={() => saveFile(`Kündigung ${props.c.name}.txt`, "text/plain", letter())} /><Action label="Kopieren" glyph="IconCopy" main disabled={!ready()} onClick={() => toClipboard(letter(), "Das Schreiben ist kopiert.")} /></>}
     >
       <div class="stack">
         <p class={way().by && daysBetween(today(), way().by!) <= 60 ? "note warn" : "note"}>{said()}</p>
