@@ -3,8 +3,8 @@ import { createStore } from "solid-js/store";
 import { useBusy } from "./busy.ts";
 import { CategoryPick } from "./categories.tsx";
 import type { Booking } from "./data.ts";
-import { euroInput } from "./fields.tsx";
-import { money, shortDay, toNumber } from "./format.ts";
+import { amountOnly } from "./fields.tsx";
+import { currencySign, hasAmount, money, shortDay, toNumber } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import type { Place } from "./state.ts";
 import { backFor, bookingOf, canBeRefund, linkRefund, nameOfBooking, open, purchasesFor, refundIdea, refundsFor, say, stillPaid, tell } from "./store.ts";
@@ -16,12 +16,12 @@ const cents = (n: number) => Math.round(n * 100) / 100;
 function PartField(props: { p: Part; focus: boolean; onType: (text: string) => void; onPick: () => void; onDrop: () => void }) {
   let input!: HTMLInputElement;
   const name = () => props.p.sub ?? props.p.category;
-  const type = () => { input.value = euroInput(input.value).replace("-", ""); props.onType(input.value); };
+  const type = () => { input.value = amountOnly(input.value); props.onType(input.value); };
   onMount(() => { if (props.focus) input.focus(); });
   return (
     <div class="subfield part">
       <button type="button" class="subart" aria-label={`${name()} ändern`} title="Kategorie ändern" onClick={() => props.onPick()}><CategoryTile name={props.p.category} sub={props.p.sub} /></button>
-      <label class="field"><input ref={input} aria-label={`Betrag für ${name()}`} autocomplete="off" inputMode="decimal" placeholder={`${name()}, in €`} value={props.p.text} onInput={type} /><Show when={props.p.text}><span class="tail" aria-hidden="true">{name()}</span></Show></label>
+      <label class="field"><input ref={input} aria-label={`Betrag für ${name()}`} autocomplete="off" inputMode="decimal" placeholder={`${name()}, in ${currencySign()}`} value={props.p.text} onInput={type} /><Show when={props.p.text}><span class="tail" aria-hidden="true">{name()}</span></Show></label>
       <button type="button" class="icon boxed" aria-label={`${name()} entfernen`} title="Entfernen" onClick={() => props.onDrop()}><Glyph name="IconTrash" size={18} /></button>
     </div>
   );
@@ -84,7 +84,7 @@ export function useLink(b: Accessor<Booking>, done: () => void) {
     const back = () => b().amount > 0;
     const q = () => find().trim().toLowerCase();
     const fitting = createMemo(() => (back() ? purchasesFor(b()) : refundsFor(b())));
-    const list = createMemo(() => fitting().filter((x) => !q() || `${x.name} ${x.sub ?? ""} ${x.category ?? ""} ${money(x.amount)}`.toLowerCase().includes(q())));
+    const list = createMemo(() => fitting().filter((x) => !q() || `${x.name} ${x.sub ?? ""} ${x.category ?? ""}`.toLowerCase().includes(q()) || hasAmount(q(), x.amount)));
     const link = (x: Booking) => { if (!busy()) void run(async () => { if (await (back() ? linkRefund(b().id, x.id) : linkRefund(x.id, b().id))) leave(); }); };
     return { at: "link", back: leave, foot: <Action label="Zurück" glyph="IconBack" onClick={leave} />, body: (
       <div class="stack">

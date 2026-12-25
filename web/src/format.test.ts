@@ -1,0 +1,56 @@
+import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+
+vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+let format: typeof import("./format.ts");
+let state: typeof import("./state.ts");
+beforeAll(async () => { [state, format] = await Promise.all([import("./state.ts"), import("./format.ts")]); });
+
+describe("a typed amount", () => {
+  const read = (list: [string, number][]) => expect(list.map(([text]) => [text, format.toNumber(text)])).toEqual(list);
+  test("may have a comma or a dot before its cents", () => {
+    read([["12,50", 12.5], ["12.50", 12.5], ["12.5", 12.5], ["12,5", 12.5], ["12,", 12], ["12.", 12], [",5", 0.5], ["1234.50", 1234.5], ["-12.50", -12.5]]);
+  });
+  test("may be grouped in threes", () => {
+    read([["1.250", 1250], ["1.250,50", 1250.5], ["1.250.000", 1250000], ["1.234.567,89", 1234567.89], ["-1.250", -1250]]);
+  });
+  test("may be written the English way", () => {
+    read([["1,250.50", 1250.5], ["1,234,567", 1234567], ["1,250", 1.25]]);
+  });
+  test("takes three digits after a dot for cents where they cannot be a group", () => {
+    read([["0.500", 0.5], ["1234.500", 1234.5]]);
+  });
+  test("is none where the marks make no sense", () => {
+    read([["12.5.0", NaN], ["1.25,50", NaN], ["1,2,3", NaN], [",", NaN], ["-", NaN]]);
+  });
+});
+
+test("a dot in an interest rate is always the decimal mark", () => {
+  expect(["3.5", "3,5", "3.125", "3,125", "4"].map(format.toRate)).toEqual([3.5, 3.5, 3.125, 3.125, 4]);
+});
+
+test("an amount goes back into its field as it was typed", () => {
+  expect([1500, 1500.5, 0.05].map(format.asTyped)).toEqual(["1500", "1500,50", "0,05"]);
+});
+
+describe("an amount is found", () => {
+  afterEach(() => state.set({ hide: false }));
+  const found = (list: string[], amount: number) => list.filter((q) => !format.hasAmount(q, amount));
+  test("however it is written", () => {
+    expect(found(["1250", "1250,00", "1.250,00", "1.250", "1.250,00 €", "-1.250,00", "\u22121.250,00\u00a0€", "1250.00", "250,0"], -1250)).toEqual([]);
+  });
+  test("while the amounts are hidden, too", () => {
+    state.set({ hide: true });
+    expect(found(["1.250,00", "1250"], 1250)).toEqual([]);
+  });
+  test("by nothing but digits", () => {
+    expect(["", "-", "€", "rewe", "1251", "e-bike"].filter((q) => format.hasAmount(q, 1250))).toEqual([]);
+  });
+});
+
+test("the sign of an amount and its spoken name follow the main currency", async () => {
+  expect([format.currencySign(), format.currencyName()]).toEqual(["€", "Euro"]);
+  const none = { rev: 1, full: true, gone: [], today: "2026-12-24", person: { name: "", owner: true }, bookings: [], prefs: {}, ki: {}, accounts: [], banks: [], contracts: [], candidates: [], rules: [], goals: [], loans: [], projects: [], positions: [], coins: {}, upcoming: [], worth: [], partner: null, locked: false, categories: [] };
+  vi.stubGlobal("fetch", async () => Response.json({ ...none, currency: "USD" }));
+  await state.sync();
+  expect([format.currencySign(), format.currencyName()]).toEqual(["$", "US-Dollar"]);
+});

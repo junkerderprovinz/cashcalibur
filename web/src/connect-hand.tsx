@@ -5,7 +5,7 @@ import { ArtGrid } from "./categories.tsx";
 import { AMOUNT, DAY, NAME, PURPOSE, askColumns, type Columns, type Table } from "./columns.tsx";
 import type { Art } from "./data.ts";
 import { Field, SymbolButton, euroInput } from "./fields.tsx";
-import { toNumber } from "./format.ts";
+import { currencySign, toNumber } from "./format.ts";
 import { pickFile } from "./pick-file.ts";
 import { state, sync } from "./state.ts";
 import { attempt, tell } from "./store.ts";
@@ -20,7 +20,7 @@ export function byHand(way: Way) {
   const [choosing, setChoosing] = createSignal(false);
   const { busy, run } = useBusy();
   const shown = () => art() ?? guessAccount(name());
-  const amount = () => toNumber(balance() || "0");
+  const amount = () => toNumber(balance());
   const toForm = () => setChoosing(false);
   const go = () => run(async () => { if (await tell({ do: "addAccount", name: name().trim(), balance: amount(), art: shown() })) way.done(name().trim()); });
   return steps(choosing, (choose) => choose
@@ -31,7 +31,7 @@ export function byHand(way: Way) {
         <div class="stack">
           <SymbolButton art={shown()} onClick={() => setChoosing(true)} />
           <Field label="Name" hint="Name, etwa Bargeld oder Sparbuch" value={name()} onChange={setName} />
-          <Field label="Was jetzt drauf ist" hint="Was jetzt drauf ist, in €" value={balance()} onChange={setBalance} clean={euroInput} number />
+          <Field label="Was jetzt drauf ist" hint={`Was jetzt drauf ist, in ${currencySign()}`} value={balance()} onChange={setBalance} clean={euroInput} number />
         </div>
       ),
       foot: forwardFoot(way.back, "Anlegen", "IconCheck", () => void go(), () => busy() || !name().trim() || Number.isNaN(amount())),

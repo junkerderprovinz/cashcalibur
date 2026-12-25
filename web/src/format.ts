@@ -2,11 +2,15 @@ import { state } from "./state.ts";
 import { thisMonth } from "./calendar.ts";
 
 const made = new Map<string, Intl.NumberFormat>();
-function sum(n: number, digits: number) {
+function inCurrency(digits: number) {
   const key = state.currency + digits;
   if (!made.has(key)) made.set(key, new Intl.NumberFormat("de-DE", { style: "currency", currency: state.currency, maximumFractionDigits: digits, minimumFractionDigits: digits, signDisplay: "negative" }));
-  return made.get(key)!.format(n);
+  return made.get(key)!;
 }
+const sum = (n: number, digits: number) => inCurrency(digits).format(n);
+/** The sign of the main currency, and its name for screen readers. */
+export const currencySign = () => inCurrency(0).formatToParts(0).find((p) => p.type === "currency")!.value;
+export const currencyName = () => new Intl.DisplayNames("de-DE", { type: "currency" }).of(state.currency)!;
 const day = (iso: string) => new Date(`${iso}T12:00:00`);
 const fmt = (iso: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("de-DE", o).format(day(iso));
 /** Past years are named, the running one goes without saying. */
@@ -15,6 +19,8 @@ const past = (iso: string, o: Intl.DateTimeFormatOptions): Intl.DateTimeFormatOp
 const mask = (s: string) => (state.hide ? s.replace(/[\d.,]*\d/, "•••") : s).replace("-", "\u2212");
 export const money = (n: number) => mask(sum(n, 2));
 export const euros = (n: number) => mask(sum(n, 0));
+/** Names the cents only where there are some. */
+export const exact = (n: number) => (Number.isInteger(n) ? euros : money)(n);
 export const signed = (n: number) => (n > 0 ? "+" : "") + money(n);
 export const coins = (n: number, sign: string) => `${mask(n.toLocaleString("de-DE", { maximumFractionDigits: 8 }))} ${sign}`;
 export const longDay = (iso: string) => fmt(iso, past(iso, { weekday: "long", day: "numeric", month: "long" }));
@@ -31,5 +37,20 @@ export function relativeDay(iso: string, today: string) {
   return d === 0 ? "Heute" : d === -1 ? "Gestern" : d === 1 ? "Morgen" : longDay(iso);
 }
 export const count = (n: number) => (n === 1 ? "1 Buchung" : `${n} Buchungen`);
-export const toNumber = (s: string) => Number(s.replace(/\./g, "").replace(",", "."));
+const GROUPS = "[1-9]\\d{0,2}";
+const GERMAN = new RegExp(`^-?(\\d*|${GROUPS}(\\.\\d{3})+)(,\\d*)?$`);
+const ENGLISH = new RegExp(`^-?(\\d*|${GROUPS}(,\\d{3})+)(\\.\\d*)?$`);
+/** Reads a typed amount. A dot groups thousands where it can, as in 1.250, and is the decimal mark in 12.50. Marks that fit neither way give NaN. */
+export const toNumber = (s: string) => (GERMAN.test(s) ? Number(s.replace(/\./g, "").replace(",", ".")) : ENGLISH.test(s) ? Number(s.replace(/,/g, "")) : NaN);
+/** Reads a percentage, which has no thousands. */
+export const toRate = (s: string) => toNumber(s.replace(/^(\d*)\.(\d*)$/, "$1,$2"));
 export const plainAmount = (n: number) => n.toFixed(2).replace(".", ",");
+/** An amount as somebody would type it. */
+export const asTyped = (n: number) => plainAmount(n).replace(",00", "");
+const grouped = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** Whether a search means this amount, with or without its sign, its currency and the dots between thousands. */
+export function hasAmount(search: string, amount: number) {
+  const typed = search.toUpperCase().replace(/[-+\u2212\s]/g, "").replace(currencySign().toUpperCase(), "");
+  const n = Math.abs(amount);
+  return /^[\d.,]*\d[\d.,]*$/.test(typed) && (toNumber(typed) === n || [plainAmount(n), grouped.format(n)].some((s) => s.includes(typed)));
+}

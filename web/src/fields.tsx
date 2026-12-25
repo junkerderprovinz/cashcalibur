@@ -1,7 +1,7 @@
 import { For, Show, children, createSignal, onMount, type JSX } from "solid-js";
 import { thisMonth } from "./calendar.ts";
 import type { Art } from "./data.ts";
-import { monthName, monthShort } from "./format.ts";
+import { currencyName, currencySign, monthName, monthShort } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { Picture } from "./ui.tsx";
 
@@ -24,15 +24,15 @@ export function Field(props: { label: string; value: string; onChange: (v: strin
 }
 export const SymbolButton = (props: { art: Art; onClick: () => void }) => <button type="button" class="artpick" onClick={() => props.onClick()}><Picture art={props.art} /><span>Bild ändern</span></button>;
 /** Keeps what belongs to an amount. An overdrawn account starts with a minus. */
-export const euroInput = (v: string) => v.replace(/[^\d.,-]/g, "").replace(/(?!^)-/g, "");
-const amountOnly = (v: string) => euroInput(v).replace("-", "");
+export const euroInput = (v: string) => v.replace("\u2212", "-").replace(/[^\d.,-]/g, "").replace(/(?!^)-/g, "");
+export const amountOnly = (v: string) => euroInput(v).replace("-", "");
 
 export function AmountInput(props: { label: string; value: string; onChange: (v: string) => void; placeholder?: string; focus?: boolean }) {
   let input!: HTMLInputElement;
   const hint = () => props.placeholder ?? "0,00";
   onMount(() => { if (props.focus) input.focus({ preventScroll: true }); });
   const type = () => { input.value = amountOnly(input.value); props.onChange(input.value); };
-  return <label class="amount"><input ref={input} autocomplete="off" inputMode="decimal" aria-label={`${props.label} in Euro`} placeholder={hint()} style={{ width: `${Math.max(hint().length, props.value.length) + 0.3}ch` }} value={props.value} onInput={type} /><span aria-hidden="true">€</span></label>;
+  return <label class="amount"><input ref={input} autocomplete="off" inputMode="decimal" aria-label={`${props.label} in ${currencyName()}`} placeholder={hint()} style={{ width: `${Math.max(hint().length, props.value.length) + 0.3}ch` }} value={props.value} onInput={type} /><span aria-hidden="true">{currencySign()}</span></label>;
 }
 
 export interface Option { id: string; name: string; sub: JSX.Element; end?: JSX.Element }
