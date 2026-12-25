@@ -10,6 +10,7 @@ use crate::auth::{self, Caller, Refusal, Who};
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::places::Place;
+use crate::press::Press;
 use crate::state;
 use crate::{accounts, backups, bookings, categories, contracts, goals, keybox, loans, people, projects, receipts, rules, ways};
 
@@ -190,6 +191,7 @@ pub async fn run(
     State(app): State<App>,
     Extension(who): Extension<Who>,
     caller: Caller,
+    press: Press,
     request: std::result::Result<Json<Request>, JsonRejection>,
 ) -> Result<Json<Answer>, Refusal> {
     let Json(request) = request.map_err(|_| Error::Invalid("command_unknown"))?;
@@ -197,7 +199,7 @@ pub async fn run(
         who.must_own()?;
         auth::must_be_fresh(&app, &caller)?;
     }
-    let (result, fewer, dropped) = app.write(&who, |db| {
+    let (result, fewer, dropped) = press.count(&app, &who, |db| {
         let people = || db.query_row("SELECT count(*) FROM person", [], |r| r.get::<_, i64>(0));
         let before = people()?;
         let result = apply(&app, db, &who, request.command)?;

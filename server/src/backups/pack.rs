@@ -59,7 +59,7 @@ fn add(tar: &mut Builder<impl Write>, name: &str, bytes: &[u8]) -> Result {
 /// receipts.
 fn thin_out(copy: &Connection, access: bool, there: impl Fn(&str) -> bool) -> Result<Vec<String>> {
     copy.execute_batch(
-        "PRAGMA foreign_keys = 1; DELETE FROM session; DELETE FROM invitation; DELETE FROM consent; DELETE FROM push;
+        "PRAGMA foreign_keys = 1; DELETE FROM session; DELETE FROM invitation; DELETE FROM press; DELETE FROM consent; DELETE FROM push;
          DELETE FROM second_factor; DELETE FROM recovery_code; DELETE FROM passkey;",
     )?;
     for key in OWN {

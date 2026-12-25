@@ -1,9 +1,12 @@
-import { createSignInApi } from "@glimstone/core";
+import { createSignInApi, signInErrorText, type SignInFailure } from "@glimstone/core";
+import { REFUSED } from "./access-words.ts";
 import { sentence } from "./refusals.ts";
-import { forget, set, state, sync } from "./state.ts";
+import { enter, forget, set, state, sync } from "./state.ts";
 import { Refused, ask, reach } from "./wire.ts";
 
 const LONG = 90;
+/** Says a long pause in minutes. */
+const pause = (retryAfter: number) => (retryAfter < LONG ? { error: "throttled", retryAfter: Math.max(2, retryAfter) } : { error: "throttledLong", retryAfter: Math.ceil(retryAfter / 60) });
 /** Sends a request and follows what its refusal says about the whole page. */
 async function send(input: RequestInfo | URL, init?: RequestInit) {
   const answer = await reach(input, init);
@@ -13,8 +16,7 @@ async function send(input: RequestInfo | URL, init?: RequestInit) {
   // The password was removed on another device while this page asked for it.
   if (error === "setPasswordFirst" && state.stage === "locked") { forget(); void sync(); }
   if (error !== "throttled") return answer;
-  const wait = retryAfter < LONG ? { error, retryAfter: Math.max(2, retryAfter) } : { error: "throttledLong", retryAfter: Math.ceil(retryAfter / 60) };
-  return Response.json(wait, { status: answer.status });
+  return Response.json(pause(retryAfter), { status: answer.status });
 }
 export const signIn = createSignInApi({ fetch: send });
 /** The question for the password on behalf of requests outside the sign-in. It opens by itself on a refusal, so an old sign-in has to look like one. */
@@ -37,13 +39,16 @@ export async function confirmed<T>(run: () => Promise<T>): Promise<T | undefined
   if (!said.askPassword) throw new Refused(said.error);
 }
 
-/** Signs this device out. Resolves to whether the server knows about it. */
-export async function signOut() {
-  const { ok } = await signIn.logout();
-  forget();
-  set({ stage: "loading" });
-  void sync();
-  return ok;
+/** Turns an invitation into access. `gone` means that the link does not count any more. */
+export async function accept(code: string, password: string): Promise<{ ok: true; short: boolean } | { error: string; gone: boolean }> {
+  try {
+    const { short } = await ask<{ short?: boolean }>("POST", "invitation", { code, password });
+    await enter();
+    return { ok: true, short: !!short };
+  } catch (e) {
+    const no = e as Refused;
+    return { error: no.code === "throttled" ? signInErrorText(REFUSED, pause(no.retryAfter) as SignInFailure) : sentence(no.code), gone: no.code === "invitation_gone" };
+  }
 }
 
 const STEP = 500;

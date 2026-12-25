@@ -28,6 +28,7 @@ mod patience;
 mod payee;
 mod people;
 mod places;
+mod press;
 mod prices;
 mod projects;
 mod push;

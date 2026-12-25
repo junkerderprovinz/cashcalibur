@@ -22,6 +22,7 @@ use crate::auth::Who;
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::intake::{self, Statement, Taken};
+use crate::press::Press;
 use table::{Columns, Unclear};
 
 pub const LARGEST: usize = 20 << 20;
@@ -97,16 +98,16 @@ pub async fn look(State(app): State<App>, Extension(who): Extension<Who>, Query(
     Ok(Json(Look { count: days().count(), from: days().min(), to: days().max(), account, unclear: None }))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub struct Done {
     account: Id,
     #[serde(flatten)]
     taken: Taken,
 }
 
-pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, Query(options): Query<Options>, file: Bytes) -> Result<Json<Done>> {
+pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, press: Press, Query(options): Query<Options>, file: Bytes) -> Result<Json<Done>> {
     let Read::Statements(statements) = read(&file, options.columns()?)? else { return Err(Error::Invalid("columns_unknown")) };
-    app.write(&who, |db| {
+    let done = press.count(&app, &who, |db| {
         let mut done: Option<Done> = None;
         for statement in &statements {
             let known = statement.iban.as_deref().map(|iban| owner(db, iban)).transpose()?.flatten();
@@ -139,8 +140,9 @@ pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, Query(
             done.taken.added += taken.added;
             done.taken.known += taken.known;
         }
-        done.map(Json).ok_or(Error::Invalid("file_empty"))
-    })
+        done.ok_or(Error::Invalid("file_empty"))
+    })?;
+    Ok(Json(done))
 }
 
 fn owner(db: &Connection, iban: &str) -> Result<Option<Id>> {

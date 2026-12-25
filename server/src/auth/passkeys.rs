@@ -54,11 +54,13 @@ fn address(caller: &Caller) -> Option<Url> {
     (caller.https() || name == "localhost").then_some(url)
 }
 
+/// Many proxies pass the name on without its port, and passkeys belong to the
+/// name alone.
 fn here(caller: &Caller) -> Result<(WebauthnCore, String), Refusal> {
     let Some(url) = address(caller) else { return refuse(StatusCode::CONFLICT, "passkeysUnavailable") };
     let host = url.domain().unwrap_or_default().to_owned();
     let patience = Duration::from_secs(MINUTES as u64 * 60);
-    Ok((WebauthnCore::new_unsafe_experts_only(NAME, &host, vec![url], patience, None, None), host))
+    Ok((WebauthnCore::new_unsafe_experts_only(NAME, &host, vec![url], patience, None, Some(true)), host))
 }
 
 pub fn any_here(db: &Connection, caller: &Caller) -> Result<bool> {
@@ -176,7 +178,9 @@ pub async fn add(State(app): State<App>, member: Member, Body(new): Body<New>) -
     if !app.door.answered.first(challenge) {
         return refuse(StatusCode::UNAUTHORIZED, "passkeyRefused");
     }
-    let name = fitting(&new.name).unwrap_or("Passkey");
+    // The device holds the passkey by this time, so a long name is cut and not refused.
+    let typed: String = new.name.trim().chars().take(LONGEST_NAME).collect();
+    let name = if typed.is_empty() { "Passkey" } else { &typed };
     let sql = "INSERT OR IGNORE INTO passkey (person_id, name, host, credential, public_key, created) VALUES (?, ?, ?, ?, ?, ?)";
     if tx.execute(sql, params![member.who.person, name, host, key.cred_id.as_slice(), serde_json::to_string(&key)?, now()])? == 0 {
         return refuse(StatusCode::CONFLICT, "passkeyRefused");

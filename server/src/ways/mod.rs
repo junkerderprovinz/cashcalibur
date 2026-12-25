@@ -16,7 +16,7 @@ mod up;
 use axum::Json;
 use axum::extract::{Extension, Path, State};
 use jiff::civil::Date;
-use jiff::{Timestamp, ToSpan};
+use jiff::{Span, Timestamp, ToSpan};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -273,13 +273,21 @@ pub async fn refresh(app: &App, name: &str) -> Result {
         app.write(&Who::owner(), |db| {
             // A bank that has had enough counts its fetches by the day.
             let code = e.code();
-            let wait = if code == "service_busy" { 6.hours() } else { 1.hour() };
-            db.execute("UPDATE bank SET trouble = ?, due_at = ?, loading = 0 WHERE name = ?", params![code, Timestamp::now() + wait, name])?;
+            let wait = if matches!(code, "fetches_used" | "service_busy") { 6.hours() } else { 1.hour() };
+            let due = db.query_row("SELECT due_at FROM bank WHERE name = ?", [name], |r| r.get(0))?;
+            db.execute("UPDATE bank SET trouble = ?, due_at = ?, loading = 0 WHERE name = ?", params![code, after_trouble(due, wait), name])?;
             Ok(())
         })?;
         return Err(e);
     }
     Ok(())
+}
+
+/// When to come back after trouble. A try by hand does not push back a turn
+/// that is still ahead.
+fn after_trouble(due: Option<Timestamp>, wait: Span) -> Timestamp {
+    let now = Timestamp::now();
+    due.filter(|due| *due > now).map_or(now + wait, |due| due.min(now + wait))
 }
 
 /// The day to fetch from.
@@ -335,9 +343,13 @@ fn deliver(app: &App, db: &Connection, bank: Id, delivery: Delivery) -> Result {
     // Most banks allow four fetches a day without the user.
     let wait = if delivery.more { 61.seconds() } else { 6.hours() };
     let now = Timestamp::now();
+    let due = match trouble {
+        Some(_) => after_trouble(db.query_row("SELECT due_at FROM bank WHERE id = ?", [bank], |r| r.get(0))?, wait),
+        None => now + wait,
+    };
     db.execute(
         "UPDATE bank SET synced_at = iif(?1, ?2, synced_at), loading = ?3, due_at = ?4, trouble = ?5, valid_until = coalesce(?6, valid_until) WHERE id = ?7",
-        params![whole, now, delivery.more, now + wait, trouble, delivery.valid_until, bank],
+        params![whole, now, delivery.more, due, trouble, delivery.valid_until, bank],
     )?;
     Ok(())
 }

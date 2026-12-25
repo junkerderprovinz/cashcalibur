@@ -54,6 +54,7 @@ pub struct State {
 
 #[derive(Serialize)]
 struct Person {
+    id: Id,
     name: String,
     owner: bool,
 }
@@ -101,7 +102,7 @@ pub fn collect(app: &App, who: &Who, since: i64) -> Result<State> {
         full,
         today,
         currency: rates::main(&db)?,
-        person: Person { name: who.name.clone(), owner: who.owner },
+        person: Person { id: Id(who.person), name: who.name.clone(), owner: who.owner },
         bookings: bookings::since(&db, since)?,
         gone: if full { vec![] } else { bookings::gone_since(&db, since)? },
         accounts: accounts::list(&db)?,

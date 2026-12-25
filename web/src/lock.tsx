@@ -10,6 +10,8 @@ import { Switch } from "./ui.tsx";
 import { ask } from "./wire.ts";
 
 const CARDS: SignInTileCard[] = ["password", "askPassword", "twoFactor", "passkeys", "sessions"];
+/** Only the owner can take the password away, so the window says that before anybody types one. */
+const PARTNERS: typeof TILE = { ...TILE, password: { ...TILE.password, removeText: "Das darf nur, wer CoinRealm eingerichtet hat. Dein Passwort kannst du aber jederzeit ändern.", goes: { ...TILE.password.goes, twoFactor: "Die Zwei-Faktor-Authentifizierung bleibt an.", passkeys: { one: "{count} Passkey bleibt.", other: "{count} Passkeys bleiben." } } } };
 const NO_SERVICES = { groups: [], entries: [] };
 
 function Encryption(props: { hueIndex: number }) {
@@ -43,7 +45,7 @@ export function Lock() {
           <Switch label="Beträge verbergen" art="h-theatermaske" checked={state.hide} onChange={(hide) => setOnDevice({ hide })} />
         </div>
       </Card>
-      <SignInTile api={signIn} text={TILE} lang="de" providers={NO_SERVICES} cards={CARDS} notify={say} hueStart={5} belowSignIn={<Show when={state.person.owner}><Encryption hueIndex={6} /></Show>} />
+      <SignInTile api={signIn} text={state.person.owner ? TILE : PARTNERS} lang="de" providers={NO_SERVICES} cards={CARDS} notify={say} hueStart={5} belowSignIn={<Show when={state.person.owner}><Encryption hueIndex={6} /></Show>} />
     </div>
   );
 }

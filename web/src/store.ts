@@ -5,8 +5,8 @@ import { daysBetween, money } from "./format.ts";
 import { dayIn } from "./rhythm.ts";
 import { monthRange, monthsOf, within, type Range } from "./periods.ts";
 import { sentence } from "./refusals.ts";
-import { act, arrange, set, state, type Filter, type Ki, type Place, type Prefs, type Sheet } from "./state.ts";
-import type { Refused } from "./wire.ts";
+import { act, arrange, send, set, state, type Filter, type Ki, type Place, type Prefs, type Sheet } from "./state.ts";
+import { Refused } from "./wire.ts";
 
 export const open = (sheet: Sheet) => set({ sheet });
 export const close = () => set({ sheet: null });
@@ -24,11 +24,20 @@ export async function attempt<T>(run: Promise<T>): Promise<T | undefined> {
   try {
     return await run;
   } catch (e) {
-    say(sentence((e as Refused).code));
+    // Nobody is left to read it after a sign-out.
+    if (state.person.id) say(sentence((e as Refused).code));
   }
 }
 /** A command whose refusal is told by itself. Resolves to whether it went through. */
 export const tell = (command: Parameters<typeof act>[0]) => attempt(act(command).then(() => true));
+
+/** Fetches what is new at a bank and says how it went. A bank can deliver a part and still be in trouble. */
+export const fetchNow = (bank: string) => attempt(send(`banks/${encodeURIComponent(bank)}/fetch`, {}).then(() => {
+  const now = state.banks.find((b) => b.name === bank);
+  if (now?.trouble) throw new Refused(now.trouble);
+  say(now?.loading ? "Ältere Buchungen kommen noch, das kann ein paar Minuten dauern." : "Alles auf dem neuesten Stand.");
+  return true;
+}));
 
 export const prefer = (patch: Partial<Prefs>) => attempt(arrange(patch).then(() => true));
 export const setKi = (patch: Partial<Ki> & { key?: string }) => tell({ do: "ki", patch });

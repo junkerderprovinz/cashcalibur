@@ -6,7 +6,6 @@ import "@fontsource/bree-serif/latin-400.css";
 import "./styles.css";
 import "./motion.css";
 import { hueVars } from "@glimstone/core";
-import { signOut } from "./access.ts";
 import { AccountPage, Worth } from "./account-pages.tsx";
 import { Ask } from "./ask.tsx";
 import { Bookings } from "./bookings.tsx";
@@ -23,12 +22,13 @@ import "./look.ts";
 import { arrive } from "./motion.ts";
 import { ProjectPage, Projects } from "./projects.tsx";
 import { keepHearing } from "./push.ts";
+import { sentence } from "./refusals.ts";
 import { YearReview } from "./review.tsx";
 import { Settings, settingName } from "./settings.tsx";
 import { Sheets } from "./sheets.tsx";
 import { Start } from "./start.tsx";
-import { listen, set, state, sync, type Sheet } from "./state.ts";
-import { listed, open } from "./store.ts";
+import { followTabs, listen, set, signOut, state, sync, type Sheet } from "./state.ts";
+import { listed, open, say } from "./store.ts";
 import { Action, WidthOf, accountName, go, nav, type Width } from "./ui.tsx";
 import { HomeScreen } from "./widget.tsx";
 
@@ -54,6 +54,13 @@ const PLUS: Record<string, { label: string; sheet: Sheet }> = {
   projekte: { label: "Sammlung anlegen", sheet: { kind: "project" } },
 };
 if (!location.hash) history.replaceState(null, "", "#/uebersicht");
+/** The message about a finished month leads to the overview with the review of that month, which is then no part of the address. */
+function askedReview() {
+  const [at, month] = parse();
+  if (at !== "uebersicht" || !month) return;
+  history.replaceState(null, "", "#/uebersicht");
+  return month;
+}
 
 const VIEWS = ["auswertung", "geldfluss", "verlauf"];
 /** The views of the evaluation share one page, so they share its place too. */
@@ -67,6 +74,7 @@ function turn(from: string, to: string, back: boolean) {
 
 function App(props: { width: Width }) {
   let view!: HTMLElement;
+  const review = askedReview();
   const [path, setPath] = createSignal(parse());
   const top = () => path()[0];
   const sub = (): string | undefined => path()[1];
@@ -78,7 +86,9 @@ function App(props: { width: Width }) {
   const stack: string[] = [];
   let last = untrack(key);
   let way: string | undefined;
-  const moved = () => {
+  const showReview = (month?: string) => { if (month) open({ kind: "ki-month", month }); };
+  const moved = () => { const month = askedReview(); follow(); showReview(month); };
+  const follow = () => {
     const next = parse();
     const to = next.join("/");
     const quiet = nav.replaced;
@@ -94,7 +104,7 @@ function App(props: { width: Width }) {
     set({ picked: [], sheet: null });
     setPath(next);
   };
-  onMount(() => addEventListener("hashchange", moved));
+  onMount(() => { addEventListener("hashchange", moved); showReview(review); });
   onCleanup(() => removeEventListener("hashchange", moved));
   createEffect(on(place, (at) => { view.scrollTop = places.get(at) ?? 0; }));
   arrive(() => view, key);
@@ -201,7 +211,8 @@ function Root() {
   void sync();
   const late = setTimeout(() => state.stage === "loading" && set({ stage: "offline" }), 6000);
   onCleanup(() => clearTimeout(late));
-  createEffect(() => { if (state.stage === "ready") { onCleanup(listen()); keepHearing(); } });
+  createEffect(() => { if (state.stage === "ready") onCleanup(listen(() => say(sentence("offline")))); });
+  createEffect(on([() => state.stage, () => state.locked], ([stage]) => { if (stage === "ready") keepHearing(); }));
   return (
     <div class="bare">
       <Switch>
@@ -215,5 +226,6 @@ function Root() {
     </div>
   );
 }
+followTabs();
 render(() => <Root />, document.getElementById("root")!);
 if (import.meta.env.PROD) void navigator.serviceWorker?.register("/sw.js");

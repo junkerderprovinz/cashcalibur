@@ -2,10 +2,14 @@ import { say } from "./store.ts";
 import { ask } from "./wire.ts";
 
 const bytes = (key: string) => Uint8Array.from(atob(key.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
+const same = (a: ArrayBuffer | null, b: Uint8Array) => !!a && new Uint8Array(a).join() === b.join();
 
 async function signUp() {
   const worker = await navigator.serviceWorker.ready;
   const { key } = await ask<{ key: string }>("GET", "push");
+  const known = await worker.pushManager.getSubscription();
+  // The key belongs to the server, and the browser takes one of another server only after the old subscription is gone.
+  if (known && !same(known.options.applicationServerKey, bytes(key))) await known.unsubscribe();
   const device = await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(key) });
   await ask("PUT", "push", device.toJSON());
 }
@@ -18,7 +22,7 @@ export async function hearNews() {
   await signUp().catch(() => say("Dieses Gerät ließ sich nicht für Mitteilungen anmelden."));
 }
 
-/** Signing out and restoring a backup both make the server forget its devices, so an allowed one signs up at every start. */
+/** Signing out, a first password and a restored backup all make the server forget its devices, so an allowed one signs up again after each of them. */
 export function keepHearing() {
   if ("Notification" in window && Notification.permission === "granted" && navigator.serviceWorker) void signUp().catch(() => undefined);
 }

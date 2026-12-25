@@ -2,6 +2,7 @@ import { batch, createSignal, type Accessor, type Setter } from "solid-js";
 import type { Booking, Me } from "./data.ts";
 import type { Answer } from "./ki.ts";
 import type { Period, Range } from "./periods.ts";
+import type { Reading } from "./receipt-parts.ts";
 import { Refused, ask, readReply, toCents, type Reply } from "./wire.ts";
 
 export type Sheet =
@@ -43,6 +44,8 @@ export interface View {
   off: string[]; archive: boolean;
   /** `done` is the booking an answer has entered. */
   chat: { who: "me" | "ki"; q: string; a?: Answer; done?: string }[];
+  /** What was read on the receipts of bookings. It stays until the app is closed, so nobody pays for reading the same one twice. */
+  readings: Record<string, Reading>;
   /** What the evaluation adds up, shared by its views, and the one month in it that was picked on the line. */
   range: Range | null; focus: string | null;
   /** Which of the three heads of the overview is in view. */
@@ -65,12 +68,15 @@ function fields<T extends object>(start: T) {
 
 const NO_KI: Ki = { on: false, service: null, address: "", model: "", hasKey: false, ask: true, review: true, sort: true, notes: true, receipts: true, finds: true, saving: true, entry: true };
 const NO_PREFS: Prefs = { cards: CARDS, hidden: MORE_CARDS, dense: false, settings: [], seen: [], notify: { low: true, limit: true, price: true, access: true, review: false }, me: { name: "", street: "", town: "" }, widget: { shows: "free", hide: false, period: { kind: "month", from: "", to: "" } } };
+const NOBODY = { id: "", name: "", owner: true };
 const [server, putServer] = fields<Server>({
-  rev: 0, today: new Date().toLocaleDateString("sv"), currency: "EUR", person: { name: "", owner: true }, bookings: [], accounts: [], banks: [], categories: [], contracts: [], candidates: [], rules: [], goals: [], loans: [], projects: [], positions: [], coins: {}, upcoming: [], worth: [], partner: null, backups: undefined, locked: false,
+  rev: 0, today: new Date().toLocaleDateString("sv"), currency: "EUR", person: NOBODY, bookings: [], accounts: [], banks: [], categories: [], contracts: [], candidates: [], rules: [], goals: [], loans: [], projects: [], positions: [], coins: {}, upcoming: [], worth: [], partner: null, backups: undefined, locked: false,
   ...NO_PREFS, ki: NO_KI,
 });
+/** What somebody has looked for, picked and asked, which is nobody else's business. */
+const UNTOUCHED = { sheet: null, toast: null, picked: [], filter: {}, find: "", off: [], archive: false, chat: [], readings: {}, range: null, focus: null } satisfies Partial<View>;
 const device = (key: string) => localStorage.getItem(`coinrealm-${key}`);
-const [view, set] = fields<View>({ stage: "loading", sheet: null, toast: null, picked: [], filter: {}, find: "", off: [], archive: false, chat: [], range: null, focus: null, head: (device("head") as HeadId | null) ?? "weg", hide: device("hide") === "true", lock: device("lock") === "true" });
+const [view, set] = fields<View>({ stage: "loading", ...UNTOUCHED, head: (device("head") as HeadId | null) ?? "weg", hide: device("hide") === "true", lock: device("lock") === "true" });
 
 /** Everything the pages show. Reading a field in a component keeps that place up to date, so it is never taken apart up front. */
 export const state = Object.defineProperties({}, { ...Object.getOwnPropertyDescriptors(server), ...Object.getOwnPropertyDescriptors(view) }) as Readonly<Server & View>;
@@ -99,67 +105,118 @@ function merged(reply: Reply): Booking[] {
 
 /** Arrangements on their way to the server. They stay on top of what it sends meanwhile, so a quick second click never builds on an older one. */
 const ahead = new Set<Partial<Prefs>>();
-function take(raw: Reply) {
+/** Counts how often the page has started over. What was asked for before that is about data it has let go of. */
+let era = 0;
+function take(raw: Reply, asked: number): Promise<void> | void {
+  if (asked !== era) return;
   // An answer that was overtaken by a newer one knows less than the page does.
   if (!raw.full && raw.rev < state.rev) return;
+  if (state.person.id && raw.person.id !== state.person.id) {
+    // Somebody else has signed in, perhaps in another tab.
+    leave();
+    return sync();
+  }
   const reply = readReply(raw);
   const { full: _full, gone: _gone, bookings: _bookings, prefs, ki, ...rest } = reply;
-  const next = { ...rest, ...NO_PREFS, ...(prefs as Partial<Prefs>), ...(Object.assign({}, ...ahead) as Partial<Prefs>), ki: { ...NO_KI, ...(ki as Partial<Ki>) } };
+  // The other person gets no word about the backups.
+  const next = { backups: undefined, ...rest, ...NO_PREFS, ...(prefs as Partial<Prefs>), ...(Object.assign({}, ...ahead) as Partial<Prefs>), ki: { ...NO_KI, ...(ki as Partial<Ki>) } };
   next.cards = [...next.cards.filter((c) => CARDS.includes(c)), ...CARDS.filter((c) => !next.cards.includes(c))];
   const patch = Object.fromEntries(Object.entries(next).map(([k, v]) => [k, keep(state[k as keyof Server], v)]));
   batch(() => { putServer({ ...patch, bookings: merged(reply) }); set({ stage: "ready" }); });
 }
 
 let asking: Promise<void> | null = null;
+/** The newest revision that was told of while a request was under way, whose answer may be older. */
+let told = 0;
+/** When the server last answered. */
+let heard = 0;
 /** Fetches what changed. Several calls at once share one request. */
 export function sync(): Promise<void> {
-  asking ??= ask<Reply>("GET", `state?since=${state.rev}`).then(take, (e: Refused) => {
+  if (asking) return asking;
+  const from = era;
+  const mine = catchUp(from).catch((e: Refused) => {
+    if (from !== era) return;
     if (e.code === "signed_out") set({ stage: "locked" });
     else if (e.code === "start_locked") set({ stage: "moved" });
     else if (e.code === "host_unknown") set({ stage: "stranger" });
     else if (state.stage === "loading") set({ stage: "offline" });
-  }).finally(() => { asking = null; });
-  return asking;
+  }).finally(() => { if (asking === mine) asking = null; });
+  asking = mine;
+  return mine;
+}
+async function catchUp(from: number) {
+  if (localStorage.getItem(LEAVING)) {
+    await ask("POST", "signin/v1/logout");
+    localStorage.removeItem(LEAVING);
+  }
+  do {
+    told = 0;
+    const reply = await ask<Reply>("GET", `state?since=${state.rev}`);
+    heard = Date.now();
+    await take(reply, from);
+  } while (from === era && told > state.rev);
 }
 
 /** How long to wait before a server that was out of reach is asked again. */
 export const AGAIN = 5000;
-/** Hears about changes from other devices and catches up when the app comes back to the front. */
-export function listen() {
-  let news: EventSource, late = 0;
+/** How long a page that nobody looks at still listens. Browsers open few connections to one server, and hidden tabs would take them all. */
+const REST = 10_000;
+/** How long a device may take to find its network again before the server counts as out of reach. */
+const PATIENCE = 8000;
+/** Hears about changes from other devices and catches up when the app comes back to the front. `unheard` is told once if the server does not answer then. */
+export function listen(unheard: () => void) {
+  let news: EventSource | undefined, late = 0, rest = 0, doubt = 0;
   const open = () => {
-    news = new EventSource("/api/events");
-    news.onmessage = (e) => { const rev = Number(e.data); if (!rev || rev > state.rev) void sync(); };
-    news.onopen = () => void sync();
-    news.onerror = () => {
+    const source = new EventSource("/api/events");
+    news = source;
+    source.onmessage = (e) => {
+      // Zero stands for changes that were missed.
+      const rev = Number(e.data) || Infinity;
+      if (rev <= state.rev) return;
+      if (asking) told = Math.max(told, rev);
+      else void sync();
+    };
+    source.onopen = () => void sync();
+    source.onerror = () => {
       // The news end with the session, and only asking tells that apart from a break.
       void sync();
       // Browsers come back after a break by themselves, but not after a proxy has answered for a server that is down.
-      if (news.readyState === EventSource.CLOSED) late = setTimeout(open, AGAIN);
+      if (source.readyState === EventSource.CLOSED) late = setTimeout(open, AGAIN);
     };
   };
+  const close = () => { clearTimeout(late); news?.close(); news = undefined; };
+  const turned = () => {
+    clearTimeout(rest);
+    clearTimeout(doubt);
+    if (document.hidden) { rest = setTimeout(close, REST); return; }
+    if (!news) open();
+    const back = Date.now();
+    void sync();
+    doubt = setTimeout(() => { if (heard < back) unheard(); }, PATIENCE);
+  };
   open();
-  const seen = () => { if (!document.hidden) void sync(); };
-  document.addEventListener("visibilitychange", seen);
-  return () => { clearTimeout(late); news.close(); document.removeEventListener("visibilitychange", seen); };
+  if (document.hidden) turned();
+  document.addEventListener("visibilitychange", turned);
+  return () => { close(); clearTimeout(rest); clearTimeout(doubt); document.removeEventListener("visibilitychange", turned); };
 }
 
 /** Sends something that changes data to an endpoint of its own and takes over what comes back. */
 export async function send<T = null>(path: string, body: object, method: "POST" | "PUT" | "DELETE" = "POST"): Promise<T> {
-  const file = body instanceof Blob || body instanceof FormData;
-  const query = file ? `${path.includes("?") ? "&" : "?"}since=${state.rev}` : "";
+  // A window that closes with a change of person still wants to save what was typed there, and that is nothing for the next one.
+  if (!state.person.id) throw new Refused("signed_out");
+  const from = era;
   try {
-    const { result, state: reply } = await ask<{ result: T; state: Reply }>(method, path + query, file ? body : { since: state.rev, ...body });
-    take(reply);
+    const { result, state: reply } = await ask<{ result: T; state: Reply }>(method, path, body, state.rev);
+    void take(reply, from);
     return result;
   } catch (e) {
-    if ((e as Refused).code === "signed_out") set({ stage: "locked" });
+    if ((e as Refused).code === "signed_out" && from === era) set({ stage: "locked" });
     throw e;
   }
 }
 const PLAIN = ["prefs", "ki", "backups"];
 /** Runs a command. Sums in it are in euros. */
-export const act = <T = null>(command: { do: string } & Record<string, unknown>): Promise<T> => send("do", { command: PLAIN.includes(command.do) ? command : toCents(command) });
+export const act = async <T = null>(command: { do: string } & Record<string, unknown>): Promise<T> => send("do", { command: PLAIN.includes(command.do) ? command : toCents(command) });
 export const actAll = <T extends unknown[]>(commands: ({ do: string } & Record<string, unknown>)[]): Promise<T> => act({ do: "all", commands });
 /** Shows an arrangement at once and takes it back when the server refuses it. */
 export async function arrange(patch: Partial<Prefs>) {
@@ -169,11 +226,43 @@ export async function arrange(patch: Partial<Prefs>) {
   try {
     await act({ do: "prefs", patch });
   } catch (e) {
-    putServer(before);
+    if (ahead.has(patch)) putServer(before);
     throw e;
   } finally {
     ahead.delete(patch);
   }
 }
-/** Forgets everything, for a sign-out or before a backup is read. */
-export const forget = () => putServer({ rev: 0, bookings: [] });
+/** Lets go of the data and of every answer still under way, so that the next one comes whole. */
+export function forget() {
+  era++;
+  asking = null;
+  ahead.clear();
+  putServer({ rev: 0, bookings: [] });
+}
+/** Leaves nothing of a person behind for whoever comes next. */
+function leave() {
+  forget();
+  putServer({ person: NOBODY });
+  set({ stage: "loading", ...UNTOUCHED });
+}
+
+/** Written down, so that it also holds after the page was closed. */
+const LEAVING = "coinrealm-leaving";
+/** Signs this device out. A server out of reach hears of it before anything else is asked. Resolves to whether it knows by the end. */
+export async function signOut() {
+  localStorage.setItem(LEAVING, "true");
+  leave();
+  await sync();
+  return !localStorage.getItem(LEAVING);
+}
+/** Starts anew after somebody has signed in. */
+export async function enter() {
+  localStorage.removeItem(LEAVING);
+  forget();
+  await sync();
+}
+
+/** What hides the figures counts in every tab of the device, so each of them follows a change in another. */
+export const followTabs = () => addEventListener("storage", (e) => {
+  for (const key of ["hide", "lock"] as const) if (e.key === `coinrealm-${key}`) set({ [key]: e.newValue === "true" });
+});

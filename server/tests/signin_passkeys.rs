@@ -1,6 +1,8 @@
 mod common;
 
 use async_trait::async_trait;
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use common::{Client, Console};
 use passkey_authenticator::{Authenticator, UiHint, UserCheck, UserValidationMethod};
 use passkey_client::DefaultClientData;
@@ -175,6 +177,36 @@ async fn passkeys_need_a_name_of_their_own_and_https() {
     at("http://localhost:4480", &here, "POST", "login", json!({ "password": OWNERS })).await;
     let (status, options) = at("http://localhost:4480", &here, "POST", "me/passkeys/options", json!({})).await;
     assert_eq!((status, &options["publicKey"]["rp"]["id"]), (200, &json!("localhost")));
+}
+
+#[tokio::test]
+async fn a_proxy_may_keep_the_port_of_the_address_to_itself() {
+    let owner = owner().await;
+    let mut phone = phone();
+    let seen = Url::parse(&format!("https://{HOST}:8443")).unwrap();
+    let (_, options) = https(&owner, "POST", "me/passkeys/options", json!({})).await;
+    let made = phone.register(&seen, serde_json::from_value(options).unwrap(), DefaultClientData).await.unwrap();
+    let (status, answer) = https(&owner, "POST", "me/passkeys", json!({ "name": "Telefon", "credential": made })).await;
+    assert_eq!(status, 200, "{answer}");
+
+    let guest = owner.guest();
+    let (_, options) = https(&guest, "POST", "login/passkey/options", json!({})).await;
+    let mut signed = json!(phone.authenticate(&seen, serde_json::from_value(options).unwrap(), DefaultClientData).await.unwrap());
+    let client = URL_SAFE_NO_PAD.decode(signed["response"]["clientDataJSON"].as_str().unwrap()).unwrap();
+    let elsewhere = String::from_utf8(client).unwrap().replace(HOST, "other.example");
+    let right = signed.clone();
+    signed["response"]["clientDataJSON"] = json!(URL_SAFE_NO_PAD.encode(elsewhere));
+    assert_eq!(https(&guest, "POST", "login/passkey", signed).await, no(401, "passkeyRefused"));
+    assert_eq!(https(&guest, "POST", "login/passkey", right).await.0, 200);
+}
+
+#[tokio::test]
+async fn a_long_name_for_a_new_passkey_is_cut() {
+    let owner = owner().await;
+    add(&owner, &mut phone(), &format!(" {}", "ä".repeat(86))).await;
+    add(&owner, &mut phone(), "  ").await;
+    let list = https(&owner, "GET", "me/passkeys", Value::Null).await.1["passkeys"].clone();
+    assert_eq!((&list[0]["name"], &list[1]["name"]), (&json!("ä".repeat(64)), &json!("Passkey")));
 }
 
 #[tokio::test]
