@@ -8,15 +8,18 @@ use axum::http::StatusCode;
 use rusqlite::{Connection, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio::runtime::Handle;
 
 use super::caller::Caller;
 use super::limits::Key;
+use super::login::welcome;
 use super::refusal::{Answer, Body, Refusal, Reply, refuse};
-use super::session::{Found, Member, enter, find};
-use super::{OWNER, Who, forget_factors, me, password_set};
+use super::session::{Found, Member, find};
+use super::{OWNER, forget_factors, me, password_set};
 use crate::app::App;
 use crate::backups;
 use crate::error::Result;
+use crate::keybox;
 
 const LONGEST: usize = 1024;
 /// A shorter one is taken with a hint.
@@ -76,22 +79,35 @@ pub fn taken(app: &App, person: i64, password: &str) -> Result<bool, Refusal> {
     Ok(others.iter().any(|hash| matches(password, hash)))
 }
 
-/// Writes down a new password, or that there is none.
-pub fn store(app: &App, tx: &Connection, person: i64, password: Option<&str>) -> Result {
-    let hash = |password: &str| Argon2::default().hash_password(password.as_bytes()).map(|h| h.to_string());
-    let hash = password.map(hash).transpose().map_err(|e| anyhow::anyhow!("hash the password: {e}"))?;
-    tx.execute("UPDATE person SET password = ? WHERE id = ?", params![hash, person])?;
-    follow_password(app, tx, person, password)
+/// Writes a new password down together with everything else that changes. The
+/// password opens the key before it counts, so a crash locks nobody out.
+pub fn store<T>(app: &App, person: i64, password: &str, change: impl FnOnce(&Connection) -> Result<T, Refusal>) -> Result<T, Refusal> {
+    let hash = Argon2::default().hash_password(password.as_bytes()).map_err(|e| anyhow::anyhow!("hash the password: {e}"))?.to_string();
+    let backups_key = if person == OWNER { Some(backups::Key::new(password)?) } else { None };
+    wait(keybox::password_coming(app, person, password))?;
+    let write = || {
+        let mut db = app.db();
+        let tx = db.transaction()?;
+        tx.execute("UPDATE person SET password = ? WHERE id = ?", params![hash, person])?;
+        if let Some(key) = &backups_key {
+            backups::lock_with(app, &tx, Some(key))?;
+        }
+        let done = change(&tx)?;
+        tx.commit()?;
+        Ok(done)
+    };
+    let done = write();
+    match done {
+        Ok(_) => wait(keybox::password_used(app, person, password)),
+        Err(_) => wait(keybox::password_gone(app)),
+    }
+    done
 }
 
-/// Whatever is locked with a person's password goes along with every change of
-/// it, before the change is final. None stands for no password.
-pub fn follow_password(app: &App, tx: &Connection, person: i64, password: Option<&str>) -> Result {
-    if person != OWNER {
-        return Ok(());
-    }
-    let key = password.map(backups::Key::new).transpose()?;
-    backups::lock_with(app, tx, key.as_ref())
+/// Lets work in turn wait for the key, which must not happen while it holds the
+/// database.
+pub fn wait<T>(work: impl Future<Output = T>) -> T {
+    Handle::current().block_on(work)
 }
 
 /// Asks a signed-in person for the own password again.
@@ -131,16 +147,14 @@ pub async fn put(State(app): State<App>, caller: Caller, Body(new): Body<NewPass
 }
 
 fn set_first(app: &App, caller: &Caller, password: &str) -> Answer {
-    let mut db = app.db();
-    let tx = db.transaction()?;
-    store(app, &tx, OWNER, Some(password))?;
-    // A device from the time without a password has to sign in like the rest.
-    tx.execute("DELETE FROM session WHERE token_hash IS NOT ?", [caller.session()])?;
-    tx.execute("DELETE FROM push WHERE session IS NULL", [])?;
-    let cookies = enter(app, &tx, OWNER, "password", caller)?;
-    let visitor = Who::of(&tx, OWNER)?.visitor("password");
-    tx.commit()?;
-    Ok(Reply { body: hint(password, json!({ "visitor": visitor })), cookies })
+    store(app, OWNER, password, |tx| {
+        // A device from the time without a password has to sign in like the rest.
+        tx.execute("DELETE FROM session WHERE token_hash IS NOT ?", [caller.session()])?;
+        tx.execute("DELETE FROM push WHERE session IS NULL", [])?;
+        let mut reply = welcome(app, tx, OWNER, "password", caller)?;
+        reply.body = hint(password, reply.body);
+        Ok(reply)
+    })
 }
 
 fn change(app: &App, member: &Member, new: &NewPassword) -> Answer {
@@ -148,13 +162,12 @@ fn change(app: &App, member: &Member, new: &NewPassword) -> Answer {
     if taken(app, member.who.person, &new.next)? {
         return refuse(StatusCode::CONFLICT, "passwordTaken");
     }
-    let mut db = app.db();
-    let tx = db.transaction()?;
-    member.confirm(&tx)?;
-    let (cookie, _) = member.end_others(&tx)?;
-    store(app, &tx, member.who.person, Some(&new.next))?;
-    tx.commit()?;
-    Ok(Reply { body: hint(&new.next, json!({})), cookies: vec![cookie] })
+    member.must_still_be_in(&app.db())?;
+    store(app, member.who.person, &new.next, |tx| {
+        member.confirm(tx)?;
+        let (cookie, _) = member.end_others(tx)?;
+        Ok(Reply { body: hint(&new.next, json!({})), cookies: vec![cookie] })
+    })
 }
 
 #[derive(Deserialize)]
@@ -170,20 +183,27 @@ pub async fn remove(State(app): State<App>, member: Member, Body(given): Body<Cu
     }
     in_turn(&app, move |app| {
         ask_again(app, &member, &given.current)?;
-        let mut db = app.db();
-        let tx = db.transaction()?;
-        if tx.query_row("SELECT EXISTS (SELECT 1 FROM person WHERE NOT owner)", [], |r| r.get(0))? {
-            // Without a password the owner's view would be open to the other person.
-            return refuse(StatusCode::CONFLICT, "passwordNeeded");
-        }
-        let (cookie, _) = member.end_others(&tx)?;
-        forget_factors(&tx, OWNER)?;
-        tx.execute("DELETE FROM push WHERE session IS NULL", [])?;
-        store(app, &tx, OWNER, None)?;
-        tx.commit()?;
-        Ok(Reply { body: json!({}), cookies: vec![cookie] })
+        let reply = open_up(app, &member)?;
+        wait(keybox::password_gone(app));
+        Ok(reply)
     })
     .await
+}
+
+fn open_up(app: &App, member: &Member) -> Answer {
+    let mut db = app.db();
+    let tx = db.transaction()?;
+    if tx.query_row("SELECT EXISTS (SELECT 1 FROM person WHERE NOT owner)", [], |r| r.get(0))? {
+        // Without a password the owner's view would be open to the other person.
+        return refuse(StatusCode::CONFLICT, "passwordNeeded");
+    }
+    let (cookie, _) = member.end_others(&tx)?;
+    forget_factors(&tx, OWNER)?;
+    tx.execute("DELETE FROM push WHERE session IS NULL", [])?;
+    tx.execute("UPDATE person SET password = NULL WHERE id = ?", [OWNER])?;
+    backups::lock_with(app, &tx, None)?;
+    tx.commit()?;
+    Ok(Reply { body: json!({}), cookies: vec![cookie] })
 }
 
 #[derive(Deserialize)]

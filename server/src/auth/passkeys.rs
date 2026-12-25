@@ -137,7 +137,7 @@ pub async fn list(State(app): State<App>, member: Member) -> Answer {
 pub async fn offer(State(app): State<App>, member: Member) -> Answer {
     let (passkeys, host) = here(&member.caller)?;
     let db = app.db();
-    member.must_be_fresh(&db)?;
+    member.session.must_be_fresh(&db)?;
     let handle: Vec<u8> = db.query_row("SELECT handle FROM person WHERE id = ?", [member.who.person], |r| r.get(0))?;
     let name = if member.who.name.is_empty() { NAME } else { &member.who.name };
     let new = passkeys.new_challenge_register_builder(&handle, name, name)?;
@@ -165,7 +165,7 @@ pub async fn add(State(app): State<App>, member: Member, Body(new): Body<New>) -
     let (passkeys, host) = here(&member.caller)?;
     let mut db = app.db();
     let tx = db.transaction()?;
-    member.must_be_fresh(&tx)?;
+    member.session.must_be_fresh(&tx)?;
     member.must_still_be_in(&tx)?;
     let asked = NEW.open::<(i64, Vec<u8>, RegistrationState)>(&app, &member.caller).filter(|(of, ..)| *of == member.who.person);
     let Some((_, challenge, state)) = asked else { return refuse(StatusCode::UNAUTHORIZED, "passkeyRefused") };

@@ -76,17 +76,16 @@ pub async fn reset(State(app): State<App>, caller: Caller, Body(given): Body<Res
         if taken(app, OWNER, &given.password)? {
             return refuse(StatusCode::CONFLICT, "passwordTaken");
         }
-        let mut db = app.db();
-        let tx = db.transaction()?;
-        let removed = json!({ "tokens": 0, "passkeys": passkeys(&tx)?, "twoFactor": code::is_on(&tx, OWNER)?, "services": 0 });
-        forget_factors(&tx, OWNER)?;
-        tx.execute("DELETE FROM session", [])?;
-        store(app, &tx, OWNER, Some(&given.password))?;
-        let mut reply = welcome(app, &tx, OWNER, "password", &caller)?;
-        tx.commit()?;
+        let reply = store(app, OWNER, &given.password, |tx| {
+            let removed = json!({ "tokens": 0, "passkeys": passkeys(tx)?, "twoFactor": code::is_on(tx, OWNER)?, "services": 0 });
+            forget_factors(tx, OWNER)?;
+            tx.execute("DELETE FROM session", [])?;
+            let mut reply = welcome(app, tx, OWNER, "password", &caller)?;
+            reply.body["removed"] = removed;
+            reply.body = hint(&given.password, reply.body);
+            Ok(reply)
+        })?;
         app.door.resets.printed().clear();
-        reply.body["removed"] = removed;
-        reply.body = hint(&given.password, reply.body);
         Ok(reply)
     })
     .await

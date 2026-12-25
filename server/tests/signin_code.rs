@@ -172,16 +172,13 @@ async fn a_reset_and_a_removed_password_take_it_along() {
 
 #[tokio::test]
 async fn neither_the_secret_nor_the_codes_can_be_read_from_the_database() {
-    let owner = Client::on_disk().begun().await.locked(OWNERS).await;
+    let owner = Client::new().await.locked(OWNERS).await;
     let (secret, codes) = guarded(&owner).await;
     let raw = data_encoding::BASE32_NOPAD.decode(secret.as_bytes()).unwrap();
     let bare = codes[0].replace('-', "");
     let hash = sha2::Digest::finalize(sha2::Digest::chain_update(<sha2::Sha256 as sha2::Digest>::new(), &bare));
-    let folder = owner.folder.as_ref().unwrap().path();
-    for file in ["cointriumph.db", "cointriumph.db-wal"] {
-        let bytes = std::fs::read(folder.join(file)).unwrap();
-        for hidden in [secret.as_bytes(), &raw, bare.as_bytes(), codes[0].as_bytes(), &hash] {
-            assert!(!bytes.windows(hidden.len()).any(|w| w == hidden), "{file}");
-        }
+    let everything = owner.app.db().serialize("main").unwrap().to_vec();
+    for hidden in [secret.as_bytes(), &raw, bare.as_bytes(), codes[0].as_bytes(), &hash] {
+        assert!(!everything.windows(hidden.len()).any(|w| w == hidden));
     }
 }

@@ -32,6 +32,25 @@ pub struct Session {
     pub fresh: bool,
 }
 
+impl Session {
+    /// Turns down a sensitive change unless the person signed in or gave the
+    /// password in the last ten minutes.
+    pub fn must_be_fresh(&self, db: &Connection) -> Result<(), Refusal> {
+        if self.fresh { Ok(()) } else { Err(Refusal::SignInAgain { ask_password: me::asks(db)? }) }
+    }
+}
+
+/// The same for a request to a route outside the sign-in. An app without a
+/// password has nothing to ask for.
+pub fn must_be_fresh(app: &App, caller: &Caller) -> Result<(), Refusal> {
+    let db = app.db();
+    match find(app, &db, caller)? {
+        Some(Found { session: Some(session), .. }) if password_set(&db)? => session.must_be_fresh(&db),
+        Some(_) => Ok(()),
+        None => refuse(StatusCode::UNAUTHORIZED, "signInFirst"),
+    }
+}
+
 pub fn find(app: &App, db: &Connection, caller: &Caller) -> Result<Option<Found>> {
     if let Some(token_hash) = caller.session() {
         let sql = format!(
@@ -117,12 +136,6 @@ impl FromRequestParts<App> for Member {
 }
 
 impl Member {
-    /// Turns down a sensitive change unless the person signed in or gave the
-    /// password in the last ten minutes.
-    pub fn must_be_fresh(&self, db: &Connection) -> Result<(), Refusal> {
-        if self.session.fresh { Ok(()) } else { Err(Refusal::SignInAgain { ask_password: me::asks(db)? }) }
-    }
-
     /// The session may have ended while its request waited for its turn.
     pub fn must_still_be_in(&self, db: &Connection) -> Result<(), Refusal> {
         let there = db.query_row("SELECT EXISTS (SELECT 1 FROM session WHERE token_hash = ?)", [&self.session.token_hash], |r| r.get(0))?;

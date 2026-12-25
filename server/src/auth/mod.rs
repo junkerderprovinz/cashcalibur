@@ -35,9 +35,8 @@ pub use caller::{Caller, proxies};
 pub use code::KEY as RECOVERY_KEY;
 pub use invitation::{accept, invite};
 pub use me::ASK;
-pub use password::follow_password;
 pub use refusal::Refusal;
-pub use session::{enter, find, sweep};
+pub use session::{enter, find, must_be_fresh, sweep};
 
 const NAME: &str = "CoinTriumph";
 const OWNER: i64 = 1;

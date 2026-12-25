@@ -47,19 +47,16 @@ pub async fn accept(State(app): State<App>, caller: Caller, Json(new): Json<Acce
         if taken(app, person, &new.password)? {
             return Err(Error::Invalid("password_taken").into());
         }
-        let mut db = app.db();
-        let tx = db.transaction()?;
-        // It may have been taken back while the password was compared.
-        invited(app, &tx, &new.code)?;
-        tx.execute("DELETE FROM invitation WHERE person_id = ?", [person])?;
-        // Whoever needs a new way in may have lost a device or a password.
-        tx.execute("DELETE FROM push WHERE person_id = ?", [person])?;
-        tx.execute("DELETE FROM session WHERE person_id = ?", [person])?;
-        forget_factors(&tx, person)?;
-        store(app, &tx, person, Some(&new.password))?;
-        let cookies = enter(app, &tx, person, "password", &caller)?;
-        tx.commit()?;
-        Ok(Reply { body: hint(&new.password, json!({})), cookies })
+        store(app, person, &new.password, |tx| {
+            // It may have been taken back while the password was compared.
+            invited(app, tx, &new.code)?;
+            tx.execute("DELETE FROM invitation WHERE person_id = ?", [person])?;
+            // Whoever needs a new way in may have lost a device or a password.
+            tx.execute("DELETE FROM push WHERE person_id = ?", [person])?;
+            tx.execute("DELETE FROM session WHERE person_id = ?", [person])?;
+            forget_factors(tx, person)?;
+            Ok(Reply { body: hint(&new.password, json!({})), cookies: enter(app, tx, person, "password", &caller)? })
+        })
     })
     .await
 }

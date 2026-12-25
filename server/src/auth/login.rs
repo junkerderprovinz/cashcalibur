@@ -7,12 +7,13 @@ use serde_json::json;
 
 use super::caller::{Caller, Cookie};
 use super::limits::Key;
-use super::password::{self, ADVISED, in_turn};
+use super::password::{self, ADVISED, in_turn, wait};
 use super::refusal::{Answer, Body, Refusal, Reply, refuse};
 use super::session::{enter, find};
 use super::{Who, code, digest, passkeys, password_set};
 use crate::app::App;
 use crate::error::Result;
+use crate::keybox;
 
 /// The password was right and the code is still missing. Holds the person and
 /// which password it was, so that a new one ends the wait.
@@ -66,6 +67,7 @@ pub async fn login(State(app): State<App>, caller: Caller, Body(given): Body<Log
             app.door.limits.count(&keys);
             return refuse(StatusCode::UNAUTHORIZED, "wrongPassword");
         };
+        wait(keybox::password_used(app, person, &given.password));
         let db = app.db();
         // The owner may have dropped the other person in the meantime.
         if hash_of(&db, person)?.as_ref() != Some(&hash) {

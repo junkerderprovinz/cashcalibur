@@ -72,7 +72,7 @@ impl Client {
         Client::of(App::in_memory(|| date(2026, 12, 22)).unwrap().behind(proxies).unwrap(), None)
     }
 
-    fn of(app: App, folder: Option<Arc<TempDir>>) -> Client {
+    pub fn of(app: App, folder: Option<Arc<TempDir>>) -> Client {
         Client { router: app.clone().router(), app, cookies: Mutex::default(), address: None, folder }
     }
 

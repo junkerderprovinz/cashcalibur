@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 use tempfile::Builder;
 
 use crate::app::App;
-use crate::auth::Who;
+use crate::auth::{self, Caller, Refusal, Who};
 use crate::error::{Error, Result};
 use crate::secrets::{Stretch, Vault, random};
 
@@ -357,8 +357,9 @@ pub async fn look(Shared(app): Shared<App>, Extension(who): Extension<Who>) -> R
 }
 
 /// Shows new recovery codes this one time.
-pub async fn renew_codes(Shared(app): Shared<App>, Extension(who): Extension<Who>) -> Result<Response> {
+pub async fn renew_codes(Shared(app): Shared<App>, Extension(who): Extension<Who>, caller: Caller) -> Result<Response, Refusal> {
     who.must_own()?;
+    auth::must_be_fresh(&app, &caller)?;
     let codes = with(&app, |app| app.keybox.new_codes()).await?;
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(json!({ "codes": codes }))).into_response())
 }

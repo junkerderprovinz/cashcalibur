@@ -92,7 +92,7 @@ fn new_codes(app: &App, db: &Connection, person: i64) -> Result<Vec<String>> {
 }
 
 pub async fn set_up(State(app): State<App>, member: Member) -> Answer {
-    member.must_be_fresh(&app.db())?;
+    member.session.must_be_fresh(&app.db())?;
     let secret: Secret = random()?;
     let shown = BASE32_NOPAD.encode(&secret);
     let mut uri = Url::parse("otpauth://totp")?;
@@ -125,7 +125,7 @@ pub async fn confirm(State(app): State<App>, member: Member, Body(given): Body<C
 pub async fn renew_codes(State(app): State<App>, member: Member) -> Answer {
     let mut db = app.db();
     let tx = db.transaction()?;
-    member.must_be_fresh(&tx)?;
+    member.session.must_be_fresh(&tx)?;
     if !is_on(&tx, member.who.person)? {
         return refuse(StatusCode::CONFLICT, "twoFactorOff");
     }

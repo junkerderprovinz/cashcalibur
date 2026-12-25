@@ -11,7 +11,7 @@ use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::places::Place;
 use crate::state;
-use crate::{accounts, backups, bookings, categories, contracts, goals, loans, people, projects, receipts, rules, ways};
+use crate::{accounts, backups, bookings, categories, contracts, goals, keybox, loans, people, projects, receipts, rules, ways};
 
 #[derive(Deserialize)]
 pub struct Request {
@@ -177,12 +177,23 @@ enum Command {
 
 pub async fn run(State(app): State<App>, Extension(who): Extension<Who>, request: std::result::Result<Json<Request>, JsonRejection>) -> Result<Json<Answer>> {
     let Json(request) = request.map_err(|_| Error::Invalid("command_unknown"))?;
-    let (result, fewer) = app.write(&who, |db| {
+    let (result, fewer, dropped) = app.write(&who, |db| {
+        let people = || db.query_row("SELECT count(*) FROM person", [], |r| r.get::<_, i64>(0));
+        let before = people()?;
         let result = apply(&app, db, &who, request.command)?;
         bookings::follow_purchases(db)?;
         let fewer = db.query_row("SELECT EXISTS (SELECT 1 FROM gone WHERE rev = (SELECT rev FROM clock))", [], |r| r.get::<_, bool>(0))?;
-        Ok((result, fewer))
+        Ok((result, fewer, people()? < before))
     })?;
+    if dropped {
+        let app = app.clone();
+        // On its own, so that it happens even if the browser hangs up.
+        tokio::spawn(async move {
+            let _turn = app.sign_in_turn.lock().await;
+            keybox::password_gone(&app).await;
+        })
+        .await?;
+    }
     if fewer {
         receipts::tidy(&app).await?;
     }
@@ -239,7 +250,7 @@ fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Valu
         Command::Invite { name, sees } => json!(people::invite(db, who, &name, &sees, today)?),
         Command::InviteAgain => json!(people::invite_again(db, who, today)?),
         Command::Sees { sees } => nothing(people::share(db, who, &sees)?),
-        Command::DropPartner => nothing(people::drop_partner(app, db, who)?),
+        Command::DropPartner => nothing(people::drop_partner(db, who)?),
 
         Command::All { commands } => commands.into_iter().map(|c| apply(app, db, who, c)).collect::<Result<Value>>()?,
     })
