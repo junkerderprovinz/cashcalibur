@@ -7,7 +7,7 @@ use axum::http::StatusCode;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
 use cointriumph::clockwork;
-use common::{Asked, Client, Fake};
+use common::{Asked, Client, Console, Fake};
 use jiff::civil::{DateTime, datetime};
 use serde_json::{Value, json};
 
@@ -298,6 +298,35 @@ async fn a_reminder_in_a_million_years_holds_up_no_other() {
     tell(&client).await;
     let got = phone.got(&fake);
     assert_eq!(got.iter().map(|m| &m["values"]["contract"]).collect::<Vec<_>>(), ["Strom", "Gas"]);
+}
+
+#[tokio::test]
+async fn nobody_subscribes_after_the_session_has_ended() {
+    let client = Client::new().await.locked("ein langes Wort").await;
+    let browser = Browser { key: PrivateKey::generate(&ECDH_P256).unwrap(), path: "/send/mine".into() };
+    let body = browser.subscription().to_string().into_bytes();
+    assert_eq!(client.ending("PUT", "/push", "application/json", body).await, 401);
+    assert_eq!(devices(&client), 0);
+}
+
+fn devices(client: &Client) -> i64 {
+    client.app.db().query_row("SELECT count(*) FROM push", [], |r| r.get(0)).unwrap()
+}
+
+#[tokio::test]
+async fn a_new_password_forgets_devices_without_a_session() {
+    let console = Console::open();
+    let owner = Client::new().await.locked("ein langes Wort").await;
+    let code = owner.act(json!({ "do": "invite", "name": "Kim", "sees": [] })).await;
+    let kim = owner.accept(&code, "ein anderes Wort").await;
+    Browser::on(&owner, "mine").await;
+    Browser::on(&kim, "hers").await;
+    owner.app.db().execute("UPDATE push SET session = NULL", []).unwrap();
+    owner.change_password("ein langes Wort", "ein neues Wort").await;
+    assert_eq!(devices(&owner), 1);
+    owner.guest().signin("POST", "reset-code", json!({})).await;
+    owner.guest().signin("POST", "reset", json!({ "code": console.codes()[0], "password": "noch ein Wort" })).await;
+    assert_eq!(devices(&owner), 0);
 }
 
 #[tokio::test]

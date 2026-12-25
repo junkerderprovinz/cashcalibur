@@ -50,13 +50,14 @@ pub async fn show(State(app): State<App>, caller: Caller) -> Answer {
     Ok(me.into())
 }
 
-fn owner_only(app: &App, db: &Connection, caller: &Caller) -> Result<(), Refusal> {
-    if anybody(app, db, caller)?.who.person == OWNER { Ok(()) } else { refuse(StatusCode::FORBIDDEN, "forbidden") }
+fn owner(app: &App, db: &Connection, caller: &Caller) -> Result<Found, Refusal> {
+    let found = anybody(app, db, caller)?;
+    if found.who.person == OWNER { Ok(found) } else { refuse(StatusCode::FORBIDDEN, "forbidden") }
 }
 
 pub async fn settings(State(app): State<App>, caller: Caller) -> Answer {
     let db = app.db();
-    owner_only(&app, &db, &caller)?;
+    owner(&app, &db, &caller)?;
     Ok(json!({ "askPassword": asks(&db)? }).into())
 }
 
@@ -68,8 +69,12 @@ pub struct Patch {
 
 pub async fn set(State(app): State<App>, caller: Caller, Body(patch): Body<Patch>) -> Answer {
     let db = app.db();
-    owner_only(&app, &db, &caller)?;
+    let found = owner(&app, &db, &caller)?;
     if let Some(ask) = patch.ask_password {
+        if ask && !asks(&db)? {
+            // The password would stand in for the sign-in from then on.
+            found.must_be_fresh(&db)?;
+        }
         settings::write(&db, ASK, &ask)?;
     }
     Ok(json!({ "askPassword": asks(&db)? }).into())

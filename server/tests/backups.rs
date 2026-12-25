@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use axum::http::StatusCode;
 use cointriumph::clockwork;
-use common::{Client, named, totp};
+use common::{Client, FORM, form, named, totp};
 use jiff::civil::{DateTime, datetime};
 use serde_json::{Value, json};
 
@@ -200,6 +200,18 @@ async fn restoring_signs_the_others_out() {
     assert_eq!(phone.raw("GET", "/state", vec![]).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(kim.raw("GET", "/state", vec![]).await.0, StatusCode::UNAUTHORIZED);
     client.sign_in("ein anderes Wort").await;
+}
+
+#[tokio::test]
+async fn a_restore_changes_nothing_once_its_person_is_signed_out() {
+    let client = household().await;
+    client.change_password("", WORD).await;
+    let file = copy(&client).await;
+    client.act(json!({ "do": "deleteBooking", "id": client.booking("Kamera").await["id"] })).await;
+    assert_eq!(client.ending("POST", "/backups/restore", FORM, form(&[], &file)).await, StatusCode::UNAUTHORIZED);
+    assert!(!client.is_in().await);
+    let client = client.sign_in(WORD).await;
+    assert!(client.bookings().await.iter().all(|b| b["name"] != "Kamera"));
 }
 
 #[tokio::test]

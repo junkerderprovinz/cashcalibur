@@ -10,12 +10,12 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
 use jiff::Timestamp;
 use jiff::civil::DateTime;
 use reqwest::{StatusCode, Url};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::app::App;
-use crate::auth::{Caller, Who};
+use crate::auth::{Caller, Who, password_set};
 use crate::calendar::days_later;
 use crate::error::{Error, Result};
 use crate::outside::public;
@@ -65,9 +65,12 @@ pub async fn subscribe(State(app): State<App>, Extension(who): Extension<Who>, c
         return Err(Error::Invalid("subscription_unclear"));
     }
     let db = app.db();
-    let sql = "INSERT OR REPLACE INTO push (endpoint, person_id, session, browser, secret)
-               VALUES (?1, ?2, (SELECT token_hash FROM session WHERE token_hash = ?3), ?4, ?5)";
-    db.execute(sql, params![new.endpoint, who.person, caller.session(), browser, secret])?;
+    let session: Option<Vec<u8>> = db.query_row("SELECT token_hash FROM session WHERE token_hash = ?", [caller.session()], |r| r.get(0)).optional()?;
+    if session.is_none() && password_set(&db)? {
+        return Err(Error::SignedOut);
+    }
+    let sql = "INSERT OR REPLACE INTO push (endpoint, person_id, session, browser, secret) VALUES (?, ?, ?, ?, ?)";
+    db.execute(sql, params![new.endpoint, who.person, session, browser, secret])?;
     Ok(Json(json!({})))
 }
 

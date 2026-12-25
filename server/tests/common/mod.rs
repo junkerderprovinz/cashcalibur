@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::io;
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
@@ -168,6 +169,29 @@ impl Client {
 
     /// A request with headers of its own.
     pub async fn asking(&self, method: &str, path: &str, headers: &[(&str, &str)], body: Vec<u8>) -> (StatusCode, HeaderMap, Vec<u8>) {
+        let (head, body) = self.answer(method, path, headers, Body::from(body)).await.into_parts();
+        (head.status, head.headers, body.collect().await.unwrap().to_bytes().to_vec())
+    }
+
+    /// A request during which every session ends: it is let in, and its body
+    /// arrives when nobody is signed in any more.
+    pub async fn ending(&self, method: &str, path: &str, kind: &str, body: Vec<u8>) -> StatusCode {
+        let app = self.app.clone();
+        let late = futures_util::stream::once(async move {
+            app.db().execute("DELETE FROM session", []).unwrap();
+            Ok::<_, std::convert::Infallible>(body)
+        });
+        self.answer(method, path, &[("content-type", kind)], Body::from_stream(late)).await.status()
+    }
+
+    /// Listens for changes as an open page does.
+    pub async fn news(&self) -> News {
+        let answer = self.answer("GET", "/events", &[], Body::empty()).await;
+        assert_eq!(answer.status(), StatusCode::OK);
+        News(answer.into_body())
+    }
+
+    async fn answer(&self, method: &str, path: &str, headers: &[(&str, &str)], body: Body) -> Response {
         let mut request = Request::builder().method(method).uri(format!("/api{path}"));
         for (name, value) in headers {
             request = request.header(*name, *value);
@@ -179,24 +203,16 @@ impl Client {
         if let Some(address) = self.address {
             request = request.extension(ConnectInfo(std::net::SocketAddr::from((address, 50000))));
         }
-        let response = self.router.clone().oneshot(request.body(Body::from(body)).unwrap()).await.unwrap();
-        let (head, body) = response.into_parts();
-        for set in head.headers.get_all(header::SET_COOKIE) {
+        let response = self.router.clone().oneshot(request.body(body).unwrap()).await.unwrap();
+        for set in response.headers().get_all(header::SET_COOKIE) {
             keep(&mut self.cookies.lock().unwrap(), set.to_str().unwrap());
         }
-        (head.status, head.headers, body.collect().await.unwrap().to_bytes().to_vec())
+        response
     }
 
     /// Sends text fields and then a file, as a form on a page does.
     pub async fn upload(&self, path: &str, fields: &[(&str, &str)], file: &[u8]) -> (StatusCode, Value) {
-        let mut body = vec![];
-        for (name, text) in fields {
-            body.extend_from_slice(format!("--cut\r\ncontent-disposition: form-data; name=\"{name}\"\r\n\r\n{text}\r\n").as_bytes());
-        }
-        body.extend_from_slice(b"--cut\r\ncontent-disposition: form-data; name=\"file\"; filename=\"x\"\r\n\r\n");
-        body.extend_from_slice(file);
-        body.extend_from_slice(b"\r\n--cut--\r\n");
-        let (status, _, bytes) = self.full("POST", path, "multipart/form-data; boundary=cut", body).await;
+        let (status, _, bytes) = self.full("POST", path, FORM, form(fields, file)).await;
         (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
     }
 
@@ -252,6 +268,29 @@ impl Client {
     pub async fn bookings(&self) -> Vec<Value> {
         self.state().await["bookings"].as_array().unwrap().clone()
     }
+}
+
+pub struct News(Body);
+
+impl News {
+    /// The next message, or None once there will be no more.
+    pub async fn next(&mut self) -> Option<String> {
+        let frame = tokio::time::timeout(Duration::from_secs(5), self.0.frame()).await.expect("no word and no end");
+        frame.map(|f| String::from_utf8(f.unwrap().into_data().unwrap().to_vec()).unwrap())
+    }
+}
+
+pub const FORM: &str = "multipart/form-data; boundary=cut";
+
+pub fn form(fields: &[(&str, &str)], file: &[u8]) -> Vec<u8> {
+    let mut body = vec![];
+    for (name, text) in fields {
+        body.extend_from_slice(format!("--cut\r\ncontent-disposition: form-data; name=\"{name}\"\r\n\r\n{text}\r\n").as_bytes());
+    }
+    body.extend_from_slice(b"--cut\r\ncontent-disposition: form-data; name=\"file\"; filename=\"x\"\r\n\r\n");
+    body.extend_from_slice(file);
+    body.extend_from_slice(b"\r\n--cut--\r\n");
+    body
 }
 
 #[derive(Clone)]

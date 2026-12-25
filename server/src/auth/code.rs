@@ -115,7 +115,7 @@ pub async fn confirm(State(app): State<App>, member: Member, Body(given): Body<C
     let Some(step) = step_of(&secret, &typed(&given.code)) else { return refuse(StatusCode::UNAUTHORIZED, "wrongCode") };
     let mut db = app.db();
     let tx = db.transaction()?;
-    let (cookie, _) = member.end_others(&tx)?;
+    let (cookie, _) = member.end_others(&app, &tx)?;
     tx.execute("INSERT OR REPLACE INTO second_factor VALUES (?, ?, ?)", params![person, app.vault.seal(&secret)?, step])?;
     let codes = new_codes(&app, &tx, person)?;
     tx.commit()?;
@@ -129,7 +129,7 @@ pub async fn renew_codes(State(app): State<App>, member: Member) -> Answer {
     if !is_on(&tx, member.who.person)? {
         return refuse(StatusCode::CONFLICT, "twoFactorOff");
     }
-    let (cookie, _) = member.end_others(&tx)?;
+    let (cookie, _) = member.end_others(&app, &tx)?;
     let codes = new_codes(&app, &tx, member.who.person)?;
     tx.commit()?;
     Ok(Reply { body: json!({ "codes": codes }), cookies: vec![cookie] })
@@ -142,12 +142,13 @@ pub async fn turn_off(State(app): State<App>, member: Member, Body(given): Body<
     if !is_on(&tx, person)? {
         return Ok(json!({}).into());
     }
-    app.door.limits.check(&[Key::Code(person)])?;
+    let tries = [Key::code(person, member.caller.known(&app))];
+    app.door.limits.check(&tries)?;
     if !spend(&app, &tx, person, &given.code)? {
-        app.door.limits.count(&[Key::Code(person)]);
+        app.door.limits.count(&tries);
         return refuse(StatusCode::UNAUTHORIZED, "wrongCode");
     }
-    let (cookie, _) = member.end_others(&tx)?;
+    let (cookie, _) = member.end_others(&app, &tx)?;
     forget(&tx, person)?;
     tx.commit()?;
     Ok(Reply { body: json!({}), cookies: vec![cookie] })

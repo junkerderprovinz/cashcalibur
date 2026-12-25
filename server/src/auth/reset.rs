@@ -62,12 +62,13 @@ pub struct Reset {
 }
 
 /// Gives the owner a new password. Whoever knew the old one may have left a
-/// way in, so every session ends and passkeys and the second factor go.
+/// way in, so every session ends, and the passkeys, the second factor and open
+/// invitations go.
 pub async fn reset(State(app): State<App>, caller: Caller, Body(given): Body<Reset>) -> Answer {
     must_be_locked(&app.db())?;
     check(&given.password)?;
     in_turn(&app, move |app| {
-        let tries: Vec<Key> = caller.origin.map(Key::reset).into_iter().collect();
+        let tries = [Key::reset(caller.origin)];
         app.door.limits.check(&tries)?;
         if !app.door.resets.has(&typed(&given.code)) {
             app.door.limits.count(&tries);
@@ -79,7 +80,7 @@ pub async fn reset(State(app): State<App>, caller: Caller, Body(given): Body<Res
         let reply = store(app, OWNER, &given.password, |tx| {
             let removed = json!({ "tokens": 0, "passkeys": passkeys(tx)?, "twoFactor": code::is_on(tx, OWNER)?, "services": 0 });
             forget_factors(tx, OWNER)?;
-            tx.execute("DELETE FROM session", [])?;
+            tx.execute_batch("DELETE FROM session; DELETE FROM push WHERE session IS NULL; DELETE FROM invitation")?;
             let mut reply = welcome(app, tx, OWNER, "password", &caller)?;
             reply.body["removed"] = removed;
             reply.body = hint(&given.password, reply.body);

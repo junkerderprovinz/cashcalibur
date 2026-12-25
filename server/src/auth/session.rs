@@ -40,15 +40,25 @@ impl Session {
     }
 }
 
-/// The same for a request to a route outside the sign-in. An app without a
-/// password has nothing to ask for.
+impl Found {
+    /// The same, where an app without a password has nothing to ask for.
+    pub fn must_be_fresh(&self, db: &Connection) -> Result<(), Refusal> {
+        match &self.session {
+            Some(session) if password_set(db)? => session.must_be_fresh(db),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// The same for a request to a route outside the sign-in.
 pub fn must_be_fresh(app: &App, caller: &Caller) -> Result<(), Refusal> {
     let db = app.db();
-    match find(app, &db, caller)? {
-        Some(Found { session: Some(session), .. }) if password_set(&db)? => session.must_be_fresh(&db),
-        Some(_) => Ok(()),
-        None => refuse(StatusCode::UNAUTHORIZED, "signInFirst"),
-    }
+    find(app, &db, caller)?.ok_or(Error::SignedOut)?.must_be_fresh(&db)
+}
+
+/// Whether a request that was let in would still be.
+pub fn is_in(app: &App, caller: &Caller) -> bool {
+    matches!(find(app, &app.db(), caller), Ok(Some(_)))
 }
 
 pub fn find(app: &App, db: &Connection, caller: &Caller) -> Result<Option<Found>> {
@@ -99,6 +109,7 @@ pub fn enter(app: &App, db: &Connection, person: i64, via: &str, caller: &Caller
     )?;
     db.execute("UPDATE push SET session = ? WHERE session = ? AND person_id = ?", params![digest(&token), before, person])?;
     db.execute("DELETE FROM session WHERE token_hash = ?", [before])?;
+    app.sessions_ended();
     Ok(vec![SESSION.set(caller, &token), KNOWN.seal(app, caller, &person)?])
 }
 
@@ -108,6 +119,7 @@ fn new_token() -> Result<String> {
 
 pub fn sweep(app: &App) -> Result {
     app.db().execute(&format!("DELETE FROM session WHERE NOT ({LIVE})"), [])?;
+    app.sessions_ended();
     Ok(())
 }
 
@@ -151,17 +163,20 @@ impl Member {
 
     /// Ends every other session of the person, and any copy of this one's
     /// cookie with them. Returns the new cookie.
-    pub fn end_others(&self, db: &Connection) -> Result<(String, usize), Refusal> {
+    pub fn end_others(&self, app: &App, db: &Connection) -> Result<(String, usize), Refusal> {
         self.must_still_be_in(db)?;
         let token = new_token()?;
         db.execute("UPDATE session SET token_hash = ? WHERE token_hash = ?", params![digest(&token), self.session.token_hash])?;
         let ended = db.execute("DELETE FROM session WHERE person_id = ? AND token_hash <> ?", params![self.who.person, digest(&token)])?;
+        app.sessions_ended();
         Ok((SESSION.set(&self.caller, &token), ended))
     }
 }
 
 pub async fn logout(State(app): State<App>, caller: Caller) -> Answer {
-    app.db().execute("DELETE FROM session WHERE token_hash = ?", [caller.session()])?;
+    if app.db().execute("DELETE FROM session WHERE token_hash = ?", [caller.session()])? > 0 {
+        app.sessions_ended();
+    }
     Ok(Reply { body: json!({}), cookies: vec![SESSION.clear(&caller)] })
 }
 
@@ -189,6 +204,7 @@ pub async fn end(State(app): State<App>, member: Member, Path(id): Path<String>)
     if app.db().execute("DELETE FROM session WHERE token_hash = ? AND person_id = ?", params![id, member.who.person])? == 0 {
         return refuse(StatusCode::NOT_FOUND, "notFound");
     }
+    app.sessions_ended();
     let cookies = if id == member.session.token_hash { vec![SESSION.clear(&member.caller)] } else { vec![] };
     Ok(Reply { body: json!({}), cookies })
 }
@@ -196,7 +212,7 @@ pub async fn end(State(app): State<App>, member: Member, Path(id): Path<String>)
 pub async fn end_others(State(app): State<App>, member: Member) -> Answer {
     let mut db = app.db();
     let tx = db.transaction()?;
-    let (cookie, ended) = member.end_others(&tx)?;
+    let (cookie, ended) = member.end_others(&app, &tx)?;
     tx.commit()?;
     Ok(Reply { body: json!({ "ended": ended }), cookies: vec![cookie] })
 }

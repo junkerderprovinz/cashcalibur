@@ -23,7 +23,10 @@ pub enum Key {
     /// tells whether it is theirs.
     Choosing(i64),
     Code(i64),
+    KnownCode(i64),
     Reset(IpAddr),
+    /// Resets from behind a proxy that nobody has named.
+    Resets,
 }
 
 struct Rule {
@@ -39,8 +42,13 @@ impl Key {
         Key::Address(block(ip))
     }
 
-    pub fn reset(ip: IpAddr) -> Key {
-        Key::Reset(block(ip))
+    pub fn reset(origin: Option<IpAddr>) -> Key {
+        origin.map_or(Key::Resets, |ip| Key::Reset(block(ip)))
+    }
+
+    /// Somebody who has only the password must not use up the codes of its owner.
+    pub fn code(person: i64, known: Option<i64>) -> Key {
+        if known == Some(person) { Key::KnownCode(person) } else { Key::Code(person) }
     }
 
     fn rule(&self) -> Rule {
@@ -48,8 +56,9 @@ impl Key {
             Key::Address(_) => (15 * MINUTE, 10, false),
             Key::Strangers | Key::Known(_) | Key::Person(_) => (HOUR, 5, true),
             Key::Choosing(_) => (HOUR, 5, false),
-            Key::Code(_) => (15 * MINUTE, 5, false),
+            Key::Code(_) | Key::KnownCode(_) => (15 * MINUTE, 5, false),
             Key::Reset(_) => (10 * MINUTE, 5, false),
+            Key::Resets => (10 * MINUTE, 5, true),
         };
         Rule { window, free, pauses }
     }

@@ -36,7 +36,8 @@ pub use code::KEY as RECOVERY_KEY;
 pub use invitation::{accept, invite};
 pub use me::ASK;
 pub use refusal::Refusal;
-pub use session::{enter, find, must_be_fresh, sweep};
+use session::find;
+pub use session::{enter, is_in, must_be_fresh, sweep};
 
 const NAME: &str = "CoinTriumph";
 const OWNER: i64 = 1;

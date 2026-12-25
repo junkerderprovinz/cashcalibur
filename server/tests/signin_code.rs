@@ -115,6 +115,24 @@ async fn five_wrong_codes_and_the_right_one_has_to_wait() {
         assert_eq!(device.barred("POST", "login/totp", code(&totp(&secret, 20 + n))).await, no(401, "wrongCode"));
     }
     assert_eq!(halfway(&owner, OWNERS).await.barred("POST", "login/totp", code(&totp(&secret, 1))).await, no(429, "throttled"));
+}
+
+#[tokio::test]
+async fn somebody_with_only_the_password_does_not_use_up_the_codes_of_a_known_browser() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    let (secret, _) = guarded(&owner).await;
+    let thief = halfway(&owner, OWNERS).await;
+    for n in 0..5 {
+        assert_eq!(thief.barred("POST", "login/totp", code(&totp(&secret, 20 + n))).await, no(401, "wrongCode"));
+    }
+    assert_eq!(thief.barred("POST", "login/totp", code(&totp(&secret, 1))).await, no(429, "throttled"));
+    owner.signin("POST", "logout", json!({})).await;
+    owner.signin("POST", "login", json!({ "password": OWNERS })).await;
+    owner.signin("POST", "login/totp", code(&totp(&secret, 1))).await;
+
+    for n in 0..5 {
+        assert_eq!(owner.barred("DELETE", "me/totp", code(&totp(&secret, 20 + n))).await, no(401, "wrongCode"));
+    }
     assert_eq!(owner.barred("DELETE", "me/totp", code(&totp(&secret, 1))).await, no(429, "throttled"));
 }
 

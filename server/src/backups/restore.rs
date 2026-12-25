@@ -42,8 +42,7 @@ pub async fn run(app: App, file: File, password: Option<String>, caller: &Caller
     }
     keybox::password_gone(&app).await;
     receipts::tidy(&app).await?;
-    let db = app.db();
-    let cookies = if auth::find(&app, &db, caller)?.is_some() { vec![] } else { auth::enter(&app, &db, 1, "password", caller)? };
+    let cookies = if taken.is_some() { auth::enter(&app, &app.db(), 1, "password", caller)? } else { vec![] };
     Ok((AppendHeaders(cookies.into_iter().map(|c| (SET_COOKIE, c))), Json(serde_json::json!({}))).into_response())
 }
 
@@ -152,15 +151,18 @@ fn plan_of(db: &Connection) -> Result<Vec<(String, Option<String>)>> {
 fn put_in_place(app: &App, unpacked: Unpacked, session: Option<Vec<u8>>) -> Result {
     let Unpacked { db: mut new, vault, key, folder } = unpacked;
     let mut live = app.db();
+    let row = "SELECT token_hash, person_id, via, created, seen, signed_at, address, agent FROM session WHERE token_hash = ? AND person_id = 1";
+    let session = live.query_row(row, [session], |r| cells(r, 8)).optional()?;
+    if session.is_none() && auth::password_set(&live)? {
+        // The owner signed out while the backup was being read.
+        return Err(Error::SignedOut);
+    }
     let tx = new.transaction()?;
     take_access(app, &live, &tx, vault.as_ref())?;
     keep_own(app, &live, &tx, key.as_ref())?;
     tx.execute_batch("DELETE FROM session; DELETE FROM invitation; DELETE FROM consent; DELETE FROM push;")?;
     if let Some(session) = session {
-        let row = "SELECT token_hash, person_id, via, created, seen, signed_at, address, agent FROM session WHERE token_hash = ? AND person_id = 1";
-        if let Some(row) = live.query_row(row, [session], |r| cells(r, 8)).optional()? {
-            tx.execute("INSERT INTO session VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rusqlite::params_from_iter(row))?;
-        }
+        tx.execute("INSERT INTO session VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rusqlite::params_from_iter(session))?;
     }
     let known: i64 = live.query_row("SELECT rev FROM clock", [], |r| r.get(0))?;
     let rev: i64 = tx.query_row("UPDATE clock SET rev = max(rev, ?) + 1 RETURNING rev", [known], |r| r.get(0))?;

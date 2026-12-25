@@ -1,5 +1,7 @@
 mod common;
 
+use std::time::Duration;
+
 use cointriumph::log;
 use common::{Client, Console};
 use serde_json::{Value, json};
@@ -245,6 +247,53 @@ async fn all_other_sessions_end_at_once() {
 }
 
 #[tokio::test]
+async fn an_open_page_hears_nothing_more_once_its_session_has_ended() {
+    let console = Console::open();
+    let owner = Client::new().await.locked(OWNERS).await;
+    let phone = owner.sign_in(OWNERS).await;
+    let (mut here, mut there) = (owner.news().await, phone.news().await);
+    phone.signin("POST", "logout", json!({})).await;
+    assert_eq!(there.next().await, None);
+    owner.act(json!({ "do": "prefs", "patch": { "seen": 1 } })).await;
+    assert!(here.next().await.unwrap().starts_with("data: "));
+
+    let mut there = owner.sign_in(OWNERS).await.news().await;
+    let sessions = owner.signin("GET", "me/sessions", Value::Null).await["sessions"].clone();
+    let other = sessions.as_array().unwrap().iter().find(|s| s["current"] == false).unwrap()["id"].as_str().unwrap().to_owned();
+    owner.signin("DELETE", &format!("me/sessions/{other}"), Value::Null).await;
+    assert_eq!(there.next().await, None);
+
+    let mut there = owner.sign_in(OWNERS).await.news().await;
+    owner.signin("DELETE", "me/sessions", Value::Null).await;
+    assert_eq!(there.next().await, None);
+
+    let mut there = owner.sign_in(OWNERS).await.news().await;
+    owner.change_password(OWNERS, "another long password").await;
+    assert_eq!(there.next().await, None);
+
+    let mut here = owner.news().await;
+    owner.guest().signin("POST", "reset-code", json!({})).await;
+    owner.guest().signin("POST", "reset", json!({ "code": console.codes()[0], "password": OWNERS })).await;
+    assert_eq!(here.next().await, None);
+}
+
+#[tokio::test]
+async fn a_page_from_before_the_password_hears_nothing_more_after_it() {
+    let c = Client::new().await;
+    let mut news = c.news().await;
+    c.locked(OWNERS).await;
+    assert_eq!(news.next().await, None);
+}
+
+#[tokio::test]
+async fn a_partner_who_was_taken_out_hears_nothing_more() {
+    let (owner, mara) = couple().await;
+    let mut news = mara.news().await;
+    owner.act(json!({ "do": "dropPartner" })).await;
+    assert_eq!(news.next().await, None);
+}
+
+#[tokio::test]
 async fn a_session_ends_when_nobody_uses_it_and_after_a_year() {
     let owner = Client::new().await.locked(OWNERS).await;
     age(&owner, "seen", 89 * 24 * 60);
@@ -279,6 +328,63 @@ async fn a_sensitive_change_wants_a_sign_in_from_moments_ago() {
     let (_, answer) = owner.send("POST", "/signin/v1/me/totp", json!({})).await;
     assert_eq!(answer, json!({ "error": "signInAgain", "askPassword": false }));
     assert_eq!(owner.barred("POST", "me/confirm", json!({ "password": OWNERS })).await, no(409, "confirmOff"));
+}
+
+#[tokio::test]
+async fn sharing_wants_a_sign_in_from_moments_ago() {
+    let (owner, mara) = couple().await;
+    let alone = Client::new().await.locked(OWNERS).await;
+    age(&owner, "signed_at", 11);
+    age(&alone, "signed_at", 11);
+    let again = (403, json!({ "error": "signInAgain", "askPassword": true }));
+    let tell = async |c: &Client, command: &Value| {
+        let (status, answer) = c.send("POST", "/do", json!({ "since": 0, "command": command })).await;
+        (status.as_u16(), answer)
+    };
+    let sees = json!({ "do": "sees", "sees": [] });
+    let nested = json!({ "do": "all", "commands": [{ "do": "prefs", "patch": { "seen": 1 } }, { "do": "all", "commands": [sees] }] });
+    for command in [&sees, &json!({ "do": "inviteAgain" }), &nested] {
+        assert_eq!(tell(&owner, command).await, again, "{command}");
+    }
+    assert_eq!(tell(&alone, &json!({ "do": "invite", "name": "Kim", "sees": [] })).await, again);
+    assert_eq!(tell(&mara, &sees).await, (403, json!({ "error": "owner_only" })));
+    owner.act(json!({ "do": "prefs", "patch": { "seen": 1 } })).await;
+
+    owner.signin("POST", "me/confirm", json!({ "password": OWNERS })).await;
+    owner.act(nested).await;
+}
+
+#[tokio::test]
+async fn a_new_password_of_the_owner_takes_invitations_back() {
+    let console = Console::open();
+    let owner = Client::new().await.locked(OWNERS).await;
+    let gone = async |code: &Value| {
+        let (status, answer) = owner.guest().send("POST", "/invitation", json!({ "code": code, "password": MARAS })).await;
+        (status.as_u16(), answer["error"] == "invitation_gone")
+    };
+    let code = owner.act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await;
+    owner.change_password(OWNERS, "another long password").await;
+    assert_eq!(gone(&code).await, (422, true));
+
+    let code = owner.act(json!({ "do": "inviteAgain" })).await;
+    owner.guest().signin("POST", "reset-code", json!({})).await;
+    owner.guest().signin("POST", "reset", json!({ "code": console.codes()[0], "password": "brand new words" })).await;
+    assert_eq!(gone(&code).await, (422, true));
+}
+
+#[tokio::test]
+async fn the_password_stands_in_for_a_sign_in_only_where_the_owner_wants_it() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    owner.signin("PATCH", "settings", json!({ "askPassword": false })).await;
+    age(&owner, "signed_at", 11);
+    let (status, answer) = owner.send("PATCH", "/signin/v1/settings", json!({ "askPassword": true })).await;
+    assert_eq!((status.as_u16(), answer), (403, json!({ "error": "signInAgain", "askPassword": false })));
+    assert_eq!(owner.signin("GET", "settings", Value::Null).await, json!({ "askPassword": false }));
+    owner.change_password(OWNERS, "another long password").await;
+    assert_eq!(owner.signin("GET", "me", Value::Null).await["fresh"], false);
+
+    let device = owner.sign_in("another long password").await;
+    assert_eq!(device.signin("PATCH", "settings", json!({ "askPassword": true })).await, json!({ "askPassword": true }));
 }
 
 #[tokio::test]
@@ -455,7 +561,7 @@ async fn guessing_reset_codes_is_slowed_down_for_the_one_who_guesses() {
 }
 
 #[tokio::test]
-async fn strangers_behind_an_unnamed_proxy_do_not_use_up_the_resets_of_all() {
+async fn guesses_behind_an_unnamed_proxy_are_counted_together() {
     let console = Console::open();
     let owner = Client::new().await.locked(OWNERS).await;
     let guest = owner.guest().from("192.168.1.4");
@@ -465,9 +571,12 @@ async fn strangers_behind_an_unnamed_proxy_do_not_use_up_the_resets_of_all() {
         let body = json!({ "code": code, "password": "brand new words" }).to_string().into_bytes();
         guest.asking("POST", "/signin/v1/reset", &headers, body).await.0.as_u16()
     };
-    for _ in 0..6 {
+    for _ in 0..5 {
         assert_eq!(reset("0000-0000-0000").await, 401);
     }
+    assert_eq!(reset(&console.codes()[0]).await, 429);
+    // It is a pause and no lock, since the owner sits behind the same proxy.
+    tokio::time::sleep(Duration::from_millis(1100)).await;
     assert_eq!(reset(&console.codes()[0]).await, 200);
 }
 

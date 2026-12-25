@@ -9,7 +9,7 @@ use axum::{Router, middleware};
 use ipnet::IpNet;
 use jiff::civil::Date;
 use rusqlite::{Connection, params};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 use tower_http::compression::CompressionLayer;
 use tower_http::compression::predicate::{DefaultPredicate, Predicate};
 
@@ -44,6 +44,7 @@ pub struct Inner {
     /// Held while files in the data folder are written, copied or cleared away.
     pub files: tokio::sync::Mutex<()>,
     changed: broadcast::Sender<i64>,
+    sessions: watch::Sender<()>,
 }
 
 impl std::ops::Deref for App {
@@ -98,6 +99,7 @@ impl App {
             fints: ways::fints::Desk::default(),
             files: tokio::sync::Mutex::new(()),
             changed: broadcast::channel(16).0,
+            sessions: watch::Sender::default(),
         })))
     }
 
@@ -172,6 +174,16 @@ impl App {
 
     pub fn changes(&self) -> broadcast::Receiver<i64> {
         self.changed.subscribe()
+    }
+
+    /// Lets every open page find out whether its session still counts. Whoever
+    /// ends one calls this before letting go of the database, or after.
+    pub fn sessions_ended(&self) {
+        self.sessions.send_replace(());
+    }
+
+    pub fn endings(&self) -> watch::Receiver<()> {
+        self.sessions.subscribe()
     }
 
     pub fn router(self) -> Router {

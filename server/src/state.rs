@@ -13,8 +13,8 @@ use serde_json::{Map, Value};
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::app::App;
-use crate::auth::{self, Who};
-use crate::error::Result;
+use crate::auth::{self, Caller, Who};
+use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::{accounts, backups, bookings, categories, contracts, goals, loans, people, prices, projects, rates, recurring, rules};
 
@@ -147,16 +147,33 @@ fn coins(db: &Connection, today: Date) -> Result<BTreeMap<String, Coin>> {
 }
 
 /// Sends the new revision after every change, so that other devices fetch it.
-pub async fn events(Shared(app): Shared<App>) -> impl IntoResponse {
-    let news = stream::unfold(app.changes(), |mut changes| async {
-        let event = match changes.recv().await {
-            Ok(rev) => Event::default().data(rev.to_string()),
-            // Whoever fell behind asks for everything since its own revision anyway.
-            Err(RecvError::Lagged(_)) => Event::default().data("0"),
-            Err(RecvError::Closed) => return None,
+/// It stops with the session, and the page then learns that it is signed out.
+pub async fn events(Shared(app): Shared<App>, caller: Caller) -> Result<impl IntoResponse> {
+    let (changes, endings) = (app.changes(), app.endings());
+    // One that ended before this began to listen would go unnoticed.
+    if !auth::is_in(&app, &caller) {
+        return Err(Error::SignedOut);
+    }
+    let news = stream::unfold((app, caller, changes, endings), |(app, caller, mut changes, mut endings)| async move {
+        let rev = loop {
+            let rev = tokio::select! {
+                change = changes.recv() => match change {
+                    Ok(rev) => Some(rev),
+                    // Whoever fell behind asks for everything since its own revision anyway.
+                    Err(RecvError::Lagged(_)) => Some(0),
+                    Err(RecvError::Closed) => return None,
+                },
+                _ = endings.changed() => None,
+            };
+            if !auth::is_in(&app, &caller) {
+                return None;
+            }
+            if let Some(rev) = rev {
+                break rev;
+            }
         };
-        Some((Ok::<_, Infallible>(event), changes))
+        Some((Ok::<_, Infallible>(Event::default().data(rev.to_string())), (app, caller, changes, endings)))
     });
     // nginx collects answers before it passes them on, unless this header asks it not to.
-    ([("x-accel-buffering", "no")], Sse::new(news).keep_alive(KeepAlive::default()))
+    Ok(([("x-accel-buffering", "no")], Sse::new(news).keep_alive(KeepAlive::default())))
 }

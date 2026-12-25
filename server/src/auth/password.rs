@@ -164,8 +164,15 @@ fn change(app: &App, member: &Member, new: &NewPassword) -> Answer {
     }
     member.must_still_be_in(&app.db())?;
     store(app, member.who.person, &new.next, |tx| {
-        member.confirm(tx)?;
-        let (cookie, _) = member.end_others(tx)?;
+        if me::asks(tx)? {
+            member.confirm(tx)?;
+        }
+        let (cookie, _) = member.end_others(app, tx)?;
+        tx.execute("DELETE FROM push WHERE session IS NULL AND person_id = ?", [member.who.person])?;
+        if member.who.owner {
+            // Whoever knew the old password may have copied the link.
+            tx.execute("DELETE FROM invitation", [])?;
+        }
         Ok(Reply { body: hint(&new.next, json!({})), cookies: vec![cookie] })
     })
 }
@@ -197,7 +204,7 @@ fn open_up(app: &App, member: &Member) -> Answer {
         // Without a password the owner's view would be open to the other person.
         return refuse(StatusCode::CONFLICT, "passwordNeeded");
     }
-    let (cookie, _) = member.end_others(&tx)?;
+    let (cookie, _) = member.end_others(app, &tx)?;
     forget_factors(&tx, OWNER)?;
     tx.execute("DELETE FROM push WHERE session IS NULL", [])?;
     tx.execute("UPDATE person SET password = NULL WHERE id = ?", [OWNER])?;
