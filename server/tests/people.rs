@@ -271,6 +271,72 @@ async fn a_goal_is_only_fed_by_accounts_one_sees() {
 }
 
 #[tokio::test]
+async fn what_feeds_a_goal_from_a_hidden_account_is_neither_told_nor_lost() {
+    let (owner, mara) = couple().await;
+    let (giro, hidden) = (owner.account("Giro").await["id"].clone(), owner.account("Geheim").await["id"].clone());
+    let feed = |name: &str, account: &Value, amount: i64| json!({ "key": format!("{name}|{}", account.as_str().unwrap()), "amount": amount });
+    let feeds = [feed("Fonds", &hidden, 10000), feed("Münzen", &giro, 5000)];
+    owner
+        .act(json!({ "do": "putGoal", "goal": { "name": "Rad", "art": "fahrrad", "target": 90000, "monthly": 15000, "account": giro, "feeds": feeds } }))
+        .await;
+    let goal = async |who: &Client| who.state().await["goals"][0].clone();
+    let mut seen = goal(&mara).await;
+    assert_eq!((&seen["monthly"], seen["feeds"].as_array().unwrap().len()), (&json!(5000), 1));
+
+    seen["name"] = json!("Fahrrad");
+    mara.act(json!({ "do": "putGoal", "goal": seen })).await;
+    assert_eq!(goal(&owner).await["monthly"], 15000);
+    (seen["feeds"], seen["monthly"]) = (json!([]), json!(0));
+    mara.act(json!({ "do": "putGoal", "goal": seen })).await;
+    assert_eq!((&goal(&owner).await["monthly"], &goal(&owner).await["feeds"]), (&json!(10000), &json!([feeds[0]])));
+    assert_eq!(goal(&mara).await["monthly"], 0);
+}
+
+#[tokio::test]
+async fn a_name_that_a_hidden_contract_has_is_free_for_the_partner() {
+    let (owner, mara) = couple().await;
+    let club = json!({ "name": "Fitnessstudio", "amount": 3000, "day": 28, "from": "2026-11" });
+    owner.act(json!({ "do": "putContract", "contract": club })).await;
+    owner.import("Geheim", &["28.11.2026;Fitnessstudio;-30,00"]).await;
+    mara.act(json!({ "do": "putContract", "contract": club })).await;
+    owner.import("Giro", &["18.12.2026;Fitnessstudio;-30,00"]).await;
+
+    let names = async |who: &Client| {
+        let state = who.state().await;
+        let mut names: Vec<String> = state["contracts"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap().to_owned()).collect();
+        names.sort();
+        (names, named(&state["bookings"], "Fitnessstudio")["contract"].as_str().unwrap().to_owned())
+    };
+    assert_eq!(names(&mara).await, (vec!["Fitnessstudio".into()], "Fitnessstudio".into()));
+    assert_eq!(names(&owner).await, (vec!["Fitnessstudio".into(), "Fitnessstudio 2".into()], "Fitnessstudio 2".into()));
+    assert_eq!(mara.refused(json!({ "do": "putContract", "contract": club })).await, "name_taken");
+
+    let mut theirs = named(&owner.state().await["contracts"], "Fitnessstudio 2");
+    theirs["remind"] = json!(true);
+    owner.act(json!({ "do": "putContract", "was": "Fitnessstudio 2", "contract": theirs })).await;
+    assert_eq!(mara.state().await["contracts"][0]["remind"], true);
+    assert_eq!(names(&mara).await.0, ["Fitnessstudio"]);
+    mara.act(json!({ "do": "deleteContract", "name": "Fitnessstudio" })).await;
+    let left = owner.state().await["contracts"].clone();
+    assert_eq!((left.as_array().unwrap().len(), &left[0]["account"]), (1, &owner.account("Geheim").await["id"]));
+}
+
+#[tokio::test]
+async fn a_loan_of_the_partner_may_have_the_name_of_a_hidden_contract() {
+    let (owner, mara) = couple().await;
+    owner.act(json!({ "do": "putContract", "contract": { "name": "Autokredit", "amount": 9000, "day": 3, "from": "2026-11" } })).await;
+    let loan = json!({ "name": "Autokredit", "art": "auto", "sum": 90000, "rate": 0.0, "pay": 9000, "from": "2026-12", "extras": [] });
+    mara.act(json!({ "do": "putLoan", "loan": loan, "now": { "pay": 9000, "end": "2027-10" } })).await;
+    let named_alike = async |who: &Client| {
+        let state = who.state().await;
+        let name = state["loans"][0]["name"].clone();
+        (named(&state["contracts"], name.as_str().unwrap())["until"].clone(), name)
+    };
+    assert_eq!(named_alike(&mara).await, (json!("2027-10"), json!("Autokredit")));
+    assert_eq!(named_alike(&owner).await, (json!("2027-10"), json!("Autokredit 2")));
+}
+
+#[tokio::test]
 async fn a_category_with_hidden_bookings_is_the_owners_to_delete() {
     let (owner, mara) = couple().await;
     let id = owner.booking("Juwelier Gold").await["id"].clone();

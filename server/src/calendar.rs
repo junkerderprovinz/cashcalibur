@@ -70,6 +70,14 @@ pub fn is_missed(last: Date, day: i8, every: i32, today: Date) -> bool {
     after(last, day, every) < days_later(today, -GRACE)
 }
 
+/// The month of the regular day a payment belongs to, which is the one before
+/// for a payment that is a few days late.
+pub fn month_due(paid: Date, day: i8) -> String {
+    let last = on(months_later(paid.first_of_month(), -1), day);
+    let late = paid < on(paid, day) && days_between(last, paid) <= GRACE;
+    month(if late { last } else { paid })
+}
+
 /// The next date of something that began in a month and has not come yet.
 pub fn first_due(first: Date, day: i8, every: i32, today: Date) -> Date {
     let mut next = on(first, day);
@@ -113,6 +121,14 @@ mod tests {
     fn without_a_booking_it_is_the_next_such_day() {
         assert_eq!(first_due(date(2026, 12, 1), 5, 1, date(2026, 12, 22)), date(2027, 1, 5));
         assert_eq!(first_due(date(2026, 12, 1), 28, 1, date(2026, 12, 22)), date(2026, 12, 28));
+    }
+
+    #[test]
+    fn a_late_payment_belongs_to_the_month_it_was_due_in() {
+        assert_eq!(month_due(date(2026, 11, 2), 31), "2026-10");
+        assert_eq!(month_due(date(2026, 12, 1), 31), "2026-11");
+        assert_eq!(month_due(date(2026, 11, 1), 1), "2026-11");
+        assert_eq!(month_due(date(2026, 11, 3), 5), "2026-11");
     }
 
     #[test]

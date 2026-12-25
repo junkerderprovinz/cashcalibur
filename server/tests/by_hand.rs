@@ -258,3 +258,101 @@ async fn a_booking_written_down_days_before_is_found_across_the_end_of_a_month()
     assert_eq!(named(&json!(c.bookings().await), "Kino am Ring")["category"], "Freizeit");
     assert_eq!(c.bookings().await.len(), 3, "five days are too far apart");
 }
+
+async fn set_balance(c: &Client, account: &str, balance: i64) {
+    c.act(json!({ "do": "balance", "account": c.account(account).await["id"], "balance": balance })).await;
+}
+
+#[tokio::test]
+async fn a_corrected_balance_outlasts_a_double_from_before_it() {
+    let c = Client::new().await;
+    read(&c, "Giro", &["01.10.2026;Kiosk;-1,00;"]).await;
+    add(&c, "Kino", -2000, "2026-12-10", "Freizeit", "").await;
+    let double = add(&c, "Kino", -2000, "2026-12-10", "Freizeit", "").await;
+    set_balance(&c, "Giro", 98000).await;
+    assert_eq!(worth(&c, "2026-11").await, 100000);
+    c.act(json!({ "do": "deleteBooking", "id": double })).await;
+    assert_eq!((balance(&c).await, worth(&c, "2026-11").await), (98000, 100000));
+    assert_eq!(c.bookings().await.len(), 2, "nothing is left to correct");
+}
+
+#[tokio::test]
+async fn a_correction_takes_what_changes_about_bookings_from_before_it() {
+    let c = Client::new().await;
+    read(&c, "Giro", &["01.10.2026;Kiosk;-1,00;"]).await;
+    let id = add(&c, "Kino", -2000, "2026-12-10", "Freizeit", "").await;
+    set_balance(&c, "Giro", 70000).await;
+    let giro = c.account("Giro").await["id"].clone();
+    let edit = |amount: i64, day: &str| json!({ "do": "editBooking", "id": id, "account": giro, "name": "Kino", "amount": amount, "day": day });
+    let fix = async || c.bookings().await.into_iter().find(|b| b["fix"] == true).unwrap()["amount"].clone();
+    c.act(edit(3000, "2026-12-10")).await;
+    assert_eq!((balance(&c).await, fix().await), (70000, json!(-27000)));
+    c.act(edit(3000, "2026-12-12")).await;
+    assert_eq!((balance(&c).await, fix().await), (70000, json!(-27000)));
+    add(&c, "Eis", -300, "2026-12-22", "Freizeit", "").await;
+    c.act(json!({ "do": "deleteBooking", "id": id })).await;
+    assert_eq!((balance(&c).await, fix().await, worth(&c, "2026-11").await), (69700, json!(-30000), 100000));
+}
+
+#[tokio::test]
+async fn a_statement_from_before_a_correction_keeps_its_balance_without_the_double() {
+    let c = Client::new().await;
+    let double = add(&c, "Hotel", -20000, "2026-12-05", "Freizeit", "").await;
+    read(&c, "Giro", &["01.10.2026;Kiosk;-1,00;", "10.12.2026;Kiosk;-1,00;800,00"]).await;
+    set_balance(&c, "Giro", 70000).await;
+    c.act(json!({ "do": "deleteBooking", "id": double })).await;
+    assert_eq!((balance(&c).await, worth(&c, "2026-11").await), (70000, 80100));
+}
+
+#[tokio::test]
+async fn a_booking_moved_to_a_corrected_account_counts_if_it_came_after_the_correction() {
+    let c = Client::new().await;
+    c.act(json!({ "do": "addAccount", "name": "Bargeld", "balance": 6000 })).await;
+    let cash = c.account("Bargeld").await["id"].clone();
+    let to_cash = async |id: Value| c.act(json!({ "do": "editBooking", "id": id, "account": cash, "name": "Eis", "amount": 300, "day": "2026-12-22" })).await;
+    let known = add(&c, "Eis", -300, "2026-12-22", "Freizeit", "").await;
+    set_balance(&c, "Bargeld", 5000).await;
+    let new = add(&c, "Eis", -300, "2026-12-22", "Freizeit", "").await;
+    to_cash(new).await;
+    assert_eq!((balance(&c).await, &c.account("Bargeld").await["balance"]), (99700, &json!(4700)));
+    to_cash(known).await;
+    assert_eq!((balance(&c).await, &c.account("Bargeld").await["balance"]), (100000, &json!(4700)));
+}
+
+#[tokio::test]
+async fn an_entry_after_a_deleted_one_is_new_to_a_corrected_balance() {
+    let c = Client::new().await;
+    c.act(json!({ "do": "addAccount", "name": "Bargeld", "balance": 5000 })).await;
+    let cash = c.account("Bargeld").await["id"].clone();
+    let wrong = add(&c, "Eis", -300, "2026-12-22", "Freizeit", "").await;
+    set_balance(&c, "Bargeld", 5000).await;
+    c.act(json!({ "do": "deleteBooking", "id": wrong })).await;
+    let new = add(&c, "Eis", -300, "2026-12-22", "Freizeit", "").await;
+    c.act(json!({ "do": "editBooking", "id": new, "account": cash, "name": "Eis", "amount": 300, "day": "2026-12-22" })).await;
+    assert_eq!(c.account("Bargeld").await["balance"], 4700);
+}
+
+#[tokio::test]
+async fn a_refund_follows_its_purchase_into_the_category_a_statement_brings() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    let enter =
+        async |name: &str, amount: i64| c.act(json!({ "do": "addBooking", "account": giro, "name": name, "amount": amount, "day": "2026-12-10" })).await;
+    let (paid, back) = (enter("Einkauf", -8000).await, enter("Zurück", 3000).await);
+    c.act(json!({ "do": "linkRefund", "id": back, "to": paid })).await;
+    read(&c, "Giro", &["10.12.2026;REWE Markt;-80,00;"]).await;
+    assert_eq!((&c.booking("REWE Markt").await["category"], &c.booking("Zurück").await["category"]), (&json!("Lebensmittel"), &json!("Lebensmittel")));
+}
+
+#[tokio::test]
+async fn a_changed_payment_stays_with_a_contract_the_bank_calls_differently() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    c.act(json!({ "do": "putContract", "contract": { "name": "Klavierlehrer", "amount": 8000, "day": 10, "from": "2026-11" } })).await;
+    let first = add(&c, "Klavierlehrer", -8000, "2026-11-10", "Freizeit", "").await;
+    add(&c, "Klavierlehrer", -8000, "2026-12-10", "Freizeit", "").await;
+    read(&c, "Giro", &["11.12.2026;Musikschule Nord;-80,00;"]).await;
+    c.act(json!({ "do": "editBooking", "id": first, "account": giro, "name": "Klavierlehrer", "amount": 7500, "day": "2026-11-10" })).await;
+    assert_eq!(c.booking("Klavierlehrer").await["contract"], "Klavierlehrer");
+    assert_eq!(c.state().await["contracts"][0]["amount"], 8000);
+}

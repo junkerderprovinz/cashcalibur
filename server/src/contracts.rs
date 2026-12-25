@@ -1,9 +1,11 @@
+use std::collections::BTreeSet;
+
 use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::calendar::{days_between, first_due, is_missed, month, months_between, next_due};
+use crate::calendar::{days_between, first_due, is_missed, month, month_due, months_between, next_due};
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::payee::Payee;
@@ -67,7 +69,7 @@ pub struct Before {
 
 pub fn list(db: &Connection, today: Date) -> Result<Vec<Contract>> {
     let mut read = db.prepare(
-        "SELECT id, name, price, day, category_id, since, until, every, saving_from, notice, remind, remind_in, remind_from, papers
+        "SELECT id, shown, price, day, category_id, since, until, every, saving_from, notice, remind, remind_in, remind_from, papers
          FROM temp.seen_contract ORDER BY price / every DESC",
     )?;
     let mut rows = read.query([])?;
@@ -163,7 +165,7 @@ pub fn change(db: &Connection, contract: i64, every: i32) -> Result<Option<Chang
 }
 
 pub fn find(db: &Connection, name: &str) -> Result<i64> {
-    let sql = "SELECT id FROM temp.seen_contract WHERE fold(name) = fold(?)";
+    let sql = "SELECT id FROM temp.seen_contract WHERE fold(shown) = fold(?)";
     db.query_row(sql, [name.trim()], |r| r.get(0)).optional()?.ok_or(Error::NotFound)
 }
 
@@ -176,31 +178,30 @@ pub fn put(db: &Connection, was: Option<&str>, new: Contract, today: Date) -> Re
     let category = places::optional(db, new.category, new.sub)?;
     let amount = new.amount.abs();
     let id = match old {
-        Some(id) => id,
+        Some(id) => {
+            rename(db, id, &new.name)?;
+            id
+        }
         None => add(db, &new.name, &Payee::of(&new.name, "").key)?,
     };
-    // Every change sends the price along that was shown, which is an older one
-    // while the latest is hidden from this person.
+    set_price(db, id, amount, today)?;
     db.execute(
-        "UPDATE contract SET name = ?1, amount = iif(?2 = (SELECT price FROM temp.seen_contract WHERE id = ?14), amount, ?2), day = ?3, every = ?4,
-                since = ?5, until = ?6, category_id = ?7, saving_from = iif(?8, coalesce(saving_from, ?15), NULL), notice = ?9, remind = ?10,
-                remind_in = ?11, remind_from = ?12, papers = ?13 WHERE id = ?14",
+        "UPDATE contract SET day = ?, every = ?, since = ?, until = ?, category_id = ?, saving_from = iif(?, coalesce(saving_from, ?), NULL),
+                notice = ?, remind = ?, remind_in = ?, remind_from = ?, papers = ? WHERE id = ?",
         params![
-            new.name.trim(),
-            amount,
             new.day.clamp(1, 31),
             new.every.clamp(1, 24),
             new.from,
             new.until,
             category,
             new.reserve,
+            today,
             new.notice,
             new.remind,
             new.remind_in,
             new.remind_from,
             new.papers.map(|p| p.to_string()),
-            id,
-            today
+            id
         ],
     )?;
     if old.is_none() {
@@ -211,20 +212,47 @@ pub fn put(db: &Connection, was: Option<&str>, new: Contract, today: Date) -> Re
     Ok(())
 }
 
+/// Takes over a price that was typed. Every change sends the one along that was
+/// shown, which is older while the latest is hidden from this person.
+pub fn set_price(db: &Connection, id: i64, amount: i64, today: Date) -> Result {
+    db.execute(
+        "UPDATE contract SET amount = ?1, typed = ?1, typed_day = ?2 WHERE id = ?3 AND ?1 IS NOT (SELECT price FROM temp.seen_contract WHERE id = ?3)",
+        params![amount, today, id],
+    )?;
+    Ok(())
+}
+
 pub fn free(db: &Connection, name: &str, but: Option<i64>) -> Result {
-    let taken = "SELECT EXISTS (SELECT 1 FROM contract WHERE fold(name) = fold(?) AND id IS NOT ?)";
+    let taken = "SELECT EXISTS (SELECT 1 FROM temp.seen_contract WHERE fold(shown) = fold(?) AND id IS NOT ?)";
     if db.query_row(taken, params![name.trim(), but], |r| r.get(0))? { Err(Error::Invalid("name_taken")) } else { Ok(()) }
 }
 
 /// A contract with nothing but its name, for the caller to fill in.
 pub fn add(db: &Connection, name: &str, payee_key: &str) -> Result<i64> {
-    db.execute(
-        "INSERT INTO contract (name, payee_key, amount, day, since, made_by) VALUES (?, ?, 0, 1, '', (SELECT person_id FROM temp.me))",
-        params![name.trim(), payee_key],
-    )?;
+    db.execute("INSERT INTO contract (name, payee_key, amount, day, since, made_by) VALUES ('', ?, 0, 1, '', (SELECT person_id FROM temp.me))", [payee_key])?;
     let id = db.last_insert_rowid();
+    rename(db, id, name)?;
     db.execute("DELETE FROM no_contract WHERE payee_key = ?", [payee_key])?;
     Ok(id)
+}
+
+/// Names a contract. Where one that this person does not see has the name, only
+/// they call it so and the others see a number behind it, since a refusal would
+/// tell them of the hidden one.
+pub fn rename(db: &Connection, id: i64, name: &str) -> Result {
+    let name = name.trim();
+    if db.query_row("SELECT EXISTS (SELECT 1 FROM temp.seen_contract WHERE id = ? AND shown = ?)", params![id, name], |r| r.get(0))? {
+        return Ok(());
+    }
+    let mut taken = db.prepare("SELECT EXISTS (SELECT 1 FROM contract WHERE fold(name) = fold(?) AND id <> ?)")?;
+    let mut free = name.to_owned();
+    let mut number = 1;
+    while taken.query_row(params![free, id], |r| r.get(0))? {
+        number += 1;
+        free = format!("{name} {number}");
+    }
+    db.execute("UPDATE contract SET name = ?1, alias = nullif(?2, ?1) WHERE id = ?3", params![free, name, id])?;
+    Ok(())
 }
 
 pub fn remove(db: &Connection, name: &str) -> Result {
@@ -254,28 +282,41 @@ pub fn decline(db: &Connection, name: &str, today: Date) -> Result {
     Ok(())
 }
 
+/// Whether what a booking took is near enough to the price of a contract.
+const FITS: &str = "abs(coalesce(b.split_sum, b.amount) + c.amount) * 100 <= c.amount * 40";
+
+/// What the latest payment took, or what somebody has typed since.
+const PRICE: &str = "coalesce((SELECT -coalesce(b.split_sum, b.amount) FROM booking b
+         WHERE b.contract_id = contract.id AND (typed_day IS NULL OR b.day >= typed_day) ORDER BY b.day DESC, b.id DESC LIMIT 1), typed, amount)";
+
 /// Ties bookings to the contract of their payee, leaving out those whose
 /// amount is too far off, and takes over the latest price. A divided booking
 /// counts with its whole sum and stands on its first part. Somebody invited
 /// only ties what they see, and nothing they do not see is tied to a contract
 /// of theirs, or a guess would tell them about the rest. A move between own
-/// accounts belongs to a contract that was paid from there before.
+/// accounts belongs to a contract that was paid from there before. Of several
+/// contracts the one paid from the same account goes first, and one that was
+/// only paid from others last.
 pub fn link(db: &Connection) -> Result {
-    let mut tie = db.prepare(
-        "UPDATE booking SET contract_id = c.id FROM contract c
-         WHERE booking.contract_id IS NULL AND booking.payee_key = c.payee_key
-           AND (booking.route_from IS NULL OR EXISTS (SELECT 1 FROM booking b WHERE b.contract_id = c.id AND b.account_id = booking.account_id))
-           AND (booking.split_of IS NULL OR booking.split_of = booking.id)
-           AND booking.account_id IN temp.visible
+    let mut read = db.prepare(&format!(
+        "SELECT b.id, b.day, c.id, c.day, c.until FROM booking b JOIN contract c ON c.payee_key = b.payee_key
+         WHERE b.contract_id IS NULL AND {FITS}
+           AND (b.route_from IS NULL OR EXISTS (SELECT 1 FROM booking p WHERE p.contract_id = c.id AND p.account_id = b.account_id))
+           AND (b.split_of IS NULL OR b.split_of = b.id)
+           AND b.account_id IN temp.visible
            AND NOT EXISTS (SELECT 1 FROM person p WHERE p.id = c.made_by AND NOT p.owner
-                           AND booking.account_id NOT IN (SELECT account_id FROM sees WHERE person_id = p.id))
-           AND (c.until IS NULL OR substr(booking.day, 1, 7) <= c.until)
-           AND abs(coalesce(booking.split_sum, booking.amount) + c.amount) * 100 <= c.amount * 40
-         RETURNING contract_id",
-    )?;
-    let mut tied = tie.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?;
-    tied.sort_unstable();
-    tied.dedup();
+                           AND b.account_id NOT IN (SELECT account_id FROM sees WHERE person_id = p.id))
+         ORDER BY b.id, coalesce((SELECT max(p.account_id = b.account_id) FROM booking p WHERE p.contract_id = c.id), 0.5) DESC,
+                  abs(coalesce(b.split_sum, b.amount) + c.amount), c.id"
+    ))?;
+    let found = read.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
+    let mut tie = db.prepare("UPDATE booking SET contract_id = ? WHERE id = ? AND contract_id IS NULL")?;
+    let mut tied = BTreeSet::new();
+    for (booking, day, contract, due, until) in found.collect::<rusqlite::Result<Vec<(Id, Date, i64, i8, Option<String>)>>>()? {
+        if until.is_none_or(|until| month_due(day, due) <= until) && tie.execute(params![contract, booking])? > 0 {
+            tied.insert(contract);
+        }
+    }
     for id in tied {
         db.execute(
             "UPDATE contract SET amount = -b.amount
@@ -287,13 +328,52 @@ pub fn link(db: &Connection) -> Result {
     Ok(())
 }
 
-/// Takes back a price that came from a payment which was entered wrongly.
-pub fn put_right(db: &Connection, contract: Option<i64>, wrong: i64) -> Result {
+/// Takes back a price that came from a payment which was entered wrongly, and
+/// returns whether it did.
+pub fn put_right(db: &Connection, contract: Option<i64>, wrong: i64) -> Result<bool> {
+    Ok(db.execute(&format!("UPDATE contract SET amount = {PRICE} WHERE id = ? AND amount = -?"), params![contract, wrong])? > 0)
+}
+
+/// Looks again at the contract of a payment that has become another one. With
+/// the payee it had it can stay, even if the bank calls the contract differently.
+pub fn reconsider(db: &Connection, payment: Id, was: i64, same_payee: bool) -> Result {
+    let contract = db.query_row("SELECT contract_id FROM booking WHERE id = ?", [payment], |r| r.get(0))?;
+    db.execute("UPDATE booking SET contract_id = NULL WHERE id = ?", [payment])?;
+    let priced = put_right(db, contract, was)?;
+    if same_payee {
+        let stay = format!("UPDATE booking AS b SET contract_id = c.id FROM contract c WHERE b.id = ? AND c.id = ? AND {FITS}");
+        db.execute(&stay, params![payment, contract])?;
+        if priced {
+            settle_price(db, contract)?;
+        }
+    }
+    Ok(())
+}
+
+/// Makes one contract out of two for the same debits. The first goes on, unless
+/// only the other one pays a loan, and takes over what it did not know itself.
+pub fn unite(db: &Connection, first: i64, second: i64) -> Result {
+    let of_loan = |id: i64| db.query_row("SELECT EXISTS (SELECT 1 FROM loan WHERE contract_id = ?)", [id], |r| r.get(0));
+    let (stays, goes) = match (of_loan(first)?, of_loan(second)?) {
+        (true, true) => return Ok(()),
+        (false, true) => (second, first),
+        _ => (first, second),
+    };
     db.execute(
-        "UPDATE contract SET amount = -b.amount
-         FROM (SELECT coalesce(split_sum, amount) AS amount FROM booking WHERE contract_id = ?1 ORDER BY day DESC, id DESC LIMIT 1) b
-         WHERE id = ?1 AND contract.amount = -?2",
-        params![contract, wrong],
+        "UPDATE contract SET since = min(contract.since, o.since), until = coalesce(contract.until, o.until),
+                category_id = coalesce(contract.category_id, o.category_id), saving_from = coalesce(contract.saving_from, o.saving_from),
+                notice = coalesce(nullif(contract.notice, ''), o.notice), papers = coalesce(contract.papers, o.papers),
+                remind = max(contract.remind, o.remind), remind_in = coalesce(contract.remind_in, o.remind_in),
+                remind_from = coalesce(contract.remind_from, o.remind_from)
+         FROM contract o WHERE contract.id = ? AND o.id = ?",
+        [stays, goes],
     )?;
+    db.execute("UPDATE booking SET contract_id = ? WHERE contract_id = ?", [stays, goes])?;
+    db.execute("DELETE FROM contract WHERE id = ?", [goes])?;
+    settle_price(db, Some(stays))
+}
+
+fn settle_price(db: &Connection, contract: Option<i64>) -> Result {
+    db.execute(&format!("UPDATE contract SET amount = {PRICE} WHERE id = ?"), [contract])?;
     Ok(())
 }

@@ -83,7 +83,7 @@ fn limits(db: &Connection, today: Date) -> Result<Vec<News>> {
 }
 
 fn prices(db: &Connection, today: Date) -> Result<Vec<News>> {
-    let mut read = db.prepare("SELECT id, name, every FROM temp.seen_contract ORDER BY name")?;
+    let mut read = db.prepare("SELECT id, shown, every FROM temp.seen_contract ORDER BY shown")?;
     let mut rows = read.query([])?;
     let currency = rates::main(db)?;
     let mut list = vec![];
@@ -110,7 +110,7 @@ fn accesses(db: &Connection, today: Date) -> Result<Vec<News>> {
 /// or some time after they asked.
 fn reminders(db: &Connection, today: Date) -> Result<Vec<News>> {
     let mut read =
-        db.prepare("SELECT id, name, notice, coalesce(remind_in, ''), remind_from FROM temp.seen_contract WHERE remind AND until IS NULL ORDER BY id")?;
+        db.prepare("SELECT id, shown, notice, coalesce(remind_in, ''), remind_from FROM temp.seen_contract WHERE remind AND until IS NULL ORDER BY id")?;
     let mut rows = read.query([])?;
     let mut list = vec![];
     while let Some(r) = rows.next()? {

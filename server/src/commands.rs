@@ -270,7 +270,7 @@ fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Valu
         Command::TakeCandidate { name } => nothing(contracts::take(db, &name, today)?),
         Command::DeclineCandidate { name } => nothing(contracts::decline(db, &name, today)?),
 
-        Command::PutLoan { loan, now } => json!(loans::put(db, loan, now)?),
+        Command::PutLoan { loan, now } => json!(loans::put(db, loan, now, today)?),
         Command::DeleteLoan { id } => nothing(loans::remove(db, id)?),
         Command::PutGoal { goal } => json!(goals::put(db, goal)?),
         Command::PayIn { id, amount } => nothing(goals::pay_in(db, id, amount)?),

@@ -230,18 +230,21 @@ pub fn correct(db: &Connection, id: Id, balance: i64, today: Date) -> Result {
     must_see(db, id)?;
     let sql = "SELECT ?1 - opening - coalesce((SELECT sum(amount) FROM booking WHERE account_id = ?2), 0) FROM account WHERE id = ?2";
     let off: i64 = db.query_row(sql, params![balance, id], |r| r.get(0))?;
+    // What is there already is in the balance, so a change of it is for the correction.
+    db.execute("UPDATE booking SET settled = 2 WHERE account_id = ? AND day <= ? AND own AND NOT settled", params![id, today])?;
     if off != 0 {
         let sql = "INSERT INTO booking (account_id, day, name, payee_key, amount, own, fix, aside) VALUES (?, ?, '', '', ?, 1, 1, 1)";
         db.execute(sql, params![id, today, off])?;
     }
-    db.execute("UPDATE account SET stated_day = ? WHERE id = ?", params![today, id])?;
+    db.execute("UPDATE account SET stated_day = ?, stated_after = (SELECT coalesce(max(id), 0) FROM booking) WHERE id = ?", params![today, id])?;
     Ok(())
 }
 
 /// Moves the opening so that the account holds `balance` at the end of `day`.
 pub fn set_balance(db: &Connection, id: Id, balance: i64, day: Date) -> Result {
     db.execute(
-        "UPDATE account SET opening = ?1 - coalesce((SELECT sum(amount) FROM booking WHERE account_id = ?2 AND day <= ?3), 0), stated_day = ?3 WHERE id = ?2",
+        "UPDATE account SET opening = ?1 - coalesce((SELECT sum(amount) FROM booking WHERE account_id = ?2 AND day <= ?3), 0), stated_day = ?3,
+                stated_after = (SELECT coalesce(max(id), 0) FROM booking) WHERE id = ?2",
         params![balance, id, day],
     )?;
     db.execute("UPDATE booking SET settled = 1 WHERE account_id = ? AND day <= ? AND own AND NOT settled", params![id, day])?;

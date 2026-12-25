@@ -1,3 +1,4 @@
+use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
@@ -40,7 +41,10 @@ pub struct Now {
 const SEEN: &str = "SELECT l.* FROM loan l, temp.me WHERE me.owner OR l.made_by = me.person_id OR l.contract_id IN (SELECT id FROM temp.seen_contract)";
 
 pub fn list(db: &Connection) -> Result<Vec<Loan>> {
-    let mut read = db.prepare(&format!("SELECT id, name, art, sum, rate, pay, since, extras FROM ({SEEN}) ORDER BY id"))?;
+    let mut read = db.prepare(&format!(
+        "SELECT l.id, iif(k.alias IS NULL, l.name, k.shown), l.art, l.sum, l.rate, l.pay, l.since, l.extras
+         FROM ({SEEN}) l LEFT JOIN temp.seen_contract k ON k.id = l.contract_id ORDER BY l.id"
+    ))?;
     let mut rows = read.query([])?;
     let mut list = vec![];
     while let Some(r) = rows.next()? {
@@ -64,7 +68,7 @@ fn must_see(db: &Connection, id: Id) -> Result {
 }
 
 /// Saves a loan and keeps the contract that pays it in step.
-pub fn put(db: &Connection, loan: Loan, now: Option<Now>) -> Result<Id> {
+pub fn put(db: &Connection, loan: Loan, now: Option<Now>, today: Date) -> Result<Id> {
     let name = loan.name.trim();
     if name.is_empty() {
         return Err(Error::Invalid("name_missing"));
@@ -81,7 +85,7 @@ pub fn put(db: &Connection, loan: Loan, now: Option<Now>) -> Result<Id> {
     };
     let contract: Option<i64> = db.query_row("SELECT contract_id FROM loan WHERE id = ?", [id], |r| r.get(0))?;
     let contract = match now {
-        Some(now) => Some(pays(db, contract, name, &loan.from, &now)?),
+        Some(now) => Some(pays(db, contract, name, &loan.from, &now, today)?),
         None => {
             drop_contract(db, contract)?;
             None
@@ -96,22 +100,26 @@ pub fn put(db: &Connection, loan: Loan, now: Option<Now>) -> Result<Id> {
     Ok(id)
 }
 
-fn pays(db: &Connection, contract: Option<i64>, name: &str, from: &str, now: &Now) -> Result<i64> {
+fn pays(db: &Connection, contract: Option<i64>, name: &str, from: &str, now: &Now, today: Date) -> Result<i64> {
     // The payments may be known as a contract already.
     let known = match contract {
-        None => db.query_row("SELECT id FROM temp.seen_contract WHERE fold(name) = fold(?)", [name], |r| r.get(0)).optional()?,
+        None => db.query_row("SELECT id FROM temp.seen_contract WHERE fold(shown) = fold(?)", [name], |r| r.get(0)).optional()?,
         known => known,
     };
     contracts::free(db, name, known)?;
     let id = match known {
-        Some(id) => id,
+        Some(id) => {
+            contracts::rename(db, id, name)?;
+            id
+        }
         None => {
             let id = contracts::add(db, name, &Payee::of(name, "").key)?;
             db.execute("UPDATE contract SET category_id = (SELECT id FROM category WHERE art = 'kredit' AND parent_id IS NULL) WHERE id = ?", [id])?;
             id
         }
     };
-    db.execute("UPDATE contract SET name = ?, amount = ?, since = ?, until = ? WHERE id = ?", params![name, now.pay, from, now.end, id])?;
+    contracts::set_price(db, id, now.pay, today)?;
+    db.execute("UPDATE contract SET since = ?, until = ? WHERE id = ?", params![from, now.end, id])?;
     Ok(id)
 }
 
