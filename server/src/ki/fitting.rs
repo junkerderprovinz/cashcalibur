@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::choices::number_or_null;
-use super::plain::Plain;
+use super::plain::{DIGITS, Plain};
 use super::{Model, Question, Setup, ask, object};
 use crate::app::App;
 use crate::auth::Who;
@@ -65,11 +65,12 @@ pub async fn fitting(State(app): State<App>, Extension(who): Extension<Who>, Jso
         }
         let names = names(&db)?;
         let plain = Plain::new(&db)?;
-        let shops =
-            (1..).zip(&names).map(|(number, n)| json!({ "number": number, "shop": plain.text(&n.name, 5), "now": n.from.as_ref().map(Place::written) }));
-        let subs = (1..).zip(&draft.subs).map(|(number, name)| json!({ "number": number, "name": name }));
+        let plain = |text: &str| plain.text(text, DIGITS);
+        let now = |n: &Name| n.from.as_ref().map(|p| plain(&p.written()));
+        let shops = (1..).zip(&names).map(|(number, n)| json!({ "number": number, "shop": plain(&n.name), "now": now(n) }));
+        let subs = (1..).zip(&draft.subs).map(|(number, name)| json!({ "number": number, "name": plain(name) }));
         let text = json!({
-            "category": { "name": draft.name, "includes": draft.words, "subs": subs.collect::<Vec<_>>() },
+            "category": { "name": plain(&draft.name), "includes": plain(&draft.words), "subs": subs.collect::<Vec<_>>() },
             "shops": shops.collect::<Vec<_>>(),
         });
         // Asked for nothing but the shops that fit, small models name nearly all of them.

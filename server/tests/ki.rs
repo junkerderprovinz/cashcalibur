@@ -159,7 +159,7 @@ async fn a_kept_key_only_goes_to_the_service_it_was_given_for() {
 async fn without_an_assistant_nothing_is_asked() {
     let fake = Fake::start().await;
     let c = Client::with(&fake);
-    for path in ["/ki/ask", "/ki/headline", "/ki/review", "/ki/fitting"] {
+    for path in ["/ki/ask", "/ki/review", "/ki/fitting"] {
         let body = json!({ "question": "Reicht mein Geld?", "month": "2026-11", "name": "Auto" });
         assert_eq!(refused(&c, path, body).await, "ki_off", "{path}");
     }
@@ -292,6 +292,59 @@ async fn an_answer_rests_on_what_the_server_worked_out() {
 }
 
 #[tokio::test]
+async fn a_made_up_sum_is_turned_down_in_every_spelling() {
+    let (fake, c) = assisted().await;
+    c.import("Giro Lina", MONTHS).await;
+    for sum in ["9.999,99 €.", "9.999,99 €/Jahr", "9.999,99€/Monat", "9.999,99 €-Betrag", "10 €\u{2013}9.999,99 €"] {
+        fake.answer(OLLAMA, says(json!({ "text": format!("Im Jahr sind das {sum}"), "rows": [] })));
+        assert_eq!(refused(&c, "/ki/ask", json!({ "question": "Was kostet das im Jahr?" })).await, "ki_unclear", "{sum}");
+    }
+}
+
+#[tokio::test]
+async fn a_name_that_holds_a_sum_may_stand_in_an_answer() {
+    let (fake, c) = assisted().await;
+    let ticket =
+        json!({ "name": "49 Euro Ticket", "amount": 6300, "day": 1, "category": "Freizeit", "from": "2026-01", "every": 1, "notice": "", "remind": false });
+    c.act(json!({ "do": "putContract", "was": null, "contract": ticket })).await;
+    let question = json!({ "question": "Welche Verträge habe ich?" });
+    let text = "Dein 49 Euro Ticket kostet 63 €.";
+    fake.answer(OLLAMA, says(json!({ "text": text, "rows": [] })));
+    assert_eq!(c.ok("POST", "/ki/ask", question.clone()).await["text"], text);
+    fake.answer(OLLAMA, says(json!({ "text": "Dein 49 Euro Ticket kostet 64 €.", "rows": [] })));
+    assert_eq!(refused(&c, "/ki/ask", question).await, "ki_unclear");
+}
+
+#[tokio::test]
+async fn the_names_of_the_people_stay_here() {
+    let (fake, c) = assisted().await;
+    let giro = c.account("Giro Lina").await["id"].clone();
+    c.act(json!({ "do": "prefs", "patch": { "me": { "name": "Kunibert Turm", "street": "", "town": "" } } })).await;
+    c.act(json!({ "do": "putCategory", "was": null, "category": { "name": "Taschengeld Lina", "art": null, "hue": 1, "limit": null, "subs": [] } })).await;
+    c.import("Giro Lina", &["20.12.2026;Turm,Kunibert Umbuchung;-50,00", "21.12.2026;Zirkus;-20,00"]).await;
+    let zirkus = c.booking("Zirkus").await["id"].clone();
+    c.act(json!({ "do": "sort", "id": zirkus, "place": { "category": "Taschengeld Lina" }, "always": false })).await;
+    let c = c.locked("correct horse").await;
+    c.act(json!({ "do": "invite", "name": "Lina", "sees": [giro] })).await;
+    for name in ["Hochzeit mit Lina", "Linas Fahrrad"] {
+        c.act(json!({ "do": "putGoal", "goal": { "name": name, "art": "ring", "account": giro, "target": 500000, "monthly": 100, "feeds": [] } })).await;
+    }
+    fake.answer(OLLAMA, says(json!({ "text": "Gern.", "rows": [] })));
+    c.ok("POST", "/ki/ask", json!({ "question": "Wie viel fehlt noch für die Hochzeit?" })).await;
+    c.ok("POST", "/ki/review", json!({})).await;
+    fake.answer(OLLAMA, says(json!({ "amount": 5, "income": false, "shop": null, "days_ago": 0, "category": null })));
+    c.ok("POST", "/ki/ask", json!({ "question": "Trag was ein" })).await;
+    let sent = fake.asked();
+    assert_eq!(sent.len(), 3);
+    assert!(sent[0].body.contains("Hochzeit mit") && sent[0].body.contains("Fahrrad") && sent[2].body.contains("Taschengeld"));
+    for asked in sent {
+        for name in ["Lina", "Kunibert", "Turm"] {
+            assert!(!asked.body.contains(name), "{name} in {}", asked.body);
+        }
+    }
+}
+
+#[tokio::test]
 async fn an_answer_with_too_many_rows_keeps_the_first_three() {
     let (fake, c) = assisted().await;
     c.import("Giro Lina", MONTHS).await;
@@ -343,12 +396,12 @@ async fn the_same_facts_are_put_into_words_once() {
     let (fake, c) = assisted().await;
     c.import("Giro Lina", MONTHS).await;
     fake.answer(OLLAMA, says(json!({ "text": "Dein Geld reicht bis zum Gehalt.", "rows": [1] })));
-    let first = c.ok("POST", "/ki/headline", json!({})).await;
+    let first = c.ok("POST", "/ki/review", json!({})).await;
     assert_eq!(first["rows"], json!([{ "kind": "more", "name": "Lebensmittel", "amount": 8350, "category": "Lebensmittel", "month": "2026-12" }]));
-    assert_eq!(c.ok("POST", "/ki/headline", json!({})).await, first);
+    assert_eq!(c.ok("POST", "/ki/review", json!({})).await, first);
     assert_eq!(fake.asked().len(), 1);
     c.act(json!({ "do": "addBooking", "account": c.account("Giro Lina").await["id"], "name": "Rewe", "amount": -5000 })).await;
-    c.ok("POST", "/ki/headline", json!({})).await;
+    c.ok("POST", "/ki/review", json!({})).await;
     assert_eq!(fake.asked().len(), 2);
 }
 
@@ -406,14 +459,76 @@ async fn a_dictated_booking_needs_no_model_when_it_is_plain() {
 #[tokio::test]
 async fn the_model_helps_with_a_dictated_booking_that_is_not_plain() {
     let (fake, c) = assisted().await;
-    fake.answer(OLLAMA, says(json!({ "amount": 7.5, "shop": "Kiosk", "days_ago": 0, "category": 1 })));
+    fake.answer(OLLAMA, says(json!({ "amount": 7.5, "income": false, "shop": "Kiosk", "days_ago": 0, "category": 1 })));
     let entry = c.ok("POST", "/ki/ask", json!({ "question": "Trag siebenfünfzig ein, war am Kiosk" })).await["entry"].clone();
     assert_eq!((&entry["amount"], &entry["name"], &entry["category"]), (&json!(-750), &json!("Kiosk"), &json!("Wohnen")));
 
-    fake.answer(OLLAMA, says(json!({ "amount": null, "shop": null, "days_ago": 0, "category": null })));
+    fake.answer(OLLAMA, says(json!({ "amount": null, "income": false, "shop": null, "days_ago": 0, "category": null })));
     assert_eq!(c.ok("POST", "/ki/ask", json!({ "question": "Trag was ein" })).await["missing"], "amount");
     fake.refuse(OLLAMA, 500);
     assert_eq!(c.ok("POST", "/ki/ask", json!({ "question": "Trag was ein" })).await["missing"], "amount");
+}
+
+#[tokio::test]
+async fn a_dictated_booking_keeps_the_day_that_was_said() {
+    let (fake, c) = assisted().await;
+    for (sentence, day, name) in [
+        ("Trag vor drei Tagen 12 € bei Rewe ein", "2026-12-19", "Rewe"),
+        ("Trag am 20. Dezember 12 € bei Rewe ein", "2026-12-20", "Rewe"),
+        ("Trag letzten Freitag 12 € im Kino ein", "2026-12-18", "Kino"),
+        ("Trag 12 € beim Bäcker am Montag ein", "2026-12-21", "Bäcker"),
+        ("Trag 12 € beim Bäcker ein für gestern", "2026-12-21", "Bäcker"),
+    ] {
+        let entry = c.ok("POST", "/ki/ask", json!({ "question": sentence })).await["entry"].clone();
+        assert_eq!((&entry["day"], &entry["name"], &entry["amount"]), (&json!(day), &json!(name), &json!(-1200)), "{sentence}");
+    }
+    assert!(fake.asked().is_empty());
+}
+
+#[tokio::test]
+async fn a_day_that_is_not_plain_goes_to_the_model_and_never_becomes_today() {
+    let (fake, c) = assisted().await;
+    let question = json!({ "question": "Trag letzte Woche 12 € bei Rewe ein" });
+    let says_day = |ago: i32| says(json!({ "amount": 12, "income": false, "shop": "Rewe", "days_ago": ago, "category": null }));
+    fake.answer(OLLAMA, says_day(7));
+    assert_eq!(c.ok("POST", "/ki/ask", question.clone()).await["entry"]["day"], "2026-12-15");
+    assert!(asked(&fake)["messages"][1]["content"].as_str().unwrap().contains("2026-12-22, a Tuesday"));
+    fake.answer(OLLAMA, says_day(0));
+    assert_eq!(c.ok("POST", "/ki/ask", question.clone()).await["missing"], "day");
+    fake.refuse(OLLAMA, 500);
+    assert_eq!(c.ok("POST", "/ki/ask", question).await["missing"], "day");
+}
+
+#[tokio::test]
+async fn dictated_income_comes_in() {
+    let (fake, c) = assisted().await;
+    for (sentence, name, amount) in [("Trag 500 € Gehalt für November ein", "Gehalt", 50000), ("Trag 1200 Euro Rückzahlung von Oma ein", "Oma", 120_000)] {
+        let entry = c.ok("POST", "/ki/ask", json!({ "question": sentence })).await["entry"].clone();
+        assert_eq!((&entry["amount"], &entry["name"], &entry["category"]), (&json!(amount), &json!(name), &json!("Einkommen")), "{sentence}");
+    }
+    assert!(fake.asked().is_empty());
+    fake.answer(OLLAMA, says(json!({ "amount": 30, "income": true, "shop": "Flohmarkt", "days_ago": 0, "category": 1 })));
+    let entry = c.ok("POST", "/ki/ask", json!({ "question": "Trag dreißig ein, hat jemand mir auf dem Flohmarkt gegeben" })).await["entry"].clone();
+    assert_eq!((&entry["amount"], &entry["category"]), (&json!(3000), &json!("Einkommen")));
+}
+
+#[tokio::test]
+async fn a_dictated_booking_goes_to_an_account_kept_by_hand() {
+    let (_fake, c) = assisted().await;
+    let question = json!({ "question": "Trag 12 € bei Rewe ein" });
+    c.app.db().execute_batch("INSERT INTO bank (id, name, way) VALUES (1, 'Nordbank', 'fints'); UPDATE account SET bank_id = 1").unwrap();
+    assert_eq!(c.ok("POST", "/ki/ask", question.clone()).await["missing"], "account");
+    c.act(json!({ "do": "addAccount", "name": "Tagesgeld", "balance": 100000, "kind": "sparen" })).await;
+    c.act(json!({ "do": "addAccount", "name": "Bargeld", "balance": 5000, "kind": "bar" })).await;
+    assert_eq!(c.ok("POST", "/ki/ask", question).await["entry"]["account"], c.account("Bargeld").await["id"]);
+}
+
+#[tokio::test]
+async fn a_question_that_begins_like_an_order_is_answered() {
+    let (fake, c) = assisted().await;
+    fake.answer(OLLAMA, says(json!({ "text": "Noch gar nichts.", "rows": [] })));
+    let answer = c.ok("POST", "/ki/ask", json!({ "question": "Schreib mir, wie viel ich im November ausgegeben habe" })).await;
+    assert_eq!(answer["text"], "Noch gar nichts.");
 }
 
 #[tokio::test]

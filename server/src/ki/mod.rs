@@ -2,6 +2,7 @@
 //! where it fits what is known here.
 
 mod choices;
+mod day;
 mod entry;
 mod facts;
 mod fitting;
@@ -32,7 +33,6 @@ pub fn routes() -> Router<App> {
         .route("/models", post(models))
         .route("/check", post(check))
         .route("/ask", post(talk::answer))
-        .route("/headline", post(talk::headline))
         .route("/review", post(talk::review))
         .route("/fitting", post(fitting::fitting))
         .route("/receipt", post(receipt::read).layer(DefaultBodyLimit::max(receipt::LARGEST)))

@@ -3,17 +3,23 @@
 use rusqlite::Connection;
 
 use crate::error::Result;
+use crate::payee::words;
+
+/// How many digits a number in a name may have before it could be one of an
+/// account.
+pub const DIGITS: usize = 5;
 
 pub struct Plain {
-    /// The names of the people who use the app, word by word.
+    /// The names of the people who use the app, word by word and also as in
+    /// "Linas Fahrrad".
     people: Vec<String>,
 }
 
 impl Plain {
     pub fn new(db: &Connection) -> Result<Plain> {
-        let mut read = db.prepare("SELECT fold(name) FROM person")?;
+        let mut read = db.prepare("SELECT name FROM person UNION SELECT coalesce(value ->> 'name', '') FROM pref WHERE key = 'me'")?;
         let names = read.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(Plain { people: names.iter().flat_map(|n| n.split_whitespace()).map(str::to_owned).collect() })
+        Ok(Plain { people: names.iter().flat_map(|n| words(n)).flat_map(|n| [format!("{n}s"), n]).collect() })
     }
 
     /// Leaves out account numbers, mail addresses and the names of the people
@@ -25,8 +31,7 @@ impl Plain {
             let count = word.chars().filter(char::is_ascii_digit).count();
             // An IBAN is often written in groups of four.
             iban = begins_iban(word) || iban && word.len() <= 4 && count > 0;
-            let bare = word.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
-            if !iban && count <= digits && !word.contains('@') && !self.people.contains(&bare) {
+            if !iban && count <= digits && !word.contains('@') && !words(word).iter().any(|w| self.people.contains(w)) {
                 kept.push(word);
             }
         }
@@ -52,6 +57,7 @@ mod tests {
             ("IBAN:DE89370400440532013000 Miete", "Miete"),
             ("Kto 0532013000 Lina, Geschenk", "Kto Geschenk"),
             ("PayPal lina@example.org Buch", "PayPal Buch"),
+            ("Turm,Lina Miete", "Miete"),
         ] {
             assert_eq!(plain.text(text, 5), expected);
         }

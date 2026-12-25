@@ -2,11 +2,12 @@
 //! confirm.
 
 use jiff::civil::Date;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::choices::{Choices, number_or_null, text_or_null};
+use super::day::{self, Day, bare};
 use super::money::Money;
 use super::plain::Plain;
 use super::{Model, Question, ask, object};
@@ -15,7 +16,7 @@ use crate::auth::Who;
 use crate::calendar::days_later;
 use crate::error::Result;
 use crate::ids::Id;
-use crate::places::Place;
+use crate::places::{self, Place};
 use crate::rates;
 use crate::sorting::Sorter;
 
@@ -32,52 +33,87 @@ pub struct Entry {
 
 pub enum Dictated {
     Entry(Entry),
-    /// `amount` or `account`.
+    /// `amount`, `account` or `day`.
     Missing(&'static str),
 }
 
 #[derive(Debug, Default, PartialEq)]
 struct Said {
     amount: Option<i64>,
+    /// Whether the money came in.
+    income: bool,
     shop: Option<String>,
-    days_ago: i32,
+    day: Day,
 }
 
-const ORDERS: &[&str] = &["trag", "trage", "buch", "buche", "notier", "notiere", "schreib", "schreibe", "add", "enter", "note"];
+const ORDERS: &[&str] = &["trag", "trage", "buch", "buche", "notier", "notiere"];
+/// These also begin a question, as in "Schreib mir, wie viel es war".
+const ORDERS_OR_QUESTIONS: &[&str] = &["schreib", "schreibe", "add", "enter", "note"];
+const QUESTION_WORDS: &[&str] =
+    &["wie", "was", "wo", "wofür", "wann", "warum", "ob", "welche", "welcher", "welches", "how", "what", "where", "when", "why", "which", "whether"];
 const BEFORE_SHOP: &[&str] = &["beim", "bei", "im", "in", "fürs", "für", "at", "for"];
+const BEFORE_PAYER: &[&str] = &["von", "vom", "from"];
 const ARTICLES: &[&str] = &["der", "die", "das", "den", "dem", "einen", "eine", "ein", "the", "a", "an"];
-const DAYS: &[(&str, i32)] = &[("heute", 0), ("today", 0), ("gestern", 1), ("yesterday", 1), ("vorgestern", 2)];
+const INCOME: &[&str] = &[
+    "gehalt",
+    "lohn",
+    "rente",
+    "kindergeld",
+    "einnahme",
+    "einkommen",
+    "gutschrift",
+    "rückzahlung",
+    "rückerstattung",
+    "erstattung",
+    "salary",
+    "income",
+    "refund",
+];
+const RECEIVED: &[&str] = &["bekommen", "erhalten", "zurückbekommen", "verdient", "verkauft", "received", "earned", "sold"];
+
+fn clean(word: &str) -> &str {
+    word.trim_end_matches(['.', '!', ','])
+}
 
 /// None if the sentence is no order to write something down.
-fn heard(money: &Money, sentence: &str) -> Option<Said> {
-    let bare = |w: &str| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
-    let mut words = sentence.split_whitespace().skip_while(|w| ["bitte", "please"].contains(&bare(w).as_str())).peekable();
-    words.next_if(|w| ORDERS.contains(&bare(w).as_str()))?;
-    let mut said = Said { amount: money.sums(sentence).first().copied(), ..Said::default() };
+fn heard(money: &Money, sentence: &str, today: Date) -> Option<Said> {
+    let mut words: Vec<&str> = sentence.split_whitespace().filter(|w| !["bitte", "please"].contains(&bare(w).as_str())).collect();
+    let any = |words: &[&str], list: &[&str]| words.iter().any(|w| list.contains(&bare(w).as_str()));
+    let amount = money.sums(sentence).first().copied();
+    let order = words.first().map(|w| bare(w))?;
+    if !ORDERS.contains(&order.as_str()) && !(ORDERS_OR_QUESTIONS.contains(&order.as_str()) && (amount.is_some() || !any(&words, QUESTION_WORDS))) {
+        return None;
+    }
+    words.remove(0);
+    let day = day::take(&mut words, today);
+    let source = words.iter().find(|w| INCOME.contains(&bare(w).as_str())).copied();
+    let income = (source.is_some() || any(&words, RECEIVED)) && !any(&words, &["an", "to"]);
+    let before = if income { BEFORE_PAYER } else { BEFORE_SHOP };
     let mut shop: Vec<&str> = vec![];
     let mut at = false;
-    for word in words {
+    for (i, word) in words.iter().enumerate() {
         let plain = bare(word);
-        if let Some((_, ago)) = DAYS.iter().find(|(day, _)| *day == plain) {
-            said.days_ago = *ago;
-        } else if word.starts_with(|c: char| c.is_ascii_digit() || c == '€') || plain.starts_with("euro") {
+        let ends = i + 1 == words.len() || word.ends_with([',', '.']);
+        if plain == "ein" && ends && !shop.is_empty() {
+            break;
+        }
+        if word.starts_with(|c: char| c.is_ascii_digit() || c == '€') || plain.starts_with("euro") || RECEIVED.contains(&plain.as_str()) {
             continue;
-        } else if !at {
-            at = BEFORE_SHOP.contains(&plain.as_str());
-        } else if !(shop.is_empty() && ARTICLES.contains(&plain.as_str())) {
-            shop.push(word.trim_end_matches(['.', '!', ',']));
+        }
+        if shop.is_empty() && before.contains(&plain.as_str()) {
+            at = true;
+        } else if at && !(shop.is_empty() && ARTICLES.contains(&plain.as_str())) {
+            shop.push(clean(word));
         }
     }
-    if shop.len() > 1 && shop.last() == Some(&"ein") {
-        shop.pop();
-    }
-    said.shop = (!shop.is_empty()).then(|| shop.join(" "));
-    Some(said)
+    let shop = if shop.is_empty() { source.filter(|_| income).map(|w| clean(w).to_owned()) } else { Some(shop.join(" ")) };
+    Some(Said { amount, income, shop, day })
 }
 
 #[derive(Deserialize)]
 struct Understood {
     amount: Option<f64>,
+    income: bool,
     shop: Option<String>,
     days_ago: i32,
     category: Option<usize>,
@@ -86,23 +122,31 @@ struct Understood {
 /// Reads an order by itself and asks the model only for what it did not
 /// catch. None if the sentence is a question.
 pub async fn dictated(app: &App, who: &Who, sentence: &str) -> Result<Option<Dictated>> {
+    let today = app.today();
     let (said, prepared) = {
         let db = app.read(who)?;
         let money = Money { currency: rates::main(&db)?, german: true };
-        let Some(said) = heard(&money, sentence) else { return Ok(None) };
-        if said.amount.is_some() && said.shop.is_some() {
-            return propose(&db, said, None, app.today()).map(Some);
+        let Some(said) = heard(&money, sentence, today) else { return Ok(None) };
+        if said.amount.is_some() && said.shop.is_some() && said.day != Day::Unclear {
+            return propose(&db, said, None, today).map(Some);
         }
         let choices = Choices::read(&db)?;
         let question = Question {
-            task: "Someone dictates a purchase they made. Read from it the amount, the shop or what was bought, how many days ago it was \
-                   and the number of the category that fits. Use null for what was not said."
+            task: "Someone dictates a booking, mostly a purchase they made. Read from it the amount, whether it is income such as a salary or \
+                   money given back, the shop, what was bought or who it came from, how many days before today it was and the number of the \
+                   category that fits. Use null for what was not said."
                 .into(),
-            text: json!({ "dictated": Plain::new(&db)?.text(sentence, 7), "categories": choices.shown() }).to_string(),
+            text:
+                json!({ "today": today.strftime("%Y-%m-%d, a %A").to_string(), "dictated": Plain::new(&db)?.text(sentence, 7), "categories": choices.shown() })
+                    .to_string(),
             picture: None,
-            shape: object(
-                json!({ "amount": { "type": ["number", "null"] }, "shop": text_or_null(), "days_ago": { "type": "integer" }, "category": number_or_null() }),
-            ),
+            shape: object(json!({
+                "amount": { "type": ["number", "null"] },
+                "income": { "type": "boolean" },
+                "shop": text_or_null(),
+                "days_ago": { "type": "integer" },
+                "category": number_or_null(),
+            })),
         };
         (said, (Model::kept(app, &db)?, question, choices))
     };
@@ -110,29 +154,42 @@ pub async fn dictated(app: &App, who: &Who, sentence: &str) -> Result<Option<Dic
     let sane = |u: &Understood| u.amount.is_none_or(|a| (0.01..1e7).contains(&a)) && (0..400).contains(&u.days_ago);
     let Ok(more) = ask(app, &model, question, sane).await else {
         // What was understood without the model still helps.
-        return propose(&*app.read(who)?, said, None, app.today()).map(Some);
+        return propose(&*app.read(who)?, said, None, today).map(Some);
     };
     let said = Said {
         amount: said.amount.or(more.amount.map(|a| (a * 100.0).round() as i64)),
+        income: said.income || more.income,
         shop: said.shop.or(more.shop.filter(|s| !s.trim().is_empty())),
-        days_ago: more.days_ago.max(said.days_ago),
+        day: match said.day {
+            Day::Unsaid | Day::Unclear if more.days_ago > 0 => Day::On(days_later(today, -more.days_ago)),
+            day => day,
+        },
     };
     let place = more.category.and_then(|n| choices.id(n));
-    propose(&*app.read(who)?, said, place, app.today()).map(Some)
+    propose(&*app.read(who)?, said, place, today).map(Some)
 }
 
 fn propose(db: &Connection, said: Said, guess: Option<i64>, today: Date) -> Result<Dictated> {
     let Some(amount) = said.amount.filter(|a| *a > 0) else { return Ok(Dictated::Missing("amount")) };
-    // A connected bank delivers its bookings itself.
-    let sql = "SELECT id FROM account WHERE id IN temp.visible AND NOT archived AND coalesce(kind, '') NOT IN ('depot', 'krypto') ORDER BY bank_id IS NOT NULL, id LIMIT 1";
+    let amount = if said.income { amount } else { -amount };
+    // A connected bank delivers its bookings itself, and nobody pays from their savings.
+    let sql = "SELECT id FROM account WHERE id IN temp.visible AND NOT archived AND bank_id IS NULL AND coalesce(kind, '') NOT IN ('depot', 'krypto')
+               ORDER BY kind IS 'sparen', id LIMIT 1";
     let Some(account) = db.query_row(sql, [], |r| r.get(0)).optional()? else { return Ok(Dictated::Missing("account")) };
-    let sql = "SELECT name, category_id FROM temp.seen_booking WHERE amount < 0 AND contract_id IS NULL AND instr(fold(name), fold(?)) ORDER BY day DESC, id DESC LIMIT 1";
+    let day = match said.day {
+        Day::Unsaid => today,
+        Day::On(day) => day,
+        Day::Unclear => return Ok(Dictated::Missing("day")),
+    };
+    let sql = "SELECT name, category_id FROM temp.seen_booking WHERE (amount < 0) = (? < 0) AND contract_id IS NULL AND instr(fold(name), fold(?)) ORDER BY day DESC, id DESC LIMIT 1";
     let shop = said.shop.as_deref().filter(|s| s.chars().count() > 2);
-    let known: Option<(String, Option<i64>)> = shop.map(|s| db.query_row(sql, [s], |r| Ok((r.get(0)?, r.get(1)?))).optional()).transpose()?.flatten();
+    let known: Option<(String, Option<i64>)> =
+        shop.map(|s| db.query_row(sql, params![amount, s], |r| Ok((r.get(0)?, r.get(1)?))).optional()).transpose()?.flatten();
     let (name, was) = known.map_or((said.shop.as_deref().map(capital), None), |(name, category)| (Some(name), category));
-    let sorted = name.as_deref().map(|n| Sorter::new(db).map(|s| s.by_rule(n).or(was).or_else(|| s.by_words(n)))).transpose()?.flatten();
+    let sorted = name.as_deref().map(|n| Sorter::new(db).map(|s| s.by_rule(n).or(was).or_else(|| s.place(n, amount)))).transpose()?.flatten();
+    let guess = if said.income { places::fixed(db, "in")? } else { guess };
     let place = sorted.or(guess).map(|id| Place::of(db, id)).transpose()?;
-    Ok(Dictated::Entry(Entry { account, day: days_later(today, -said.days_ago), name, amount: -amount, place }))
+    Ok(Dictated::Entry(Entry { account, day, name, amount, place }))
 }
 
 fn capital(name: &str) -> String {
@@ -142,23 +199,41 @@ fn capital(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use jiff::civil::date;
+
     use super::*;
 
-    fn said(sentence: &str) -> Option<(Option<i64>, Option<String>, i32)> {
-        heard(&Money { currency: "EUR".into(), german: true }, sentence).map(|s| (s.amount, s.shop, s.days_ago))
+    const TODAY: Date = date(2026, 12, 25);
+
+    fn said(sentence: &str) -> Option<(Option<i64>, Option<String>, Day)> {
+        heard(&Money { currency: "EUR".into(), german: true }, sentence, TODAY).map(|s| (s.amount, s.shop, s.day))
     }
 
     #[test]
     fn an_order_gives_its_sum_its_shop_and_its_day() {
-        assert_eq!(said("Trag 12 € beim Bäcker ein"), Some((Some(1200), Some("Bäcker".into()), 0)));
-        assert_eq!(said("Bitte notiere gestern 4,50 Euro für einen Kaffee."), Some((Some(450), Some("Kaffee".into()), 1)));
-        assert_eq!(said("Add 12€ at the bakery"), Some((Some(1200), Some("bakery".into()), 0)));
-        assert_eq!(said("Trag was ein"), Some((None, None, 0)));
+        let yesterday = Day::On(date(2026, 12, 24));
+        assert_eq!(said("Trag 12 € beim Bäcker ein"), Some((Some(1200), Some("Bäcker".into()), Day::Unsaid)));
+        assert_eq!(said("Bitte notiere gestern 4,50 Euro für einen Kaffee."), Some((Some(450), Some("Kaffee".into()), yesterday)));
+        assert_eq!(said("Trag 12 € beim Bäcker ein für gestern"), Some((Some(1200), Some("Bäcker".into()), yesterday)));
+        assert_eq!(said("Trag 5 € für einen Kaffee und ein Eis ein, bitte"), Some((Some(500), Some("Kaffee und ein Eis".into()), Day::Unsaid)));
+        assert_eq!(said("Add 12€ at the bakery"), Some((Some(1200), Some("bakery".into()), Day::Unsaid)));
+        assert_eq!(said("Trag was ein"), Some((None, None, Day::Unsaid)));
+    }
+
+    #[test]
+    fn money_that_came_in_is_told_from_money_paid() {
+        let income = |sentence: &str| heard(&Money { currency: "EUR".into(), german: true }, sentence, TODAY).map(|s| (s.income, s.shop));
+        assert_eq!(income("Trag 500 € Gehalt ein"), Some((true, Some("Gehalt".into()))));
+        assert_eq!(income("Trag 80 € von der Oma bekommen ein"), Some((true, Some("Oma".into()))));
+        assert_eq!(income("Trag 80 € Rückzahlung an Oma ein"), Some((false, None)));
+        assert_eq!(income("Trag 80 € für die Gehaltsabrechnung ein"), Some((false, Some("Gehaltsabrechnung".into()))));
     }
 
     #[test]
     fn a_question_is_no_order() {
         assert_eq!(said("Buchungen über 12 € im Dezember?"), None);
         assert_eq!(said("Reicht mein Geld?"), None);
+        assert_eq!(said("Schreib mir, wie viel ich im November ausgegeben habe"), None);
+        assert!(said("Schreib 5 € auf, was ich beim Bäcker gelassen habe").is_some());
     }
 }

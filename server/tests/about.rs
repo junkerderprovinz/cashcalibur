@@ -39,10 +39,22 @@ async fn a_report_says_what_went_wrong_and_nothing_about_the_money() {
     c.act(json!({ "do": "ki", "patch": { "on": true, "service": "ollama", "address": "ki-server.local", "model": "qwen3:14b", "key": "geheim" } })).await;
     c.app.db().execute("INSERT INTO bank (name, way, trouble) VALUES ('Nordbank', 'fints', 'pin_wrong')", []).unwrap();
     c.send("POST", "/version", Value::Null).await;
+    fake.refuse("POST /api/chat", 500);
+    c.send("POST", "/ki/check", json!({})).await;
 
     let report = c.ok("GET", "/report", Value::Null).await;
     let report = report.as_str().unwrap();
-    for told in [env!("CARGO_PKG_VERSION"), "SQLite 3.", "account: 1", "booking: 1", "fints: pin_wrong", "qwen3:14b", "\"dense\":true", "answered 503"] {
+    for told in [
+        env!("CARGO_PKG_VERSION"),
+        "SQLite 3.",
+        "account: 1",
+        "booking: 1",
+        "fints: pin_wrong",
+        "qwen3:14b",
+        "\"dense\":true",
+        "answered 503",
+        "ollama answered 500",
+    ] {
         assert!(report.contains(told), "{told} is missing in {report}");
     }
     for hidden in ["Giro", "Bio-Eck", "39,99", "3999", "Lina", "ki-server", "geheim", "Nordbank", "\u{1b}"] {

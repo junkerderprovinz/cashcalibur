@@ -28,15 +28,17 @@ impl Money {
 
     /// Every sum in a text, without its sign.
     pub fn sums(&self, text: &str) -> Vec<i64> {
-        let words: Vec<&str> = text.split_whitespace().collect();
+        let between = |c: char| c.is_whitespace() || matches!(c, '/' | '\u{2013}' | '\u{2014}');
+        let words: Vec<&str> = text.split(between).filter(|w| !w.is_empty()).collect();
         let number = |w: &str| w.starts_with(|c: char| c.is_ascii_digit() || c == '-').then(|| cents(w)).flatten();
         let mut sums = vec![];
         for (i, word) in words.iter().enumerate() {
             let bare = word.trim_matches(|c: char| !c.is_alphanumeric() && c != '€' && c != '-');
             let names = |w: &str| w == self.sign() || w == self.currency || self.currency == "EUR" && w.to_lowercase().starts_with("euro");
-            if let Some(rest) = bare.strip_prefix(self.sign()).or_else(|| bare.strip_suffix(self.sign())).filter(|r| !r.is_empty()) {
-                sums.extend(number(rest));
-            } else if names(bare) && i > 0 {
+            let glued = bare.strip_prefix(self.sign()).or_else(|| bare.strip_suffix(self.sign()));
+            if let Some(sum) = glued.and_then(number) {
+                sums.push(sum);
+            } else if i > 0 && (names(bare) || glued.is_some_and(|rest| rest.starts_with('-'))) {
                 sums.extend(number(words[i - 1].trim_start_matches(|c: char| !c.is_ascii_digit() && c != '-')));
             }
         }
@@ -68,6 +70,7 @@ mod tests {
     fn sums_are_found_in_a_sentence() {
         assert_eq!(EURO(true).sums("Im Dezember 2026 waren es 1.234,50 €, sonst 80 Euro (etwa 40€)."), [123_450, 8000, 4000]);
         assert_eq!(EURO(false).sums("You spent €12.50 on 3 trips."), [1250]);
+        assert_eq!(EURO(true).sums("9.999,99 €/Jahr, 50€/Monat oder ein 7 €-Abo"), [999_999, 5000, 700]);
     }
 
     #[test]
