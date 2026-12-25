@@ -362,6 +362,7 @@ CREATE INDEX booking_contract ON booking (contract_id);
 CREATE INDEX booking_refund ON booking (refund_of) WHERE refund_of IS NOT NULL;
 CREATE INDEX booking_split ON booking (split_of) WHERE split_of IS NOT NULL;
 CREATE INDEX booking_holding ON booking (holding_id) WHERE holding_id IS NOT NULL;
+CREATE INDEX booking_trade ON booking (trade_id) WHERE trade_id IS NOT NULL;
 CREATE INDEX booking_rev ON booking (rev);
 
 -- What the assistant wrote about facts that are still the same. key is a hash

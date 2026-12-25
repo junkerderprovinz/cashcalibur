@@ -75,7 +75,7 @@ async fn a_payout_goes_to_the_share_its_text_names_most_clearly() {
     let lines = [
         "04.12.2026;Deutsche Bank AG;Dividende ISIN DE0005557508 DT.TELEKOM AG;3,20",
         "05.12.2026;Deutsche Bank AG;Dividende ISIN DE0007164600 SAP SE;7,00",
-        "06.12.2026;Broker;Dividende DEUTSCHE BANK AG;18,00",
+        "06.12.2026;Broker;Dividende DEUTSCHE BANK AG REF202612061;18,00",
     ];
     book(&c, "Giro", &lines).await;
     assert_eq!(shares_of(&c, "TELEKOM").await, ["Deutsche Telekom AG"]);
@@ -91,9 +91,10 @@ async fn moving_money_or_selling_a_fund_is_no_payout() {
         "05.12.2026;Mara Muster;Übertrag Deutsche Bank AG Tagesgeld;500,00",
         "06.12.2026;Broker;Wertpapierverkauf High Dividend ETF NL0011683594;400,00",
         "07.12.2026;Broker;Sparplan High Dividend ETF NL0011683594;-50,00",
+        "08.12.2026;Broker;Wertpapierabrechnung High Dividend ETF NL0011683594;80,00",
     ];
     book(&c, "Giro", &lines).await;
-    for purpose in ["bertrag", "verkauf", "Sparplan"] {
+    for purpose in ["bertrag", "verkauf", "Sparplan", "abrechnung"] {
         assert!(shares_of(&c, purpose).await.iter().all(Value::is_null), "{purpose}");
     }
 }
@@ -181,6 +182,16 @@ async fn two_payouts_a_year_apart_are_two_dates_of_one_month() {
         .collect();
     book(&c, "Giro", &lines.iter().map(String::as_str).collect::<Vec<_>>()).await;
     assert_eq!(pays(&c, "World ETF").await, json!({ "months": [3, 6, 9, 12], "each": 1.0 }));
+}
+
+#[tokio::test]
+async fn a_payout_still_due_this_month_is_known_from_last_year() {
+    let fake = Fake::start().await;
+    broker(&fake, &[("Depot", &[WORLD])]);
+    let c = Client::on(&fake, || date(2026, 12, 25)).begun().await;
+    connect(&c).await;
+    book(&c, "Giro", &["30.11.2025;Broker;Ausschüttung IE00B4L5Y983;20,00", "20.12.2025;Broker;Ausschüttung IE00B4L5Y983;10,00"]).await;
+    assert_eq!(pays(&c, "World ETF").await, json!({ "months": [12], "each": 1.0 }));
 }
 
 #[tokio::test]

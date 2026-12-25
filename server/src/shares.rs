@@ -22,8 +22,8 @@ pub struct Position {
     pays: Pays,
 }
 
-/// The months a share paid out in during the last year and what one piece
-/// brought each time.
+/// The months a share paid out in since this month a year ago and what one
+/// piece brought each time.
 #[derive(Serialize, Default)]
 struct Pays {
     months: Vec<i8>,
@@ -33,13 +33,13 @@ struct Pays {
 pub fn positions(db: &Connection, today: Date) -> Result<Vec<Position>> {
     let mut payouts = db.prepare(
         "SELECT CAST(substr(day, 6, 2) AS INTEGER), sum(amount) > 0, coalesce(sum(amount / 100.0 / coalesce(held, ?3)), 0)
-         FROM temp.seen_booking WHERE holding_id = ?1 AND day > ?2 GROUP BY substr(day, 1, 7)",
+         FROM temp.seen_booking WHERE holding_id = ?1 AND day >= ?2 GROUP BY substr(day, 1, 7)",
     )?;
     let mut read =
         db.prepare("SELECT id, account_id, name, isin, pieces, price, paid FROM holding WHERE account_id IN temp.visible ORDER BY pieces * price DESC")?;
     let list = read.query_map([], |r| {
         let (id, pieces): (Id, f64) = (r.get(0)?, r.get(4)?);
-        let since = months_later(today, -12);
+        let since = months_later(today, -12).first_of_month();
         let dates = payouts.query_map(params![id, since, pieces], |p| Ok((p.get(0)?, p.get(1)?, p.get(2)?)))?;
         let pays = pays(&dates.collect::<rusqlite::Result<Vec<_>>>()?);
         Ok(Position { id, account: r.get(1)?, name: r.get(2)?, isin: r.get(3)?, pieces, price: r.get(5)?, paid: r.get(6)?, pays })
@@ -98,9 +98,16 @@ impl Share {
     }
 }
 
+/// The last digit is a checksum, which tells an ISIN from the reference of a
+/// bank that looks like one.
 fn is_isin(word: &str) -> bool {
     let b = word.as_bytes();
-    b.len() == 12 && b[..2].iter().all(u8::is_ascii_lowercase) && b[2..11].iter().all(u8::is_ascii_alphanumeric) && b[11].is_ascii_digit()
+    if b.len() != 12 || !b[..2].iter().all(u8::is_ascii_lowercase) || !b[2..].iter().all(u8::is_ascii_alphanumeric) || !b[11].is_ascii_digit() {
+        return false;
+    }
+    let digits: String = word.chars().filter_map(|c| c.to_digit(36)).map(|n| n.to_string()).collect();
+    let sum: u32 = digits.bytes().rev().zip([1, 2].into_iter().cycle()).map(|(d, times)| u32::from(d - b'0') * times).map(|n| n / 10 + n % 10).sum();
+    sum.is_multiple_of(10)
 }
 
 fn has_word(text: &str, word: &str) -> bool {
@@ -114,7 +121,7 @@ fn is_payout(text: &str, amount: i64) -> bool {
     let paid = has(&["dividend", "ausschüttung", "ausschuettung", "ausschuttung", "distribution", "coupon"])
         || has(&["ertrag", "erträg", "ertraeg"]) && !has(&["vertrag", "verträg", "vertraeg"]);
     let undone = has(&["storn", "korrektur", "rückbuch", "rueckbuch", "revers", "cancel"]);
-    paid && !has(&["kauf", "übertrag", "uebertrag"]) && (amount > 0 || undone)
+    paid && !has(&["kauf", "wertpapierabrechnung", "übertrag", "uebertrag"]) && (amount > 0 || undone)
 }
 
 /// Finds out which share a booking is about and whether it is a payout. Banks
