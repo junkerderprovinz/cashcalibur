@@ -1,17 +1,33 @@
 import { createSignInApi } from "@glimstone/core";
 import { sentence } from "./refusals.ts";
-import { set, state, sync } from "./state.ts";
-import { ask, type Refused } from "./wire.ts";
+import { forget, set, state, sync } from "./state.ts";
+import { ask, reach, type Refused } from "./wire.ts";
 
-/** Sends a request and leads to the sign-in once the session behind it is gone. */
+const LONG = 90;
+/** Sends a request and follows what its refusal says about the whole page. */
 async function send(input: RequestInfo | URL, init?: RequestInit) {
-  const answer = await fetch(input, init);
-  if (answer.status === 401 && (await answer.clone().json().catch(() => ({}))).error === "signInFirst") set({ stage: "locked" });
-  return answer;
+  const answer = await reach(input, init);
+  if (answer.ok) return answer;
+  const { error, retryAfter } = await answer.clone().json().catch(() => ({}));
+  if (error === "signInFirst") set({ stage: "locked" });
+  // The password was removed on another device while this page asked for it.
+  if (error === "setPasswordFirst" && state.stage === "locked") { forget(); void sync(); }
+  if (error !== "throttled") return answer;
+  const wait = retryAfter < LONG ? { error, retryAfter: Math.max(2, retryAfter) } : { error: "throttledLong", retryAfter: Math.ceil(retryAfter / 60) };
+  return Response.json(wait, { status: answer.status });
 }
 export const signIn = createSignInApi({ fetch: send });
 /** The codes that open the encrypted data are asked for like those of the second factor, only elsewhere, so the question for the password comes along. */
 export const keyCodes = createSignInApi({ fetch: (input, init) => send(String(input).endsWith("/me/totp/codes") ? "/api/encryption/codes" : input, init) });
+
+/** Signs this device out. Resolves to whether the server knows about it. */
+export async function signOut() {
+  const { ok } = await signIn.logout();
+  forget();
+  set({ stage: "loading" });
+  void sync();
+  return ok;
+}
 
 const STEP = 500;
 const LONGEST = 120_000;

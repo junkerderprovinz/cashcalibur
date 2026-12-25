@@ -6,6 +6,7 @@ import "@fontsource/bree-serif/latin-400.css";
 import "./styles.css";
 import "./motion.css";
 import { hueVars } from "@glimstone/core";
+import { signOut } from "./access.ts";
 import { AccountPage, Worth } from "./account-pages.tsx";
 import { Ask } from "./ask.tsx";
 import { Bookings } from "./bookings.tsx";
@@ -155,7 +156,10 @@ function App(props: { width: Width }) {
   return (
     <WidthOf.Provider value={() => props.width}>
       <div class="app" data-w={props.width} style={hueVars(Math.max(0, tabAt(tab())))}>
-        <Show when={wide() && !isStart()}><nav class="rail" aria-label="Bereiche">{links()}</nav></Show>
+        <Show when={wide() && !isStart()}><nav class="rail" aria-label="Bereiche">
+          {links()}
+          <Show when={state.locked}><button type="button" class="leave" onClick={() => void signOut()}><Glyph name="IconSignOut" size={22} /><span>Abmelden</span></button></Show>
+        </nav></Show>
         <div class="body" inert={!!state.sheet}>
           <Show when={!isStart()}>
             <header class="top">
@@ -179,7 +183,7 @@ function App(props: { width: Width }) {
           </Show>
         </div>
         <Sheets />
-        <Portal><div class={plus() ? "toast up" : "toast"} data-w={props.width} role="status"><Show when={state.toast}><span>{state.toast}</span></Show></div></Portal>
+        <Portal><div class="toast" classList={{ up: !!plus(), over: !!state.sheet }} data-w={props.width} role="status"><Show when={state.toast}><span>{state.toast}</span></Show></div></Portal>
       </div>
     </WidthOf.Provider>
   );

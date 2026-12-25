@@ -2,12 +2,13 @@ import { signInCardHandlers, type SignInAnswer, type SignInRemoved } from "@glim
 import { Button, SignInCard } from "@glimstone/solid";
 import { Show, createResource, createSignal, onCleanup, onMount, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
-import { CARD, REFUSED, afterReset } from "./access-words.ts";
-import { signIn, unlock } from "./access.ts";
+import { CARD, REFUSED, SHORT, afterReset } from "./access-words.ts";
+import { signIn, signOut, unlock } from "./access.ts";
 import { recognise } from "./curtain.ts";
 import { Glyph } from "./glyph.tsx";
 import { sentence } from "./refusals.ts";
-import { AGAIN, forget, set, setOnDevice, state, sync } from "./state.ts";
+import { AGAIN, forget, setOnDevice, state, sync } from "./state.ts";
+import { say } from "./store.ts";
 import { Action, go } from "./ui.tsx";
 import { ask, type Refused } from "./wire.ts";
 
@@ -52,7 +53,12 @@ export function Moved() {
 export const Invitation = (props: { code: string }) => (
   <SignInCard
     class="gate" logo={<Mark />} appName="CoinTriumph" autoFocus note="Such dir ein Passwort aus. Damit meldest du dich künftig an." text={{ ...CARD, signIn: "Einladung annehmen" }}
-    onSignIn={({ password }) => ask("POST", "invitation", { code: props.code, password, device: device() }).then(async () => { await enter(); go("uebersicht"); return { ok: true }; }, (e: Refused) => ({ error: sentence(e.code) }))}
+    onSignIn={({ password }) => ask<{ short?: boolean }>("POST", "invitation", { code: props.code, password, device: device() }).then(async ({ short }) => {
+      await enter();
+      go("uebersicht");
+      if (short) say(SHORT);
+      return { ok: true };
+    }, (e: Refused) => ({ error: sentence(e.code) }))}
   />
 );
 
@@ -94,10 +100,7 @@ export function Curtain() {
   onCleanup(() => document.removeEventListener("visibilitychange", turned));
   const byPassword = async () => {
     // Without the server nobody is signed out, so the lock has to stay.
-    if ((await signIn.logout()).ok) setOnDevice({ lock: false });
-    forget();
-    set({ stage: "loading" });
-    void sync();
+    if (await signOut()) setOnDevice({ lock: false });
   };
   return (
     <Show when={shut() && state.lock}>

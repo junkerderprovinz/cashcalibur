@@ -22,8 +22,10 @@ const errors: Record<string, string> = {
   passwordTaken: sentence("password_taken"),
   passwordNeeded: "Solange ihr zu zweit seid, braucht jeder ein Passwort.",
   passwordLong: "Das Passwort ist zu lang.",
+  nameInvalid: "Der Name ist zu lang.",
   setPasswordFirst: "Setz dafür zuerst ein Passwort.",
   throttled: "Zu viele Versuche. In {retry} Sekunden geht es weiter.",
+  throttledLong: "Zu viele Versuche. In {retry} Minuten geht es weiter.",
   wrongCode: "Der Code stimmt nicht. Nimm den, den deine App gerade zeigt.",
   stepExpired: "Das hat zu lange gedauert. Melde dich bitte noch einmal an.",
   setupExpired: "Das hat zu lange gedauert. Fang bitte noch einmal an.",
@@ -36,6 +38,8 @@ const errors: Record<string, string> = {
   passkeyUnknown: "Diesen Passkey kenne ich nicht. Nimm bitte dein Passwort.",
   passkeysUnavailable: "Unter dieser Adresse gehen keine Passkeys.",
 };
+/** Told once somebody has chosen a short password with an invitation. */
+export const SHORT = "Dein Passwort ist ziemlich kurz. Ein längeres wäre schwerer zu erraten.";
 export const REFUSED = { errors, failed };
 
 export const CARD: SignInText = {

@@ -2,6 +2,7 @@ import { For, Show, createSignal, onMount, type JSX } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { Card, EmptyState, InfoTile, LanguagePicker, SettingsNav, type ComponentRow, type UpdateState } from "@glimstone/solid";
 import { COFFEE_BUTTON_SVG, LANGUAGES, MAIL_SVG, componentText } from "@glimstone/core";
+import { signOut } from "./access.ts";
 import { Backups } from "./backups.tsx";
 import { AccountTile } from "./bank-tile.tsx";
 import { Categories } from "./categories.tsx";
@@ -45,12 +46,15 @@ export function Settings(props: { page?: string }) {
   // An order from before a page was added or taken away does not fit any more.
   const kept = () => state.settings.length === PAGES.length && PAGES.every(([id]) => state.settings.includes(id));
   return (
-    <SettingsNav
-      class="settings" label="Einstellungen" groups={GROUPS} value={at()} backHref="#/einstellungen"
-      order={kept() ? state.settings : null} onReorder={(settings) => prefer({ settings })} text={words.settingsNav}
-    >
-      <Dynamic component={pageAt(at())?.[3]} />
-    </SettingsNav>
+    <>
+      <SettingsNav
+        class="settings" label="Einstellungen" groups={GROUPS} value={at()} backHref="#/einstellungen"
+        order={kept() ? state.settings : null} onReorder={(settings) => prefer({ settings })} text={words.settingsNav}
+      >
+        <Dynamic component={pageAt(at())?.[3]} />
+      </SettingsNav>
+      <Show when={!at() && state.locked}><Action class="leave" label="Abmelden" glyph="IconSignOut" wide onClick={() => void signOut()} /></Show>
+    </>
   );
 }
 

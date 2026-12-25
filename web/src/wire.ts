@@ -38,11 +38,21 @@ export class Refused extends Error {
   }
 }
 
+const ENDED = ["signed_out", "signInFirst"];
+const RENEWED = 250;
+/** Fetches, and asks once more where the session is said to be over. Another request may just have renewed it, and its answer is still under way. */
+export async function reach(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const answer = await fetch(input, init);
+  if (answer.status !== 401 || !ENDED.includes((await answer.clone().json().catch(() => ({}))).error)) return answer;
+  await new Promise((go) => setTimeout(go, RENEWED));
+  return fetch(input, init);
+}
+
 /** Talks to the server. `body` goes out as JSON unless it is a file or a form already. */
 export async function ask<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
   const file = body instanceof Blob || body instanceof FormData;
   const sent = body === undefined ? {} : { body: file ? body : JSON.stringify(body), headers: file ? undefined : { "content-type": "application/json" } };
-  const answer = await fetch(`/api/${path}`, { method, ...sent }).catch(() => { throw new Refused("offline"); });
+  const answer = await reach(`/api/${path}`, { method, ...sent }).catch(() => { throw new Refused("offline"); });
   if (answer.ok) {
     if (!answer.headers.get("content-type")?.includes("json")) return answer.text() as Promise<T>;
     // An answer that took long has begun before the server knew how it would end.

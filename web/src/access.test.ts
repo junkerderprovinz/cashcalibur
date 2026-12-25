@@ -1,7 +1,9 @@
+import { signInErrorText } from "@glimstone/core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { REFUSED } from "./access-words.ts";
 
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
-const { keyCodes, signIn, unlock } = await import("./access.ts");
+const { keyCodes, signIn, signOut, unlock } = await import("./access.ts");
 const { set, state, sync } = await import("./state.ts");
 
 type Said = [status: number, body: object];
@@ -20,8 +22,46 @@ afterEach(() => vi.useRealTimers());
 
 test("a session that was ended elsewhere leads to the sign-in", async () => {
   server([401, { error: "signInFirst" }]);
-  await signIn.me();
+  const me = signIn.me();
+  await vi.advanceTimersByTimeAsync(1000);
+  await me;
   expect(state.stage).toBe("locked");
+});
+
+test("a session that was renewed meanwhile stays", async () => {
+  const answer = { full: true, rev: 1, bookings: [], gone: [], accounts: [], categories: [], contracts: [], candidates: [], goals: [], loans: [], projects: [], upcoming: [], worth: [] };
+  server([401, { error: "signed_out" }], [200, answer]);
+  const synced = sync();
+  await vi.advanceTimersByTimeAsync(1000);
+  await synced;
+  expect(state.stage).toBe("ready");
+  server([401, { error: "signInFirst" }], [200, { signedIn: true }]);
+  const me = signIn.me();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(await me).toMatchObject({ ok: true });
+  expect(state.stage).toBe("ready");
+});
+
+test("signing out forgets the bookings and leads to the sign-in", async () => {
+  server([200, {}], [401, { error: "signed_out" }]);
+  expect(await signOut()).toBe(true);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(asked.slice(0, 2)).toEqual(["POST /api/signin/v1/logout", "GET /api/state?since=0"]);
+  expect(state.stage).toBe("locked");
+});
+
+test("a sign-in page left open goes away with the password", async () => {
+  set({ stage: "locked" });
+  server([409, { error: "setPasswordFirst" }], [503, {}]);
+  await signIn.login("geheim");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(asked.at(-1)).toBe("GET /api/state?since=0");
+});
+
+test.each([[1, "2 Sekunden"], [45, "45 Sekunden"], [89, "89 Sekunden"], [90, "2 Minuten"], [889, "15 Minuten"]])("a pause of %i seconds is told as %s", async (retryAfter, told) => {
+  server([429, { error: "throttled", retryAfter }]);
+  const said = await signIn.confirm("falsch");
+  expect(said.ok ? "" : signInErrorText(REFUSED, said)).toBe(`Zu viele Versuche. In ${told} geht es weiter.`);
 });
 
 test("a wrong password leaves the page as it is", async () => {
@@ -38,11 +78,11 @@ test("a server that cannot open its data asks for the password", async () => {
 
 test("opening a moved server waits until the app answers", async () => {
   set({ stage: "moved" });
-  server([200, {}], [423, { error: "start_locked" }], [502, {}], [401, { error: "signed_out" }]);
+  server([200, {}], [423, { error: "start_locked" }], [502, {}], [401, { error: "signed_out" }], [401, { error: "signed_out" }]);
   const opened = unlock("geheim");
   await vi.advanceTimersByTimeAsync(5000);
   expect(await opened).toEqual({ ok: true });
-  expect(asked).toEqual(["POST /api/start-secret", ...Array(3).fill("GET /api/state?since=0")]);
+  expect(asked).toEqual(["POST /api/start-secret", ...Array(4).fill("GET /api/state?since=0")]);
   expect(state.stage).toBe("locked");
 });
 

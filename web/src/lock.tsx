@@ -18,7 +18,8 @@ function Encryption(props: { hueIndex: number }) {
   const make = async () => {
     const made = await keyCodes.newRecoveryCodes();
     if (made.ok) return made.value.codes;
-    say(signInErrorText(REFUSED, made));
+    // Whoever closed the question for the password knows why there are no codes.
+    if (!made.askPassword) say(signInErrorText(REFUSED, made));
     return null;
   };
   return <Show when={key.latest}>{(k) => <EncryptionCard encryption={k()} passwordSet={state.locked} onNewCodes={make} notify={say} text={KEY} app="CoinTriumph" hueIndex={props.hueIndex} />}</Show>;

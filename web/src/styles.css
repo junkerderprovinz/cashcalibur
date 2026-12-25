@@ -37,9 +37,12 @@ p, h1, h2, h3, dl, dd { margin: 0; }
 .picking .btn { padding-inline: 12px; }
 
 .rail { flex: none; width: 88px; display: flex; flex-direction: column; justify-content: center; gap: 4px; margin: 12px 0 12px 12px; padding: 6px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--stone-surface); box-shadow: var(--elevation-raised); }
-.rail a { display: grid; justify-items: center; align-content: center; gap: 4px; height: 64px; border-radius: var(--radius-nested); color: var(--stone-text-muted); font-size: 0.75rem; line-height: 1rem; font-weight: 500; text-decoration: none; }
+.rail :is(a, .leave) { display: grid; justify-items: center; align-content: center; gap: 4px; height: 64px; border-radius: var(--radius-nested); color: var(--stone-text-muted); font-size: 0.75rem; line-height: 1rem; font-weight: 500; text-decoration: none; }
 [data-w="desk"] .rail { width: 200px; justify-content: flex-start; }
-[data-w="desk"] .rail a { display: flex; align-items: center; justify-content: flex-start; gap: 12px; height: 48px; padding: 0 14px; font-size: 0.875rem; }
+.rail :is(a:first-child, .leave) { margin-top: auto; }
+.rail .leave { flex: none; width: 100%; border: 0; background: none; font-family: inherit; cursor: pointer; }
+[data-w="desk"] .rail a:first-child { margin-top: 0; }
+[data-w="desk"] .rail :is(a, .leave) { display: flex; align-items: center; justify-content: flex-start; gap: 12px; height: 48px; padding: 0 14px; font-size: 0.875rem; }
 .app:not([data-w="phone"]) .top { padding: 20px 20px 8px 24px; }
 .app:not([data-w="phone"]) .top:has(> .icon:first-child) { padding-inline-start: 12px; }
 .app:not([data-w="phone"]) .view { padding-inline: 24px; }
@@ -263,6 +266,8 @@ section > .rows { padding-inline: 8px; }
 .toast.up { bottom: 146px; }
 .toast > span { max-width: 26rem; padding: 13px 16px; border-radius: var(--radius-card); background: var(--stone-text); color: var(--stone-ground); font-weight: 500; animation: page-in 200ms cubic-bezier(0.16, 1, 0.3, 1); }
 .toast:not([data-w="phone"]) { bottom: 24px; }
+.toast.over:not([data-w="phone"]) { top: 10px; bottom: auto; }
+.toast.over:not([data-w="phone"]) > span { max-width: none; }
 
 /* First start */
 .start { display: flex; flex-direction: column; width: 100%; max-width: 27rem; height: 100%; margin-inline: auto; box-sizing: border-box; }
@@ -588,6 +593,7 @@ section > .rows { padding-inline: 8px; }
 
 /* Settings, as in the other apps */
 .app .settings { width: 100%; padding-top: 4px; }
+.app .btn.leave { margin-top: 16px; }
 .app .glim-settings-tile { text-decoration: none; padding-inline: 16px; }
 .app .settings .glim-settings-back { display: none; }
 .app .settings .glim-settings-page > .stack.gap { padding-top: 8px; }
