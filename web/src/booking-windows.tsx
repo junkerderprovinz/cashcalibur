@@ -305,7 +305,7 @@ export function AddSheet(props: { monthly?: boolean; account?: string }) {
     setName(e.name ?? "");
     setPlace(e.category ? { category: e.category, sub: e.sub } : null);
     setAuto(false);
-    setAccount(e.account);
+    if (!props.account) setAccount(e.account);
     setDay(e.day);
   }));
   const rename = (v: string) => {

@@ -10,6 +10,8 @@ test("any other address is named", () => {
   expect(goesTo(" api.example.com:443 ")).toBe("api.example.com");
   expect(goesTo("http://8.8.8.8:80")).toBe("8.8.8.8");
   expect(goesTo("https://localhost@ki.example")).toBe("ki.example");
+  expect(goesTo("https://10.example.com")).toBe("10.example.com");
+  expect(goesTo("https://192.168.1.5.example.com")).toBe("192.168.1.5.example.com");
   expect(goesTo("http://172.32.0.1")).toBe("172.32.0.1");
   expect(goesTo("http://[2606:4700::1111]")).toBe("[2606:4700::1111]");
 });

@@ -51,15 +51,10 @@ describe("an answer", () => {
     const { rows } = ki.told({ text: "", rows: [row("2026-11"), row("2026-10")], from: FROM });
     expect(rows?.map((r) => r.name)).toEqual(["November", "Oktober"]);
   });
-  test("asks for what is missing", async () => {
-    await fill([], { accounts: [] });
+  test("asks for what is missing", () => {
     expect(ki.told({ rows: [], from: FROM, missing: "amount" } satisfies Said).text).toContain("Wie viel war es denn");
-    expect(ki.told({ rows: [], from: FROM, missing: "account" } satisfies Said).text).toBe("Dafür brauche ich erst ein Konto.");
+    expect(ki.told({ rows: [], from: FROM, missing: "account" } satisfies Said).text).toContain("ein Konto, das du von Hand führst");
     expect(ki.told({ rows: [], from: FROM, missing: "day" } satisfies Said).text).toContain("Den Tag habe ich nicht verstanden.");
-  });
-  test("asks for an account kept by hand where the bank fills all of them", async () => {
-    await fill([]);
-    expect(ki.told({ rows: [], from: FROM, missing: "account" }).text).toContain("Leg für Bargeld ein eigenes Konto an");
   });
   test("says since when a shop's sum counts, and leads to all of those months", async () => {
     await fill([["2026-10-02", "Rewe", -1000]]);

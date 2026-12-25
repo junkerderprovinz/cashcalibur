@@ -27,7 +27,7 @@ const NOTHING_YET = "Noch nichts eingetragen";
 export const asOrder = (text: string) => (/^(bitte\s+)?(trage?|buche?|notiere?|schreibe?)\s/i.test(text) ? text : `Trag ${text} ein`);
 
 export function told(said: Said): Answer {
-  if (said.missing === "account") return { text: state.accounts.length ? "Deine Konten bekommen ihre Buchungen von der Bank. Leg für Bargeld ein eigenes Konto an, dann trage ich es dort ein." : "Dafür brauche ich erst ein Konto.", from: NOTHING_YET };
+  if (said.missing === "account") return { text: "Dafür brauche ich ein Konto, das du von Hand führst, etwa für Bargeld. Das legst du bei den Konten an.", from: NOTHING_YET };
   if (said.missing === "day") return { text: "Den Tag habe ich nicht verstanden. Sag es am besten so: „Trag am 20. Dezember 12 € beim Bäcker ein“.", from: NOTHING_YET };
   if (said.missing) return { text: "Gern. Wie viel war es denn, und wo? Zum Beispiel „Trag 12 € beim Bäcker ein“.", from: NOTHING_YET };
   if (said.entry) {
