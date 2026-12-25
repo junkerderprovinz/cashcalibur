@@ -1,12 +1,15 @@
-import { finished } from "./calendar.ts";
-import type { Booking, Feed, Goal } from "./data.ts";
+import { finished, today } from "./calendar.ts";
+import type { Account, Booking, Feed, Goal } from "./data.ts";
+import { daysBetween } from "./format.ts";
 import { state } from "./state.ts";
-import { kindOf, routeOf } from "./store.ts";
+import { active, isDepot, kindOf, routeOf } from "./store.ts";
 
 /** Money that goes aside every month in the same amount, and the account it ends up on. */
 export interface Standing { key: string; name: string; way?: string; amount: number; lands: string; b: Booking }
 const keyOf = (b: Booking) => `${b.name}|${b.route?.join(">") ?? b.account}`;
 const OFTEN = 3;
+/** A month, and some days for a debit that comes late. */
+const OVERDUE = 41;
 
 export function standing(): Standing[] {
   const groups = new Map<string, Booking[]>();
@@ -23,3 +26,22 @@ const shares = (key: string, but?: string) => state.goals.filter((g) => g.id !==
 export const spareOf = (s: Standing, but?: string) => Math.round((s.amount - shares(s.key, but).reduce((sum, f) => sum + f.amount, 0)) * 100) / 100;
 export const fedBy = (key: string) => state.goals.filter((g) => g.feeds?.some((f) => f.key === key));
 export const withFeeds = (feeds: Feed[]): Partial<Goal> => ({ feeds: feeds.length ? feeds : undefined, monthly: feeds.reduce((s, f) => s + f.amount, 0) });
+
+/** The account the money of a feed ends up on. */
+const landsOn = (key: string) => key.split(/[|>]/).at(-1);
+/** Whether the feeds of a goal still fit when it lies on this account. */
+export const keepsFeeds = (g: Goal, account: string) => !!g.feeds?.length && (g.account === account || g.feeds.every((f) => landsOn(f.key) === account));
+export const lastFor = (key: string) => state.bookings.find((b) => b.amount < 0 && keyOf(b) === key);
+export function stillComes(key: string) {
+  const last = lastFor(key);
+  return !!last && daysBetween(last.day, today()) <= OVERDUE;
+}
+/** What a goal gets every month, without the bookings that have stopped coming. */
+export const arriving = (g: Goal) => Math.round((g.monthly - (g.feeds ?? []).filter((f) => !stillComes(f.key)).reduce((s, f) => s + f.amount, 0)) * 100) / 100;
+
+/** The accounts a goal can lie on, together with the one it is on by now. */
+export function holders(now?: string): Account[] {
+  const list = active().filter((a) => !a.coins && !isDepot(a));
+  const own = state.accounts.find((a) => a.id === now);
+  return own && !list.includes(own) ? [own, ...list] : list;
+}
