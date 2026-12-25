@@ -29,9 +29,10 @@ const SCOPE: &str = "
         WHERE me.owner OR c.made_by = me.person_id OR EXISTS (SELECT 1 FROM seen_booking b WHERE b.contract_id = c.id);
     CREATE TEMP VIEW seen_project AS SELECT p.* FROM project p, me
         WHERE me.owner OR p.made_by = me.person_id OR EXISTS (SELECT 1 FROM seen_booking b WHERE b.project_id = p.id);
-    CREATE TEMP VIEW seen_rule AS SELECT r.* FROM rule r, me
+    CREATE TEMP VIEW seen_rule AS WITH payee AS MATERIALIZED (SELECT DISTINCT fold(name) AS name FROM seen_booking)
+        SELECT r.* FROM rule r, me
         WHERE me.owner OR r.made_by = me.person_id
-           OR EXISTS (SELECT 1 FROM rule_word w JOIN seen_booking b ON holds(fold(b.name), w.key) WHERE w.rule_id = r.id);";
+           OR EXISTS (SELECT 1 FROM rule_word w JOIN payee ON holds(payee.name, w.key) WHERE w.rule_id = r.id);";
 
 /// The database is encrypted with the key from its first page on, its
 /// write-ahead log included.
