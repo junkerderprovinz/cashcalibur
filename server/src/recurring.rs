@@ -111,7 +111,7 @@ pub fn candidates(db: &Connection, today: Date) -> Result<Vec<Candidate>> {
     Ok(regular)
 }
 
-/// How many days a salary can be away that came half a month early before.
+/// The most days between two salaries, after one that came half a month early.
 const LONGEST: i32 = 47;
 
 /// The largest regular income, when it comes next.
@@ -141,14 +141,20 @@ fn salary(db: &Connection, today: Date) -> Result<Option<Expected>> {
 }
 
 /// The latest of the monthly payments with its usual amount, and their usual
-/// day. What an employer pays besides them is left out, unless there is so much
-/// of it that nothing here comes monthly.
+/// day. What an employer pays besides them is left out, unless so much of it is
+/// as large as they are that nothing here comes monthly.
 fn monthly(seen: Vec<Seen>) -> Option<(Seen, i8)> {
-    let all = seen.len();
-    let usual = middle(seen.iter().map(|s| s.amount));
+    let mut largest: BTreeMap<String, i64> = BTreeMap::new();
+    for s in &seen {
+        let most = largest.entry(month(s.day)).or_default();
+        *most = s.amount.max(*most);
+    }
+    let usual = middle(largest.into_values());
     let off = |s: &Seen| (s.amount - usual).abs();
+    let large: Vec<Seen> = seen.into_iter().filter(|s| s.amount * 2 >= usual).collect();
+    let all = large.len();
     let mut kept: Vec<Seen> = vec![];
-    for s in seen.into_iter().filter(|s| s.amount * 2 >= usual) {
+    for s in large {
         match kept.last_mut() {
             Some(last) if days_between(last.day, s.day) < 15 => {
                 if off(&s) < off(last) {

@@ -69,6 +69,12 @@ async fn an_extra_payment_of_the_employer_does_not_hide_the_salary() {
         c.import("Giro", &[extra]).await;
         assert_eq!(upcoming(&c).await, ["2026-12-30 Muster GmbH 294000"], "{extra}");
     }
+    let expenses = ["10.09.2026;Muster GmbH;150,00", "10.10.2026;Muster GmbH;90,00", "10.11.2026;Muster GmbH;150,00", "10.12.2026;Muster GmbH;150,00"];
+    for count in 1..=expenses.len() {
+        let c = Client::new().await;
+        c.import("Giro", &[&SALARY[1..], &expenses[4 - count..]].concat()).await;
+        assert_eq!(upcoming(&c).await, ["2026-12-30 Muster GmbH 294000"], "with travel expenses {count} times");
+    }
     let c = Client::new().await;
     c.import("Giro", &SALARY[..3]).await;
     c.import("Giro", &["30.11.2026;Muster GmbH;5.880,00"]).await;
@@ -77,7 +83,12 @@ async fn an_extra_payment_of_the_employer_does_not_hide_the_salary() {
 
 #[tokio::test]
 async fn income_that_does_not_come_monthly_is_no_salary() {
-    for days in [&["05.08", "27.08", "10.10", "28.10", "09.12"][..], &["26.10", "09.11", "23.11", "07.12", "21.12"], &["30.11", "07.12", "14.12", "21.12"]] {
+    for days in [
+        &["05.08", "27.08", "10.10", "28.10", "09.12"][..],
+        &["26.10", "09.11", "23.11", "07.12", "21.12"],
+        &["30.11", "07.12", "14.12", "21.12"],
+        &["12.10", "26.10", "09.11", "23.11", "07.12", "21.12"],
+    ] {
         let c = Client::new().await;
         let lines: Vec<String> = days.iter().map(|day| format!("{day}.2026;Muster GmbH;900,00")).collect();
         c.import("Giro", &lines.iter().map(String::as_str).collect::<Vec<_>>()).await;
