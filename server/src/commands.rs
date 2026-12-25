@@ -245,7 +245,7 @@ fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Valu
 
         Command::AddAccount(new) => json!(accounts::create(db, who, new, today)?),
         Command::PatchAccount(change) => nothing(accounts::change(db, who, change)?),
-        Command::DeleteAccount { id, contracts } => nothing(accounts::remove(db, who, id, contracts)?),
+        Command::DeleteAccount { id, contracts } => nothing(accounts::remove(db, who, id, contracts, today)?),
         Command::JoinAccount { id, with } => nothing(accounts::join(db, who, id, with)?),
         Command::Balance { account, balance } => nothing(accounts::correct(db, account, balance, today)?),
         Command::DropBank { name } => nothing(ways::drop_bank(db, who, &name)?),

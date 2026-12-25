@@ -440,15 +440,45 @@ async fn contracts_go_with_their_account_when_asked_to() {
         c.import("Giro", &["02.11.2026;Strom Nord;-60,00", "03.11.2026;Handy;-15,00", "04.11.2026;Autokredit;-169,43"]).await;
         c.import("Neu", &["02.12.2026;Strom Nord;-60,00"]).await;
         assert_eq!(c.booking("Autokredit").await["contract"], "Autokredit");
+        c.act(json!({ "do": "putContract", "contract": { "name": "Zeitung", "amount": 900, "day": 5, "from": "2026-10", "until": "2026-11" } })).await;
+        c.import("Giro", &["05.11.2026;Zeitung;-9,00"]).await;
         c.act(json!({ "do": "deleteAccount", "id": c.account("Giro").await["id"], "contracts": along })).await;
         let state = c.state().await;
         let mut left: Vec<_> = state["contracts"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
         left.sort_unstable();
         assert_eq!(left.contains(&"Handy"), !along);
         left.retain(|name| *name != "Handy");
-        assert_eq!(left, ["Autokredit", "Strom Nord", "Verein"]);
+        assert_eq!(left, ["Autokredit", "Strom Nord", "Verein", "Zeitung"], "what has ended counts nowhere");
         assert_eq!(state["upcoming"].to_string().contains("Handy"), !along);
     }
+}
+
+#[tokio::test]
+async fn an_end_that_is_named_without_a_notice_period_stops_the_debits() {
+    let c = Client::new().await;
+    let until = async |month: Value| {
+        c.act(json!({ "do": "putContract", "was": "Verein", "contract": { "name": "Verein", "amount": 500, "day": 28, "from": "2026-10", "until": month } }))
+            .await;
+        let state = c.state().await;
+        (state["contracts"][0]["next"].clone(), state["upcoming"].as_array().unwrap().len())
+    };
+    c.act(json!({ "do": "putContract", "contract": { "name": "Verein", "amount": 500, "day": 28, "from": "2026-10" } })).await;
+    c.import("Giro", &["28.11.2026;Verein;-5,00"]).await;
+    assert_eq!(until(json!("2026-12")).await, (json!("2026-12-28"), 1));
+    assert_eq!(until(json!("2026-11")).await, (Value::Null, 0));
+    assert_eq!(until(Value::Null).await, (json!("2026-12-28"), 1));
+}
+
+#[tokio::test]
+async fn a_contract_counts_again_without_its_archived_account() {
+    let c = Client::new().await;
+    c.act(json!({ "do": "putContract", "contract": { "name": "Verein", "amount": 500, "day": 4, "from": "2026-10" } })).await;
+    c.import("Giro", &["04.10.2026;Verein;-5,00"]).await;
+    let giro = c.account("Giro").await["id"].clone();
+    c.act(json!({ "do": "patchAccount", "id": giro, "archived": true })).await;
+    assert_eq!(c.state().await["contracts"][0]["next"], Value::Null);
+    c.act(json!({ "do": "deleteAccount", "id": giro })).await;
+    assert_eq!(c.state().await["contracts"][0]["next"], "2027-01-04");
 }
 
 fn car_loan() -> Value {

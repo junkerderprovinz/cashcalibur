@@ -1,18 +1,29 @@
-import type { Account } from "./data.ts";
-import { over } from "./rhythm.ts";
+import { thisMonth } from "./calendar.ts";
+import type { Account, Contract } from "./data.ts";
 import { state } from "./state.ts";
 
-/** Says what is deleted with an account and what stays behind without it. */
-export function whatGoes(a: Account, cut: string | null) {
+/** The contracts that only this account was debited for and that go on without it. Those of loans always do. */
+export function onlyHere(a: Account) {
+  const [here, elsewhere] = [true, false].map((mine) => new Set(state.bookings.filter((b) => (b.account === a.id) === mine).map((b) => b.contract)));
+  const list = state.contracts.filter((c) => here.has(c.name) && !elsewhere.has(c.name) && !(c.until && c.until < thisMonth()));
+  const ofLoan = (c: Contract) => state.loans.some((l) => l.name === c.name);
+  return { free: list.filter((c) => !ofLoan(c)).length, loans: list.filter(ofLoan).length };
+}
+
+/** Says what is deleted with an account and what stays behind without it. `along` takes the contracts with it. */
+export function whatGoes(a: Account, cut: string | null, along = false) {
   const mine = state.bookings.filter((b) => b.account === a.id);
   const goals = state.goals.filter((g) => g.account === a.id).length;
-  const elsewhere = new Set(state.bookings.filter((b) => b.account !== a.id).map((b) => b.contract));
-  const contracts = state.contracts.filter((c) => mine.some((b) => b.contract === c.name) && !elsewhere.has(c.name) && !over(c)).length;
+  const { free, loans } = onlyHere(a);
+  const gone = along ? free : 0;
+  const left = along ? 0 : free + loans;
   return [
     mine.length ? `${mine.length === 1 ? "Die Buchung dieses Kontos verschwindet" : `Die ${mine.length} Buchungen dieses Kontos verschwinden`} mit, auch aus der Auswertung.` : "Auf diesem Konto gibt es keine Buchungen.",
     ...(goals ? [goals === 1 ? "Ein Sparziel darauf verschwindet auch." : `${goals} Sparziele darauf verschwinden auch.`] : []),
     ...(cut ? [`Die Verbindung zu ${cut} wird getrennt.`] : []),
-    ...(contracts ? [contracts === 1 ? "Ein Vertrag wurde nur hier abgebucht. Er bleibt und zählt weiter mit." : `${contracts} Verträge wurden nur hier abgebucht. Sie bleiben und zählen weiter mit.`] : []),
+    ...(left ? [left === 1 ? "Ein Vertrag wurde nur hier abgebucht. Er bleibt und zählt weiter mit." : `${left} Verträge wurden nur hier abgebucht. Sie bleiben und zählen weiter mit.`] : []),
+    ...(gone ? [gone === 1 ? "Ein Vertrag wurde nur hier abgebucht. Er verschwindet auch." : `${gone} Verträge wurden nur hier abgebucht. Sie verschwinden auch.`] : []),
+    ...(along && loans ? [loans === 1 ? "Der Vertrag eines Kredits bleibt und zählt weiter mit." : `${loans} Verträge von Krediten bleiben und zählen weiter mit.`] : []),
   ].join(" ");
 }
 

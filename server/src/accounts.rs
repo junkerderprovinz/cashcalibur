@@ -129,9 +129,9 @@ pub fn change(db: &Connection, who: &Who, new: Change) -> Result {
     Ok(())
 }
 
-/// `contracts` takes those along that only this account was debited for. That of
-/// a loan stays with it.
-pub fn remove(db: &Connection, who: &Who, id: Id, contracts: bool) -> Result {
+/// `contracts` takes those along that only this account was debited for, except
+/// that of a loan and those that have ended, which count nowhere.
+pub fn remove(db: &Connection, who: &Who, id: Id, contracts: bool, today: Date) -> Result {
     who.must_own()?;
     let bank: Option<Id> = db.query_row("SELECT bank_id FROM account WHERE id = ?", [id], |r| r.get(0))?;
     if let Some(bank) = bank {
@@ -146,10 +146,10 @@ pub fn remove(db: &Connection, who: &Who, id: Id, contracts: bool) -> Result {
     }
     if contracts {
         db.execute(
-            "DELETE FROM contract WHERE id IN (SELECT contract_id FROM booking WHERE account_id = ?1)
+            "DELETE FROM contract WHERE id IN (SELECT contract_id FROM booking WHERE account_id = ?1) AND (until IS NULL OR until >= ?2)
                AND NOT EXISTS (SELECT 1 FROM booking WHERE contract_id = contract.id AND account_id <> ?1)
                AND NOT EXISTS (SELECT 1 FROM loan WHERE contract_id = contract.id)",
-            [id],
+            params![id, month(today)],
         )?;
     }
     db.execute("DELETE FROM account WHERE id = ?", [id])?;
