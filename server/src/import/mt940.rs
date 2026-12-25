@@ -150,6 +150,7 @@ mod tests {
     fn a_booking_before_new_year_keeps_its_year() {
         assert_eq!(read(FILE)[0].entries[1].day, date(2026, 12, 31));
     }
+
     #[test]
     fn the_currency_behind_an_iban_is_no_part_of_it() {
         for number in ["NL91ABNA0417164300 EUR", "NL91ABNA0417164300EUR", "ABNANL2A/NL91ABNA0417164300"] {

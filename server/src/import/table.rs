@@ -7,14 +7,16 @@ use crate::intake::{Entry, Statement};
 use crate::payee::words;
 
 const DAY: &[&str] = &["buchungstag", "buchungsdatum", "booking date", "belegdatum", "buchung", "datum", "date"];
-const AMOUNT: &[&str] = &["betrag", "umsatz in", "umsatz", "amount"];
+const AMOUNT: &[&str] = &["betrag", "umsatz in", "umsatz", "amount", "soll haben"];
 /// Two columns some banks have for the amount.
 const SPENT: &[&str] = &["soll", "debit"];
 const GOT: &[&str] = &["haben", "credit"];
 const PAYEE: &[&str] =
     &["name zahlungsbeteiligter", "beguenstigter", "begünstigter", "auftraggeber", "empfänger", "empfaenger", "partner name", "payee", "name"];
 const PAID_TO: &[&str] = &["zahlungsempfänger"];
-const PAID_BY: &[&str] = &["zahlungspflichtige"];
+const PAID_BY: &[&str] = &["zahlungspflichtige", "zahlungspflichtiger"];
+/// One column that holds either the amount or an S or H beside it.
+const SIDE: &[&str] = &["soll haben"];
 const PURPOSE: &[&str] = &["verwendungszweck", "payment reference", "buchungstext", "beschreibung", "description", "reference", "text"];
 const OTHER_IBAN: &[&str] = &["iban zahlungsbeteiligter", "kontonummer iban", "partner iban", "iban"];
 const OWN_IBAN: &[&str] = &["iban auftragskonto", "iban auftraggeberkonto", "iban kontoinhaber", "auftragskonto"];
@@ -34,6 +36,7 @@ pub struct Columns {
     amount: Option<usize>,
     spent: Option<usize>,
     got: Option<usize>,
+    side: Option<usize>,
     payee: Option<usize>,
     paid_to: Option<usize>,
     paid_by: Option<usize>,
@@ -64,11 +67,13 @@ impl Columns {
         let find = |wanted: &[&str]| wanted.iter().find_map(|w| names.iter().position(|n| is(n, w)));
         let own_iban = find(OWN_IBAN);
         let amount = find(AMOUNT);
+        let side = find(SIDE);
         Columns {
             day: find(DAY),
             amount,
-            spent: find(SPENT),
+            spent: find(SPENT).filter(|i| Some(*i) != side),
             got: find(GOT),
+            side,
             payee: find(PAYEE),
             paid_to: find(PAID_TO),
             paid_by: find(PAID_BY),
@@ -89,6 +94,10 @@ impl Columns {
             return None;
         }
         Some(Columns::named(header)).filter(|c| c.day.is_some() && (c.amount.is_some() || c.spent.is_some()))
+    }
+
+    fn written(&self, row: &[String]) -> Option<Written> {
+        written(row.get(self.day?)?)
     }
 
     /// What the user picked, with what else the header tells.
@@ -122,7 +131,8 @@ pub fn read(text: &str, picked: Option<Columns>) -> Result<Read> {
             for ((head, columns), end) in heads.iter().zip(ends) {
                 skipped += table(&rows[done..*head], &rows[head + 1..end], columns, &mut list)?;
                 // What stands behind the last booking is about the next table.
-                done = rows[..end].iter().rposition(|r| r.first().is_some_and(|c| written(c).is_some())).map_or(done, |i| i + 1);
+                let last = rows[head + 1..end].iter().rposition(|r| columns.written(r).is_some());
+                done = head + 1 + last.map_or(0, |i| i + 1);
             }
             return Ok(Read::Statements { list, skipped });
         }
@@ -148,8 +158,9 @@ fn rows(text: &str, delimiter: u8) -> Vec<Vec<String>> {
 fn table(above: &[Vec<String>], rows: &[Vec<String>], columns: &Columns, list: &mut Vec<Statement>) -> Result<usize> {
     let number = above.iter().flatten().find_map(|c| iban(c));
     let title = above.iter().rev().find_map(|r| r.first()?.strip_prefix("Umsätze "));
-    let days: Vec<Option<Written>> = rows.iter().map(|r| columns.day.and_then(|i| r.get(i)).and_then(|c| written(c))).collect();
-    let day_first = day_first(&days.iter().flatten().copied().collect::<Vec<_>>()).unwrap_or(true);
+    let days: Vec<Option<Written>> = rows.iter().map(|r| columns.written(r)).collect();
+    let possible = |w: &Written| w.day(true).or(w.day(false)).is_some();
+    let day_first = day_first(&days.iter().flatten().copied().filter(possible).collect::<Vec<_>>()).unwrap_or(true);
     let mut found: Vec<(Statement, Vec<Option<i64>>)> = vec![];
     let mut skipped = 0;
     for (row, written) in rows.iter().zip(days) {
@@ -166,10 +177,12 @@ fn table(above: &[Vec<String>], rows: &[Vec<String>], columns: &Columns, list: &
         if amount == 0 {
             continue;
         }
-        let own = cell(columns.own_iban).and_then(iban).or_else(|| number.clone());
-        let at = found.iter().position(|(s, _)| s.iban == own).unwrap_or(found.len());
+        let own = cell(columns.own_iban);
+        let number = own.and_then(iban).or_else(|| number.clone());
+        let title = own.filter(|_| number.is_none()).or(title);
+        let at = found.iter().position(|(s, _)| s.iban == number && s.title.as_deref() == title).unwrap_or(found.len());
         if at == found.len() {
-            found.push((Statement { iban: own, title: title.map(str::to_owned), ..Statement::default() }, vec![]));
+            found.push((Statement { iban: number, title: title.map(str::to_owned), ..Statement::default() }, vec![]));
         }
         let (statement, balances) = &mut found[at];
         let unit = cell(columns.currency).and_then(currency).or_else(|| cell(columns.amount).and_then(currency)).or_else(|| columns.unit.clone());
@@ -200,7 +213,8 @@ fn amount<'a>(cell: impl Fn(Option<usize>) -> Option<&'a str>, columns: &Columns
     // The user may have picked a column with dates.
     let dated = |c: &&str| written(c).and_then(|w| w.day(true)).is_some();
     let one = |i| cell(i).filter(|c| !dated(c)).and_then(cents);
-    one(columns.amount).or_else(|| match (one(columns.spent), one(columns.got)) {
+    let out = cell(columns.side) == Some("S");
+    one(columns.amount).map(|a| if out { -a.abs() } else { a }).or_else(|| match (one(columns.spent), one(columns.got)) {
         (None, None) => None,
         (spent, got) => Some(got.unwrap_or(0).abs() - spent.unwrap_or(0).abs()),
     })
@@ -317,6 +331,39 @@ mod tests {
             panic!("not read")
         };
         assert_eq!((list[0].entries[0].amount, list[0].entries[1].amount), (-89000, 210000));
+    }
+
+    #[test]
+    fn one_impossible_day_does_not_unsettle_the_others() {
+        let s = one("Date,Description,Amount\n12/03/2026,Shop,-1.00\n12/14/2026,Shop,-2.00\n02/30/2026,Shop,-3.00\n");
+        assert_eq!(s.entries.iter().map(|e| e.day).collect::<Vec<_>>(), [date(2026, 12, 3), date(2026, 12, 14)]);
+    }
+
+    #[test]
+    fn debit_and_credit_in_one_column() {
+        let amounts = |text| one(text).entries.iter().map(|e| e.amount).collect::<Vec<_>>();
+        assert_eq!(amounts("Buchungstag;Soll/Haben;Vwz.0\n01.12.2026;2.940,00;Gehalt\n02.12.2026;-84,00;Strom\n"), [294000, -8400]);
+        assert_eq!(amounts("Buchungstag;Vorgang;Umsatz;Soll/Haben\n01.12.2026;Gehalt;2.940,00;H\n02.12.2026;Strom;84,00;S\n"), [294000, -8400]);
+    }
+
+    #[test]
+    fn accounts_without_an_iban_go_by_their_number() {
+        let text = "Auftragskonto;Buchungstag;Verwendungszweck;Betrag\n1234567;01.12.2026;Miete;-890,00\n7654321;02.12.2026;Zinsen;5,00\n1234567;03.12.2026;Strom;-84,00\n";
+        let Ok(Read::Statements { list, .. }) = read(text, None) else { panic!("not read") };
+        let seen: Vec<_> = list.iter().map(|s| (s.iban.as_deref(), s.title.as_deref(), s.entries.len())).collect();
+        assert_eq!(seen, [(None, Some("1234567"), 2), (None, Some("7654321"), 1)]);
+    }
+
+    #[test]
+    fn a_second_table_has_an_iban_and_a_balance_of_its_own() {
+        let part = |iban, balance, rows| format!("Konto;{iban}\nKontostand vom 22.12.2026:;{balance}\nArt;Datum;Name;Betrag\n{rows}");
+        let first = |rows| part("DE02120300000000202051", "100,00", rows) + &part("DE75512108001245126199", "200,00", "Karte;02.12.2026;Kino;-5,00\n");
+        for (rows, count) in [("Karte;01.12.2026;Kiosk;-4,00\n", 2), ("", 1)] {
+            let Ok(Read::Statements { list, .. }) = read(&first(rows), None) else { panic!("not read") };
+            let second = &list[count - 1];
+            assert_eq!(list.len(), count);
+            assert_eq!((second.iban.as_deref(), second.balance), (Some("DE75512108001245126199"), Some((date(2026, 12, 22), 20000))));
+        }
     }
 
     #[test]
