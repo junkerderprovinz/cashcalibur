@@ -129,6 +129,13 @@ pub fn remove(db: &Connection, who: &Who, id: Id) -> Result {
     show_accounts(db)
 }
 
+/// Takes an account out of the archive, since what goes into it there would not
+/// be seen anywhere.
+pub fn bring_back(db: &Connection, id: Id) -> Result {
+    db.execute("UPDATE account SET archived = 0 WHERE id = ?", [id])?;
+    Ok(())
+}
+
 pub fn must_see(db: &Connection, id: Id) -> Result {
     let seen = db.query_row("SELECT EXISTS (SELECT 1 FROM temp.visible WHERE account_id = ?)", [id], |r| r.get(0))?;
     if seen { Ok(()) } else { Err(Error::NotFound) }

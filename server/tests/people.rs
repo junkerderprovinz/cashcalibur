@@ -249,3 +249,19 @@ async fn a_statement_from_somebody_invited_gives_no_account_its_iban() {
     owner.file(&format!("account={giro}"), file("20261204").as_bytes()).await;
     assert_eq!(look().await, json!(giro));
 }
+
+#[tokio::test]
+async fn a_statement_from_somebody_invited_does_not_tell_whose_an_iban_is() {
+    let (owner, mara) = couple().await;
+    let hidden = "IBAN;DE75512108001245126199\nDatum;Name;Betrag\n01.11.2026;Zinsen;1,00\n";
+    let secret = owner.account("Geheim").await["id"].as_str().unwrap().to_owned();
+    owner.file(&format!("account={secret}"), hidden.as_bytes()).await;
+    let giro = owner.account("Giro").await["id"].as_str().unwrap().to_owned();
+    let guess = "Datum;Name;Betrag;IBAN\n02.12.2026;Probe eins;-1,00;DE75512108001245126199\n02.12.2026;Probe zwei;-1,00;DE89370400440532013000\n";
+    mara.file(&format!("account={giro}"), guess.as_bytes()).await;
+    let (one, two) = (mara.booking("Probe eins").await, mara.booking("Probe zwei").await);
+    assert_eq!((&one["route"], &one["category"]), (&two["route"], &two["category"]));
+
+    owner.file("", hidden.as_bytes()).await;
+    assert!(owner.booking("Probe eins").await["route"].is_array());
+}

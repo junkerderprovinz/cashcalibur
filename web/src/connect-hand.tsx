@@ -7,8 +7,10 @@ import type { Art } from "./data.ts";
 import { Field, SymbolButton, euroInput } from "./fields.tsx";
 import { currencySign, toNumber } from "./format.ts";
 import { pickFile } from "./pick-file.ts";
+import { sentence } from "./refusals.ts";
 import { state, sync } from "./state.ts";
-import { attempt, tell } from "./store.ts";
+import { contents, type Contents } from "./statement.ts";
+import { attempt, say, tell } from "./store.ts";
 import { Action, steps } from "./ui.tsx";
 import { forwardFoot, walk, type Way } from "./way.tsx";
 import { ask } from "./wire.ts";
@@ -39,7 +41,9 @@ export function byHand(way: Way) {
 }
 
 /** `account` is the one the statement belongs to, where its IBAN is known here. */
-interface Look { count: number; account: string | null; unclear?: Table }
+interface Look extends Contents { account: string | null; unclear?: Table }
+/** What the server takes. It hangs up on more, and the browser then never sees why. */
+const LARGEST = 20 * 2 ** 20;
 const FILES = ".csv,.ofx,.qfx,.qif,.sta,.mt940,.xml,.camt,.txt";
 /** The server wants to hear of the columns as a list of places. */
 const inOrder = (c: Columns) => [c.day, c.amount, c.name, c.purpose ?? ""].join();
@@ -48,19 +52,21 @@ export function byFile(way: Way, bank = "") {
   const [file, setFile] = createSignal<File>();
   const [name, setName] = createSignal(bank);
   const [table, setTable] = createSignal<Table>();
+  const [found, setFound] = createSignal<Contents>();
   let columns = "";
   const { busy, run } = useBusy();
   const look = (picked: File) => run(async () => {
-    const found = await attempt(ask<Look>("POST", `import/look${columns && `?columns=${columns}`}`, picked));
-    if (!found) return;
+    const seen = await attempt(ask<Look>("POST", `import/look${columns && `?columns=${columns}`}`, picked));
+    if (!seen) return;
     setFile(picked);
-    setTable(found.unclear);
-    const known = state.accounts.find((a) => a.id === found.account);
-    setName(known?.name ?? bank);
+    setFound(seen.unclear ? undefined : seen);
+    setTable(seen.unclear);
+    setName(state.accounts.find((a) => a.id === seen.account)?.name ?? bank);
   });
   const choose = async () => {
     const picked = await pickFile(FILES);
     if (!picked) return;
+    if (picked.size > LARGEST) return say(sentence("file_too_large"));
     columns = "";
     await look(picked);
   };
@@ -81,6 +87,7 @@ export function byFile(way: Way, bank = "") {
       body: (
         <div class="stack">
           <p class="said">Das geht mit jeder Bank, auch wenn sie oben nicht dabei ist: als CSV, OFX, QIF, MT940 oder CAMT. Was schon da ist, kommt nicht doppelt.</p>
+          <Show when={file() && found()}>{(seen) => <p class="said">{contents(seen())}</p>}</Show>
           <Action label={file()?.name ?? "Datei wählen"} glyph={file() ? "IconCheck" : "IconUpload"} wide disabled={busy()} onClick={() => void choose()} />
           <Show when={file()}><Field label="Name des Kontos" value={name()} onChange={setName} /></Show>
         </div>

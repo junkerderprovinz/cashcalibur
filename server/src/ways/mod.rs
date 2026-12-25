@@ -198,6 +198,12 @@ async fn keep(app: &App, who: &Who, way: &str, name: &str, access: Value, delive
         let (bank, name) = place(db, way, name, &delivery)?;
         db.execute("DELETE FROM no_account WHERE bank_id = ?", [bank])?;
         db.execute("UPDATE bank SET access = ? WHERE id = ?", params![app.vault.seal(&access)?, bank])?;
+        for account in &delivery.accounts {
+            if let Some(id) = find(db, bank, account)? {
+                // One that was archived while its bank stayed connected keeps its place, unless its address was typed in again.
+                db.execute("UPDATE account SET archived = 0 WHERE id = ? AND (bank_id IS NOT ? OR ?)", params![id, bank, way == "address"])?;
+            }
+        }
         deliver(app, db, bank, delivery)?;
         Ok(name)
     })

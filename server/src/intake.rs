@@ -36,6 +36,10 @@ pub struct Entry {
 #[derive(Debug, Default)]
 pub struct Statement {
     pub iban: Option<String>,
+    /// What the file calls the account where it has no number for it.
+    pub title: Option<String>,
+    /// Three letters, None where the file does not say.
+    pub currency: Option<String>,
     pub entries: Vec<Entry>,
     /// The balance at the end of a day.
     pub balance: Option<(Date, i64)>,
@@ -311,12 +315,14 @@ fn around(db: &Connection, account: Id, entries: &[Entry]) -> Result<Vec<Here>> 
 }
 
 /// Money between two accounts known here is no spending. The second account
-/// may have come later, so this looks at the older bookings as well.
+/// may have come later, so this looks at the older bookings as well. Somebody
+/// invited only ties what they see, or a guess would tell them about the rest.
 fn tie_transfers(db: &Connection) -> Result {
     db.execute(
         "UPDATE booking SET aside = 1, category_id = coalesce(?, category_id),
                 route_from = iif(amount < 0, account_id, o.id), route_to = iif(amount < 0, o.id, account_id)
-         FROM account o WHERE o.iban = booking.iban AND o.id <> booking.account_id AND booking.route_from IS NULL",
+         FROM account o WHERE o.iban = booking.iban AND o.id <> booking.account_id AND booking.route_from IS NULL
+           AND o.id IN temp.visible AND booking.account_id IN temp.visible",
         [places::fixed(db, "move")?],
     )?;
     Ok(())

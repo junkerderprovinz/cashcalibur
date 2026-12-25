@@ -1,0 +1,18 @@
+;
+"Umsätze Girokonto";"Zeitraum: 30 Tage";
+"Neuer Kontostand";"1.234,56 EUR";
+
+"Buchungstag";"Wertstellung (Valuta)";"Vorgang";"Buchungstext";"Umsatz in EUR";
+"offen";"--";"Lastschrift / Belastung";" Auftraggeber: Kiosk am Markt Buchungstext: Einkauf Ref. 9X2C2/2";"-4,00";
+"01.12.2026";"01.12.2026";"Übertrag / Überweisung";" Empfänger: Hausverwaltung Kto/IBAN: DE89370400440532013000 BLZ/BIC: COBADEFFXXX Buchungstext: Miete Ref. ABC123/1";"-890,00";
+"30.11.2026";"30.11.2026";"Lastschrift / Belastung";" Auftraggeber: Stadtwerke Buchungstext: Abschlag November Ref. DEF456/2";"-84,00";
+
+"Alter Kontostand";"2.208,56 EUR";
+
+"Umsätze Visa-Karte (Kreditkarte)";"Zeitraum: 30 Tage";
+"Neuer Kontostand";"-12,00 EUR";
+
+"Buchungstag";"Umsatztag";"Vorgang";"Referenz";"Buchungstext";"Umsatz in EUR";
+"03.12.2026";"02.12.2026";"Visa-Umsatz";"4711";" PARKHAUS 4 MUENCHEN 0815";"-12,00";
+
+"Alter Kontostand";"0,00 EUR";

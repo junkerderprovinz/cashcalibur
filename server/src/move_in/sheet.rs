@@ -10,7 +10,7 @@ use serde::Serialize;
 use zip::ZipArchive;
 
 use crate::error::{Error, Result};
-use crate::import::qif::Written;
+use crate::import::dates::Written;
 use crate::import::{cents, decode};
 use crate::payee::without_umlauts;
 

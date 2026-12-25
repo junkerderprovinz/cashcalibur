@@ -342,6 +342,25 @@ async fn hundreds_of_accounts_at_once_are_turned_down() {
 }
 
 #[tokio::test]
+async fn moving_into_an_archived_account_brings_it_back() {
+    let client = Client::new().await;
+    let id = client.account("Giro").await["id"].clone();
+    client.act(json!({ "do": "patchAccount", "id": id, "archived": true })).await;
+    let file = "Tag;Name;Betrag;Konto\n30.11.2026;Kino;-10,00;Giro\n";
+    look(&client, "tabelle", json!({}), file.as_bytes()).await;
+    assert_eq!(client.account("Giro").await["archived"], true);
+    take(&client, "tabelle", json!({}), file.as_bytes()).await;
+    assert_eq!(client.account("Giro").await["archived"], false);
+}
+
+#[tokio::test]
+async fn a_dash_in_place_of_the_cents_is_no_sign() {
+    let client = Client::new().await;
+    take(&client, "tabelle", json!({}), "Tag;Name;Betrag;Konto\n02.12.2026;Lohn;2.000,- €;Giro\n".as_bytes()).await;
+    assert_eq!(client.booking("Lohn").await["amount"], 200000);
+}
+
+#[tokio::test]
 async fn a_move_that_arrives_twice_says_the_same_twice() {
     let client = Client::new().await;
     let mut said = vec![];
