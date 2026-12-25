@@ -259,10 +259,10 @@ section > .rows { padding-inline: 8px; }
 .app:not([data-w="phone"]) .sheet.steady { height: min(86%, 42rem); }
 .app:not([data-w="phone"]) .handle { display: none; }
 
-.toast { position: absolute; inset-inline: 12px; bottom: 78px; z-index: 40; display: grid; justify-items: center; pointer-events: none; }
+.toast { position: fixed; inset-inline: 12px; bottom: 78px; z-index: var(--z-toast); display: grid; justify-items: center; pointer-events: none; }
 .toast.up { bottom: 146px; }
 .toast > span { max-width: 26rem; padding: 13px 16px; border-radius: var(--radius-card); background: var(--stone-text); color: var(--stone-ground); font-weight: 500; animation: page-in 200ms cubic-bezier(0.16, 1, 0.3, 1); }
-.app:not([data-w="phone"]) .toast { bottom: 24px; }
+.toast:not([data-w="phone"]) { bottom: 24px; }
 
 /* First start */
 .start { display: flex; flex-direction: column; width: 100%; max-width: 27rem; height: 100%; margin-inline: auto; box-sizing: border-box; }
@@ -683,4 +683,4 @@ section > .rows { padding-inline: 8px; }
 .reserve-why { margin-bottom: 10px; }
 .bare { position: fixed; inset: 0; }
 .gate { height: 100%; overflow-y: auto; }
-.curtain { position: absolute; inset: 0; z-index: 90; background: var(--stone-ground); }
+.curtain { position: fixed; z-index: 90; }

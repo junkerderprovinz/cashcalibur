@@ -1,27 +1,25 @@
 import { For, Show, createSignal, onMount, type JSX } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import { AppPasswordCard, Card, EmptyState, InfoTile, LanguagePicker, SettingsNav, type AppPasswordAnswer, type ComponentRow, type UpdateState } from "@glimstone/solid";
+import { Card, EmptyState, InfoTile, LanguagePicker, SettingsNav, type ComponentRow, type UpdateState } from "@glimstone/solid";
 import { COFFEE_BUTTON_SVG, LANGUAGES, MAIL_SVG, componentText } from "@glimstone/core";
 import { Backups } from "./backups.tsx";
 import { AccountTile } from "./bank-tile.tsx";
 import { Categories } from "./categories.tsx";
 import { BankRow } from "./connect.tsx";
-import { canAsk, remember } from "./curtain.ts";
 import { saveFile } from "./files.ts";
 import { money } from "./format.ts";
-import { device } from "./gate.tsx";
 import { Glyph } from "./glyph.tsx";
 import { KiRow } from "./ki-connect.tsx";
+import { Lock } from "./lock.tsx";
 import { Looks } from "./looks.tsx";
 import { hearNews } from "./push.ts";
-import { sentence } from "./refusals.ts";
 import { Rules } from "./rules.tsx";
-import { setOnDevice, state, sync } from "./state.ts";
-import { active, attempt, open, prefer, say, setKi } from "./store.ts";
+import { state } from "./state.ts";
+import { active, attempt, open, prefer, setKi } from "./store.ts";
 import { Together } from "./together.tsx";
 import { Action, Row, SheetFrame, Switch, Tile, go, useWidth } from "./ui.tsx";
 import { WidgetPage } from "./widget.tsx";
-import { ask, type Refused } from "./wire.ts";
+import { ask } from "./wire.ts";
 
 const PAGES: [id: string, name: string, glyph: string, page: () => JSX.Element][] = [
   ["allgemein", "Allgemein", "IconGear", General],
@@ -122,38 +120,6 @@ function General() {
         </div>
       </Card>
       <Backups hueIndex={5} />
-    </div>
-  );
-}
-
-const passwordWords = { ...words.appPasswordCard, shortHint: "Es braucht mindestens 8 Zeichen. Ab {min} ist es deutlich schwerer zu erraten.", removeText: "Ohne Passwort lässt sich alles wieder lesen, was {app} speichert, auch jede neue Sicherung." };
-function Lock() {
-  const change = async (current: string, next: string): Promise<AppPasswordAnswer> => {
-    try {
-      await ask("PUT", "password", { current, next, device: device() });
-    } catch (e) {
-      const { code } = e as Refused;
-      if (code === "wrong_password") return "wrongPassword";
-      throw new Error(code === "password_needed" ? "Solange ihr zu zweit seid, braucht jeder ein Passwort." : sentence(code));
-    }
-    if (!next) setOnDevice({ lock: false });
-    await sync();
-  };
-  const lock = async (on: boolean) => {
-    if (!on) return setOnDevice({ lock: false });
-    if (!state.locked) return say("Setz dafür zuerst ein Passwort.");
-    if (!(await canAsk())) return say("Das klappt nur über https und auf einem Gerät, das dich erkennt.");
-    if (await remember(state.person.name)) setOnDevice({ lock: true });
-  };
-  return (
-    <div class="stack gap">
-      <Card title="Sperre" hueIndex={4}>
-        <div class="rows">
-          <Switch label="Mit Fingerabdruck öffnen" art="c-passwort" checked={state.lock} onChange={lock} />
-          <Switch label="Beträge verbergen" art="h-theatermaske" checked={state.hide} onChange={(hide) => setOnDevice({ hide })} />
-        </div>
-      </Card>
-      <AppPasswordCard passwordSet={state.locked} onPassword={change} notify={say} text={passwordWords} app="CoinTriumph" hueIndex={5} />
     </div>
   );
 }

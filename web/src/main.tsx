@@ -1,5 +1,5 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
-import { render } from "solid-js/web";
+import { Portal, render } from "solid-js/web";
 import "@fontsource-variable/ibm-plex-sans/wght.css";
 import "@glimstone/core/tokens.css";
 import "@fontsource/bree-serif/latin-400.css";
@@ -12,7 +12,7 @@ import { Bookings } from "./bookings.tsx";
 import { thisMonth } from "./calendar.ts";
 import { Contracts } from "./contracts.tsx";
 import { Analysis, CategoryPage } from "./evaluation.tsx";
-import { Curtain, Invitation, Offline, SignIn, Stranger } from "./gate.tsx";
+import { Curtain, Invitation, Moved, Offline, SignIn, Stranger } from "./gate.tsx";
 import { Glyph } from "./glyph.tsx";
 import { Goals } from "./goals.tsx";
 import { shrink } from "./grow.ts";
@@ -179,7 +179,7 @@ function App(props: { width: Width }) {
           </Show>
         </div>
         <Sheets />
-        <div class={plus() ? "toast up" : "toast"} role="status"><Show when={state.toast}><span>{state.toast}</span></Show></div>
+        <Portal><div class={plus() ? "toast up" : "toast"} data-w={props.width} role="status"><Show when={state.toast}><span>{state.toast}</span></Show></div></Portal>
       </div>
     </WidthOf.Provider>
   );
@@ -204,6 +204,7 @@ function Root() {
         <Match when={code()}>{(c) => <Invitation code={c()} />}</Match>
         <Match when={state.stage === "ready"}><App width={width()} /><Curtain /></Match>
         <Match when={state.stage === "locked"}><SignIn /></Match>
+        <Match when={state.stage === "moved"}><Moved /></Match>
         <Match when={state.stage === "offline"}><Offline /></Match>
         <Match when={state.stage === "stranger"}><Stranger /></Match>
       </Switch>

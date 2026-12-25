@@ -34,8 +34,8 @@ type Server = Omit<Reply, "full" | "gone" | "prefs" | "ki"> & Prefs & { ki: Ki }
 
 /** What only this device knows, most of it until the app is closed. */
 export interface View {
-  /** Nothing to show yet, the password is missing, or the server cannot be reached. */
-  stage: "loading" | "locked" | "offline" | "stranger" | "ready";
+  /** Nothing to show yet, the password is missing, the server cannot open its data, or it cannot be reached. */
+  stage: "loading" | "locked" | "moved" | "offline" | "stranger" | "ready";
   sheet: Sheet | null; toast: string | null; picked: string[]; filter: Filter;
   /** What is typed into the search of the bookings. */
   find: string;
@@ -115,6 +115,7 @@ let asking: Promise<void> | null = null;
 export function sync(): Promise<void> {
   asking ??= ask<Reply>("GET", `state?since=${state.rev}`).then(take, (e: Refused) => {
     if (e.code === "signed_out") set({ stage: "locked" });
+    else if (e.code === "start_locked") set({ stage: "moved" });
     else if (e.code === "host_unknown") set({ stage: "stranger" });
     else if (state.stage === "loading") set({ stage: "offline" });
   }).finally(() => { asking = null; });

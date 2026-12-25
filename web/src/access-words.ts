@@ -1,0 +1,123 @@
+import { componentText, signInTileTextEn, type SignInReauthText, type SignInRemoved, type SignInText, type SignInTileText } from "@glimstone/core";
+import { sentence } from "./refusals.ts";
+
+const words = componentText("de");
+const { show, hide, confirm: confirmPassword, again, mismatch } = words.passwordField;
+const failed = sentence("internal");
+const back = "Zurück";
+const cancel = "Abbrechen";
+const close = "Schließen";
+const shortHint = "Unter {min} Zeichen. Das geht, ein längeres Passwort ist aber schwerer zu erraten.";
+const newPassword = "Neues Passwort";
+const setPassword = "Passwort setzen";
+const signInAgain = "Dafür muss deine Anmeldung frisch sein. Melde dich ab und wieder an, dann klappt es.";
+
+const errors: Record<string, string> = {
+  offline: sentence("offline"),
+  signInFirst: sentence("signed_out"),
+  notFound: sentence("not_found"),
+  host_unknown: sentence("host_unknown"),
+  notOwner: sentence("owner_only"),
+  wrongPassword: sentence("wrong_password"),
+  passwordTaken: sentence("password_taken"),
+  passwordNeeded: "Solange ihr zu zweit seid, braucht jeder ein Passwort.",
+  passwordLong: "Das Passwort ist zu lang.",
+  setPasswordFirst: "Setz dafür zuerst ein Passwort.",
+  throttled: "Zu viele Versuche. In {retry} Sekunden geht es weiter.",
+  wrongCode: "Der Code stimmt nicht. Nimm den, den deine App gerade zeigt.",
+  stepExpired: "Das hat zu lange gedauert. Melde dich bitte noch einmal an.",
+  setupExpired: "Das hat zu lange gedauert. Fang bitte noch einmal an.",
+  twoFactorOff: "Die Zwei-Faktor-Authentifizierung ist schon aus.",
+  resetRefused: "Der Code stimmt nicht oder ist abgelaufen.",
+  signInAgain,
+  confirmOff: signInAgain,
+  cancelled: "Es wurde kein Passkey angelegt.",
+  passkeyRefused: "Der Passkey hat nicht geklappt. Versuch es noch einmal oder nimm dein Passwort.",
+  passkeyUnknown: "Diesen Passkey kenne ich nicht. Nimm bitte dein Passwort.",
+  passkeysUnavailable: "Unter dieser Adresse gehen keine Passkeys.",
+};
+export const REFUSED = { errors, failed };
+
+export const CARD: SignInText = {
+  password: "Passwort", name: "Name", signIn: "Anmelden", signingIn: "Wird angemeldet", passkey: "Mit Passkey anmelden", forgot: "Passwort vergessen?", back,
+  code: "Code aus deiner Authenticator-App", codeHint: "Handy nicht da? Dann nimm einen der Codes, die du beim Einrichten gesichert hast.", codeInvalid: "Der Code stimmt nicht.",
+  resetCode: "Code aus dem Container-Log",
+  resetCodeTip: "In Unraid öffnest du den Reiter Docker, klickst auf das Symbol von CoinTriumph und dann auf Logs. Woanders zeigt dir docker logs den Code. Er gilt zehn Minuten. Zurückgesetzt wird das Passwort der Person, die CoinTriumph eingerichtet hat. Wer eingeladen wurde, lässt sich einfach einen neuen Link schicken.",
+  resetRejected: "Der Code stimmt nicht oder ist abgelaufen. Ist er abgelaufen, steht jetzt ein neuer im Log.",
+  newPassword, confirmPassword, setPassword, saving: "Wird gespeichert", mismatch, shortHint, failed, show, hide,
+};
+
+/** What a new password by the code from the log has cost. */
+export function afterReset({ passkeys, twoFactor }: SignInRemoved) {
+  const gone = [
+    ...(twoFactor ? ["Die Zwei-Faktor-Authentifizierung ist aus."] : []),
+    ...(passkeys ? [passkeys > 1 ? `Deine ${passkeys} Passkeys sind gelöscht.` : "Dein Passkey ist gelöscht."] : []),
+  ];
+  return ["Alle anderen Geräte sind abgemeldet.", ...gone, ...(gone.length ? ["Unter Einstellungen > Sperre kannst du das wieder einrichten."] : [])].join(" ");
+}
+
+export const TILE: SignInTileText = {
+  // The parts for services, tokens and accounts are never drawn here.
+  ...signInTileTextEn,
+  cancel, close, confirm: "Bestätigen", copy: "Kopieren", copied: "Kopiert.", back, save: "Speichern", remove: "Entfernen", show, hide, confirmPassword, again, mismatch, failed, errors,
+  needsPassword: { title: "Das geht, sobald du ein Passwort gesetzt hast." },
+  password: {
+    ...signInTileTextEn.password,
+    title: "Passwort", state: "Passwort", set: "Gesetzt", none: "Noch kein Passwort", change: "Ändern", add: setPassword, current: "Aktuelles Passwort", next: newPassword, save: "Passwort speichern", shortHint,
+    hint: "Ab {min} Zeichen ist es schwer zu erraten. Wenn du es änderst, werden alle anderen Geräte abgemeldet.",
+    openHint: "Ohne Passwort kommt jeder in deinem Netz an deine Konten.",
+    saved: "Das Passwort ist gespeichert. Alle anderen Geräte sind abgemeldet.",
+    first: "Das Passwort ist gesetzt. Ab jetzt fragt CoinTriumph danach.",
+    shortSaved: "Ein längeres wäre schwerer zu erraten.",
+    wrongCurrent: "Das aktuelle Passwort stimmt nicht.",
+    remove: "Passwort entfernen", removeTitle: "Passwort entfernen?",
+    removeText: "Ohne Passwort kommt jeder in deinem Netz an deine Konten, und alles, was CoinTriumph speichert, lässt sich wieder lesen, auch jede neue Sicherung.",
+    goes: { ...signInTileTextEn.password.goes, twoFactor: "Die Zwei-Faktor-Authentifizierung geht mit aus.", passkeys: { one: "{count} Passkey wird mit gelöscht.", other: "{count} Passkeys werden mit gelöscht." } },
+    removed: "Das Passwort ist weg. CoinTriumph öffnet sich wieder ohne Anmeldung.",
+  },
+  askPassword: {
+    title: "Nachfrage bei Änderungen", label: "Bei Änderungen nach dem Passwort fragen",
+    hint: "Vor heiklen Änderungen fragt CoinTriumph nach deinem Passwort.",
+    when: "Für einen neuen Passkey, die Zwei-Faktor-Authentifizierung und neue Wiederherstellungscodes darf deine Anmeldung höchstens zehn Minuten alt sein. Ist sie älter, reicht hier dein Passwort. Schaltest du das aus, musst du dich dafür ab- und wieder anmelden.",
+    on: "CoinTriumph fragt vor heiklen Änderungen nach deinem Passwort.",
+    off: "CoinTriumph fragt nicht mehr. Für heikle Änderungen musst du dich dann neu anmelden.",
+  },
+  twoFactor: {
+    title: "Zwei-Faktor-Authentifizierung", state: "Status", on: "An", none: "Noch nicht eingerichtet", setUp: "Einrichten",
+    hint: "Nach dem Passwort fragt CoinTriumph noch nach einem Code aus einer App auf deinem Handy.",
+    codesLeft: "Wiederherstellungscodes", codesLeftValue: { one: "noch {count}", other: "noch {count}" }, newCodes: "Neue Codes", turnOff: "Ausschalten",
+    setupTitle: "Zwei-Faktor-Authentifizierung", scan: "Scanne das Bild mit deiner Authenticator-App und tipp dann die sechs Ziffern ein, die sie zeigt.",
+    qr: "QR-Code für deine Authenticator-App", key: "Zum Abtippen", code: "Code aus der App", confirm: "Einschalten", sixDigits: "Der Code hat sechs Ziffern.",
+    codesTitle: "Wiederherstellungscodes", codesText: "Fehlt dir einmal das Handy, meldet dich jeder dieser Codes einmal an. Du siehst sie nur jetzt, also bewahr sie gut auf, zum Beispiel in deinem Passwortmanager.",
+    copyCodes: "Alle kopieren", codesSaved: "Habe ich gesichert", turnedOn: "Die Zwei-Faktor-Authentifizierung ist an.", newCodesReady: "Die neuen Codes gelten, die alten nicht mehr.",
+    offTitle: "Ausschalten?", offText: "Gib einen Code aus deiner App oder einen deiner Wiederherstellungscodes ein. Danach reicht wieder das Passwort allein.", offConfirm: "Ausschalten", turnedOff: "Die Zwei-Faktor-Authentifizierung ist aus. Dein Passwort reicht wieder.",
+  },
+  passkeys: {
+    title: "Passkeys", hint: "Damit meldest du dich mit Fingerabdruck, Gesicht oder der PIN deines Geräts an. Dein Passwort gilt weiter.",
+    add: "Passkey hinzufügen", addTitle: "Passkey hinzufügen", none: "Noch kein Passkey", created: "Hinzugefügt am {when}", used: "Zuletzt benutzt am {when}", never: "Noch nie benutzt",
+    here: "gilt unter dieser Adresse", other: "gilt nur unter {address}", synced: "auf deinen Geräten abgeglichen",
+    rename: "Umbenennen", renameTitle: "Passkey umbenennen", renamed: "Der Passkey hat einen neuen Namen.",
+    removeText: "Mit {name} kannst du dich danach nicht mehr anmelden. Dein Passwort gilt weiter.", removed: "Der Passkey ist gelöscht.", added: "Der Passkey ist da.",
+    name: "Name", nameHint: "Daran erkennst du das Gerät später wieder.", fallbackName: "Passkey", continue: "Weiter",
+    unavailableTitle: "Hier geht kein Passkey", unavailable: "Passkeys gehen nur über https und unter einem Namen statt einer IP. Öffne CoinTriumph so, dann kannst du hier einen anlegen.",
+  },
+  sessions: {
+    title: "Sitzungen", hint: "Alle Geräte, auf denen du gerade angemeldet bist.", current: "Dieses Gerät", end: "Abmelden", endOthers: "Alle anderen abmelden",
+    ended: "Das Gerät ist abgemeldet.", othersEnded: "Alle anderen Geräte sind abgemeldet.", from: "von {from}", seen: "zuletzt am {when}", on: "{browser} auf {os}", browser: "Unbekanntes Gerät",
+  },
+  services: { ...signInTileTextEn.services, missing: "Es fehlt noch ein Name." },
+  via: { ...signInTileTextEn.via, password: "Passwort", passkey: "Passkey" },
+};
+
+export const REAUTH: SignInReauthText = {
+  title: "Dein Passwort, bitte", text: "Deine Anmeldung ist schon eine Weile her. Mit deinem Passwort geht es gleich weiter.", password: "Passwort", confirm: "Weiter", cancel, close, show, hide,
+  wrong: errors.wrongPassword, off: errors.confirmOff,
+  // The window says this after too many tries as well.
+  failed: "Das hat nicht geklappt. Warte kurz und versuch es dann noch einmal.",
+};
+
+export const KEY = {
+  ...words.encryptionCard,
+  codesHint: "Wenn du das Passwort verlierst, öffnet einer dieser Codes deine Daten auf einem anderen Server. Jeder gilt einmal.",
+  codesText: "Jeder Code öffnet deine Daten einmal, falls du das Passwort nicht mehr hast. Du siehst sie nur jetzt, also bewahr sie gut auf, zum Beispiel in deinem Passwortmanager.",
+};
