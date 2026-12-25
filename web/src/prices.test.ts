@@ -8,7 +8,7 @@ vi.mock("./state.ts", () => ({ state: { today: "2026-05-20", currency: "EUR", bo
 
 const NOW = new Date(2026, 4, 20, 15, 0).getTime();
 const coin = (name: string, price: number, hours = 0) => ({ name, price, at: new Date(NOW - hours * 3_600_000).toISOString() });
-const wallet = (coins: Account["coins"], balance = 0): Account => ({ id: "1", name: "Wallet", bank: "Bitcoin-Adresse", connected: true, balance, coins });
+const wallet = (coins: Account["coins"], balance = 0): Account => ({ id: "1", name: "Wallet", bank: "Bitcoin-Adresse", connected: true, balance, kind: "krypto", coins });
 const plain = (text: string) => text.replace(/\u00a0/g, " ");
 
 beforeEach(() => { Object.assign(state.coins, { BTC: coin("Bitcoin", 50_000), ETH: coin("Ethereum", 2000, 1) }); });

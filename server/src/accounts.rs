@@ -17,6 +17,14 @@ use crate::rates;
 /// More accounts than one file can sensibly hold.
 pub const TOO_MANY: usize = 200;
 
+/// The kind of an account `a`, guessed where nobody has said it. A Sparkasse or
+/// a Sparda-Bank does not make it savings.
+pub const KIND: &str = "coalesce(a.kind, CASE
+    WHEN EXISTS (SELECT 1 FROM coin WHERE account_id = a.id) THEN 'krypto'
+    WHEN EXISTS (SELECT 1 FROM holding WHERE account_id = a.id) THEN 'depot'
+    WHEN EXISTS (SELECT 1 FROM json_each('[\"spar\",\"tagesgeld\",\"festgeld\",\"rücklage\",\"notgroschen\"]') WHERE instr(replace(replace(fold(a.name), 'sparkasse', ''), 'sparda', ''), value)) THEN 'sparen'
+    WHEN a.bank_name IS NOT NULL THEN 'giro' ELSE 'bar' END)";
+
 #[derive(Serialize)]
 pub struct Account {
     id: Id,
@@ -28,8 +36,7 @@ pub struct Account {
     /// What one unit of the other currencies in it was worth at the last fetch.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     rates: BTreeMap<String, f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    kind: Option<String>,
+    kind: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     coins: Vec<(String, f64)>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -41,11 +48,11 @@ pub struct Account {
 
 pub fn list(db: &Connection) -> Result<Vec<Account>> {
     let mut coins = db.prepare("SELECT sign, amount FROM coin WHERE account_id = ? ORDER BY sign")?;
-    let mut read = db.prepare(
-        "SELECT a.id, a.name, a.bank_name, a.opening + coalesce(sum(b.amount), 0), a.kind, a.address, a.art, a.archived, a.bank_id IS NOT NULL, a.rates
+    let mut read = db.prepare(&format!(
+        "SELECT a.id, a.name, a.bank_name, a.opening + coalesce(sum(b.amount), 0), {KIND}, a.address, a.art, a.archived, a.bank_id IS NOT NULL, a.rates
          FROM account a LEFT JOIN booking b ON b.account_id = a.id
          WHERE a.id IN temp.visible GROUP BY a.id ORDER BY a.id",
-    )?;
+    ))?;
     let list = read.query_map([], |r| {
         let id: Id = r.get(0)?;
         let coins = coins.query_map([id], |c| Ok((c.get(0)?, c.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
@@ -258,7 +265,7 @@ pub struct Worth {
 /// them too, so the two still fit together after the rates have moved.
 const VALUED: &str = "coalesce(b.raw * (a.rates ->> b.currency) * iif(b.split_of IS NULL, 1, 1.0 * b.amount / b.split_sum), b.amount)";
 
-/// Everything together at the end of each of the last eleven months. An archived
+/// Everything together at the end of each of the last twelve months. An archived
 /// account only counts if it was emptied before, since its money is on another
 /// one then and would seem to have come from nowhere.
 pub fn worth(db: &Connection, today: Date) -> Result<Vec<Worth>> {
@@ -297,7 +304,7 @@ pub fn worth(db: &Connection, today: Date) -> Result<Vec<Worth>> {
         ),
     )?;
     let this = today.first_of_month();
-    let mut at = months_later(this, -11).max(first.unwrap_or(this).first_of_month());
+    let mut at = months_later(this, -12).max(first.unwrap_or(this).first_of_month());
     let mut list = vec![];
     while at < this {
         let moved: i64 = sum.query_row(params![at.last_of_month(), month(at)], |r| r.get(0))?;

@@ -63,6 +63,10 @@ describe("the free money", () => {
     expect(store.free().from).toBe("Gehaltskonto");
     expect(lines()).toEqual([["Verein", -10], ["Strom", -50], ["Steuer", -200]]);
   });
+  test("does not come from a wallet, not even from an empty one", async () => {
+    await fill({ accounts: [{ id: "1", name: "Wallet", kind: "krypto", balance: 0 }, { id: "2", name: "Geldbeutel", kind: "bar", balance: 4000 }] });
+    expect(store.free().from).toBe("Geldbeutel");
+  });
   test("takes a contract that is due whole and not a second time", async () => {
     const yearly = contract("Kfz", "2026-12-28", 120000, { every: 12, reserve: true, saved: 110000 });
     await fill({ upcoming: [debit("Kfz", "2026-12-28", 120000)], contracts: [yearly] });

@@ -15,7 +15,7 @@ import { burst } from "./motion.ts";
 import { monthRange } from "./periods.ts";
 import { arriving, holders, keepsFeeds, lastFor, spareOf, standing, stillComes, withFeeds, type Standing } from "./standing.ts";
 import { state } from "./state.ts";
-import { close, closeWithout, open, prefer, say, tell, typeOf } from "./store.ts";
+import { close, closeWithout, open, prefer, say, tell } from "./store.ts";
 import { Portrait, ThingRow } from "./things.tsx";
 import { Action, Bar, Facts, Hero, Picture, Row, Seg, SheetFrame, Tile, accountName, saveFoot, steps, type FrameParts } from "./ui.tsx";
 
@@ -119,7 +119,7 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
   const [art, setArt] = createSignal<string>();
   const [target, setTarget] = createSignal("");
   const [monthly, setMonthly] = createSignal("");
-  const [account, setAccount] = createSignal(untrack(holders).find((a) => typeOf(a) === "sparen")?.id ?? untrack(holders)[0]?.id ?? "");
+  const [account, setAccount] = createSignal(untrack(holders).find((a) => a.kind === "sparen")?.id ?? untrack(holders)[0]?.id ?? "");
   const shown = () => art() ?? guess(name()) ?? "z-zielscheibe";
   const view = () => setStep("view");
   const typed = () => ({ name: name().trim(), art: shown(), account: account(), target: toNumber(target()), monthly: toNumber(monthly()) });

@@ -7,7 +7,7 @@ import type { Account } from "./data.ts";
 import { Field } from "./fields.tsx";
 import { toClipboard } from "./files.ts";
 import { act, state } from "./state.ts";
-import { active, attempt, close, inTurn, open, say, shareable, tell, typeOf } from "./store.ts";
+import { active, attempt, close, inTurn, open, say, shareable, tell } from "./store.ts";
 import { Portrait } from "./things.tsx";
 import { Action, Row, SheetFrame, saveFoot, steps, type FrameParts } from "./ui.tsx";
 
@@ -74,7 +74,7 @@ export function Together() {
 export function InviteWindow() {
   const { busy, run } = useBusy();
   const [name, setName] = createSignal("");
-  const [sees, setSees] = createSignal(untrack(() => active().filter((a) => typeOf(a) === "giro").slice(0, 1).map((a) => a.id)));
+  const [sees, setSees] = createSignal(untrack(() => active().filter((a) => a.kind === "giro").slice(0, 1).map((a) => a.id)));
   const [link, setLink] = createSignal<string>();
   const invite = () => run(async () => {
     const code = await share<string>({ do: "invite", name: name().trim(), sees: sees() });

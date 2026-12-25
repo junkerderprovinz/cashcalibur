@@ -12,7 +12,7 @@ import { coins, euros, longDay, money, monthName, price, relativeDay, shortDay, 
 import { Glyph } from "./glyph.tsx";
 import { doubts, worthText } from "./prices.ts";
 import { state } from "./state.ts";
-import { active, bankOf, closeWithout, dayOf, heldIn, open, placeOf, positionsOf, prefer, showBookings, synced, typeOf, worthOf } from "./store.ts";
+import { active, bankOf, closeWithout, dayOf, heldIn, open, placeOf, positionsOf, prefer, showBookings, synced, worthOf } from "./store.ts";
 import { Action, BookingRow, CategoryTile, Curve, Facts, Hero, Limited, Row, Seg, SheetFrame } from "./ui.tsx";
 import { WealthPager } from "./wealth.tsx";
 
@@ -87,7 +87,7 @@ export function AccountPage(props: { id: string }) {
     <Show when={account()} fallback={<p class="nothing">Dieses Konto gibt es nicht.</p>}>
       {(a) => (
         <Switch fallback={<MoneyPage a={a()} />}>
-          <Match when={typeOf(a()) === "krypto"}>
+          <Match when={a().kind === "krypto"}>
             <div class="grid two">
               <div class="stack">
                 <AccountHead a={a()}><Hero label="Wert heute" value={worthOf(a())} format={() => worthText(a())}><span class="hero-line">{from(a())}</span><Doubts of={[a()]} /></Hero></AccountHead>
@@ -98,7 +98,7 @@ export function AccountPage(props: { id: string }) {
               <div class="stack gap"><Coins a={a()} /><Show when={mineOf(a().id).length > 0}><Latest id={a().id} /></Show></div>
             </div>
           </Match>
-          <Match when={typeOf(a()) === "depot"}>
+          <Match when={a().kind === "depot"}>
             <div class="grid two">
               <div class="stack">
                 <AccountHead a={a()}><Hero label="Wert heute" value={worthOf(a())} format={money}><span class="hero-line">{positionsOf(a()).length ? `davon ${money(a().balance)} nicht angelegt` : from(a())}</span></Hero></AccountHead>
@@ -126,7 +126,7 @@ function MoneyPage(props: { a: Account }) {
   const points = createMemo(() => monthOn(props.a).map(({ day, v, list }) => ({ v, label: shortDay(day), say: `${longDay(day)}, ${money(v)}`, list })));
   const here = () => points()[at()];
   const line = () => (at() === now() ? from(props.a) : here().list.length ? here().list.map((b) => b.name || "Korrektur").join(", ") : "Keine Buchung an diesem Tag");
-  const looksAhead = () => typeOf(props.a) === "giro" && !props.a.archived && recent().length > 0;
+  const looksAhead = () => props.a.kind === "giro" && !props.a.archived && recent().length > 0;
   const choice = () => <Show when={looksAhead()}><Seg label="Zeitraum" items={[["month", "Dieser Monat"], ["far", "Nächste 3 Monate"]]} value={far() ? "far" : "month"} onChange={(v) => setFar(v === "far")} /></Show>;
   const forward = () => far() && looksAhead();
   return (

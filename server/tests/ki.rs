@@ -2,14 +2,19 @@ mod common;
 
 use axum::http::StatusCode;
 use common::{Client, Fake, categories};
+use jiff::civil::{Date, date};
 use serde_json::{Value, json};
 
 const OLLAMA: &str = "POST /api/chat";
 
 /// A server with an assistant on an Ollama that has every part switched on.
 async fn assisted() -> (Fake, Client) {
+    assisted_on(|| date(2026, 12, 22)).await
+}
+
+async fn assisted_on(today: fn() -> Date) -> (Fake, Client) {
     let fake = Fake::start().await;
-    let c = Client::with(&fake);
+    let c = Client::on(&fake, today);
     c.act(json!({ "do": "start", "categories": categories() })).await;
     c.act(json!({ "do": "addAccount", "name": "Giro Lina", "balance": 100000 })).await;
     c.act(json!({ "do": "ki", "patch": {
@@ -27,6 +32,20 @@ fn says(answer: Value) -> Value {
 /// What the assistant was asked last.
 fn asked(fake: &Fake) -> Value {
     serde_json::from_str(&fake.last(OLLAMA).body).unwrap()
+}
+
+/// The facts that went along with a question or a review.
+async fn facts(fake: &Fake, c: &Client, path: &str, body: Value) -> Value {
+    fake.answer(OLLAMA, says(json!({ "text": "Das sehe ich mir an.", "rows": [] })));
+    c.ok("POST", path, body).await;
+    let text: Value = serde_json::from_str(asked(fake)["messages"][1]["content"].as_str().unwrap()).unwrap();
+    text["facts"].clone()
+}
+
+/// The name and the sum of every row that tells this.
+fn told(facts: &Value, about: &str) -> Vec<(String, String)> {
+    let text = |v: &Value| v.as_str().unwrap().to_owned();
+    facts["rows"].as_array().unwrap().iter().filter(|r| r["about"] == about).map(|r| (text(&r["name"]), text(&r["amount"]))).collect()
 }
 
 async fn refused(c: &Client, path: &str, body: Value) -> String {
@@ -402,7 +421,7 @@ async fn a_wish_is_held_against_the_money_that_is_left() {
 }
 
 /// The facts that went along with the last question.
-fn told(fake: &Fake) -> Value {
+fn facts_sent(fake: &Fake) -> Value {
     let text: Value = serde_json::from_str(asked(fake)["messages"][1]["content"].as_str().unwrap()).unwrap();
     text["facts"].clone()
 }
@@ -417,7 +436,7 @@ async fn every_part_of_a_divided_debit_belongs_to_its_contract() {
     c.act(json!({ "do": "split", "id": whole, "parts": [{ "category": "Lebensmittel", "amount": 12000 }] })).await;
     fake.answer(OLLAMA, says(json!({ "text": "Das reicht.", "rows": [] })));
     c.ok("POST", "/ki/ask", json!({ "question": "Reicht mein Geld?" })).await;
-    let facts = told(&fake);
+    let facts = facts_sent(&fake);
     assert_eq!(facts["figures"]["left on payday if spending goes on like this month"], "991,00 €");
     let paid = facts["rows"].as_array().unwrap().iter().filter(|r| r["about"].as_str().unwrap().starts_with("paid there"));
     assert_eq!(paid.map(|r| &r["name"]).collect::<Vec<_>>(), ["Rewe"]);
@@ -429,10 +448,86 @@ async fn a_booking_dated_ahead_is_not_spent_yet() {
     c.import("Giro Lina", &["05.12.2026;Rewe;-22,00", "28.12.2026;Rewe;-500,00"]).await;
     fake.answer(OLLAMA, says(json!({ "text": "Bisher waren es 22 €.", "rows": [] })));
     c.ok("POST", "/ki/ask", json!({ "question": "Was ging im Supermarkt weg?" })).await;
-    let rows = told(&fake)["rows"].clone();
+    let rows = facts_sent(&fake)["rows"].clone();
     assert!(rows.as_array().unwrap().iter().all(|r| r["amount"] == "22,00 €"), "{rows}");
     c.ok("POST", "/ki/review", json!({})).await;
-    assert_eq!(told(&fake)["figures"]["spent"], "22,00 €");
+    assert_eq!(facts_sent(&fake)["figures"]["spent"], "22,00 €");
+}
+
+#[tokio::test]
+async fn on_the_last_day_of_the_month_that_day_still_counts() {
+    let (fake, c) = assisted_on(|| date(2026, 12, 31)).await;
+    c.import("Giro Lina", &["05.12.2026;Rewe;-1.240,00"]).await;
+    let id = c.account("Giro Lina").await["id"].clone();
+    c.act(json!({ "do": "balance", "account": id, "balance": 3000 })).await;
+    let figures = facts(&fake, &c, "/ki/ask", json!({ "question": "Reicht mein Geld?" })).await["figures"].clone();
+    assert_eq!((&figures["days until payday"], &figures["free per day until payday"]), (&json!(1), &json!("30,00 €")));
+    assert_eq!(figures["left on payday if spending goes on like this month"], "-10,00 €");
+}
+
+#[tokio::test]
+async fn an_account_a_bank_has_stopped_bringing_stays_the_one_money_is_spent_from() {
+    let (fake, c) = assisted().await;
+    c.act(json!({ "do": "addAccount", "name": "Haushalt", "balance": 42000, "kind": "giro" })).await;
+    let bank =
+        "INSERT INTO bank (id, name, way) VALUES (1, 'Nordbank', 'simplefin'); UPDATE account SET bank_id = 1, bank_name = 'Nordbank' WHERE name = 'Giro Lina'";
+    c.app.db().execute_batch(bank).unwrap();
+    for connected in [true, false] {
+        let account = c.account("Giro Lina").await;
+        assert_eq!((&account["kind"], &account["connected"]), (&json!("giro"), &json!(connected)));
+        let facts = facts(&fake, &c, "/ki/ask", json!({ "question": "Was kann ich ausgeben?" })).await;
+        assert_eq!(facts["figures"]["free until payday"], "1.000,00 €");
+        if connected {
+            c.act(json!({ "do": "dropBank", "name": "Nordbank" })).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn savings_are_known_by_the_name_of_the_account() {
+    let (fake, c) = assisted().await;
+    let ask = json!({ "question": "Wie viel habe ich gespart?" });
+    assert_eq!(facts(&fake, &c, "/ki/ask", ask.clone()).await["figures"]["on savings accounts"], Value::Null);
+    c.act(json!({ "do": "addAccount", "name": "RÜCKLAGE Auto", "balance": 40000 })).await;
+    c.act(json!({ "do": "addAccount", "name": "Polster", "balance": 12345, "kind": "sparen" })).await;
+    let old = c.act(json!({ "do": "addAccount", "name": "Sparbuch", "balance": 700 })).await;
+    c.act(json!({ "do": "patchAccount", "id": old, "archived": true })).await;
+    assert_eq!(facts(&fake, &c, "/ki/ask", ask).await["figures"]["on savings accounts"], "523,45 €");
+}
+
+#[tokio::test]
+async fn a_first_month_that_is_only_half_there_does_not_count_as_usual() {
+    let (fake, c) = assisted().await;
+    c.import("Giro Lina", &["20.11.2026;Rewe;-50,00", "05.12.2026;Rewe;-150,00", "15.12.2026;Rewe;-150,00"]).await;
+    assert_eq!(facts(&fake, &c, "/ki/review", json!({})).await["rows"], json!([]));
+    let asked = facts(&fake, &c, "/ki/ask", json!({ "question": "Was war teurer als sonst?" })).await;
+    assert!(told(&asked, "usual for a whole month").is_empty() && told(&asked, "more than usual this month").is_empty(), "{asked}");
+    let spent = |sum: &str| ("Lebensmittel".to_owned(), sum.to_owned());
+    assert_eq!(told(&asked, "spent in a month"), [spent("300,00 €"), spent("50,00 €")]);
+
+    c.import("Giro Lina", &["03.11.2026;Rewe;-10,00"]).await;
+    assert_eq!(told(&facts(&fake, &c, "/ki/review", json!({})).await, "more than usual"), [spent("240,00 €")], "from its first days on it is a whole one");
+}
+
+#[tokio::test]
+async fn what_is_usual_is_the_same_in_the_review_of_every_month() {
+    let (fake, c) = assisted().await;
+    c.import("Giro Lina", &["12.09.2026;Rewe;-100,00", "05.10.2026;Rewe;-300,00", "05.11.2026;Rewe;-400,00", "05.12.2026;Rewe;-350,00"]).await;
+    let asked = facts(&fake, &c, "/ki/ask", json!({ "question": "Was war teurer als sonst?" })).await;
+    assert_eq!(told(&asked, "usual for a whole month"), [("Lebensmittel".to_owned(), "400,00 €".to_owned())]);
+    assert!(told(&asked, "more than usual this month").is_empty(), "{asked}");
+    for month in ["2026-10", "2026-11", "2026-12"] {
+        assert_eq!(facts(&fake, &c, "/ki/review", json!({ "month": month })).await["rows"], json!([]), "{month}");
+    }
+}
+
+#[tokio::test]
+async fn a_month_from_long_ago_is_held_against_what_is_usual_today() {
+    let (fake, c) = assisted().await;
+    c.import("Giro Lina", &["01.01.2026;Rewe;-500,00", "05.10.2026;Rewe;-100,00", "05.11.2026;Rewe;-100,00"]).await;
+    c.import("Giro Lina", &["05.07.2026;Rewe;-100,00", "05.08.2026;Rewe;-100,00", "05.09.2026;Rewe;-100,00"]).await;
+    let review = facts(&fake, &c, "/ki/review", json!({ "month": "2026-01" })).await;
+    assert_eq!(told(&review, "more than usual"), [("Lebensmittel".to_owned(), "400,00 €".to_owned())]);
 }
 
 #[tokio::test]
@@ -563,7 +658,7 @@ async fn a_dictated_booking_goes_to_an_account_kept_by_hand() {
     let question = json!({ "question": "Trag 12 € bei Rewe ein" });
     c.app.db().execute_batch("INSERT INTO bank (id, name, way) VALUES (1, 'Nordbank', 'fints'); UPDATE account SET bank_id = 1").unwrap();
     assert_eq!(c.ok("POST", "/ki/ask", question.clone()).await["missing"], "account");
-    c.act(json!({ "do": "addAccount", "name": "Tagesgeld", "balance": 100000, "kind": "sparen" })).await;
+    c.act(json!({ "do": "addAccount", "name": "Tagesgeld", "balance": 100000 })).await;
     c.act(json!({ "do": "addAccount", "name": "Bargeld", "balance": 5000, "kind": "bar" })).await;
     assert_eq!(c.ok("POST", "/ki/ask", question).await["entry"]["account"], c.account("Bargeld").await["id"]);
 }

@@ -56,6 +56,26 @@ async fn move_in(c: &Client, from: &str, file: &str) -> Value {
 }
 
 #[tokio::test]
+async fn an_account_nobody_has_named_a_kind_for_gets_the_likeliest() {
+    let c = Client::new().await;
+    let likely = [
+        ("Haushalt", None, "bar"),
+        ("Mein Sparbuch", None, "sparen"),
+        ("Sparkasse", None, "bar"),
+        ("Sparda-Bank", Some("Hafenbank"), "giro"),
+        ("Sparkasse Tagesgeld", None, "sparen"),
+        ("Karte", Some("Hafenbank"), "giro"),
+    ];
+    for (name, bank, kind) in likely {
+        c.act(json!({ "do": "addAccount", "name": name, "bank": bank })).await;
+        assert_eq!(c.account(name).await["kind"], kind);
+    }
+    let id = c.account("Haushalt").await["id"].clone();
+    c.act(json!({ "do": "patchAccount", "id": id, "kind": "giro" })).await;
+    assert_eq!(c.account("Haushalt").await["kind"], "giro");
+}
+
+#[tokio::test]
 async fn the_bank_takes_over_what_came_from_another_app() {
     let c = Client::new().await;
     move_in(&c, "outbank", OUTBANK).await;

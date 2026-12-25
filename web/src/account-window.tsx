@@ -8,7 +8,7 @@ import { balanceToday } from "./forecast.ts";
 import { currencyName, currencySign, money, plainAmount, toNumber } from "./format.ts";
 import { whatGoes, whatStays } from "./leaving.ts";
 import { actAll, set, state } from "./state.ts";
-import { accountsAt, attempt, close, closeWithout, say, synced, tell, typeOf, worthOf } from "./store.ts";
+import { accountsAt, attempt, close, closeWithout, say, synced, tell, worthOf } from "./store.ts";
 import { Action, Row, SheetFrame, Tile, nav, saveFoot, steps } from "./ui.tsx";
 
 /** A bank without an account in use has nothing left to fetch, so its connection goes with the last one. */
@@ -53,7 +53,7 @@ function AccountForm(props: { a: Account }) {
   const hand = () => props.a.bank === null;
   const mine = createMemo(() => state.bookings.filter((b) => b.account === props.a.id));
   /** Only an account that somebody keeps themselves has a balance to begin with. */
-  const begins = () => !synced(props.a) && ["giro", "sparen", "bar"].includes(typeOf(props.a));
+  const begins = () => !synced(props.a) && ["giro", "sparen", "bar"].includes(props.a.kind);
   const first = () => Math.round((props.a.balance - total(mine())) * 100) / 100;
   const [name, setName] = createSignal(untrack(() => props.a.name));
   const [art, setArt] = createSignal<Art>(untrack(() => props.a.art) ?? "boerse");
