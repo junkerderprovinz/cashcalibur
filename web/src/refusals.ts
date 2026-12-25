@@ -29,7 +29,7 @@ const SENTENCES: Record<string, string> = {
   way_unknown: "Diesen Weg gibt es hier nicht.",
   field_missing: "Es fehlt noch eine Angabe.",
   file_unknown: "Diese Datei kenne ich nicht.",
-  file_empty: "In der Datei steht keine einzige Buchung.",
+  file_empty: "In der Datei finde ich keine einzige Buchung.",
   columns_unknown: "Ich finde in der Tabelle kein Datum und keinen Betrag. Sag mir bitte, welche Spalten es sind.",
   currency_unknown: "Für diese Währung gibt es keinen Kurs.",
   currency_mixed: "In der Datei stehen mehrere Währungen.",
