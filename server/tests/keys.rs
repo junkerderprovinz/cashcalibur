@@ -3,7 +3,7 @@
 mod common;
 
 use common::{Client, Fake, named};
-use jiff::{Timestamp, ToSpan};
+use jiff::{Timestamp, ToSpan, ZonedDateTime};
 use serde_json::{Value, json};
 
 /// A fake outside that knows the rates of the day.
@@ -338,7 +338,7 @@ async fn the_time_a_bank_was_silent_is_asked_for_once_it_answers_again() {
     let c = connect(&fake, "pluggy", json!({ "client": "cid", "secret": "sec", "item": "item-1" })).await;
     let before = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-30 days')";
     c.app.db().execute_batch(&format!("UPDATE bank SET synced_at = {before}; UPDATE account SET synced_at = {before}")).unwrap();
-    let from = (Timestamp::now() - (44 * 24).hours()).strftime("dateFrom=%Y-%m-%d").to_string();
+    let from = (ZonedDateTime::now() - 44.days()).strftime("dateFrom=%Y-%m-%d").to_string();
     let synced = c.state().await["banks"][0]["synced"].clone();
     item("OUTDATED");
     fetch(&c).await;

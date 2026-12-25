@@ -10,6 +10,7 @@ use axum::http::StatusCode;
 use bank::Bank;
 use common::{Client, named};
 use futures_util::FutureExt;
+use jiff::{ToSpan, ZonedDateTime};
 use serde_json::{Value, json};
 use tracing_subscriber::layer::SubscriberExt;
 
@@ -349,7 +350,7 @@ async fn bookings_the_bank_keeps_back_for_a_while_are_asked_for_again() {
     bank.desk().refused.clear();
     bank.desk().pages = vec![bank::DECEMBER, bank::LATER];
     fetch(&c).await;
-    let from = (jiff::Timestamp::now() - jiff::SignedDuration::from_hours(44 * 24)).strftime("%Y%m%d").to_string();
+    let from = (ZonedDateTime::now() - 44.days()).strftime("%Y%m%d").to_string();
     assert_eq!(bank.desk().seen.iter().rfind(|s| !s.from.is_empty()).unwrap().from, from);
     assert_eq!((trouble(&c).await, c.booking("Lichtspielhaus").await["amount"].clone()), (Value::Null, json!(-2000)));
 }
@@ -381,7 +382,7 @@ async fn an_account_that_shows_up_while_nobody_can_confirm_brings_the_rest_with_
     bank.desk().days = 400;
     let c = connected(&bank).await;
     bank.desk().accounts = vec![bank::GIRO, bank::SAVINGS];
-    let ago = |days: i64| (jiff::Timestamp::now() - jiff::SignedDuration::from_hours(days * 24)).strftime("%Y%m%d").to_string();
+    let ago = |days: i64| (ZonedDateTime::now() - days.days()).strftime("%Y%m%d").to_string();
     let last = || bank.desk().seen.iter().rfind(|s| !s.from.is_empty()).unwrap().from.clone();
     background(&c).await;
     assert_eq!((trouble(&c).await, last()), (Value::Null, "20260924".into()), "what no bank wants a confirmation for");
