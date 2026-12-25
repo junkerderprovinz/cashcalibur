@@ -20,15 +20,15 @@ beforeAll(async () => {
 });
 afterEach(() => { state.set({ range: null, focus: null }); state.forget(); });
 
-type Line = [day: string, name: string, cents: number, category?: string];
-const booking = ([day, name, amount, category]: Line, i: number) => ({ id: String(i + 1), day, name, amount, category: category ?? null, account: "1" });
+type Line = [day: string, name: string, cents: number, category?: string, more?: { account?: string; route?: [string | null, string | null]; sub?: string }];
+const booking = ([day, name, amount, category, more]: Line, i: number) => ({ id: String(i + 1), day, name, amount, category: category ?? null, account: "1", ...more });
 let rev = 0;
 /** Fills the page the way the server does, in cents. */
 async function fill(lines: Line[], { today = "2026-12-24", upcoming = [] as Line[] } = {}) {
   const category = (name: string, kind?: string) => ({ name, kind, art: null, hue: 1, limit: null, subs: [] });
   const reply = {
     rev: ++rev, full: true, gone: [], today, currency: "EUR", person: { id: "1", name: "", owner: true }, bookings: lines.map(booking), prefs: {}, ki: {},
-    accounts: [{ id: "1", name: "Girokonto", bank: null, balance: 100000 }], banks: [], contracts: [], candidates: [], rules: [], goals: [], loans: [], projects: [], positions: [], coins: {}, upcoming: upcoming.map(booking), worth: [], partner: null, locked: false,
+    accounts: [["1", "Girokonto", "giro"], ["2", "Tagesgeld", "sparen"], ["3", "Haushalt", "giro"], ["4", "Depot", "depot"]].map(([id, name, kind]) => ({ id, name, kind, bank: null, balance: 100000 })), banks: [], contracts: [], candidates: [], rules: [], goals: [], loans: [], projects: [], positions: [], coins: {}, upcoming: upcoming.map(booking), worth: [], partner: null, locked: false,
     categories: [category("Lebensmittel"), category("Geschenke"), category("Einkommen", "in"), category("Rücklage", "save"), category("Umbuchung", "move")],
   };
   vi.stubGlobal("fetch", async () => Response.json(reply));
@@ -65,6 +65,27 @@ describe("where the money of a month went", () => {
   });
 });
 
+describe("what was put aside", () => {
+  const saved = async (...lines: [name: string, cents: number, category: string, more?: Line[4]][]) => {
+    await fill(lines.map(([name, cents, category, more]) => ["2026-11-10", name, cents, category, more]));
+    return flows.savedIn(state.state.bookings);
+  };
+  test("is a transfer to savings, less what came back", async () => {
+    const way = (from: string, to: string) => ({ route: [from, to] }) as Line[4];
+    expect(await saved(["Rücklage", -30000, "Umbuchung", way("1", "2")], ["Rücklage", 30000, "Umbuchung", { ...way("1", "2"), account: "2" }], ["Auto", 10000, "Umbuchung", way("2", "1")])).toBe(200);
+  });
+  test("is neither cash nor money for another everyday account", async () => {
+    expect(await saved(["Automat", -10000, "Umbuchung", { sub: "Bargeldabhebung" }], ["Haushaltsgeld", -20000, "Umbuchung", { route: ["1", "3"] }])).toBeCloseTo(0);
+    expect(await saved(["Haushaltsgeld", -20000, "Umbuchung"], ["Haushaltsgeld", 20000, "Umbuchung", { account: "3" }])).toBeCloseTo(0);
+  });
+  test("counts once when a depot buys with the money it got", async () => {
+    const way: Line[4] = { route: ["1", "4"] };
+    const paid: Parameters<typeof saved> = [["Broker", -10000, "Umbuchung", way], ["Broker", 10000, "Umbuchung", { ...way, account: "4" }]];
+    expect(await saved(...paid)).toBe(100);
+    expect(await saved(...paid, ["Weltfonds", -10000, "Rücklage", { account: "4" }])).toBe(100);
+  });
+});
+
 describe("the way to a category", () => {
   test("shows the days it was tapped for", async () => {
     await fill([["2026-11-05", "Markt", -5000, "Lebensmittel"], ["2026-12-05", "Markt", -7000, "Lebensmittel"]]);
@@ -85,7 +106,7 @@ describe("the way to a category", () => {
 describe("the review of the year", () => {
   const saved = () => text(review.slides(state.state.today.slice(0, 4)).find((s) => s.id === "sparen")!.big);
   test("counts what was put aside in the running month, but nothing that is only expected", async () => {
-    await fill([["2026-11-07", "Sparplan", -10000, "Rücklage"], ["2026-12-10", "Tagesgeld", -20000, "Umbuchung"], ["2026-12-10", "Girokonto", 20000, "Umbuchung"]], { upcoming: [["2026-12-28", "Sparplan", -10000, "Rücklage"]] });
+    await fill([["2026-11-07", "Sparplan", -10000, "Rücklage"], ["2026-12-10", "Tagesgeld", -20000, "Umbuchung"], ["2026-12-10", "Girokonto", 20000, "Umbuchung", { account: "2" }]], { upcoming: [["2026-12-28", "Sparplan", -10000, "Rücklage"]] });
     expect(saved()).toBe("300 €");
   });
   test("has the first savings of a new year in January", async () => {

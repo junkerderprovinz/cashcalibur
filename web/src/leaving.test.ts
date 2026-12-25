@@ -2,7 +2,7 @@ import { expect, test, vi } from "vitest";
 import type { Account, Booking } from "./data.ts";
 import { whatGoes, whatStays } from "./leaving.ts";
 
-const { shared } = vi.hoisted(() => ({ shared: { today: "2026-05-20", bookings: [] as Partial<Booking>[], goals: [] as { account: string }[], contracts: [{ name: "Handy" }, { name: "Strom" }, { name: "Verein" }, { name: "Fitness", until: "2026-04" }] } }));
+const { shared } = vi.hoisted(() => ({ shared: { today: "2026-05-20", bookings: [] as Partial<Booking>[], goals: [] as { account: string }[], contracts: [...["Handy", "Strom", "Verein"].map((name) => ({ name, next: "2026-06-01" })), { name: "Fitness" }] } }));
 vi.mock("./state.ts", () => ({ state: shared }));
 const account = { id: "1", name: "Tagesgeld" } as Account;
 

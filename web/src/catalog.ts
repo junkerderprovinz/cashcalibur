@@ -27,8 +27,9 @@ export const OPTIONAL: Entry[] = [
 ];
 export const INCOME = "Einkommen";
 export const TRANSFER = "Umbuchung";
+export const CASH = "Bargeldabhebung";
 export const UNSPENT: Entry[] = [
   { name: INCOME, art: "einkommen", hue: 3, kind: "in", subs: [["Gehalt", "scheine"], ["Nebenverdienst", "geldbeutel"], ["Kindergeld", "kinderwagen"], ["Steuererstattung", "beleg"], ["Zinsen & Dividenden", "muenzpflanze"], ["Rente", "a-rente"], ["Arbeitslosengeld & Elterngeld", "o-arbeitsamt"], ["Mieteinnahmen", "a-mietshaus"], ["Unterhalt", "p-unterhalt"], ["Verkäufe", "n-flohmarkt"], ["Rückzahlungen", "z-muenzstapel"]] },
   { name: "Ersparnisse & Anlagen", art: "sparen", hue: 7, kind: "save", subs: [["Rücklagen", "tresor"], ["ETF-Sparplan", "etf"], ["Aktien", "depot"], ["Krypto", "krypto"], ["Altersvorsorge", "sanduhr"], ["Bausparen", "a-bausparen"]] },
-  { name: TRANSFER, art: "tausch", hue: 5, kind: "move", subs: [["Bargeldabhebung", "z-geldautomat"]] },
+  { name: TRANSFER, art: "tausch", hue: 5, kind: "move", subs: [[CASH, "z-geldautomat"]] },
 ];
