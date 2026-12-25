@@ -5,8 +5,8 @@ import { CARDS, MORE_CARDS, state, type CardId } from "./state.ts";
 import { close, prefer } from "./store.ts";
 import { Action, SheetFrame, useWidth } from "./ui.tsx";
 
-export const CARD_NAMES: Record<CardId, string> = { vermoegen: "Mein Vermögen", ki: "Deine KI", grenzen: "Ausgabelimits", offen: "Wartet auf dich", kommt: "Kommt bis zum Gehalt", ziele: "Sparziele", kredite: "Kredite", jahr: "Dein Jahr", monat: "Dieser Monat", wofuer: "Ausgaben im Monat", zuletzt: "Letzte Buchungen", fristen: "Kündigungsfristen", projekte: "Sammlungen", dividenden: "Dividenden" };
-const GLYPHS: Record<CardId, string> = { vermoegen: "IconWallet", ki: "IconKi", grenzen: "IconPie", offen: "IconNotifications", kommt: "IconCalendar", ziele: "IconStar", kredite: "IconHourglass", jahr: "IconWhatsNew", monat: "IconTrend", wofuer: "IconPie", zuletzt: "IconViewList", fristen: "IconClock", projekte: "IconFolder", dividenden: "IconCoins" };
+export const CARD_NAMES: Record<CardId, string> = { vermoegen: "Mein Vermögen", ki: "Deine KI", grenzen: "Ausgabelimits", offen: "Wartet auf dich", kommt: "Kommt bis zum Gehalt", ziele: "Sparziele", kredite: "Kredite", jahr: "Dein Jahr", monat: "Dieser Monat", wofuer: "Ausgaben im Monat", zuletzt: "Letzte Buchungen", kasse: "Gemeinsame Kasse", fristen: "Kündigungsfristen", projekte: "Sammlungen", dividenden: "Dividenden" };
+const GLYPHS: Record<CardId, string> = { vermoegen: "IconWallet", ki: "IconKi", grenzen: "IconPie", offen: "IconNotifications", kommt: "IconCalendar", ziele: "IconStar", kredite: "IconHourglass", jahr: "IconWhatsNew", monat: "IconTrend", wofuer: "IconPie", zuletzt: "IconViewList", kasse: "IconAccounts", fristen: "IconClock", projekte: "IconFolder", dividenden: "IconCoins" };
 
 /** Lets the children of a column change places. `shown` are the ones on the page, since a card can be switched off or have nothing to say. */
 export function useReorder(box: () => HTMLElement, shown: () => CardId[], on: () => boolean = () => true) {
@@ -27,7 +27,7 @@ export function useReorder(box: () => HTMLElement, shown: () => CardId[], on: ()
 export function CardsWindow() {
   let box!: HTMLDivElement;
   const width = useWidth();
-  const list = createMemo(() => state.cards.filter((c) => c !== "ki" || state.ki.on));
+  const list = createMemo(() => state.cards.filter((c) => (c !== "ki" || state.ki.on) && (c !== "kasse" || !!state.pot)));
   useReorder(() => box, list);
   const changed = () => state.hidden.length !== MORE_CARDS.length || state.hidden.some((c) => !MORE_CARDS.includes(c)) || state.cards.some((c, i) => c !== CARDS[i]);
   const toggle = (c: CardId) => prefer({ hidden: state.hidden.includes(c) ? state.hidden.filter((x) => x !== c) : [...state.hidden, c] });

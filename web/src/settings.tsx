@@ -12,11 +12,11 @@ import { Glyph } from "./glyph.tsx";
 import { KiRow } from "./ki-connect.tsx";
 import { Lock } from "./lock.tsx";
 import { Looks } from "./looks.tsx";
+import { People } from "./people.tsx";
 import { hearNews } from "./push.ts";
 import { Rules } from "./rules.tsx";
 import { signOut, state } from "./state.ts";
 import { active, attempt, open, prefer, setKi } from "./store.ts";
-import { Together } from "./together.tsx";
 import { Action, Row, SheetFrame, Switch, Tile, go, useWidth } from "./ui.tsx";
 import { hears } from "./voice.tsx";
 import { WidgetPage } from "./widget.tsx";
@@ -29,7 +29,7 @@ const PAGES: [id: string, name: string, glyph: string, page: () => JSX.Element][
   ["kategorien", "Kategorien", "IconPie", Categories],
   ["regeln", "Regeln", "IconSort", Rules],
   ["ki", "KI", "IconKi", KiPage],
-  ["zuzweit", "Zu zweit", "IconAccounts", Together],
+  ["personen", "Personen", "IconAccounts", People],
   ["widget", "Widget", "IconPhone", WidgetPage],
   ["sperre", "Sperre", "IconTabSecurity", Lock],
   ["daten", "Daten", "IconDatabase", Data],
@@ -120,6 +120,7 @@ function General() {
           <Switch label="Wenn ein Limit erreicht ist" art="rechner" checked={state.notify.limit} onChange={put("limit")} />
           <Switch label="Wenn ein Vertrag teurer wird" art="z-diagramm" checked={state.notify.price} onChange={put("price")} />
           <Switch label="Bevor ein Bankzugriff abläuft" art="z-bank" checked={state.notify.access} onChange={put("access")} />
+          <Show when={state.pot}><Switch label="Wenn jemand etwas für alle bezahlt" art="z-hand" checked={!!state.notify.pot} onChange={put("pot")} /></Show>
           <Show when={state.ki.on}><Switch label="Monatsrückblick der KI" art="c-ki" checked={state.notify.review} onChange={put("review")} /></Show>
         </div>
       </Card>

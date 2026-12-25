@@ -186,7 +186,7 @@ async fn restoring_signs_the_others_out() {
     let client = household().await;
     client.change_password("", WORD).await;
     let phone = client.sign_in(WORD).await;
-    let code = client.act(json!({ "do": "invite", "name": "Kim", "sees": [] })).await;
+    let code = client.act(json!({ "do": "invite", "name": "Kim", "sees": [] })).await["code"].clone();
     let kim = client.accept(&code, "ein anderes Wort").await;
     for (method, path) in [("GET", "/backup"), ("GET", "/backups"), ("POST", "/backups")] {
         assert_eq!(kim.raw(method, path, vec![]).await.0, StatusCode::FORBIDDEN);
@@ -353,16 +353,16 @@ async fn a_backup_without_keys_leaves_the_assistant_where_it_is() {
 async fn a_backup_lets_nobody_back_in() {
     let client = household().await;
     client.change_password("", WORD).await;
-    let code = client.act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await;
+    let code = client.act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await["code"].clone();
     client.accept(&code, "mara mag meer").await;
     let file = copy(&client).await;
     assert_eq!(restore(&client, "", &file).await.0, StatusCode::OK);
     client.sign_in("mara mag meer").await;
 
-    client.act(json!({ "do": "dropPartner" })).await;
+    client.act(json!({ "do": "dropPerson", "person": "2" })).await;
     assert_eq!(restore(&client, "", &file).await.0, StatusCode::OK);
     assert_eq!(client.guest().barred("POST", "login", json!({ "password": "mara mag meer" })).await, (401, "wrongPassword".into()));
-    assert_eq!(client.state().await["partner"]["joined"], false);
+    assert_eq!(client.state().await["people"][1]["joined"], false);
 
     let moved = Client::on_disk();
     assert_eq!(restore(&moved, WORD, &file).await.0, StatusCode::OK);
@@ -502,10 +502,10 @@ async fn a_password_from_a_backup_seals_the_backups_that_are_here() {
 }
 
 #[tokio::test]
-async fn a_restore_leaves_the_partner_the_password_of_today() {
+async fn a_restore_leaves_everybody_the_password_of_today() {
     let client = household().await;
     client.change_password("", WORD).await;
-    let code = client.act(json!({ "do": "invite", "name": "Kim", "sees": [] })).await;
+    let code = client.act(json!({ "do": "invite", "name": "Kim", "sees": [] })).await["code"].clone();
     let invited = copy(&client).await;
     let kim = client.accept(&code, "ein anderes Wort").await;
     let joined = copy(&client).await;
@@ -515,7 +515,7 @@ async fn a_restore_leaves_the_partner_the_password_of_today() {
 
     for file in [joined, invited] {
         assert_eq!(restore(&client, "", &file).await.0, StatusCode::OK);
-        assert_eq!(client.state().await["partner"]["joined"], true);
+        assert_eq!(client.state().await["people"][1]["joined"], true);
         let phone = client.guest();
         assert_eq!(phone.barred("POST", "login", json!({ "password": "ein anderes Wort" })).await, (401, "wrongPassword".into()));
         assert_eq!(phone.signin("POST", "login", json!({ "password": "kims neues Wort" })).await, json!({ "step": "code" }));
@@ -528,13 +528,13 @@ async fn a_restore_shares_no_account_that_is_not_shared_any_more() {
     client.change_password("", WORD).await;
     client.act(json!({ "do": "addAccount", "name": "Tagesgeld" })).await;
     let (giro, savings) = (client.account("Giro").await["id"].clone(), client.account("Tagesgeld").await["id"].clone());
-    let code = client.act(json!({ "do": "invite", "name": "Mara", "sees": [giro, savings] })).await;
+    let code = client.act(json!({ "do": "invite", "name": "Mara", "sees": [giro, savings] })).await["code"].clone();
     client.accept(&code, "mara mag meer").await;
     let file = copy(&client).await;
 
-    client.act(json!({ "do": "sees", "sees": [giro] })).await;
+    client.act(json!({ "do": "share", "account": savings, "with": [] })).await;
     assert_eq!(restore(&client, "", &file).await.0, StatusCode::OK);
-    assert_eq!(client.state().await["partner"]["sees"], json!([giro]));
+    assert_eq!((&client.account("Giro").await["shared"], &client.account("Tagesgeld").await["shared"]), (&json!(["2"]), &json!([])));
     let seen = client.sign_in("mara mag meer").await.state().await["accounts"].clone();
     assert_eq!((seen.as_array().unwrap().len(), &seen[0]["id"]), (1, &giro));
 }

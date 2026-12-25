@@ -40,6 +40,8 @@ export interface Booking {
   hintArt?: Art;
   /** Whether the photo of a receipt hangs on it. */
   receipt?: boolean;
+  /** What other people bear of it. */
+  others?: number;
   /** The category the assistant suggests. */
   idea?: { category: string; sub?: string };
   /** The share or fund a payout belongs to. */
@@ -58,7 +60,8 @@ export type AccountKind = "giro" | "sparen" | "depot" | "krypto" | "bar";
 export type Sort = "giro" | "gemeinschaft" | "geschaeft" | "kinder" | "kreditkarte" | "guthabenkarte" | "online" | "bargeld" | "tagesgeld" | "festgeld" | "sparkonto" | "sparbuch" | "bausparen" | "vl" | "depot" | "rente" | "leben" | "kaution" | "verliehen" | "sonstiges";
 /** An account without a bank is kept by hand. */
 /** `bank` keeps its name where the bank has stopped bringing the account, with `connected` off. `rates` says what one unit of the other currencies in it is worth. */
-export interface Account { id: string; name: string; bank: string | null; connected: boolean; balance: number; rates?: Record<string, number>; kind: AccountKind; sort?: Sort; coins?: [sign: string, amount: number][]; address?: string; art?: Art; archived?: boolean }
+/** `holder` is the person it belongs to. Only they are told in `shared` who else sees it. */
+export interface Account { id: string; holder: string; shared?: string[]; name: string; bank: string | null; connected: boolean; balance: number; rates?: Record<string, number>; kind: AccountKind; sort?: Sort; coins?: [sign: string, amount: number][]; address?: string; art?: Art; archived?: boolean }
 /** `via` is a way or the exchange it comes from, `until` the day the user has to allow the access again. While `loading`, older bookings are still on their way.
  *  A bank that is `givenUp` has refused so often that the server waits for the user. */
 export interface Bank { name: string; via: string; until: string | null; synced: string | null; trouble: string | null; loading?: boolean; givenUp?: boolean }
@@ -94,7 +97,17 @@ export type Rhythm = 1 | 2 | 3 | 6 | 12 | 24;
 export interface Contract { id?: string; name: string; amount: number; before?: { amount: number; until: string }; day: number; category: string | null; sub?: string; from: string; until?: string; every?: Rhythm; reserve?: boolean; saved?: number; next?: string; start?: string; term?: number; notice: string; remind: boolean; remindIn?: string; remindFrom?: string; papers?: Papers; account?: string }
 /** Who fills in a category by itself: every booking whose name contains `name` or one of the words in `also`. */
 export interface Rule { id: string; name: string; also?: string[]; category: string; sub?: string; by: "ki" | "du" }
-export interface Partner { name: string; sees: string[]; joined: boolean }
+/** Somebody who uses this app. `joined` is false until the invitation is accepted. */
+export interface Person { id: string; name: string; owner: boolean; joined: boolean }
+
+/** Something one person paid for several, with `with` for the payer alone and `booking` for whoever sees the account. */
+export interface Expense { id: string; day: string; name: string; amount: number; payer: string; art: Art | null; mine: number; booking?: string; with?: Portion[] }
+export interface Portion { person: string; amount: number }
+export interface Transfer { from: string; to: string; amount: number }
+/** Money that went from one to the other, with the booking it arrived with for whoever got it. */
+export interface Settlement extends Transfer { id: string; day: string; booking?: string }
+/** What people pay for each other, and the transfers that would make everybody even. */
+export interface Pot { expenses: Expense[]; transfers: Transfer[]; settlements: Settlement[] }
 
 export const ARTS: [id: Art, name: string, words: string][] = [
   ["wohnen", "Haus", "haus wohnung wohnen miete heim"], ["lebensmittel", "Einkaufskorb", "lebensmittel einkauf supermarkt nahrung"], ["restaurant", "Burger", "restaurant essen imbiss lieferdienst"], ["cafe", "Kaffee", "café cafe kaffee bäcker frühstück"],
@@ -121,4 +134,7 @@ export const between = (a: string, b: string) => (Number(b.slice(0, 4)) - Number
 /** A contract's share of one month, so quarterly and yearly ones add up with the rest. */
 export const perMonth = (c: Contract) => c.amount / (c.every ?? 1);
 export const priceIn = (c: Contract, month: string) => (c.before && month <= c.before.until ? c.before.amount : c.amount);
-export const total = (list: { amount: number }[]) => Math.round(list.reduce((s, b) => s + b.amount, 0) * 100) / 100;
+/** What these come to for the user, without the parts that others bear. */
+export const total = (list: { amount: number; others?: number }[]) => Math.round(list.reduce((s, b) => s + b.amount + (b.others ?? 0), 0) * 100) / 100;
+/** What these do to an account, whoever bears them. */
+export const moved = (list: { amount: number }[]) => Math.round(list.reduce((s, b) => s + b.amount, 0) * 100) / 100;

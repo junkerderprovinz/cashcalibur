@@ -31,11 +31,14 @@ use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::intake::{self, Entry, Origin, Statement};
 use crate::sorting::Sorter;
-use crate::{bookings, prices, rates, shares, sorts};
+use crate::{bookings, prices, rates, settings, shares, sorts};
 
 /// How far a fetch reaches back behind the last one, for bookings a bank
 /// enters late.
 const OVERLAP: i32 = 14;
+
+/// The setting that holds the revision at which a backup was last put in place.
+pub const RESTORED: &str = "restored";
 
 const DAY: SignedDuration = SignedDuration::from_hours(24);
 
@@ -423,9 +426,10 @@ pub async fn refresh(app: &App, name: &str) -> Result {
     let (bank, way): (Id, String) = app.db().query_row("SELECT id, way FROM bank WHERE name = ?", [name], |r| Ok((r.get(0)?, r.get(1)?)))?;
     // Held until the outcome is written down.
     let _turn = if way == "fints" { Some(app.fints.turn()?) } else { None };
-    let (access, trouble, restored): (Option<Vec<u8>>, Option<String>, i64) = {
-        let sql = "SELECT access, trouble, (SELECT fresh_from FROM person WHERE owner) FROM bank WHERE id = ?";
-        app.db().query_row(sql, [bank], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+    let (access, trouble, restored): (Option<Vec<u8>>, Option<String>, Option<i64>) = {
+        let db = app.db();
+        let (access, trouble) = db.query_row("SELECT access, trouble FROM bank WHERE id = ?", [bank], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        (access, trouble, settings::read(&db, RESTORED)?)
     };
     if way == "fints"
         && let Some(e) = trouble.as_deref().and_then(fints::needs_user)
@@ -464,15 +468,14 @@ fn after_trouble(due: Option<Timestamp>, wait: SignedDuration) -> Timestamp {
     due.filter(|due| *due > now).map_or(now + wait, |due| due.min(now + wait))
 }
 
-/// Writes down what a connected bank delivered. `restored` is the owner's
-/// `fresh_from` when the fetch began. If a backup has been put in place since, the
-/// delivery would hide the time between the two, so only a new access stays.
-async fn arrive(app: &App, name: &str, restored: i64, delivery: Delivery) -> Result {
+/// Writes down what a connected bank delivered. `restored` is when a backup had
+/// last been put in place as the fetch began. After another one the delivery would
+/// hide the time between the two, so only a new access stays.
+async fn arrive(app: &App, name: &str, restored: Option<i64>, delivery: Delivery) -> Result {
     ready(app, &delivery).await?;
     app.write(&Who::owner(), |db| {
-        let (bank, now): (Id, i64) =
-            db.query_row("SELECT id, (SELECT fresh_from FROM person WHERE owner) FROM bank WHERE name = ?", [name], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        if now != restored {
+        let bank: Id = db.query_row("SELECT id FROM bank WHERE name = ?", [name], |r| r.get(0))?;
+        if settings::read(db, RESTORED)? != restored {
             if let Some(access) = delivery.access.filter(|_| delivery.more.is_none()) {
                 db.execute("UPDATE bank SET access = ?, trouble = NULL WHERE id = ?", params![app.vault.seal(&access)?, bank])?;
             }
@@ -702,7 +705,7 @@ fn hold(db: &Connection, account: Id, holdings: Vec<Holding>) -> Result {
     let mut new = 0;
     for h in holdings {
         // Some services only know a ticker, which is part of many a word.
-        new += db.execute("INSERT OR IGNORE INTO share SELECT ?1 WHERE length(?1) = 12", [&h.isin])?;
+        new += db.execute("INSERT OR IGNORE INTO share SELECT holder, ?1 FROM account WHERE id = ?2 AND length(?1) = 12", params![h.isin, account])?;
         split.execute(params![account, h.isin, h.pieces, h.price])?;
         hold.execute(params![account, h.isin, h.name, h.pieces, h.price, h.paid, Timestamp::now()])?;
     }

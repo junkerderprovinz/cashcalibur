@@ -89,7 +89,7 @@ impl Months {
         // A bank hands out its bookings from some day on, so the first month is often only half there.
         let finished = (1..=PAST).map(|n| before(today, n)).filter(|m| known(days_later(*m, 2))).map(month).collect();
         let mut read = db.prepare(
-            "SELECT c.name, substr(s.day, 1, 7), -sum(s.amount) FROM spending s JOIN category c ON c.id = s.top_id
+            "SELECT c.name, substr(s.day, 1, 7), -sum(s.counts) FROM spending s JOIN category c ON c.id = s.top_id
              WHERE s.account_id IN temp.visible AND s.day BETWEEN ? AND ? GROUP BY 1, 2",
         )?;
         let spent = read.query_map([before(last, PAST), today], |r| Ok(((r.get(0)?, r.get(1)?), r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
@@ -156,7 +156,7 @@ impl Facts {
         let mut facts = Facts::new(db, german)?;
         let this = month(last);
         let months = Months::read(db, last, today)?;
-        let sql = "SELECT (SELECT -coalesce(sum(amount), 0) FROM spending WHERE account_id IN temp.visible AND substr(day, 1, 7) = ?1 AND day <= ?2),
+        let sql = "SELECT (SELECT -coalesce(sum(counts), 0) FROM spending WHERE account_id IN temp.visible AND substr(day, 1, 7) = ?1 AND day <= ?2),
                           (SELECT coalesce(sum(b.amount), 0) FROM temp.seen_booking b JOIN category c ON c.id = b.category_id
                            WHERE c.kind = 'in' AND substr(b.day, 1, 7) = ?1),
                           (SELECT count(*) FROM temp.seen_booking WHERE substr(day, 1, 7) = ?1)";
@@ -200,7 +200,7 @@ impl Facts {
     /// month.
     fn free(&mut self, db: &Connection, contracts: &[Contract], today: Date) -> Result<i64> {
         let free = Free::of(db, contracts, today)?;
-        let sql = "SELECT -coalesce(sum(amount), 0) FROM spending WHERE account_id IN temp.visible AND paid_contract IS NULL AND day BETWEEN ? AND ?";
+        let sql = "SELECT -coalesce(sum(counts), 0) FROM spending WHERE account_id IN temp.visible AND paid_contract IS NULL AND day BETWEEN ? AND ?";
         let spent: i64 = db.query_row(sql, params![today.first_of_month(), today], |r| r.get(0))?;
         let days = i64::from(days_between(today, free.until)).max(1);
         let at_payday = free.left - spent * days / i64::from(today.day());
@@ -259,9 +259,9 @@ impl Facts {
             self.row("more than usual this month", row);
         }
         let mut subs = db.prepare(
-            "SELECT c.name, p.name, substr(b.day, 1, 7) AS month, -sum(b.amount)
-             FROM temp.seen_booking b JOIN category c ON c.id = b.category_id JOIN category p ON p.id = c.parent_id
-             WHERE c.kind IS NULL AND NOT b.aside AND b.day BETWEEN ? AND ? GROUP BY c.id, month ORDER BY p.position, c.position, month DESC",
+            "SELECT c.name, p.name, substr(b.day, 1, 7) AS month, -sum(b.counts)
+             FROM spending b JOIN category c ON c.id = b.category_id JOIN category p ON p.id = c.parent_id
+             WHERE b.account_id IN temp.visible AND b.day BETWEEN ? AND ? GROUP BY c.id, month ORDER BY p.position, c.position, month DESC",
         )?;
         let mut rows = subs.query([months_later(today.first_of_month(), -3), today])?;
         while let Some(r) = rows.next()? {
@@ -307,7 +307,7 @@ impl Facts {
         let from = months_later(today.first_of_month(), -2);
         let since = self.basis.since.clone().max(Some(month(from)));
         let mut read = db.prepare(
-            "SELECT s.name, -sum(s.amount) AS spent, c.name FROM spending s LEFT JOIN category c ON c.id = s.top_id
+            "SELECT s.name, -sum(s.counts) AS spent, c.name FROM spending s LEFT JOIN category c ON c.id = s.top_id
              WHERE s.account_id IN temp.visible AND s.day BETWEEN ? AND ? AND s.paid_contract IS NULL AND NOT s.fix GROUP BY s.payee_key HAVING spent > 0 ORDER BY spent DESC",
         )?;
         let mut rows = read.query([from, today])?;

@@ -8,7 +8,7 @@ use axum::routing::{get, post, put};
 use axum::{Router, middleware};
 use ipnet::IpNet;
 use jiff::civil::Date;
-use rusqlite::{Connection, params};
+use rusqlite::Connection;
 use tokio::sync::{broadcast, watch};
 use tower_http::compression::CompressionLayer;
 use tower_http::compression::predicate::{DefaultPredicate, Predicate};
@@ -232,18 +232,26 @@ impl App {
 }
 
 fn scope(db: &Connection, who: &Who) -> Result {
+    see_as(db, who.person)
+}
+
+fn see_as(db: &Connection, person: i64) -> Result {
     db.execute("DELETE FROM temp.me", [])?;
-    db.execute("INSERT INTO temp.me VALUES (?, ?)", params![who.person, who.owner])?;
+    db.execute("INSERT INTO temp.me VALUES (?)", [person])?;
     show_accounts(db)
+}
+
+/// Does a part of a change with what somebody else sees and nothing more.
+pub fn as_person(db: &Connection, person: i64, part: impl FnOnce() -> Result) -> Result {
+    let me = db.query_row("SELECT person_id FROM temp.me", [], |r| r.get(0))?;
+    see_as(db, person)?;
+    part()?;
+    see_as(db, me)
 }
 
 /// Fills `visible` again, for a change that adds an account or shares one.
 pub fn show_accounts(db: &Connection) -> Result {
     db.execute("DELETE FROM temp.visible", [])?;
-    db.execute(
-        "INSERT INTO temp.visible SELECT id FROM account
-         WHERE (SELECT owner FROM temp.me) OR id IN (SELECT account_id FROM sees WHERE person_id = (SELECT person_id FROM temp.me))",
-        [],
-    )?;
+    db.execute("INSERT INTO temp.visible SELECT account_id FROM temp.reach WHERE person_id = (SELECT person_id FROM temp.me)", [])?;
     Ok(())
 }

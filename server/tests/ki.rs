@@ -589,7 +589,7 @@ async fn the_partner_may_ask_but_only_about_accounts_they_see() {
     owner
         .act(json!({ "do": "putGoal", "goal": { "name": "Rad", "art": "fahrrad", "target": 90000, "monthly": 14700, "account": giro, "feeds": feeds } }))
         .await;
-    let link = owner.act(json!({ "do": "invite", "name": "Mara", "sees": [giro] })).await;
+    let link = owner.act(json!({ "do": "invite", "name": "Mara", "sees": [giro] })).await["code"].clone();
     let mara = c.accept(&link, "mara mag meer").await;
 
     fake.answer(OLLAMA, says(json!({ "text": "Das weiß ich nicht.", "rows": [] })));

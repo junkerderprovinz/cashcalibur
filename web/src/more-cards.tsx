@@ -10,6 +10,7 @@ import { LoanRow } from "./loan-pages.tsx";
 import { debts } from "./loans.ts";
 import { bestDepot, nextPayout, paid } from "./payouts.ts";
 import { monthRange, type Range } from "./periods.ts";
+import { PotCard } from "./pot.tsx";
 import { ProjectRow } from "./projects.tsx";
 import { state, type CardId } from "./state.ts";
 import { open, setRange, showBookings, spentParts } from "./store.ts";
@@ -143,4 +144,5 @@ export const MORE: Record<Exclude<CardId, "vermoegen" | "ki" | "grenzen" | "offe
   fristen: { when: () => deadlines().length > 0, body: () => <DeadlineCard /> },
   projekte: { body: () => <ProjectsCard /> },
   dividenden: { when: () => paid() > 0, body: () => <DividendsCard /> },
+  kasse: { when: () => !!state.pot, body: () => <PotCard /> },
 };

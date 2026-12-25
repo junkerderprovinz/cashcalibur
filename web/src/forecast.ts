@@ -1,5 +1,5 @@
 import { finished, thisMonth, today } from "./calendar.ts";
-import { total, type Account, type Booking, type Expected } from "./data.ts";
+import { moved, type Account, type Booking, type Expected } from "./data.ts";
 import { state } from "./state.ts";
 import { daysIn, nextDayOf } from "./periods.ts";
 import { dayIn, monthAfter, nextDebit } from "./rhythm.ts";
@@ -35,7 +35,7 @@ export function ahead(a: Account): Ahead[] {
   // An account that is newer than the others is only usual from its own first full month on.
   const first = bookings.findLast((b) => b.account === id)?.day ?? today();
   const usual = done.filter((m) => dayIn(m, 3) >= first);
-  const daily = !usual.length ? 0 : -usual.reduce((s, m) => s + total(spending(inMonth(m)).filter((b) => b.account === id && !contractOf(b))) / daysIn(m), 0) / usual.length;
+  const daily = !usual.length ? 0 : -usual.reduce((s, m) => s + moved(spending(inMonth(m)).filter((b) => b.account === id && !contractOf(b))) / daysIn(m), 0) / usual.length;
   const end = nextDayOf(today(), DAYS);
   /** On its next day and from then on by its rhythm, whether that one is late or not. */
   const coming = (event: Event, next: string, due: string, day: number, every = 1, until = end.slice(0, 7)) => {
@@ -58,7 +58,7 @@ export function ahead(a: Account): Ahead[] {
     const month = day.slice(0, 7);
     const list: Event[] = [...dated.filter((b) => b.day === day).map((b) => ({ ...b, name: nameOfBooking(b), amount: effect(a, b) })), ...known.filter((e) => e.day === day)];
     list.push(...moves.filter((b) => dayIn(month, Number(b.day.slice(8))) === day && !alike(inMonth(month), b)));
-    v += total(list) - daily;
+    v += moved(list) - daily;
     out.push({ day, v, list });
   }
   return out;

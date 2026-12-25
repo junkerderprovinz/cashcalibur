@@ -3,7 +3,7 @@ import { ACCOUNT_PICTURES, AccountTile } from "./bank-tile.tsx";
 import { useBusy } from "./busy.ts";
 import { ArtGrid, count } from "./categories.tsx";
 import { SortPick } from "./connect-hand.tsx";
-import { total, type Account, type Art } from "./data.ts";
+import { moved, type Account, type Art } from "./data.ts";
 import { Field, SymbolButton, euroInput } from "./fields.tsx";
 import { balanceToday } from "./forecast.ts";
 import { currencyName, currencySign, money, plainAmount, toNumber } from "./format.ts";
@@ -71,7 +71,7 @@ function AccountForm(props: { a: Account }) {
   /** Only an account that somebody keeps themselves has a balance to begin with. */
   const begins = () => !synced(props.a) && sayable();
   const own = () => (synced(props.a) && !props.a.archived ? candidates(props.a) : []);
-  const first = () => Math.round((props.a.balance - total(mine())) * 100) / 100;
+  const first = () => Math.round((props.a.balance - moved(mine())) * 100) / 100;
   const [name, setName] = createSignal(untrack(() => props.a.name));
   const [art, setArt] = createSignal<Art>(untrack(() => props.a.art) ?? "boerse");
   const [start, setStart] = createSignal(untrack(() => plainAmount(first())));

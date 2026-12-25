@@ -20,7 +20,7 @@ const errors: Record<string, string> = {
   notOwner: sentence("owner_only"),
   wrongPassword: sentence("wrong_password"),
   passwordTaken: sentence("password_taken"),
-  passwordNeeded: "Solange ihr zu zweit seid, braucht jeder ein Passwort.",
+  passwordNeeded: "Solange hier noch jemand dabei ist, brauchen alle ein Passwort.",
   passwordMissing: sentence("password_missing"),
   passwordLong: sentence("password_too_long"),
   nameInvalid: "Der Name ist zu lang.",

@@ -70,7 +70,7 @@ pub struct Pick {
     amount: i64,
 }
 
-const SEEN: &str = "SELECT l.* FROM loan l, temp.me WHERE me.owner OR l.made_by = me.person_id OR l.contract_id IN (SELECT id FROM temp.seen_contract)";
+const SEEN: &str = "SELECT l.* FROM loan l, temp.me WHERE l.made_by = me.person_id OR l.contract_id IN (SELECT id FROM temp.seen_contract)";
 
 pub fn list(db: &Connection) -> Result<Vec<Loan>> {
     let mut read = db.prepare(&format!(
@@ -174,9 +174,8 @@ fn offers(db: &Connection, loan: Id) -> Result<Option<Vec<Offer>>> {
         account: c.account,
         known: Known { contract: None, payee_key: c.key, category: c.category },
     }));
-    // A contract of somebody invited is only tied to what they see themselves.
-    let mut hidden = db
-        .prepare("SELECT EXISTS (SELECT 1 FROM person p WHERE p.id = ?1 AND NOT p.owner AND ?2 NOT IN (SELECT account_id FROM sees WHERE person_id = p.id))")?;
+    // A contract is only tied to what whoever made it sees too.
+    let mut hidden = db.prepare("SELECT ?2 NOT IN (SELECT account_id FROM temp.reach WHERE person_id = coalesce(?1, (SELECT person_id FROM temp.me)))")?;
     let mut offers = vec![];
     for mut offer in list {
         // A payment for the 1st can be booked a few days early.

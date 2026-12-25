@@ -2,8 +2,8 @@ import { expect, test, vi } from "vitest";
 import type { Account, Bank } from "./data.ts";
 import { accountsAt, bankOf, effect, overdrawnKinds, shareable, synced, worthByKind } from "./store.ts";
 
-const account = (patch: Partial<Account>): Account => ({ id: "1", name: "Giro", bank: "Hafenbank", connected: true, balance: 0, kind: "giro", ...patch });
-const { shared } = vi.hoisted(() => ({ shared: { today: "2026-05-20", currency: "EUR", bookings: [], prefs: {}, banks: [] as Bank[], accounts: [] as Account[], positions: [] } }));
+const account = (patch: Partial<Account>): Account => ({ id: "1", holder: "1", name: "Giro", bank: "Hafenbank", connected: true, balance: 0, kind: "giro", ...patch });
+const { shared } = vi.hoisted(() => ({ shared: { person: { id: "1" }, today: "2026-05-20", currency: "EUR", bookings: [], prefs: {}, banks: [] as Bank[], accounts: [] as Account[], positions: [] } }));
 vi.mock("./state.ts", () => ({ state: shared }));
 
 test("an account the bank no longer brings is kept by hand, although a bank of its name is here", () => {
@@ -20,9 +20,9 @@ test("foreign money counts at the rate of the balance", () => {
   expect(effect(dollars, { amount: -12.5 })).toBe(-12.5);
   expect(effect(account({}), house)).toBe(90_909.09);
 });
-test("an archived account is offered for sharing only while somebody still sees it", () => {
-  shared.accounts = [account({}), account({ id: "2", archived: true }), account({ id: "3", archived: true })];
-  expect(shareable(["2"]).map((a) => a.id)).toEqual(["1", "2"]);
+test("I can share my own accounts, and archived ones only while somebody still sees them", () => {
+  shared.accounts = [account({ shared: [] }), account({ id: "2", archived: true, shared: ["7"] }), account({ id: "3", archived: true, shared: ["8"] }), account({ id: "4", holder: "7" })];
+  expect(shareable("7").map((a) => a.id)).toEqual(["1", "2"]);
 });
 test("a kind in the minus stands apart from those that share the wealth", () => {
   shared.accounts = [account({ balance: 900 }), account({ id: "2", kind: "sparen", balance: 100.1 }), account({ id: "3", bank: null, connected: false, balance: -313, kind: "bar" }), account({ id: "4", kind: "depot" })];

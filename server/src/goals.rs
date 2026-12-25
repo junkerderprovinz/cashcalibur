@@ -52,12 +52,13 @@ pub fn list(db: &Connection) -> Result<Vec<Goal>> {
 /// What feeds a goal, as far as one sees the accounts it comes from, and the
 /// sum of the rest.
 fn feeds(db: &Connection, goal: Id) -> Result<(Vec<Feed>, i64)> {
+    let account = db.query_row("SELECT account_id FROM goal WHERE id = ?", [goal], |r| r.get(0))?;
     let mut read = db.prepare("SELECT key, amount FROM feed WHERE goal_id = ?")?;
     let mut rows = read.query([goal])?;
     let (mut feeds, mut hidden) = (vec![], 0);
     while let Some(r) = rows.next()? {
         let feed = Feed { key: r.get(0)?, amount: r.get(1)? };
-        if feed.is_seen(db)? {
+        if feed.is_seen(db, account)? {
             feeds.push(feed);
         } else {
             hidden += feed.amount;
@@ -67,11 +68,15 @@ fn feeds(db: &Connection, goal: Id) -> Result<(Vec<Feed>, i64)> {
 }
 
 impl Feed {
-    fn is_seen(&self, db: &Connection) -> Result<bool> {
+    /// `on` is the account the goal lies on.
+    fn is_seen(&self, db: &Connection, on: Id) -> Result<bool> {
         let accounts = self.key.rsplit_once('|').map_or("", |(_, accounts)| accounts);
-        // An account that was deleted is still the owner's to know about.
-        let mut seen = db.prepare("SELECT owner OR EXISTS (SELECT 1 FROM temp.visible WHERE account_id = CAST(? AS INTEGER)) FROM temp.me")?;
-        Ok(accounts.split('>').map(|a| seen.query_row([a], |r| r.get(0))).collect::<rusqlite::Result<Vec<bool>>>()?.into_iter().all(|s| s))
+        // One that was deleted has only been left in the goals of whoever held it.
+        let mut seen = db.prepare(
+            "SELECT EXISTS (SELECT 1 FROM temp.visible WHERE account_id = CAST(?1 AS INTEGER)) OR NOT EXISTS (SELECT 1 FROM account WHERE id = CAST(?1 AS INTEGER))
+                AND (SELECT holder FROM account WHERE id = ?2) = (SELECT person_id FROM temp.me)",
+        )?;
+        Ok(accounts.split('>').map(|a| seen.query_row(params![a, on], |r| r.get(0))).collect::<rusqlite::Result<Vec<bool>>>()?.into_iter().all(|s| s))
     }
 }
 
@@ -107,7 +112,7 @@ pub fn put(db: &Connection, goal: Goal) -> Result<Id> {
         db.execute("DELETE FROM feed WHERE goal_id = ? AND key = ?", params![id, feed.key])?;
     }
     for feed in goal.feeds {
-        if feed.is_seen(db)? {
+        if feed.is_seen(db, goal.account)? {
             db.execute("INSERT INTO feed VALUES (?, ?, ?)", params![id, feed.key, feed.amount])?;
         }
     }
@@ -123,6 +128,19 @@ pub fn pay_in(db: &Connection, id: Id, amount: i64) -> Result {
 pub fn remove(db: &Connection, id: Id) -> Result {
     must_see(db, id)?;
     db.execute("DELETE FROM goal WHERE id = ?", [id])?;
+    Ok(())
+}
+
+/// Ends what an account that is about to go has added to the goals of others, who
+/// would find its bookings named there.
+pub fn forget_feeds(db: &Connection, account: Id) -> Result {
+    let theirs = "goal_id IN (SELECT g.id FROM goal g JOIN account a ON a.id = g.account_id WHERE a.holder <> (SELECT holder FROM account WHERE id = ?1))
+                  AND (key LIKE '%|' || ?1 OR key LIKE '%|' || ?1 || '>%' OR key LIKE '%>' || ?1)";
+    db.execute(
+        &format!("UPDATE goal SET monthly = max(0, monthly - f.sum) FROM (SELECT goal_id, sum(amount) AS sum FROM feed WHERE {theirs} GROUP BY goal_id) f WHERE f.goal_id = goal.id"),
+        [account],
+    )?;
+    db.execute(&format!("DELETE FROM feed WHERE {theirs}"), [account])?;
     Ok(())
 }
 

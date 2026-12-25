@@ -84,7 +84,7 @@ fn codes(list: &[Value]) -> Vec<&str> {
 
 /// Switches everything off but one kind of message.
 async fn silence(client: &Client, but: &str) {
-    let mut notify = json!({ "low": false, "limit": false, "price": false, "access": false, "review": false });
+    let mut notify = json!({ "low": false, "limit": false, "price": false, "access": false, "review": false, "pot": false });
     notify[but] = json!(true);
     client.act(json!({ "do": "prefs", "patch": { "notify": notify } })).await;
 }
@@ -313,7 +313,7 @@ async fn everybody_hears_only_of_what_they_see() {
     let open = Client::with(&fake).begun().await;
     let loose = Browser::on(&open, "loose").await;
     let client = open.locked("ein langes Wort").await;
-    let code = client.act(json!({ "do": "invite", "name": "Kim", "sees": [] })).await;
+    let code = client.act(json!({ "do": "invite", "name": "Kim", "sees": [] })).await["code"].clone();
     let partner = client.accept(&code, "ein anderes Wort").await;
     let mine = Browser::on(&client, "mine").await;
     let theirs = Browser::on(&partner, "theirs").await;
@@ -322,8 +322,10 @@ async fn everybody_hears_only_of_what_they_see() {
     assert_eq!((mine.asked(&fake).len(), theirs.asked(&fake).len()), (1, 0));
     assert!(loose.asked(&fake).is_empty(), "a password shuts out who did not know it");
 
-    let account = client.account("Giro").await["id"].clone();
-    client.act(json!({ "do": "sees", "sees": [account] })).await;
+    client.share("Giro", &[&partner]).await;
+    tell(&client).await;
+    assert_eq!((mine.asked(&fake).len(), theirs.asked(&fake).len()), (1, 0));
+    partner.act(json!({ "do": "limit", "category": "Lebensmittel", "limit": 20000 })).await;
     tell(&client).await;
     assert_eq!((mine.asked(&fake).len(), theirs.asked(&fake).len()), (1, 1));
 
@@ -422,7 +424,7 @@ fn devices(client: &Client) -> i64 {
 async fn a_new_password_forgets_devices_without_a_session() {
     let console = Console::open();
     let owner = Client::new().await.locked("ein langes Wort").await;
-    let code = owner.act(json!({ "do": "invite", "name": "Kim", "sees": [] })).await;
+    let code = owner.act(json!({ "do": "invite", "name": "Kim", "sees": [] })).await["code"].clone();
     let kim = owner.accept(&code, "ein anderes Wort").await;
     Browser::on(&owner, "mine").await;
     Browser::on(&kim, "hers").await;
@@ -449,4 +451,32 @@ async fn a_new_password_keeps_the_messages_of_the_device_that_set_it() {
     client.import("Giro", &["01.12.2026;Bio-Eck Supermarkt;-500,00"]).await;
     tell(&client).await;
     assert_eq!((mine.asked(&fake).len(), other.asked(&fake).len()), (1, 0));
+}
+
+#[tokio::test]
+async fn whoever_wants_to_hears_of_an_expense_that_is_theirs_too() {
+    let fake = Fake::start().await;
+    fake.answer("POST /send/mara", json!({}));
+    fake.answer("POST /send/alex", json!({}));
+    let c = Client::with(&fake).begun().await;
+    let owner = c.locked("correct horse").await;
+    owner.act(json!({ "do": "callMe", "name": "Alex" })).await;
+    let mara = owner.invites("Mara", &[]).await;
+    let (hers, his) = (Browser::on(&mara, "mara").await, Browser::on(&owner, "alex").await);
+    let pay = async |name: &str| {
+        owner.import("Giro", &[&format!("21.12.2026;{name};-60,00")]).await;
+        owner.act(json!({ "do": "putCommon", "id": owner.booking(name).await["id"], "with": [{ "person": "1" }, { "person": "2" }] })).await;
+    };
+    pay("Bio-Eck Supermarkt").await;
+    tell(&owner).await;
+    assert!(!codes(&hers.got(&fake)).contains(&"pot"), "it is off until somebody wants it");
+
+    silence(&mara, "pot").await;
+    silence(&owner, "pot").await;
+    tell(&owner).await;
+    tell(&owner).await;
+    let got: Vec<Value> = hers.got(&fake).into_iter().filter(|m| m["code"] == "pot").collect();
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0]["values"], json!({ "by": "Alex", "name": "Bio-Eck Supermarkt", "mine": 3000, "amount": 6000, "currency": "EUR" }));
+    assert!(!codes(&his.got(&fake)).contains(&"pot"), "the payer knows");
 }

@@ -150,10 +150,7 @@ pub async fn look(State(app): State<App>, Extension(who): Extension<Who>, Query(
     let tx = db.transaction()?;
     let categories = suggest(&tx, &found, &choices)?;
     let accounts = accounts_of(&tx, &from.from, &found, &choices)?;
-    // Somebody invited cannot get a new account, so they say first where the
-    // bookings go.
-    let unsaid = !who.owner && accounts.iter().all(|a| a.name.is_empty() && a.account.is_none()) && any_taker(&tx)?;
-    let known = if unsaid { 0 } else { run(&tx, &who, &from.from, &found, &choices)?.known };
+    let known = run(&tx, &from.from, &found, &choices)?.known;
     let days = || found.rows.iter().map(|r| r.entry.day);
     Ok(Json(json!(Look { count: found.rows.len(), known, from: days().min(), to: days().max(), undated: found.undated, accounts, categories })))
 }
@@ -174,7 +171,7 @@ pub async fn take(
 ) -> Result<Json<Answer>> {
     let (choices, file) = form(multipart).await?;
     let Read::Found(found) = open(&app, &from.from, file, &choices).await? else { return Err(Error::Invalid("columns_unknown")) };
-    let done = press.count(&app, &who, |db| run(db, &who, &from.from, &found, &choices))?;
+    let done = press.count(&app, &who, |db| run(db, &from.from, &found, &choices))?;
     Answer::new(&app, &who, from.since, json!(done))
 }
 
@@ -207,11 +204,6 @@ fn accounts_of(db: &Connection, from: &str, found: &Found, choices: &Choices) ->
 fn taker(db: &Connection, id: Id) -> Result<Id> {
     accounts::must_see(db, id)?;
     if accounts::kind(db, id)? == "krypto" { Err(Error::Invalid("account_unfit")) } else { Ok(id) }
-}
-
-fn any_taker(db: &Connection) -> Result<bool> {
-    let sql = format!("SELECT EXISTS (SELECT 1 FROM account a WHERE id IN temp.visible AND NOT archived AND {} <> 'krypto')", accounts::KIND);
-    Ok(db.query_row(&sql, [], |r| r.get(0))?)
 }
 
 /// The account that has most of what the file holds from the same time, for a
@@ -254,7 +246,7 @@ fn recognised(db: &Connection, from: &str, found: &Found) -> Result<Option<Id>> 
 }
 
 fn went_to(db: &Connection, from: &str, name: &str) -> Result<Option<Id>> {
-    let sql = "SELECT account_id FROM moved_in WHERE source = ? AND name = ? AND account_id IN temp.visible";
+    let sql = "SELECT account_id FROM moved_in WHERE source = ? AND name = ? AND account_id IN temp.visible AND person_id = (SELECT person_id FROM temp.me)";
     Ok(db.query_row(sql, [from, name], |r| r.get(0)).optional()?)
 }
 
@@ -265,7 +257,7 @@ fn place_of(db: &Connection, from: &str, name: &str, iban: Option<&str>) -> Resu
         return Ok(known);
     }
     let sql = "SELECT id FROM account WHERE id IN temp.visible AND (iban = ?2 OR fold(name) = fold(?1) AND (iban IS NULL OR ?2 IS NULL))
-               ORDER BY iban IS NOT ?2 LIMIT 1";
+               ORDER BY iban IS NOT ?2, holder <> (SELECT person_id FROM temp.me) LIMIT 1";
     Ok(db.query_row(sql, params![name, iban], |r| r.get(0)).optional()?)
 }
 
@@ -314,7 +306,7 @@ fn guess(db: &Connection, sorter: &Sorter, label: &Label, sum: i64) -> Result<Op
     Ok(sorter.by_words(&label.name).or_else(|| sorter.by_words(&label.group)))
 }
 
-fn run(db: &Connection, who: &Who, from: &str, found: &Found, choices: &Choices) -> Result<Done> {
+fn run(db: &Connection, from: &str, found: &Found, choices: &Choices) -> Result<Done> {
     let places: HashMap<(String, String), Option<i64>> =
         suggest(db, found, choices)?.into_iter().map(|c| Ok(((c.group, c.name), c.place.map(|p| p.id(db)).transpose()?))).collect::<Result<_>>()?;
     let mut done = Done::default();
@@ -338,7 +330,7 @@ fn run(db: &Connection, who: &Who, from: &str, found: &Found, choices: &Choices)
                 accounts::bring_back(db, id)?;
                 id
             }
-            None => create(db, who, from, &account.name, iban, &currency, choices)?,
+            None => create(db, from, &account.name, iban, &currency, choices)?,
         };
         let entries = rows.iter().map(|r| Entry { reference: r.entry.reference.as_ref().map(|r| format!("{from}:{r}")), ..r.entry.clone() });
         // The bank itself knows better what a connected account holds.
@@ -352,7 +344,7 @@ fn run(db: &Connection, who: &Who, from: &str, found: &Found, choices: &Choices)
         if let (None, Some(opening)) = (account.account, opening) {
             db.execute("UPDATE account SET opening = ? WHERE id = ?", params![(opening.amount as f64 * factor).round() as i64, id])?;
         }
-        db.execute("INSERT OR REPLACE INTO moved_in VALUES (?, ?, ?)", params![from, account.name, id])?;
+        db.execute("INSERT OR REPLACE INTO moved_in SELECT person_id, ?, ?, ? FROM temp.me", params![from, account.name, id])?;
         added.extend(taken.fresh.into_iter().map(|f| (rows[f.entry], f, id)));
         ours.insert(account.name, id);
         done.accounts.push(id);
@@ -383,8 +375,7 @@ fn run(db: &Connection, who: &Who, from: &str, found: &Found, choices: &Choices)
     Ok(done)
 }
 
-fn create(db: &Connection, who: &Who, from: &str, name: &str, iban: Option<&str>, currency: &str, choices: &Choices) -> Result<Id> {
-    who.must_own()?;
+fn create(db: &Connection, from: &str, name: &str, iban: Option<&str>, currency: &str, choices: &Choices) -> Result<Id> {
     let called = choices.accounts.iter().find(|c| c.name == name).and_then(|c| c.called.clone());
     let title = match from {
         "finanzguru" => "Finanzguru",
@@ -410,7 +401,7 @@ fn create(db: &Connection, who: &Who, from: &str, name: &str, iban: Option<&str>
 
 /// The name with a number behind it where it is in use.
 fn free_name(db: &Connection, name: &str) -> Result<String> {
-    let mut used = db.prepare("SELECT EXISTS (SELECT 1 FROM account WHERE fold(name) = fold(?))")?;
+    let mut used = db.prepare("SELECT EXISTS (SELECT 1 FROM account WHERE fold(name) = fold(?) AND id IN temp.visible)")?;
     let mut free = name.to_owned();
     let mut number = 1;
     while used.query_row([&free], |r| r.get(0))? {
@@ -426,7 +417,12 @@ fn by_hand(db: &Connection, account: Id) -> Result<bool> {
 
 fn route(db: &Connection, booking: Id, amount: i64, account: Id, other: Id) -> Result {
     let (from, to) = if amount < 0 { (account, other) } else { (other, account) };
-    db.execute("UPDATE booking SET route_from = ?, route_to = ? WHERE id = ?", params![from, to, booking])?;
+    // Whoever holds the account is not told of one they do not see.
+    db.execute(
+        "UPDATE booking SET route_from = ?1, route_to = ?2 WHERE id = ?3
+         AND ?4 IN (SELECT r.account_id FROM temp.reach r JOIN account a ON a.holder = r.person_id WHERE a.id = booking.account_id)",
+        params![from, to, booking, other],
+    )?;
     Ok(())
 }
 

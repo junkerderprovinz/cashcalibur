@@ -133,6 +133,30 @@ impl Client {
         device
     }
 
+    /// Invites somebody who sees these accounts, and takes the invitation for them.
+    pub async fn invites(&self, name: &str, accounts: &[&str]) -> Client {
+        let mut sees = vec![];
+        for account in accounts {
+            sees.push(self.account(account).await["id"].clone());
+        }
+        let link = self.act(json!({ "do": "invite", "name": name, "sees": sees })).await;
+        self.accept(&link["code"], &format!("{name} mag das meer")).await
+    }
+
+    /// Shares an account with just these people.
+    pub async fn share(&self, account: &str, with: &[&Client]) {
+        let mut ids = vec![];
+        for person in with {
+            ids.push(person.id().await);
+        }
+        self.act(json!({ "do": "share", "account": self.account(account).await["id"], "with": ids })).await;
+    }
+
+    /// The number of the person who is signed in.
+    pub async fn id(&self) -> Value {
+        self.state().await["person"]["id"].clone()
+    }
+
     /// A request to the sign-in that has to work.
     pub async fn signin(&self, method: &str, path: &str, body: Value) -> Value {
         self.ok(method, &format!("/signin/v1/{path}"), body).await

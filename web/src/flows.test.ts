@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import * as data from "./data.ts";
 import type { Booking, Contract } from "./data.ts";
 
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
@@ -21,7 +22,7 @@ beforeAll(async () => {
 });
 afterEach(() => { state.set({ range: null, focus: null }); state.forget(); });
 
-type Line = [day: string, name: string, cents: number, category?: string, more?: Partial<Pick<Booking, "account" | "route" | "sub" | "contract" | "split">>];
+type Line = [day: string, name: string, cents: number, category?: string, more?: Partial<Pick<Booking, "account" | "route" | "sub" | "contract" | "split" | "others">>];
 const booking = ([day, name, amount, category, more]: Line, i: number) => ({ id: String(i + 1), day, name, amount, category: category ?? null, account: "1", ...more });
 let rev = 0;
 /** Fills the page the way the server does, in cents. */
@@ -29,7 +30,7 @@ async function fill(lines: Line[], { today = "2026-12-24", upcoming = [] as Line
   const category = (name: string, kind?: string) => ({ name, kind, art: null, hue: 1, limit: null, subs: [] });
   const reply = {
     rev: ++rev, full: true, gone: [], today, currency: "EUR", person: { id: "1", name: "", owner: true }, bookings: lines.map(booking), prefs: {}, ki: {},
-    accounts: [["1", "Girokonto", "giro"], ["2", "Tagesgeld", "sparen"], ["3", "Haushalt", "giro"], ["4", "Depot", "depot"]].map(([id, name, kind]) => ({ id, name, kind, bank: null, balance: 100000 })), banks: [], contracts, candidates: [], rules: [], goals: [], loans: [], projects: [], positions: [], coins: {}, upcoming: upcoming.map(booking), worth: [], partner: null, locked: false,
+    accounts: [["1", "Girokonto", "giro"], ["2", "Tagesgeld", "sparen"], ["3", "Haushalt", "giro"], ["4", "Depot", "depot"]].map(([id, name, kind]) => ({ id, name, kind, bank: null, balance: 100000 })), banks: [], contracts, candidates: [], rules: [], goals: [], loans: [], projects: [], positions: [], coins: {}, upcoming: upcoming.map(booking), worth: [], people: [], locked: false,
     categories: [category("Lebensmittel"), category("Geschenke"), category("Einkommen", "in"), category("Rücklage", "save"), category("Umbuchung", "move")],
   };
   vi.stubGlobal("fetch", async () => Response.json(reply));
@@ -178,4 +179,11 @@ describe("the review of the year", () => {
     await fill([["2026-12-10", "Sparplan", -10000, "Rücklage"], ["2027-01-05", "Sparplan", -15000, "Rücklage"]], { today: "2027-01-12" });
     expect(saved()).toBe("150 €");
   });
+});
+
+test("only the own share of a common expense was spent, though all of it left the account", async () => {
+  await fill([["2026-12-20", "Markthalle Süd", -6000, "Lebensmittel", { others: 4800 }], ["2026-12-19", "Bio-Eck", -1000, "Lebensmittel"]]);
+  const month = periods.monthRange("2026-12");
+  expect([flows.spentAll(month), store.spentIn("Lebensmittel", month)]).toEqual([22, 22]);
+  expect([data.total(state.state.bookings), data.moved(state.state.bookings)]).toEqual([-22, -70]);
 });

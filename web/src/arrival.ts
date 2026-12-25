@@ -8,12 +8,12 @@ export interface Arriving { name: string; account: string | null }
 export const takers = () => active().filter((a) => a.kind !== "krypto");
 
 /** What the lists of a look do not show: where bookings without an account go and which lines stay behind. */
-export function hints({ accounts, undated }: { accounts: Arriving[]; undated: number }, here: { id: string; name: string }[], mayAdd: boolean): string {
+export function hints({ accounts, undated }: { accounts: Arriving[]; undated: number }, here: { id: string; name: string }[]): string {
   const said = [];
   const nameless = accounts.find((a) => !a.name);
   if (nameless) {
     const known = here.find((a) => a.id === nameless.account);
-    said.push("In der Datei steht kein Kontoname.", known ? `Die Buchungen kommen zu „${known.name}“.` : mayAdd ? "Für die Buchungen entsteht ein neues Konto." : "Wähl bei „Konto“ aus, wohin die Buchungen sollen.");
+    said.push("In der Datei steht kein Kontoname.", known ? `Die Buchungen kommen zu „${known.name}“.` : "Für die Buchungen entsteht ein neues Konto.");
   }
   if (undated) said.push(undated === 1 ? "Eine Zeile bleibt weg, weil ich ihr Datum nicht lesen kann." : `${undated} Zeilen bleiben weg, weil ich ihr Datum nicht lesen kann.`);
   return said.join(" ");

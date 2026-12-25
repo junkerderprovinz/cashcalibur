@@ -18,7 +18,7 @@ use crate::app::{App, DATABASE, KEY_FILE};
 use crate::auth::{self, Caller};
 use crate::error::{Error, Result};
 use crate::secrets::{Vault, reseal};
-use crate::{db, keybox, receipts, ways};
+use crate::{db, keybox, receipts, settings, ways};
 
 /// Replaces everything with what is in a backup, after a backup of what was here.
 /// The answer names that one, and signs the owner in where a password came along.
@@ -191,6 +191,7 @@ fn put_in_place(app: &App, unpacked: Unpacked, session: Option<Vec<u8>>) -> Resu
     let known: i64 = live.query_row("SELECT rev FROM clock", [], |r| r.get(0))?;
     let rev: i64 = tx.query_row("UPDATE clock SET rev = max(rev, ?) + 1 RETURNING rev", [known], |r| r.get(0))?;
     tx.execute("UPDATE person SET fresh_from = ?", [rev])?;
+    settings::write(&tx, ways::RESTORED, &rev)?;
     tx.commit()?;
 
     let receipts = app.folder(receipts::FOLDER)?;
@@ -227,10 +228,12 @@ fn take_access(app: &App, live: &Connection, new: &Connection, from: Option<&Vau
         new.execute("INSERT OR REPLACE INTO setting VALUES ('ki', ?)", [ki])?;
     }
     new.execute("UPDATE bank SET access = NULL, trouble = iif(way = 'address', trouble, 'access_missing')", [])?;
-    let mut banks = live.prepare("SELECT access, valid_until, trouble, name, way FROM bank")?;
+    let mut banks = live.prepare("SELECT access, valid_until, trouble, b.name, way, handle, owner FROM bank b JOIN person p ON p.id = b.holder")?;
     let mut rows = banks.query([])?;
+    let same = "UPDATE bank SET access = ?1, valid_until = ?2, trouble = ?3
+                WHERE name = ?4 AND way = ?5 AND holder = (SELECT id FROM person WHERE handle = ?6 OR owner AND ?7)";
     while let Some(r) = rows.next()? {
-        new.execute("UPDATE bank SET access = ?, valid_until = ?, trouble = ? WHERE name = ? AND way = ?", rusqlite::params_from_iter(cells(r, 5)?))?;
+        new.execute(same, rusqlite::params_from_iter(cells(r, 7)?))?;
     }
     Ok(())
 }
@@ -261,26 +264,29 @@ fn keep_own(app: &App, live: &Connection, new: &Connection, key: Option<&Key>) -
         Some(key) if password.is_none() => app.vault.write(new, KEY, key)?,
         _ => {
             new.execute("UPDATE person SET password = ? WHERE owner", [password])?;
-            keep_guest(live, new)?;
+            keep_people(live, new)?;
         }
     }
     keep_factors(live, new)
 }
 
-/// The other person signs in with the password of today and sees no account that
-/// is not shared any more. Whoever has no access here gets none back.
-fn keep_guest(live: &Connection, new: &Connection) -> Result {
-    let guest = "SELECT password, handle, (SELECT json_group_array(account_id) FROM sees WHERE person_id = person.id) FROM person WHERE NOT owner";
-    let guest: Option<(Option<String>, Vec<u8>, String)> = live.query_row(guest, [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
-    let Some((password, handle, sees)) = guest else {
-        new.execute("UPDATE person SET password = NULL WHERE NOT owner", [])?;
-        return Ok(());
-    };
-    new.execute("UPDATE person SET password = iif(handle = ?, ?, NULL) WHERE NOT owner", params![handle, password])?;
-    new.execute(
-        "DELETE FROM sees WHERE person_id = (SELECT id FROM person WHERE handle = ?) AND account_id NOT IN (SELECT value FROM json_each(?))",
-        params![handle, sees],
-    )?;
+/// Everybody signs in with the password of today, sees no account that is not
+/// shared with them any more, and keeps the assistant away where they do now.
+/// Whoever has no access here gets none back.
+fn keep_people(live: &Connection, new: &Connection) -> Result {
+    new.execute("UPDATE person SET password = NULL WHERE NOT owner", [])?;
+    let sql = "SELECT handle, password, assisted, (SELECT json_group_array(account_id) FROM sees WHERE person_id = person.id) FROM person";
+    let mut people = live.prepare(sql)?;
+    let mut rows = people.query([])?;
+    while let Some(r) = rows.next()? {
+        let (handle, password, assisted, sees): (Vec<u8>, Option<String>, bool, String) = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
+        let back = "UPDATE person SET password = iif(owner, password, ?2), assisted = min(assisted, ?3) WHERE handle = ?1";
+        new.execute(back, params![handle, password, assisted])?;
+        new.execute(
+            "DELETE FROM sees WHERE person_id = (SELECT id FROM person WHERE handle = ?) AND account_id NOT IN (SELECT value FROM json_each(?))",
+            params![handle, sees],
+        )?;
+    }
     Ok(())
 }
 

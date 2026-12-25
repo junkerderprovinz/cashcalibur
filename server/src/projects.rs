@@ -81,6 +81,7 @@ fn fill(db: &Connection, only: &str, id: impl ToSql) -> Result<usize> {
     let sql = format!(
         "UPDATE booking SET project_id = p.id FROM project p
          WHERE {only} AND booking.project_id IS NULL AND NOT booking.no_project AND booking.account_id IN temp.visible
+           AND booking.account_id IN (SELECT account_id FROM temp.reach WHERE person_id = p.made_by)
            AND booking.amount < 0 AND NOT booking.aside AND NOT booking.fix AND booking.contract_id IS NULL AND booking.route_from IS NULL
            AND booking.day <= p.last AND (p.early OR booking.day >= p.first)
            AND EXISTS (SELECT 1 FROM json_each(p.words) w WHERE instr(

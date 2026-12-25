@@ -88,7 +88,7 @@ async fn only_who_sees_the_account_sees_the_receipt() {
     let id = bought(&open, "Geschenk").await;
     put(&open, &id, PHOTO).await;
     let client = open.locked("ein langes Wort").await;
-    let code = client.act(json!({ "do": "invite", "name": "Kim", "sees": [] })).await;
+    let code = client.act(json!({ "do": "invite", "name": "Kim", "sees": [] })).await["code"].clone();
     let partner = client.accept(&code, "ein anderes Wort").await;
 
     let path = format!("/bookings/{id}/receipt");
@@ -98,7 +98,6 @@ async fn only_who_sees_the_account_sees_the_receipt() {
     assert_eq!(put(&partner, &id, PAPER).await.0, StatusCode::NOT_FOUND);
     assert_eq!(files(&client), 1);
 
-    let account = client.account("Giro").await["id"].clone();
-    client.act(json!({ "do": "sees", "sees": [account] })).await;
+    client.share("Giro", &[&partner]).await;
     assert_eq!(partner.raw("GET", &path, vec![]).await, (StatusCode::OK, PHOTO.to_vec()));
 }

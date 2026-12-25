@@ -250,7 +250,7 @@ pub fn add(db: &Connection, name: &str, payee_key: &str) -> Result<i64> {
     db.execute("INSERT INTO contract (name, payee_key, amount, day, since, made_by) VALUES ('', ?, 0, 1, '', (SELECT person_id FROM temp.me))", [payee_key])?;
     let id = db.last_insert_rowid();
     rename(db, id, name)?;
-    db.execute("DELETE FROM no_contract WHERE payee_key = ?", [payee_key])?;
+    db.execute("DELETE FROM no_contract WHERE payee_key = ? AND person_id = (SELECT person_id FROM temp.me)", [payee_key])?;
     Ok(id)
 }
 
@@ -275,7 +275,13 @@ pub fn rename(db: &Connection, id: i64, name: &str) -> Result {
 
 pub fn remove(db: &Connection, name: &str) -> Result {
     let id = find(db, name)?;
-    db.execute("INSERT OR IGNORE INTO no_contract SELECT payee_key FROM contract WHERE id = ?", [id])?;
+    // Nobody who saw it is offered it again.
+    db.execute(
+        "INSERT OR IGNORE INTO no_contract SELECT p.id, c.payee_key FROM contract c JOIN person p
+             ON p.id = c.made_by OR p.id IN (SELECT r.person_id FROM temp.reach r JOIN booking b ON b.account_id = r.account_id WHERE b.contract_id = c.id)
+         WHERE c.id = ?",
+        [id],
+    )?;
     db.execute("DELETE FROM contract WHERE id = ?", [id])?;
     Ok(())
 }
@@ -296,7 +302,7 @@ pub fn take(db: &Connection, name: &str, today: Date) -> Result {
 }
 
 pub fn decline(db: &Connection, name: &str, today: Date) -> Result {
-    db.execute("INSERT OR IGNORE INTO no_contract VALUES (?)", [candidate(db, name, today)?.key])?;
+    db.execute("INSERT OR IGNORE INTO no_contract SELECT person_id, ? FROM temp.me", [candidate(db, name, today)?.key])?;
     Ok(())
 }
 
@@ -309,9 +315,9 @@ const PRICE: &str = "coalesce((SELECT -coalesce(b.split_sum, b.amount) FROM book
 
 /// Ties bookings to the contract of their payee, leaving out those whose
 /// amount is too far off, and takes over the latest price. A divided booking
-/// counts with its whole sum and stands on its first part. Somebody invited
-/// only ties what they see, and nothing they do not see is tied to a contract
-/// of theirs, or a guess would tell them about the rest. A move between own
+/// counts with its whole sum and stands on its first part. Everybody only ties
+/// what they see, and nothing they do not see is tied to a contract of theirs,
+/// or a guess would tell them about the rest. A move between own
 /// accounts belongs to a contract that was paid from there before. Of several
 /// contracts the one paid from the same account goes first, and one that was
 /// only paid from others last.
@@ -322,8 +328,7 @@ pub fn link(db: &Connection) -> Result {
            AND (b.route_from IS NULL OR EXISTS (SELECT 1 FROM booking p WHERE p.contract_id = c.id AND p.account_id = b.account_id))
            AND (b.split_of IS NULL OR b.split_of = b.id)
            AND b.account_id IN temp.visible
-           AND NOT EXISTS (SELECT 1 FROM person p WHERE p.id = c.made_by AND NOT p.owner
-                           AND b.account_id NOT IN (SELECT account_id FROM sees WHERE person_id = p.id))
+           AND b.account_id IN (SELECT account_id FROM temp.reach WHERE person_id = c.made_by)
          ORDER BY b.id, coalesce((SELECT max(p.account_id = b.account_id) FROM booking p WHERE p.contract_id = c.id), 0.5) DESC,
                   abs(coalesce(b.split_sum, b.amount) + c.amount), c.id"
     ))?;

@@ -11,6 +11,7 @@ import { Glyph } from "./glyph.tsx";
 import { goalStep } from "./goals.tsx";
 import { Amount, Ties, useLink, useSplit } from "./parts.tsx";
 import { pictureOf } from "./pictures.ts";
+import { PotRow, potStep } from "./pot.tsx";
 import { projectStep } from "./projects.tsx";
 import { useReceipt } from "./receipt.tsx";
 import { isShort, outlook, paid } from "./shortfall.ts";
@@ -28,7 +29,7 @@ export function BookingBody(props: { id: string; frame: Frame; shut?: boolean })
   closeWithout(() => state.sheet?.kind !== "booking" || bookingOf(props.id));
   return <Show when={bookingOf(props.id)}>{(b) => <BookingSteps b={b} frame={props.frame} shut={props.shut} />}</Show>;
 }
-type Step = "choose" | "picked" | "art" | "project" | "receipt" | "goal" | "split" | "link" | "edit";
+type Step = "choose" | "picked" | "art" | "project" | "receipt" | "goal" | "split" | "link" | "edit" | "pot";
 function BookingSteps(props: { b: Accessor<Booking>; frame: Frame; shut?: boolean }) {
   const b = () => props.b();
   const [step, setStep] = createSignal<Step | null>(null);
@@ -102,6 +103,7 @@ function BookingSteps(props: { b: Accessor<Booking>; frame: Frame; shut?: boolea
       {ties()}
       <Show when={b().amount < 0 && !b().route}>
         <div class="rows">
+          <PotRow b={b()} onClick={() => setStep("pot")} />
           <Row class="at-project" name={project()?.name ?? "Sammlung"} sub={project() ? "Sammlung" : "Etwa eine Reise, eine Feier oder ein Umbau"} tile={<Tile art={project()?.art ?? "h-muenzalbum"} />} onClick={() => setStep("project")} />
           <Row class="at-receipt" name="Kassenzettel" sub={b().receipt ? "Ist angehängt" : "Foto anhängen"} tile={<Tile art="beleg" />} onClick={() => setStep("receipt")} />
         </div>
@@ -116,6 +118,7 @@ function BookingSteps(props: { b: Accessor<Booking>; frame: Frame; shut?: boolea
       case "project": return projectStep(b(), home);
       case "goal": return goalStep(steady()!, home);
       case "link": return link();
+      case "pot": return potStep(b, home);
       case "edit": case "edit-category": case "edit-account": case "edit-day": return edit.parts();
       case "split": case "split-pick": return split.parts();
       case "receipt": case "receipt-new": return receipt.parts();

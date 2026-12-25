@@ -326,7 +326,7 @@ async fn the_owner_sees_how_the_key_lies_and_gets_new_codes() {
 #[tokio::test]
 async fn a_partner_learns_nothing_about_the_key() {
     let client = Client::on_disk().begun().await.locked(WORD).await;
-    let code = client.act(json!({ "do": "invite", "name": "Kim", "sees": [] })).await;
+    let code = client.act(json!({ "do": "invite", "name": "Kim", "sees": [] })).await["code"].clone();
     let kim = client.accept(&code, PARTNERS).await;
     for (method, path) in [("GET", "/encryption"), ("POST", "/encryption/codes")] {
         assert_eq!(kim.raw(method, path, vec![]).await.0, StatusCode::FORBIDDEN);
@@ -365,10 +365,10 @@ async fn a_reset_password_opens_the_key_in_place_of_the_forgotten_one() {
 #[tokio::test]
 async fn a_partner_opens_the_key_from_the_invitation_until_the_owner_drops_them() {
     let client = at_home().await.locked(WORD).await;
-    let code = client.act(json!({ "do": "invite", "name": "Kim", "sees": [] })).await;
+    let code = client.act(json!({ "do": "invite", "name": "Kim", "sees": [] })).await["code"].clone();
     client.accept(&code, PARTNERS).await;
     assert!(opens_with(&client, PARTNERS));
-    client.act(json!({ "do": "all", "commands": [{ "do": "dropPartner" }] })).await;
+    client.act(json!({ "do": "all", "commands": [{ "do": "dropPerson", "person": "2" }] })).await;
     assert!(!opens_with(&client, PARTNERS) && opens_with(&client, WORD));
 }
 

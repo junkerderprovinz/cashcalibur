@@ -26,7 +26,7 @@ use crate::auth::Who;
 use crate::commands::Answer;
 use crate::error::{Error, Result};
 use crate::ids::Id;
-use crate::ways::{Delivery, Fields, Reach, arrive, keep, typed};
+use crate::ways::{Delivery, Fields, RESTORED, Reach, arrive, keep, typed};
 use crate::{outside, secrets, settings};
 
 /// How long signing in may take, from the first question to the last booking.
@@ -274,7 +274,7 @@ struct Plan {
     name: String,
     reach: Reach,
     /// When a backup was last put in place, for `arrive`.
-    restored: i64,
+    restored: Option<i64>,
     /// The state from the last time, for the method and the device.
     last: Option<SessionState>,
 }
@@ -283,9 +283,11 @@ impl Plan {
     fn new(app: &App, start: Start) -> Result<Plan> {
         let fields = &start.fields;
         if let Some(name) = start.again {
-            let sql = "SELECT id, access, trouble, (SELECT fresh_from FROM person WHERE owner) FROM bank WHERE name = ? AND way = 'fints'";
-            let (bank, sealed, trouble, restored): (Id, Option<Vec<u8>>, Option<String>, i64) =
-                app.db().query_row(sql, [&name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+            let sql = "SELECT id, access, trouble FROM bank WHERE name = ? AND way = 'fints'";
+            let db = app.db();
+            let (bank, sealed, trouble): (Id, Option<Vec<u8>>, Option<String>) = db.query_row(sql, [&name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            let restored = settings::read(&db, RESTORED)?;
+            drop(db);
             let mut access: Access = app.vault.unseal(&sealed.ok_or(Error::Upstream("access_missing"))?)?;
             match (typed(fields, "pin"), trouble.as_deref()) {
                 (Ok(pin), _) => access.pin = pin.to_owned(),
@@ -308,7 +310,7 @@ impl Plan {
         let address = outside::public(address)?.into();
         let name = start.name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| bank.name.clone());
         let access = Access { code: bank.code, name: bank.name, bic: bank.bic, address, login, pin, state: None };
-        Ok(Plan { access, name, reach: Reach { app: app.clone(), bank: None }, restored: 0, last: None })
+        Ok(Plan { access, name, reach: Reach { app: app.clone(), bank: None }, restored: None, last: None })
     }
 
     async fn run(self, app: &App, who: &Who, user: &mut User) -> Result<String> {

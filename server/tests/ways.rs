@@ -584,7 +584,7 @@ async fn an_archived_account_comes_back_with_a_new_connection_only() {
 async fn only_the_owner_connects() {
     let (c, _) = connected().await;
     let owner = c.locked("correct horse").await;
-    let code = owner.act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await;
+    let code = owner.act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await["code"].clone();
     let mara = c.accept(&code, "mara mag meer").await;
     assert_eq!(mara.send("POST", "/banks/SimpleFIN/fetch", json!({ "since": 0 })).await.1, json!({ "error": "owner_only" }));
     assert_eq!(mara.state().await["banks"], json!([]));

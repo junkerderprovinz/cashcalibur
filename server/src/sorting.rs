@@ -1,6 +1,6 @@
 use rusqlite::{Connection, params};
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::payee::words;
 use crate::places;
 use crate::shares::is_payout;
@@ -9,7 +9,7 @@ use crate::shares::is_payout;
 /// may be called | words in the name of a shop`.
 const KEYWORDS: &str = include_str!("keywords.txt");
 
-/// Sorts bookings without any outside help: the user's own rules first, then
+/// Sorts bookings without any outside help: the rules somebody sees first, then
 /// the names and notes of the categories, then a list of well-known shops.
 pub struct Sorter {
     all: Vec<Known>,
@@ -33,9 +33,15 @@ impl Sorter {
         let all = read.query_map([], |r| {
             Ok(Known { id: r.get(0)?, parent: r.get(1)?, art: r.get(2)?, name: words(&r.get::<_, String>(3)?), words: words(&r.get::<_, String>(4)?) })
         })?;
-        let mut rules = db.prepare("SELECT w.key, r.category_id FROM rule_word w JOIN rule r ON r.id = w.rule_id ORDER BY length(w.key) DESC, w.key")?;
+        let mut rules = db.prepare(
+            "SELECT w.key, r.category_id FROM rule_word w JOIN temp.seen_rule r ON r.id = w.rule_id, temp.me
+             ORDER BY length(w.key) DESC, w.key, r.made_by <> me.person_id, r.id",
+        )?;
         let rules = rules.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        let mut shares = db.prepare("SELECT fold(isin) FROM share")?;
+        let mut shares = db.prepare(
+            "SELECT fold(isin) FROM share WHERE person_id = (SELECT person_id FROM temp.me)
+             UNION SELECT fold(isin) FROM holding WHERE length(isin) = 12 AND account_id IN temp.visible",
+        )?;
         let shares = shares.query_map([], |r| r.get(0))?;
         Ok(Sorter {
             all: all.collect::<rusqlite::Result<_>>()?,
@@ -115,16 +121,12 @@ pub fn learn(db: &Connection, words: &[String], category: i64, by: &str) -> Resu
     teach(db, db.last_insert_rowid(), words)
 }
 
-/// Gives words to a rule. They leave the rules that had them before, and a rule
-/// without words goes. Somebody invited cannot take a word from a rule they do
-/// not see.
+/// Gives words to a rule. They leave the rules this person sees that had them
+/// before, and a rule without words goes.
 pub fn teach(db: &Connection, rule: i64, words: &[String]) -> Result {
-    let hidden = "SELECT EXISTS (SELECT 1 FROM rule_word WHERE key = ? AND rule_id NOT IN (SELECT id FROM temp.seen_rule))";
     for (i, word) in (0i64..).zip(words) {
-        if db.query_row(hidden, [word.to_lowercase()], |r| r.get(0))? {
-            return Err(Error::Invalid("rule_taken"));
-        }
-        db.execute("INSERT OR REPLACE INTO rule_word (key, word, rule_id, position) VALUES (?1, ?2, ?3, ?4)", params![word.to_lowercase(), word, rule, i])?;
+        db.execute("DELETE FROM rule_word WHERE key = ? AND rule_id IN (SELECT id FROM temp.seen_rule)", [word.to_lowercase()])?;
+        db.execute("INSERT INTO rule_word (key, word, rule_id, position) VALUES (?1, ?2, ?3, ?4)", params![word.to_lowercase(), word, rule, i])?;
     }
     db.execute("DELETE FROM rule WHERE id NOT IN (SELECT rule_id FROM rule_word)", [])?;
     Ok(())

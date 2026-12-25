@@ -1,17 +1,17 @@
-import type { Account, Bank, Booking, Category, Coin, Contract, Expected, Goal, Loan, Partner, Position, Project, Rule } from "./data.ts";
+import type { Account, Bank, Booking, Category, Coin, Contract, Expected, Goal, Loan, Person, Position, Pot, Project, Rule } from "./data.ts";
 
 /** What the server knows. Bookings come as changes, everything else comes whole. */
 export interface Reply {
   rev: number; full: boolean; today: string; currency: string; person: { id: string; name: string; owner: boolean };
   bookings: Booking[]; gone: string[]; accounts: Account[]; banks: Bank[]; categories: Category[]; contracts: Contract[]; candidates: Contract[];
   rules: Rule[]; goals: Goal[]; loans: Loan[]; projects: Project[]; positions: Position[]; coins: Record<string, Coin>;
-  upcoming: Expected[]; worth: { month: string; value: number }[]; partner: Partner | null;
+  upcoming: Expected[]; worth: { month: string; value: number }[]; people: Person[]; pot?: Pot;
   prefs: Record<string, unknown>; ki: Record<string, unknown>; backups?: Record<string, unknown>; locked: boolean;
 }
 
 /** Sums travel as cents. Prices of shares and coins do not, they have more digits than that. */
-const SUMS = new Set(["amount", "balance", "limit", "target", "saved", "monthly", "sum", "pay", "budget", "value", "opening", "raw"]);
-const WITH_SUMS = ["bookings", "accounts", "categories", "contracts", "candidates", "goals", "loans", "projects", "upcoming", "worth"] as const;
+const SUMS = new Set(["amount", "balance", "limit", "target", "saved", "monthly", "sum", "pay", "budget", "value", "opening", "raw", "mine", "others"]);
+const WITH_SUMS = ["bookings", "accounts", "categories", "contracts", "candidates", "goals", "loans", "projects", "upcoming", "worth", "pot"] as const;
 
 function sums<T>(value: T, turn: (n: number) => number): T {
   if (Array.isArray(value)) return value.map((v) => sums(v, turn)) as T;

@@ -316,17 +316,17 @@ async fn somebody_invited_moves_into_what_they_see() {
     let client = Client::new().await.locked("ein langes Wort").await;
     let giro = client.account("Giro").await["id"].clone();
     client.act(json!({ "do": "addAccount", "name": "Haushalt" })).await;
-    let code = client.act(json!({ "do": "invite", "name": "Kim", "sees": [giro] })).await;
+    let code = client.act(json!({ "do": "invite", "name": "Kim", "sees": [giro] })).await["code"].clone();
     let partner = client.accept(&code, "ein anderes Wort").await;
-    assert_eq!(refused(&partner, "wallet", WALLET.as_bytes()).await, "owner_only");
     let file = "Tag;Name;Betrag\n30.11.2026;Kino;-10,00\n";
     assert_eq!(look(&partner, "tabelle", json!({}), file.as_bytes()).await["accounts"][0]["account"], Value::Null);
-    assert_eq!(refused(&partner, "tabelle", file.as_bytes()).await, "owner_only");
     take(&partner, "tabelle", json!({ "accounts": [{ "name": "", "to": giro }] }), file.as_bytes()).await;
     assert_eq!(client.booking("Kino").await["account"], giro);
-    client.act(json!({ "do": "sees", "sees": [] })).await;
-    let (_, answer) = partner.upload("/move-in/look?from=tabelle", &[], file.as_bytes()).await;
-    assert_eq!(answer["error"], "owner_only", "without an account there is nothing to choose");
+
+    take(&partner, "wallet", json!({}), WALLET.as_bytes()).await;
+    let theirs = partner.state().await["accounts"].as_array().unwrap().iter().filter(|a| a["holder"] == "2").count();
+    assert!(theirs > 0);
+    assert_eq!(client.state().await["accounts"].as_array().unwrap().len(), 2);
 }
 
 #[tokio::test]

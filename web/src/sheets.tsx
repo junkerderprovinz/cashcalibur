@@ -15,12 +15,13 @@ import { KiMonth } from "./ask.tsx";
 import { LoanWindow } from "./loan-pages.tsx";
 import { RangeWindow } from "./monthline.tsx";
 import { MoveInWindow } from "./move-in.tsx";
+import { InviteWindow, PersonWindow } from "./people.tsx";
+import { SettleWindow, SettledWindow } from "./pot.tsx";
 import { CollectWindow, ProjectWindow } from "./projects.tsx";
 import { RuleWindow } from "./rules.tsx";
 import { News } from "./settings.tsx";
 import { state, type Sheet } from "./state.ts";
 import { bookingOf, nameOfBooking } from "./store.ts";
-import { InviteWindow } from "./together.tsx";
 import { SheetFrame, type FrameParts } from "./ui.tsx";
 import { WidgetChoice } from "./widget.tsx";
 
@@ -56,6 +57,9 @@ function windowOf(sheet: Sheet): JSX.Element {
     case "backups": return <ImportWindow />;
     case "unlock": return <UnlockWindow from={sheet.from} />;
     case "invite": return <InviteWindow />;
+    case "person": return <PersonWindow id={sheet.id} />;
+    case "settle": return <SettleWindow from={sheet.from} to={sheet.to} />;
+    case "settled": return <SettledWindow id={sheet.id} />;
     case "cancel": return <CancelWindow name={sheet.id} />;
     case "notice": return <NoticeWindow name={sheet.id} />;
     case "collect": return <CollectWindow id={sheet.id} />;

@@ -66,7 +66,7 @@ impl Who {
         Who { person: OWNER, name: String::new(), owner: true }
     }
 
-    fn of(db: &Connection, person: i64) -> Result<Who> {
+    pub fn of(db: &Connection, person: i64) -> Result<Who> {
         Ok(db.query_row("SELECT name, owner FROM person WHERE id = ?", [person], |r| Ok(Who { person, name: r.get(0)?, owner: r.get(1)? }))?)
     }
 

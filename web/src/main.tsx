@@ -20,6 +20,7 @@ import { Home } from "./home.tsx";
 import { Loans } from "./loan-pages.tsx";
 import "./look.ts";
 import { arrive } from "./motion.ts";
+import { PotPage } from "./pot.tsx";
 import { ProjectPage, Projects } from "./projects.tsx";
 import { keepHearing } from "./push.ts";
 import { sentence } from "./refusals.ts";
@@ -40,10 +41,10 @@ const NAV = [
   ["auswertung", "Auswertung", "IconPie"],
 ] as const;
 const tabAt = (id: string) => NAV.findIndex((n) => n[0] === id);
-const HOME_OF: Record<string, string> = { konto: "vermoegen", ziele: "uebersicht", kredite: "uebersicht", projekte: "auswertung", rueckblick: "auswertung", geldfluss: "auswertung", verlauf: "auswertung", fragen: "uebersicht", einstellungen: "uebersicht" };
+const HOME_OF: Record<string, string> = { konto: "vermoegen", ziele: "uebersicht", kredite: "uebersicht", projekte: "auswertung", rueckblick: "auswertung", geldfluss: "auswertung", verlauf: "auswertung", fragen: "uebersicht", kasse: "uebersicht", einstellungen: "uebersicht" };
 const parse = () => (location.hash.replace(/^#\/?/, "") || "uebersicht").split("/").map(decodeURIComponent);
 /** Pages that lie one step below a tab, with their names. */
-const BELOW: Record<string, () => string> = { ziele: () => "Sparziele", kredite: () => "Kredite", projekte: () => "Sammlungen", rueckblick: () => `Dein Jahr ${thisMonth().slice(0, 4)}`, fragen: () => "Fragen", einstellungen: () => "Einstellungen" };
+const BELOW: Record<string, () => string> = { ziele: () => "Sparziele", kredite: () => "Kredite", projekte: () => "Sammlungen", rueckblick: () => `Dein Jahr ${thisMonth().slice(0, 4)}`, fragen: () => "Fragen", kasse: () => "Gemeinsame Kasse", einstellungen: () => "Einstellungen" };
 const PLUS: Record<string, { label: string; sheet: Sheet }> = {
   buchungen: { label: "Buchung eintragen", sheet: { kind: "add" } },
   uebersicht: { label: "Buchung eintragen", sheet: { kind: "add" } },
@@ -159,6 +160,7 @@ function App(props: { width: Width }) {
       case "projekte": return id ? <ProjectPage id={id} /> : <Projects />;
       case "rueckblick": return <YearReview />;
       case "fragen": return <Ask />;
+      case "kasse": return <PotPage />;
       case "einstellungen": return <Settings page={wide() ? sub() : id} />;
       default: return <Home />;
     }

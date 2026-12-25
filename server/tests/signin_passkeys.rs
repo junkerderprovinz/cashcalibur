@@ -223,7 +223,7 @@ async fn a_new_passkey_wants_a_sign_in_from_moments_ago() {
 #[tokio::test]
 async fn passkeys_belong_to_one_person() {
     let owner = owner().await;
-    let code = act(&owner, json!({ "do": "invite", "name": "Mara", "sees": [] })).await;
+    let code = act(&owner, json!({ "do": "invite", "name": "Mara", "sees": [] })).await["code"].clone();
     owner.accept(&code, "mara mag meer").await;
     let mara = owner.guest();
     https(&mara, "POST", "login", json!({ "password": "mara mag meer" })).await;
@@ -245,7 +245,7 @@ async fn passkeys_belong_to_one_person() {
     let guest = owner.guest();
     let answer = signed(&guest, &mut hers).await;
     assert_eq!(https(&guest, "POST", "login/passkey", answer).await.1["visitor"]["name"], "Mara");
-    act(&owner, json!({ "do": "dropPartner" })).await;
+    act(&owner, json!({ "do": "dropPerson", "person": "2" })).await;
     let answer = signed(&guest, &mut hers).await;
     assert_eq!(https(&guest, "POST", "login/passkey", answer).await, no(401, "passkeyUnknown"));
 }
@@ -270,7 +270,7 @@ async fn a_passkey_gets_another_name_and_goes() {
 async fn a_reset_takes_the_owners_passkeys_and_leaves_the_partners() {
     let console = Console::open();
     let owner = owner().await;
-    let code = act(&owner, json!({ "do": "invite", "name": "Mara", "sees": [] })).await;
+    let code = act(&owner, json!({ "do": "invite", "name": "Mara", "sees": [] })).await["code"].clone();
     owner.accept(&code, "mara mag meer").await;
     let mara = owner.guest();
     https(&mara, "POST", "login", json!({ "password": "mara mag meer" })).await;

@@ -12,7 +12,7 @@ use crate::ids::Id;
 use crate::places::Place;
 use crate::press::Press;
 use crate::state;
-use crate::{accounts, backups, bookings, categories, contracts, goals, keybox, loans, people, projects, receipts, rules, ways};
+use crate::{accounts, backups, bookings, categories, contracts, goals, keybox, loans, people, pot, projects, receipts, rules, ways};
 
 #[derive(Deserialize)]
 pub struct Request {
@@ -177,11 +177,36 @@ enum Command {
         name: String,
         sees: Vec<Id>,
     },
-    InviteAgain,
-    Sees {
-        sees: Vec<Id>,
+    InviteAgain {
+        person: Id,
     },
-    DropPartner,
+    DropPerson {
+        person: Id,
+    },
+    CallMe {
+        name: String,
+    },
+    Share {
+        account: Id,
+        with: Vec<Id>,
+    },
+
+    PutCommon {
+        /// A booking.
+        id: Id,
+        with: Vec<pot::Share>,
+    },
+    DeleteCommon {
+        id: Id,
+    },
+    Settle(pot::Given),
+    SettledWith {
+        id: Id,
+        booking: Id,
+    },
+    Unsettle {
+        id: Id,
+    },
 
     /// Several at once, of which all happen or none.
     All {
@@ -193,7 +218,8 @@ impl Command {
     /// Whether it lets somebody else see something.
     fn shares(&self) -> bool {
         match self {
-            Command::Invite { .. } | Command::InviteAgain | Command::Sees { .. } => true,
+            Command::Invite { .. } | Command::InviteAgain { .. } | Command::Share { .. } => true,
+            Command::AddAccount(new) => !new.shared.is_empty(),
             Command::All { commands } => commands.iter().any(Command::shares),
             _ => false,
         }
@@ -209,7 +235,6 @@ pub async fn run(
 ) -> Result<Json<Answer>, Refusal> {
     let Json(request) = request.map_err(|_| Error::Invalid("command_unknown"))?;
     if request.command.shares() {
-        who.must_own()?;
         auth::must_be_fresh(&app, &caller)?;
     }
     let (result, fewer, dropped) = press.count(&app, &who, |db| {
@@ -241,14 +266,14 @@ fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Valu
     Ok(match command {
         Command::Start { categories } => nothing(categories::start(db, categories)?),
         Command::AddCategories { categories } => nothing(categories::add(db, categories)?),
-        Command::PutCategory { was, category, dropped } => json!(categories::put(db, was.as_deref(), category, &dropped)?),
-        Command::DeleteCategory { name, to } => json!(categories::remove(db, &name, to)?),
+        Command::PutCategory { was, category, dropped } => json!(categories::put(db, who, was.as_deref(), category, &dropped)?),
+        Command::DeleteCategory { name, to } => json!(categories::remove(db, who, &name, to)?),
         Command::Limit { category, limit } => nothing(categories::limit(db, &category, limit)?),
 
-        Command::AddAccount(new) => json!(accounts::create(db, who, new, today)?),
-        Command::PatchAccount(change) => nothing(accounts::change(db, who, change)?),
-        Command::DeleteAccount { id, contracts } => nothing(accounts::remove(db, who, id, contracts, today)?),
-        Command::JoinAccount { id, with } => nothing(accounts::join(db, who, id, with)?),
+        Command::AddAccount(new) => json!(accounts::create(db, new, today)?),
+        Command::PatchAccount(change) => nothing(accounts::change(db, change)?),
+        Command::DeleteAccount { id, contracts } => nothing(accounts::remove(db, id, contracts, today)?),
+        Command::JoinAccount { id, with } => nothing(accounts::join(db, id, with)?),
         Command::Balance { account, balance } => nothing(accounts::correct(db, account, balance, today)?),
         Command::DropBank { name } => nothing(ways::drop_bank(db, who, &name)?),
 
@@ -284,9 +309,16 @@ fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Valu
         Command::Ki { patch } => nothing(people::set_ki(app, db, who, patch)?),
         Command::Backups { patch } => nothing(backups::change(app, db, who, patch)?),
         Command::Invite { name, sees } => json!(people::invite(db, who, &name, &sees, today)?),
-        Command::InviteAgain => json!(people::invite_again(db, who, today)?),
-        Command::Sees { sees } => nothing(people::share(db, who, &sees)?),
-        Command::DropPartner => nothing(people::drop_partner(db, who)?),
+        Command::InviteAgain { person } => json!(people::invite_again(db, who, person, today)?),
+        Command::DropPerson { person } => nothing(people::drop_person(db, who, person)?),
+        Command::CallMe { name } => nothing(people::call_me(db, who, &name)?),
+        Command::Share { account, with } => nothing(people::share(db, account, &with)?),
+
+        Command::PutCommon { id, with } => nothing(pot::put(db, id, &with, today)?),
+        Command::DeleteCommon { id } => nothing(pot::remove(db, id)?),
+        Command::Settle(given) => json!(pot::settle(db, who, &given, today)?),
+        Command::SettledWith { id, booking } => nothing(pot::settled_with(db, who, id, booking)?),
+        Command::Unsettle { id } => nothing(pot::unsettle(db, who, id)?),
 
         Command::All { commands } => commands.into_iter().map(|c| apply(app, db, who, c)).collect::<Result<Value>>()?,
     })

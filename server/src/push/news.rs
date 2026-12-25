@@ -30,7 +30,7 @@ const LOOK_BACK: i8 = 7;
 /// they see. Needs the database as `App::read` gives it.
 pub fn of(db: &Connection, who: &Who, today: Date) -> Result<Vec<News>> {
     let wanted = people::prefs(db, who)?.remove("notify").unwrap_or_default();
-    let wants = |name: &str| wanted[name].as_bool().unwrap_or(name != "review");
+    let wants = |name: &str| wanted[name].as_bool().unwrap_or(!["review", "pot"].contains(&name));
     let mut list = reminders(db, today)?;
     if wants("low") {
         list.extend(low(db, today)?);
@@ -41,11 +41,14 @@ pub fn of(db: &Connection, who: &Who, today: Date) -> Result<Vec<News>> {
     if wants("price") {
         list.extend(prices(db, today)?);
     }
-    if wants("access") && who.owner {
+    if wants("access") {
         list.extend(accesses(db, today)?);
     }
     if wants("review") {
         list.extend(review(db, today)?);
+    }
+    if wants("pot") {
+        list.extend(common(db, today)?);
     }
     let mut told = db.prepare("SELECT EXISTS (SELECT 1 FROM told WHERE person_id = ? AND event = ?)")?;
     let mut new = vec![];
@@ -71,9 +74,10 @@ fn low(db: &Connection, today: Date) -> Result<Option<News>> {
 
 fn limits(db: &Connection, today: Date) -> Result<Vec<News>> {
     let mut read = db.prepare(
-        "SELECT c.id, c.name, c.monthly_limit, -sum(s.amount) FROM category c JOIN spending s ON s.top_id = c.id
-         WHERE c.monthly_limit > 0 AND s.account_id IN temp.visible AND substr(s.day, 1, 7) = ?1 AND s.day <= ?2
-         GROUP BY c.id HAVING -sum(s.amount) >= c.monthly_limit ORDER BY c.position",
+        "SELECT c.id, c.name, l.amount, -sum(s.counts) FROM category c JOIN spending s ON s.top_id = c.id
+             JOIN monthly_limit l ON l.category_id = c.id AND l.person_id = (SELECT person_id FROM temp.me)
+         WHERE l.amount > 0 AND s.account_id IN temp.visible AND substr(s.day, 1, 7) = ?1 AND s.day <= ?2
+         GROUP BY c.id HAVING -sum(s.counts) >= l.amount ORDER BY c.position",
     )?;
     let currency = rates::main(db)?;
     let list = read.query_map(params![month(today), today], |r| {
@@ -99,10 +103,28 @@ fn prices(db: &Connection, today: Date) -> Result<Vec<News>> {
 }
 
 fn accesses(db: &Connection, today: Date) -> Result<Vec<News>> {
-    let mut read = db.prepare("SELECT id, name, valid_until FROM bank WHERE substr(valid_until, 1, 10) <= ? ORDER BY id")?;
+    let mut read =
+        db.prepare("SELECT id, name, valid_until FROM bank WHERE holder = (SELECT person_id FROM temp.me) AND substr(valid_until, 1, 10) <= ? ORDER BY id")?;
     let list = read.query_map([days_later(today, AHEAD)], |r| {
         let (id, until): (Id, String) = (r.get(0)?, r.get(2)?);
         Ok(News { key: format!("access:{id}:{until}"), code: "access", values: json!({ "bank": r.get::<_, String>(1)?, "until": until }) })
+    })?;
+    Ok(list.collect::<rusqlite::Result<_>>()?)
+}
+
+/// What somebody else has just paid for this person too.
+fn common(db: &Connection, today: Date) -> Result<Vec<News>> {
+    let mut read = db.prepare(
+        "SELECT c.id, h.name, b.name, m.amount, (SELECT sum(amount) FROM portion WHERE common_id = c.id)
+         FROM common c JOIN booking b ON b.id = c.booking_id JOIN account a ON a.id = b.account_id JOIN person h ON h.id = a.holder
+         JOIN portion m ON m.common_id = c.id AND m.person_id = (SELECT person_id FROM temp.me)
+         WHERE h.id <> m.person_id AND c.added >= ? ORDER BY c.id",
+    )?;
+    let currency = rates::main(db)?;
+    let list = read.query_map([days_later(today, -1)], |r| {
+        let (id, by, name): (Id, String, String) = (r.get(0)?, r.get(1)?, r.get(2)?);
+        let values = json!({ "by": by, "name": name, "mine": r.get::<_, i64>(3)?, "amount": r.get::<_, i64>(4)?, "currency": currency });
+        Ok(News { key: format!("pot:{id}"), code: "pot", values })
     })?;
     Ok(list.collect::<rusqlite::Result<_>>()?)
 }

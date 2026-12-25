@@ -200,12 +200,12 @@ async fn somebody_invited_learns_of_payouts_only_from_accounts_they_see() {
     book(&c, "Giro", &["04.12.2026;Broker;Ausschüttung IE00B4L5Y983;42,50"]).await;
     let ids = [c.account("Depot").await["id"].clone(), c.account("Giro").await["id"].clone()];
     let owner = c.locked("correct horse").await;
-    let link = owner.act(json!({ "do": "invite", "name": "Mara", "sees": [ids[0]] })).await;
+    let link = owner.act(json!({ "do": "invite", "name": "Mara", "sees": [ids[0]] })).await["code"].clone();
     let mara = c.accept(&link, "mara mag meer").await;
     let paid = json!({ "months": [12], "each": 4.25 });
     assert_eq!(pays(&mara, "World ETF").await, json!({ "months": [], "each": 0.0 }));
     assert_eq!(pays(&owner, "World ETF").await, paid);
-    owner.act(json!({ "do": "sees", "sees": ids })).await;
+    owner.share("Giro", &[&mara]).await;
     assert_eq!(pays(&mara, "World ETF").await, paid);
 }
 

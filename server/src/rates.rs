@@ -42,7 +42,7 @@ pub fn code(written: &str) -> Option<String> {
 /// were written down in it.
 pub fn settled(db: &Connection) -> Result<bool> {
     let sql = "SELECT EXISTS (SELECT 1 FROM account) OR EXISTS (SELECT 1 FROM setting WHERE key = 'currency')
-                   AND (EXISTS (SELECT 1 FROM contract) OR EXISTS (SELECT 1 FROM loan) OR EXISTS (SELECT 1 FROM category WHERE monthly_limit IS NOT NULL)
+                   AND (EXISTS (SELECT 1 FROM contract) OR EXISTS (SELECT 1 FROM loan) OR EXISTS (SELECT 1 FROM monthly_limit)
                         OR EXISTS (SELECT 1 FROM project WHERE budget IS NOT NULL))";
     Ok(db.query_row(sql, [], |r| r.get(0))?)
 }

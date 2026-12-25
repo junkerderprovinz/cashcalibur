@@ -207,6 +207,9 @@ p, h1, h2, h3, dl, dd { margin: 0; }
 .month > .glim-num { color: var(--stone-text-sub); font-size: 0.875rem; font-weight: 500; }
 .day { margin: 16px 0 4px; color: var(--stone-text-sub); font-size: 0.8125rem; line-height: 1.125rem; font-weight: 500; }
 .month + .day { margin-top: 6px; }
+.potmonth:not(.potmonth + .potmonth) > .month { margin-top: 0; }
+/* As wide as the arrow of the rows that can be pressed, so the amounts stay in line. */
+.potmonth div.row { padding-inline-end: 22px; }
 section > .rows { padding-inline: 8px; }
 
 /* Charts */

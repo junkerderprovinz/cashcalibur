@@ -97,3 +97,11 @@ test("the message about a review leads to its month", async () => {
   await tell("push", { data: { json: () => ({ code: "review", tag: "review", values: { month: "2026-12" } }) } });
   expect(shown.mock.calls[0][1].data).toBe("/#/uebersicht/2026-12");
 });
+
+test("the message about a common expense names the own share and leads to the pot", async () => {
+  const shown = vi.fn();
+  registration.showNotification = shown;
+  await tell("push", { data: { json: () => ({ code: "pot", tag: "pot:4", values: { by: "Mara", name: "Markthalle Süd", mine: 1200, amount: 6000, currency: "EUR" } }) } });
+  const [title, { body, data }] = shown.mock.calls[0];
+  expect([title, body.replace(/\u00a0/g, " "), data]).toEqual(["Neu in der gemeinsamen Kasse", "Markthalle Süd: Mara hat 60,00 € bezahlt, dein Anteil ist 12,00 €.", "/#/kasse"]);
+});

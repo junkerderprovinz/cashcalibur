@@ -1,16 +1,16 @@
 use std::collections::BTreeMap;
 
 use jiff::civil::Date;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::app::App;
+use crate::app::{App, show_accounts};
 use crate::auth::{self, Who};
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::ki::look;
-use crate::{secrets, settings};
+use crate::{accounts, goals, pot, rates, secrets, settings};
 
 /// The secret that holds the key of the assistant's service.
 pub const KI_KEY: &str = "ki_key";
@@ -71,76 +71,130 @@ pub fn merge(db: &Connection, key: &str, patch: Map<String, Value>) -> Result {
 }
 
 #[derive(Serialize)]
-pub struct Partner {
+pub struct Person {
+    id: Id,
     name: String,
-    sees: Vec<Id>,
+    owner: bool,
     /// Whether the invitation was accepted.
     joined: bool,
 }
 
-pub fn partner(db: &Connection, who: &Who) -> Result<Option<Partner>> {
-    if !who.owner {
-        return Ok(None);
-    }
-    let sql = "SELECT id, name, password IS NOT NULL FROM person WHERE NOT owner";
-    let Some((id, name, joined)) = db.query_row(sql, [], |r| Ok((r.get::<_, Id>(0)?, r.get(1)?, r.get(2)?))).optional()? else { return Ok(None) };
-    let mut sees = db.prepare("SELECT account_id FROM sees WHERE person_id = ? ORDER BY account_id")?;
-    let sees = sees.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-    Ok(Some(Partner { name, sees, joined }))
+pub fn everybody(db: &Connection) -> Result<Vec<Person>> {
+    let mut read = db.prepare("SELECT id, name, owner, owner OR password IS NOT NULL FROM person ORDER BY id")?;
+    let list = read.query_map([], |r| Ok(Person { id: r.get(0)?, name: r.get(1)?, owner: r.get(2)?, joined: r.get(3)? }))?;
+    Ok(list.collect::<rusqlite::Result<_>>()?)
 }
 
-fn partner_id(db: &Connection) -> Result<i64> {
-    Ok(db.query_row("SELECT id FROM person WHERE NOT owner", [], |r| r.get(0))?)
+#[derive(Serialize)]
+pub struct Invited {
+    id: Id,
+    /// For the link.
+    code: String,
 }
 
-/// Invites the second person and returns the code for their link.
-pub fn invite(db: &Connection, who: &Who, name: &str, sees: &[Id], today: Date) -> Result<String> {
+/// Invites somebody, who sees these accounts of the owner from the start.
+pub fn invite(db: &Connection, who: &Who, name: &str, sees: &[Id], today: Date) -> Result<Invited> {
     who.must_own()?;
-    if name.trim().is_empty() {
-        return Err(Error::Invalid("name_missing"));
+    db.execute("INSERT INTO person (name) VALUES (?)", [given(name)?])?;
+    let id = Id(db.last_insert_rowid());
+    let code = auth::invite(db, id.0, today)?;
+    for account in sees {
+        accounts::must_hold(db, *account)?;
+        db.execute("INSERT OR IGNORE INTO sees VALUES (?, ?)", params![id, account])?;
     }
-    if partner(db, who)?.is_some() {
-        return Err(Error::Invalid("already_two"));
-    }
-    db.execute("INSERT INTO person (name) VALUES (?)", [name.trim()])?;
-    let id = db.last_insert_rowid();
-    let code = auth::invite(db, id, today)?;
-    share(db, who, sees)?;
-    Ok(code)
+    Ok(Invited { id, code })
+}
+
+fn given(name: &str) -> Result<&str> {
+    let name = name.trim();
+    if name.is_empty() { Err(Error::Invalid("name_missing")) } else { Ok(name) }
+}
+
+pub fn call_me(db: &Connection, who: &Who, name: &str) -> Result {
+    db.execute("UPDATE person SET name = ? WHERE id = ?", params![given(name)?, who.person])?;
+    Ok(())
+}
+
+fn must_be_invited(db: &Connection, person: Id) -> Result {
+    Ok(db.query_row("SELECT 1 FROM person WHERE id = ? AND NOT owner", [person], |_| Ok(()))?)
 }
 
 /// A new code for somebody who lost the first one, or forgot the password.
-pub fn invite_again(db: &Connection, who: &Who, today: Date) -> Result<String> {
+pub fn invite_again(db: &Connection, who: &Who, person: Id, today: Date) -> Result<String> {
     who.must_own()?;
-    auth::invite(db, partner_id(db)?, today)
+    must_be_invited(db, person)?;
+    auth::invite(db, person.0, today)
 }
 
-/// Picks the accounts the second person sees. Their devices start over, since
-/// the past of an account comes and goes with it.
-pub fn share(db: &Connection, who: &Who, sees: &[Id]) -> Result {
-    who.must_own()?;
-    let id = partner_id(db)?;
-    db.execute("DELETE FROM sees WHERE person_id = ?", [id])?;
-    for account in sees {
-        db.execute("INSERT OR IGNORE INTO sees SELECT ?, id FROM account WHERE id = ?", params![id, account])?;
+/// Shares an account with just these people. The devices of those who come or go
+/// start over, since the past of the account comes and goes with it.
+pub fn share(db: &Connection, account: Id, with: &[Id]) -> Result {
+    accounts::must_hold(db, account)?;
+    let others = "SELECT count(*) FROM person WHERE id = ? AND id <> (SELECT person_id FROM temp.me)";
+    for person in with {
+        if db.query_row(others, [person], |r| r.get::<_, i64>(0))? == 0 {
+            return Err(Error::NotFound);
+        }
     }
-    db.execute("UPDATE person SET fresh_from = (SELECT rev FROM clock) WHERE id = ?", [id])?;
+    let with = serde_json::to_string(&with.iter().map(|p| p.0).collect::<Vec<_>>())?;
+    db.execute(
+        "UPDATE person SET fresh_from = (SELECT rev FROM clock)
+         WHERE (id IN (SELECT value FROM json_each(?1))) <> (id IN (SELECT person_id FROM sees WHERE account_id = ?2))",
+        params![with, account],
+    )?;
+    db.execute("DELETE FROM sees WHERE account_id = ?", [account])?;
+    db.execute("INSERT OR IGNORE INTO sees SELECT value, ?2 FROM json_each(?1)", params![with, account])?;
     Ok(())
 }
 
 /// Has everybody start over who saw the account that bookings have left but does
 /// not see the one they went to.
-pub fn start_over(db: &Connection, left: Id, to: Id) -> Result {
+pub fn start_over(db: &Connection, left: Id, to: Option<Id>) -> Result {
     db.execute(
         "UPDATE person SET fresh_from = (SELECT rev FROM clock)
-         WHERE id IN (SELECT person_id FROM sees WHERE account_id = ?) AND id NOT IN (SELECT person_id FROM sees WHERE account_id = ?)",
-        [left, to],
+         WHERE id IN (SELECT person_id FROM temp.reach WHERE account_id = ?) AND id NOT IN (SELECT person_id FROM temp.reach WHERE account_id = ?)",
+        params![left, to],
     )?;
     Ok(())
 }
 
-pub fn drop_partner(db: &Connection, who: &Who) -> Result {
+/// Takes somebody out with all accounts they hold. What they made that is about
+/// bookings of somebody else goes on as theirs.
+pub fn drop_person(db: &Connection, who: &Who, person: Id) -> Result {
     who.must_own()?;
-    db.execute("DELETE FROM person WHERE NOT owner", [])?;
-    Ok(())
+    must_be_invited(db, person)?;
+    pot::leave(db, person)?;
+    let mut read = db.prepare("SELECT id FROM account WHERE holder = ?")?;
+    for account in read.query_map([person], |r| r.get(0))?.collect::<rusqlite::Result<Vec<Id>>>()? {
+        start_over(db, account, None)?;
+        goals::forget_feeds(db, account)?;
+    }
+    for table in ["contract", "project"] {
+        db.execute(
+            &format!(
+                "UPDATE {table} SET made_by = h.holder
+                 FROM (SELECT b.{table}_id AS id, a.holder, max(b.day) FROM booking b JOIN account a ON a.id = b.account_id WHERE a.holder <> ?1 GROUP BY 1) h
+                 WHERE h.id = {table}.id AND made_by = ?1"
+            ),
+            [person],
+        )?;
+    }
+    db.execute(
+        "UPDATE contract SET made_by = l.made_by FROM loan l WHERE l.contract_id = contract.id AND contract.made_by = ?1 AND l.made_by <> ?1",
+        [person],
+    )?;
+    db.execute("UPDATE loan SET made_by = c.made_by FROM contract c WHERE c.id = loan.contract_id AND loan.made_by = ?1", [person])?;
+    db.execute(
+        "UPDATE rule SET made_by = h.holder
+         FROM (SELECT w.rule_id, a.holder FROM rule_word w JOIN booking b ON holds(fold(b.name), w.key) JOIN account a ON a.id = b.account_id
+               WHERE a.holder <> ?1 AND a.id IN (SELECT account_id FROM sees WHERE person_id = ?1) GROUP BY 1) h
+         WHERE h.rule_id = rule.id AND made_by = ?1",
+        [person],
+    )?;
+    for table in ["contract", "loan", "project", "rule"] {
+        db.execute(&format!("DELETE FROM {table} WHERE made_by = ?"), [person])?;
+    }
+    db.execute("DELETE FROM person WHERE id = ?", [person])?;
+    rates::unsettle(db)?;
+    show_accounts(db)
 }

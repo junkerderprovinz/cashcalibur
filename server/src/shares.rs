@@ -1,5 +1,7 @@
 //! Shares and funds, what they pay out and which bookings are about them.
 
+use std::collections::HashSet;
+
 use jiff::civil::Date;
 use rusqlite::{Connection, params};
 use serde::Serialize;
@@ -73,7 +75,8 @@ struct Share {
 impl Share {
     /// Those with the most pieces come last.
     fn all(db: &Connection) -> Result<Vec<Share>> {
-        let mut read = db.prepare("SELECT id, account_id, fold(isin), fold(name), pieces FROM holding ORDER BY pieces, id DESC")?;
+        let mut read =
+            db.prepare("SELECT id, account_id, fold(isin), fold(name), pieces FROM holding WHERE account_id IN temp.visible ORDER BY pieces, id DESC")?;
         let list = read.query_map([], |r| {
             let name: String = r.get(3)?;
             let name = name.trim_matches(|c: char| !c.is_alphanumeric()).to_owned();
@@ -126,20 +129,25 @@ pub fn is_payout(text: &str, amount: i64) -> bool {
 
 /// Finds out which share a booking is about and whether it is a payout. Banks
 /// name the ISIN or the share in the purpose, often on another account than the
-/// depot.
+/// depot. Whoever holds that account has to see the depot.
 pub fn tie(db: &Connection) -> Result {
     let shares = Share::all(db)?;
     if shares.is_empty() {
         return Ok(());
     }
     let mut read = db.prepare(
-        "SELECT id, account_id, fold(name || ' ' || purpose), amount FROM booking
+        "SELECT id, account_id, fold(name || ' ' || purpose), amount FROM temp.seen_booking
          WHERE holding_id IS NULL AND trade_id IS NULL AND route_from IS NULL AND NOT fix",
     )?;
     let loose = read.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<Vec<(Id, Id, String, i64)>>>()?;
+    let mut read = db.prepare("SELECT a.id, r.account_id FROM account a JOIN temp.reach r ON r.person_id = a.holder")?;
+    let known = read.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<HashSet<(Id, Id)>>>()?;
     let income = places::fixed(db, "in")?;
     for (id, account, text, amount) in loose {
-        let named = shares.iter().filter_map(|s| s.named_in(&text).map(|(by_isin, len)| (s, (by_isin, s.account == account, len))));
+        let named = shares
+            .iter()
+            .filter(|s| known.contains(&(account, s.account)))
+            .filter_map(|s| s.named_in(&text).map(|(by_isin, len)| (s, (by_isin, s.account == account, len))));
         let Some((share, (by_isin, ..))) = named.max_by_key(|n| n.1) else { continue };
         if is_payout(&text, amount) {
             db.execute(

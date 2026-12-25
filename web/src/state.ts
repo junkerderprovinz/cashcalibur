@@ -7,7 +7,8 @@ import { Refused, ask, readReply, toCents, type Reply } from "./wire.ts";
 
 export type Sheet =
   | { kind: "free" } | { kind: "add"; monthly?: boolean; account?: string } | { kind: "connect"; way?: string; bank?: string; landed?: Landed } | { kind: "ki-connect"; edit?: boolean } | { kind: "category"; id?: string; assign?: string } | { kind: "sort-in"; id: string; hits: Hit[] } | { kind: "ki-month"; month: string } | { kind: "filter" } | { kind: "bulk" } | { kind: "widget" } | { kind: "range" } | { kind: "cards" } | { kind: "news" } | { kind: "goal"; id?: string; feed?: string } | { kind: "rule" | "loan" | "project"; id?: string } | { kind: "import" } | { kind: "invite" } | { kind: "backups" } | { kind: "unlock"; from: File | string }
-  | { kind: "coming" | "booking" | "contract" | "limit" | "position" | "bank" | "account" | "balance" | "cancel" | "notice" | "collect"; id: string };
+  | { kind: "settle"; from: string; to: string }
+  | { kind: "settled" | "coming" | "person" | "booking" | "contract" | "limit" | "position" | "bank" | "account" | "balance" | "cancel" | "notice" | "collect"; id: string };
 /** A bank that has just been allowed, and the number of the newest account from before. */
 export interface Landed { bank: string; known: number }
 export type HeadId = "weg" | "glas" | "kreis";
@@ -17,8 +18,8 @@ export interface Hit extends Place { name: string; count: number; from: string |
 export const WHOLE = "Ohne Unterkategorie";
 export interface Filter { category?: string; sub?: string; month?: string; range?: Range }
 export interface Ki { on: boolean; service: string | null; address: string; model: string; hasKey: boolean; ask: boolean; review: boolean; sort: boolean; notes: boolean; receipts: boolean; finds: boolean; saving: boolean; entry: boolean }
-export type CardId = "vermoegen" | "ki" | "grenzen" | "offen" | "kommt" | "ziele" | "kredite" | "jahr" | "monat" | "wofuer" | "zuletzt" | "fristen" | "projekte" | "dividenden";
-export const CARDS: CardId[] = ["vermoegen", "ki", "grenzen", "offen", "kommt", "ziele", "kredite", "jahr", "monat", "wofuer", "zuletzt", "fristen", "projekte", "dividenden"];
+export type CardId = "vermoegen" | "ki" | "grenzen" | "offen" | "kommt" | "ziele" | "kredite" | "jahr" | "monat" | "wofuer" | "zuletzt" | "fristen" | "projekte" | "dividenden" | "kasse";
+export const CARDS: CardId[] = ["vermoegen", "ki", "grenzen", "offen", "kommt", "kasse", "ziele", "kredite", "jahr", "monat", "wofuer", "zuletzt", "fristen", "projekte", "dividenden"];
 /** Off until somebody wants them. */
 export const MORE_CARDS: CardId[] = ["monat", "wofuer", "zuletzt", "fristen", "projekte", "dividenden"];
 
@@ -71,10 +72,10 @@ function fields<T extends object>(start: T) {
 }
 
 const NO_KI: Ki = { on: false, service: null, address: "", model: "", hasKey: false, ask: true, review: true, sort: true, notes: true, receipts: true, finds: true, saving: true, entry: true };
-const NO_PREFS: Prefs = { cards: CARDS, hidden: MORE_CARDS, dense: false, settings: [], seen: [], notify: { low: true, limit: true, price: true, access: true, review: false }, me: { name: "", street: "", town: "" }, widget: { shows: "free", hide: false, period: { kind: "month", from: "", to: "" } } };
+const NO_PREFS: Prefs = { cards: CARDS, hidden: MORE_CARDS, dense: false, settings: [], seen: [], notify: { low: true, limit: true, price: true, access: true, review: false, pot: false }, me: { name: "", street: "", town: "" }, widget: { shows: "free", hide: false, period: { kind: "month", from: "", to: "" } } };
 const NOBODY = { id: "", name: "", owner: true };
 const [server, putServer] = fields<Server>({
-  rev: 0, today: new Date().toLocaleDateString("sv"), currency: "EUR", person: NOBODY, bookings: [], accounts: [], banks: [], categories: [], contracts: [], candidates: [], rules: [], goals: [], loans: [], projects: [], positions: [], coins: {}, upcoming: [], worth: [], partner: null, backups: undefined, locked: false,
+  rev: 0, today: new Date().toLocaleDateString("sv"), currency: "EUR", person: NOBODY, bookings: [], accounts: [], banks: [], categories: [], contracts: [], candidates: [], rules: [], goals: [], loans: [], projects: [], positions: [], coins: {}, upcoming: [], pot: undefined, worth: [], people: [], backups: undefined, locked: false,
   ...NO_PREFS, ki: NO_KI,
 });
 /** What somebody has looked for, picked and asked, which is nobody else's business. */
@@ -90,10 +91,12 @@ export function setOnDevice(patch: Partial<Pick<View, "head" | "hide" | "lock">>
   set(patch);
 }
 
+const isObject = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 /** Keeps the parts that did not change, so that nothing on the page is drawn again for them. */
 function keep<T>(old: T, next: T): T {
   const said = JSON.stringify(next);
   if (JSON.stringify(old) === said) return old;
+  if (isObject(old) && isObject(next)) return Object.fromEntries(Object.entries(next).map(([k, v]) => [k, keep(old[k], v)])) as T;
   if (!Array.isArray(old) || !Array.isArray(next)) return next;
   const known = new Map(old.map((x) => [JSON.stringify(x), x]));
   return next.map((x) => known.get(JSON.stringify(x)) ?? x) as T;
@@ -132,8 +135,8 @@ function take(raw: Reply, asked: number): Promise<void> | void {
   }
   const reply = readReply(raw);
   const { full: _full, gone: _gone, bookings: _bookings, prefs, ki, ...rest } = reply;
-  // The other person gets no word about the backups.
-  const next = { backups: undefined, ...rest, ...NO_PREFS, ...(prefs as Partial<Prefs>), ...(Object.assign({}, ...ahead) as Partial<Prefs>), ki: { ...NO_KI, ...(ki as Partial<Ki>) } };
+  // The other person gets no word about the backups, and nobody one about the pot while they are alone.
+  const next = { backups: undefined, pot: undefined, ...rest, ...NO_PREFS, ...(prefs as Partial<Prefs>), ...(Object.assign({}, ...ahead) as Partial<Prefs>), ki: { ...NO_KI, ...(ki as Partial<Ki>) } };
   next.cards = [...next.cards.filter((c) => CARDS.includes(c)), ...CARDS.filter((c) => !next.cards.includes(c))];
   const patch = Object.fromEntries(Object.entries(next).map(([k, v]) => [k, keep(state[k as keyof Server], v)]));
   batch(() => { set({ stage: "ready", filter: filterFor(patch.categories as Category[]) }); putServer({ ...patch, bookings: merged(reply) }); });

@@ -19,7 +19,7 @@ fn no(status: u16, code: &str) -> (u16, String) {
 /// An owner and an invited partner, both signed in.
 async fn couple() -> (Client, Client) {
     let owner = Client::new().await.locked(OWNERS).await;
-    let code = owner.act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await;
+    let code = owner.act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await["code"].clone();
     let mara = owner.accept(&code, MARAS).await;
     (owner, mara)
 }
@@ -64,7 +64,7 @@ async fn any_password_is_taken_and_a_short_one_with_a_hint() {
     assert_eq!(c.signin("PUT", "me/password", json!({ "current": "kurz", "next": long })).await, json!({}));
     c.sign_in(&long).await.state().await;
 
-    let code = c.act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await;
+    let code = c.act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await["code"].clone();
     let guest = c.guest();
     assert_eq!(guest.send("POST", "/invitation", json!({ "code": code, "password": "" })).await.1, json!({ "error": "password_missing" }));
     assert_eq!(guest.send("POST", "/invitation", json!({ "code": code, "password": "a".repeat(1025) })).await.1, json!({ "error": "password_too_long" }));
@@ -102,7 +102,7 @@ async fn everybody_learns_who_they_are() {
 #[tokio::test]
 async fn nobody_picks_the_password_of_the_other() {
     let owner = Client::new().await.locked(OWNERS).await;
-    let code = owner.act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await;
+    let code = owner.act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await["code"].clone();
     let taken = owner.guest().send("POST", "/invitation", json!({ "code": code, "password": OWNERS })).await;
     assert_eq!(taken.1, json!({ "error": "password_taken" }));
     let mara = owner.accept(&code, MARAS).await;
@@ -128,7 +128,7 @@ async fn the_owner_keeps_the_password_while_there_is_a_partner() {
     let (owner, mara) = couple().await;
     assert_eq!(owner.barred("DELETE", "me/password", json!({ "current": OWNERS })).await, no(409, "passwordNeeded"));
     assert_eq!(mara.barred("DELETE", "me/password", json!({ "current": MARAS })).await, no(403, "notOwner"));
-    owner.act(json!({ "do": "dropPartner" })).await;
+    owner.act(json!({ "do": "dropPerson", "person": "2" })).await;
     owner.remove_password(OWNERS).await;
     assert!(owner.guest().is_in().await);
 }
@@ -300,7 +300,7 @@ async fn a_page_from_before_the_password_hears_nothing_more_after_it() {
 async fn a_partner_who_was_taken_out_hears_nothing_more() {
     let (owner, mara) = couple().await;
     let mut news = mara.news().await;
-    owner.act(json!({ "do": "dropPartner" })).await;
+    owner.act(json!({ "do": "dropPerson", "person": "2" })).await;
     assert_eq!(news.next().await, None);
 }
 
@@ -343,7 +343,7 @@ async fn a_sensitive_change_wants_a_sign_in_from_moments_ago() {
 
 #[tokio::test]
 async fn sharing_wants_a_sign_in_from_moments_ago() {
-    let (owner, mara) = couple().await;
+    let (owner, _) = couple().await;
     let alone = Client::new().await.locked(OWNERS).await;
     age(&owner, "signed_at", 11);
     age(&alone, "signed_at", 11);
@@ -352,13 +352,13 @@ async fn sharing_wants_a_sign_in_from_moments_ago() {
         let (status, answer) = c.send("POST", "/do", json!({ "since": 0, "command": command })).await;
         (status.as_u16(), answer)
     };
-    let sees = json!({ "do": "sees", "sees": [] });
-    let nested = json!({ "do": "all", "commands": [{ "do": "prefs", "patch": { "seen": 1 } }, { "do": "all", "commands": [sees] }] });
-    for command in [&sees, &json!({ "do": "inviteAgain" }), &nested] {
+    let share = json!({ "do": "share", "account": "1", "with": ["2"] });
+    let shared = json!({ "do": "addAccount", "name": "Haushalt", "shared": ["2"] });
+    let nested = json!({ "do": "all", "commands": [{ "do": "prefs", "patch": { "seen": 1 } }, { "do": "all", "commands": [share] }] });
+    for command in [&share, &shared, &json!({ "do": "inviteAgain", "person": "2" }), &nested] {
         assert_eq!(tell(&owner, command).await, again, "{command}");
     }
     assert_eq!(tell(&alone, &json!({ "do": "invite", "name": "Kim", "sees": [] })).await, again);
-    assert_eq!(tell(&mara, &sees).await, (403, json!({ "error": "owner_only" })));
     owner.act(json!({ "do": "prefs", "patch": { "seen": 1 } })).await;
 
     owner.signin("POST", "me/confirm", json!({ "password": OWNERS })).await;
@@ -373,11 +373,11 @@ async fn a_new_password_of_the_owner_takes_invitations_back() {
         let (status, answer) = owner.guest().send("POST", "/invitation", json!({ "code": code, "password": MARAS })).await;
         (status.as_u16(), answer["error"] == "invitation_gone")
     };
-    let code = owner.act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await;
+    let code = owner.act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await["code"].clone();
     owner.change_password(OWNERS, "another long password").await;
     assert_eq!(gone(&code).await, (422, true));
 
-    let code = owner.act(json!({ "do": "inviteAgain" })).await;
+    let code = owner.act(json!({ "do": "inviteAgain", "person": "2" })).await;
     owner.guest().signin("POST", "reset-code", json!({})).await;
     owner.guest().signin("POST", "reset", json!({ "code": console.codes()[0], "password": "brand new words" })).await;
     assert_eq!(gone(&code).await, (422, true));

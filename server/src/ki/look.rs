@@ -130,8 +130,8 @@ async fn look(app: &App) -> Result {
 /// and purposes of the last year that could become a note.
 fn unseen(db: &Connection, setup: &Setup, year: &str) -> Result<Vec<Group>> {
     let mut read = db.prepare(
-        "SELECT id, name, purpose, ?1 AND category_id IS NULL AND amount < 0 FROM booking
-         WHERE NOT looked AND NOT fix AND route_from IS NULL
+        "SELECT id, name, purpose, ?1 AND category_id IS NULL AND amount < 0 FROM temp.seen_booking
+         WHERE account_id IN (SELECT id FROM account WHERE holder = (SELECT person_id FROM temp.me)) AND NOT looked AND NOT fix AND route_from IS NULL
            AND (?1 AND category_id IS NULL AND amount < 0 OR ?2 AND purpose <> '' AND note IS NULL AND hint IS NULL AND day >= ?3)
          ORDER BY day DESC, id DESC",
     )?;

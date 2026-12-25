@@ -157,3 +157,23 @@ test.each([
   expect(await fetched).toBe(done);
   expect(state.toast).toMatch(said);
 });
+
+test("the common pot goes when nobody else is left in it", async () => {
+  void sync();
+  await give(answer({ rev: 27, pot: { expenses: [{ id: "1", day: "2026-12-20", name: "Markt", amount: 6000, payer: "1", art: null, mine: 1200, with: [{ person: "2", amount: 4800 }] }], transfers: [{ from: "2", to: "1", amount: 4800 }], settlements: [] } }));
+  expect([state.pot!.expenses[0].amount, state.pot!.expenses[0].mine, state.pot!.expenses[0].with, state.pot!.transfers[0].amount]).toEqual([60, 12, [{ person: "2", amount: 48 }], 48]);
+  void sync();
+  await give(answer({ rev: 28 }));
+  expect(state.pot).toBeUndefined();
+});
+
+test("what stays in the common pot is not drawn again when something is settled", async () => {
+  const pot = { expenses: [{ id: "1", day: "2026-12-20", name: "Markt", amount: 6000, payer: "1", art: null, mine: 1200 }], transfers: [{ from: "2", to: "1", amount: 4800 }], settlements: [] as object[] };
+  void sync();
+  await give(answer({ rev: 27, pot }));
+  const before = state.pot!.expenses;
+  void sync();
+  await give(answer({ rev: 28, pot: { ...pot, transfers: [], settlements: [{ id: "1", from: "2", to: "1", amount: 4800, day: "2026-12-24" }] } }));
+  expect(state.pot!.settlements).toHaveLength(1);
+  expect(state.pot!.expenses).toBe(before);
+});

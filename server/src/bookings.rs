@@ -8,7 +8,7 @@ use crate::ids::{Id, given};
 use crate::payee::Payee;
 use crate::places::{self, Place};
 use crate::sorting::{Sorter, learn};
-use crate::{contracts, goals, people, projects};
+use crate::{contracts, goals, people, pot, projects};
 
 /// Fields a client reads as absent are left out, which keeps years of
 /// bookings small.
@@ -59,6 +59,9 @@ pub struct Booking {
     project: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     receipt: bool,
+    /// What others bear of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    others: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     idea: Option<Place>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -104,11 +107,12 @@ fn read(r: &Row) -> rusqlite::Result<Booking> {
         fix: r.get("fix")?,
         route: if r.get("moved")? { Some((r.get("way_from")?, r.get("way_to")?)) } else { None },
         split,
-        refund_of: link("refund_of", "no_refund")?,
+        refund_of: link("purchase", "no_refund")?,
         project: link("project_id", "no_project")?,
         receipt: r.get::<_, Option<String>>("receipt")?.is_some(),
+        others: r.get("others")?,
         idea: r.get::<_, Option<String>>("idea")?.map(|category| r.get("idea_sub").map(|sub| Place { category, sub })).transpose()?,
-        position: r.get("holding_id")?,
+        position: r.get("paid_by")?,
     })
 }
 
@@ -120,7 +124,10 @@ pub fn since(db: &Connection, rev: i64) -> Result<Vec<Booking>> {
         "SELECT b.*, b.route_from IS NOT NULL AS moved,
                 iif(b.route_from IN {HIDDEN}, NULL, b.route_from) AS way_from, iif(b.route_to IN {HIDDEN}, NULL, b.route_to) AS way_to,
                 coalesce(p.name, c.name) AS category, iif(p.id IS NULL, NULL, c.name) AS sub, k.shown AS contract,
-                coalesce(ip.name, i.name) AS idea, iif(ip.id IS NULL, NULL, i.name) AS idea_sub
+                iif(b.holding_id IN (SELECT id FROM holding WHERE account_id IN temp.visible), b.holding_id, NULL) AS paid_by,
+                iif(b.refund_of IN (SELECT id FROM temp.seen_booking), b.refund_of, NULL) AS purchase,
+                coalesce(ip.name, i.name) AS idea, iif(ip.id IS NULL, NULL, i.name) AS idea_sub,
+                (SELECT amount FROM borne WHERE booking_id = b.id) AS others
          FROM booking b
          LEFT JOIN category c ON c.id = b.category_id LEFT JOIN category p ON p.id = c.parent_id
          LEFT JOIN category i ON i.id = iif(b.category_id IS NULL, b.idea_id, NULL) LEFT JOIN category ip ON ip.id = i.parent_id
@@ -132,7 +139,7 @@ pub fn since(db: &Connection, rev: i64) -> Result<Vec<Booking>> {
 }
 
 pub fn gone_since(db: &Connection, rev: i64) -> Result<Vec<Id>> {
-    let mut list = db.prepare("SELECT booking_id FROM gone WHERE rev > ?")?;
+    let mut list = db.prepare("SELECT booking_id FROM gone WHERE rev > ? AND account_id IN temp.visible")?;
     let list = list.query_map([rev], |r| r.get(0))?;
     Ok(list.collect::<rusqlite::Result<_>>()?)
 }
@@ -274,7 +281,7 @@ pub fn edit(db: &Connection, new: Edit) -> Result {
          WHERE id = ?5 OR split_of = ?6",
         params![new.account, new.day, name, payee, id, whole],
     )?;
-    people::start_over(db, left, new.account)?;
+    people::start_over(db, left, Some(new.account))?;
     let first = whole.unwrap_or(id);
     if !same_payee || new.amount != was.abs() {
         contracts::reconsider(db, first, sum, same_payee)?;
@@ -461,5 +468,5 @@ pub fn follow_purchases(db: &Connection) -> Result {
          WHERE booking.refund_of = p.id AND (booking.category_id IS NOT p.category_id OR booking.aside <> p.aside)",
         [],
     )?;
-    Ok(())
+    pot::follow(db)
 }

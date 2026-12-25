@@ -1,7 +1,11 @@
+use std::collections::BTreeMap;
+
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::app::as_person;
+use crate::auth::Who;
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::intake;
@@ -39,7 +43,10 @@ struct Sub {
 
 pub fn list(db: &Connection) -> Result<Vec<Category>> {
     let mut subs = db.prepare("SELECT name, art FROM category WHERE parent_id = ? ORDER BY position, id")?;
-    let mut read = db.prepare("SELECT id, name, art, hue, monthly_limit, kind, words FROM category WHERE parent_id IS NULL ORDER BY position, id")?;
+    let mut read = db.prepare(
+        "SELECT id, name, art, hue, (SELECT amount FROM monthly_limit WHERE category_id = category.id AND person_id = (SELECT person_id FROM temp.me)),
+                kind, words FROM category WHERE parent_id IS NULL ORDER BY position, id",
+    )?;
     let list = read.query_map([], |r| {
         let subs = subs.query_map([r.get::<_, i64>(0)?], |s| Ok(Sub { name: s.get(0)?, art: s.get(1)?, was: None }))?;
         let hue: String = r.get(3)?;
@@ -87,10 +94,11 @@ fn last(db: &Connection) -> Result<i64> {
 
 fn insert(db: &Connection, new: Category, position: i64) -> Result<i64> {
     db.execute(
-        "INSERT INTO category (name, art, hue, monthly_limit, kind, words, position) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        params![new.name.trim(), new.art, shade(&new.hue), new.limit, new.kind, new.words, position],
+        "INSERT INTO category (name, art, hue, kind, words, position) VALUES (?, ?, ?, ?, ?, ?)",
+        params![new.name.trim(), new.art, shade(&new.hue), new.kind, new.words, position],
     )?;
     let id = db.last_insert_rowid();
+    set_limit(db, id, new.limit)?;
     for (i, sub) in (0i64..).zip(new.subs) {
         insert_sub(db, id, new.kind.as_deref(), &sub, i)?;
     }
@@ -120,7 +128,7 @@ pub struct Hit {
 }
 
 /// Saves a category and says which bookings fit it since.
-pub fn put(db: &Connection, was: Option<&str>, new: Category, dropped: &[String]) -> Result<Vec<Hit>> {
+pub fn put(db: &Connection, who: &Who, was: Option<&str>, new: Category, dropped: &[String]) -> Result<Vec<Hit>> {
     let old = was.map(|was| places::top(db, was)?.ok_or(Error::NotFound)).transpose()?;
     if new.name.trim().is_empty() || new.subs.iter().any(|s| s.name.trim().is_empty()) {
         return Err(Error::Invalid("name_missing"));
@@ -131,7 +139,7 @@ pub fn put(db: &Connection, was: Option<&str>, new: Category, dropped: &[String]
     let before = Sorter::new(db)?;
     let id = match old {
         Some(id) => {
-            update(db, id, &new, dropped)?;
+            update(db, who, id, &new, dropped)?;
             id
         }
         None => {
@@ -147,15 +155,13 @@ pub fn put(db: &Connection, was: Option<&str>, new: Category, dropped: &[String]
     fitting(db, id, &before)
 }
 
-fn update(db: &Connection, id: i64, new: &Category, dropped: &[String]) -> Result {
-    db.execute(
-        "UPDATE category SET name = ?, art = ?, hue = ?, monthly_limit = ?, words = ? WHERE id = ?",
-        params![new.name.trim(), new.art, shade(&new.hue), new.limit, new.words, id],
-    )?;
+fn update(db: &Connection, who: &Who, id: i64, new: &Category, dropped: &[String]) -> Result {
+    db.execute("UPDATE category SET name = ?, art = ?, hue = ?, words = ? WHERE id = ?", params![new.name.trim(), new.art, shade(&new.hue), new.words, id])?;
+    set_limit(db, id, new.limit)?;
     let kind: Option<String> = db.query_row("SELECT kind FROM category WHERE id = ?", [id], |r| r.get(0))?;
     for name in dropped {
         let Some(sub) = sub(db, id, name)? else { continue };
-        must_see_all(db, sub)?;
+        may_clear(db, who, sub)?;
         move_all(db, sub, Some(id))?;
         db.execute("DELETE FROM category WHERE id = ?", [sub])?;
     }
@@ -180,8 +186,12 @@ fn sub(db: &Connection, category: i64, name: &str) -> Result<Option<i64>> {
     Ok(db.query_row(sql, params![category, name], |r| r.get(0)).optional()?)
 }
 
-/// Somebody invited cannot move what they do not see.
-fn must_see_all(db: &Connection, category: i64) -> Result {
+/// Only the owner may clear away a category that hidden bookings are in, or
+/// nobody could.
+fn may_clear(db: &Connection, who: &Who, category: i64) -> Result {
+    if who.owner {
+        return Ok(());
+    }
     let sql = "WITH family AS (SELECT id FROM category WHERE id = ?1 OR parent_id = ?1)
                SELECT EXISTS (SELECT 1 FROM booking WHERE category_id IN family AND account_id NOT IN temp.visible)
                    OR EXISTS (SELECT 1 FROM contract WHERE category_id IN family AND id NOT IN (SELECT id FROM temp.seen_contract))
@@ -253,25 +263,35 @@ pub enum Word {
     Auto,
 }
 
+/// The bookings this person sees.
 #[derive(Serialize, Default)]
 pub struct Moved {
     all: usize,
     open: usize,
 }
 
-pub fn remove(db: &Connection, name: &str, to: Option<To>) -> Result<Moved> {
+pub fn remove(db: &Connection, who: &Who, name: &str, to: Option<To>) -> Result<Moved> {
     let id = places::top(db, name)?.ok_or(Error::NotFound)?;
     if db.query_row("SELECT kind IS NOT NULL FROM category WHERE id = ?", [id], |r| r.get(0))? {
         return Err(Error::Invalid("category_fixed"));
     }
-    must_see_all(db, id)?;
+    may_clear(db, who, id)?;
     let mut read = db.prepare("SELECT id FROM category WHERE id = ?1 OR parent_id = ?1")?;
     let family = read.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?;
-    let mut read =
-        db.prepare("SELECT id, name, purpose, amount FROM booking WHERE category_id IN (SELECT id FROM category WHERE id = ?1 OR parent_id = ?1)")?;
-    let bookings =
-        read.query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<Vec<(i64, String, String, i64)>>>()?;
-    let mut moved = Moved { all: bookings.len(), open: 0 };
+    let mut read = db.prepare(
+        "SELECT b.id, b.name, b.purpose, b.amount, iif(b.account_id IN temp.visible, NULL, a.holder) FROM booking b JOIN account a ON a.id = b.account_id
+         WHERE b.category_id IN (SELECT id FROM category WHERE id = ?1 OR parent_id = ?1)",
+    )?;
+    let list = read.query_map([id], |r| Ok((r.get(4)?, Loose { id: r.get(0)?, name: r.get(1)?, purpose: r.get(2)?, amount: r.get(3)? })))?;
+    let mut hidden: BTreeMap<i64, Vec<Loose>> = BTreeMap::new();
+    let mut seen = vec![];
+    for booking in list.collect::<rusqlite::Result<Vec<(Option<i64>, Loose)>>>()? {
+        match booking {
+            (Some(holder), booking) => hidden.entry(holder).or_default().push(booking),
+            (None, booking) => seen.push(booking),
+        }
+    }
+    let mut moved = Moved { all: seen.len(), open: 0 };
     if let Some(To::Place(place)) = &to {
         let to = place.id(db)?;
         if family.contains(&to) {
@@ -285,11 +305,9 @@ pub fn remove(db: &Connection, name: &str, to: Option<To>) -> Result<Moved> {
     match to {
         Some(To::Place(_)) => {}
         Some(To::Word(Word::Auto)) => {
-            let sorter = Sorter::new(db)?;
-            for (booking, name, purpose, amount) in bookings {
-                let place = sorter.place(&name, &purpose, amount);
-                db.execute("UPDATE booking SET category_id = ? WHERE id = ?", params![place, booking])?;
-                moved.open += usize::from(place.is_none());
+            moved.open = sort_anew(db, &seen)?;
+            for (holder, bookings) in hidden {
+                as_person(db, holder, || sort_anew(db, &bookings).map(|_| ()))?;
             }
         }
         None => moved.open = moved.all,
@@ -298,8 +316,33 @@ pub fn remove(db: &Connection, name: &str, to: Option<To>) -> Result<Moved> {
     Ok(moved)
 }
 
+struct Loose {
+    id: i64,
+    name: String,
+    purpose: String,
+    amount: i64,
+}
+
+/// Returns how many of them fit nowhere.
+fn sort_anew(db: &Connection, bookings: &[Loose]) -> Result<usize> {
+    let sorter = Sorter::new(db)?;
+    let mut open = 0;
+    for b in bookings {
+        let place = sorter.place(&b.name, &b.purpose, b.amount);
+        db.execute("UPDATE booking SET category_id = ? WHERE id = ?", params![place, b.id])?;
+        open += usize::from(place.is_none());
+    }
+    Ok(open)
+}
+
 pub fn limit(db: &Connection, name: &str, limit: Option<i64>) -> Result {
-    let id = places::top(db, name)?.ok_or(Error::NotFound)?;
-    db.execute("UPDATE category SET monthly_limit = ? WHERE id = ?", params![limit, id])?;
+    set_limit(db, places::top(db, name)?.ok_or(Error::NotFound)?, limit)
+}
+
+fn set_limit(db: &Connection, category: i64, limit: Option<i64>) -> Result {
+    match limit {
+        Some(limit) => db.execute("INSERT OR REPLACE INTO monthly_limit SELECT person_id, ?, ? FROM temp.me", [category, limit])?,
+        None => db.execute("DELETE FROM monthly_limit WHERE category_id = ? AND person_id = (SELECT person_id FROM temp.me)", [category])?,
+    };
     Ok(())
 }

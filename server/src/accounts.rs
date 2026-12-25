@@ -5,12 +5,11 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use crate::app::show_accounts;
-use crate::auth::Who;
 use crate::calendar::{month, months_later};
 use crate::error::{Error, Result};
 use crate::ids::{Id, given};
 use crate::intake::{self, Origin, Statement};
-use crate::{contracts, goals, people, rates, sorts};
+use crate::{contracts, goals, people, pot, rates, sorts};
 
 /// More accounts than one file can sensibly hold.
 pub const TOO_MANY: usize = 200;
@@ -43,22 +42,29 @@ pub struct Account {
     #[serde(skip_serializing_if = "Option::is_none")]
     art: Option<String>,
     archived: bool,
+    holder: Id,
+    /// Who else sees it, for whoever holds it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shared: Option<Vec<Id>>,
 }
 
 pub fn list(db: &Connection) -> Result<Vec<Account>> {
     let mut coins = db.prepare("SELECT sign, amount FROM coin WHERE account_id = ? ORDER BY sign")?;
+    let mut shared = db.prepare("SELECT person_id FROM sees WHERE account_id = ? ORDER BY person_id")?;
     let mut read = db.prepare(&format!(
-        "SELECT a.id, a.name, a.bank_name, a.opening + coalesce(sum(b.amount), 0), {KIND}, a.address, a.art, a.archived, a.bank_id IS NOT NULL, a.rates, a.sort
+        "SELECT a.id, a.name, a.bank_name, a.opening + coalesce(sum(b.amount), 0), {KIND}, a.address, a.art, a.archived, a.bank_id IS NOT NULL, a.rates,
+                a.holder, a.holder = (SELECT person_id FROM temp.me), a.sort
          FROM account a LEFT JOIN booking b ON b.account_id = a.id
          WHERE a.id IN temp.visible GROUP BY a.id ORDER BY a.id",
     ))?;
     let list = read.query_map([], |r| {
         let id: Id = r.get(0)?;
         let coins = coins.query_map([id], |c| Ok((c.get(0)?, c.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        let shared = if r.get(11)? { Some(shared.query_map([id], |p| p.get(0))?.collect::<rusqlite::Result<_>>()?) } else { None };
         let (name, kind): (String, String) = (r.get(1)?, r.get(4)?);
         Ok(Account {
             id,
-            sort: sorts::of(r.get(10)?, &name, &kind),
+            sort: sorts::of(r.get(12)?, &name, &kind),
             name,
             bank: r.get(2)?,
             balance: r.get(3)?,
@@ -68,6 +74,8 @@ pub fn list(db: &Connection) -> Result<Vec<Account>> {
             art: r.get(6)?,
             archived: r.get(7)?,
             connected: r.get(8)?,
+            holder: r.get(10)?,
+            shared,
             rates: r.get::<_, Option<String>>(9)?.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default(),
         })
     })?;
@@ -84,10 +92,12 @@ pub struct New {
     /// Decides the kind.
     sort: Option<String>,
     art: Option<String>,
+    /// The people who see it from the start.
+    #[serde(default)]
+    pub shared: Vec<Id>,
 }
 
-pub fn create(db: &Connection, who: &Who, new: New, today: Date) -> Result<Id> {
-    who.must_own()?;
+pub fn create(db: &Connection, new: New, today: Date) -> Result<Id> {
     rates::settle(db, ["EUR"].into_iter())?;
     let kind = new.sort.as_deref().map(sorts::kind_of).transpose()?;
     let id = add(db, &new.name, None)?;
@@ -96,6 +106,7 @@ pub fn create(db: &Connection, who: &Who, new: New, today: Date) -> Result<Id> {
         "UPDATE account SET opening = ?, typed_day = ?, bank_name = ?, kind = ?, sort = ?, art = ? WHERE id = ?",
         params![new.balance, typed, new.bank, kind.or(new.kind.as_deref()), new.sort, new.art, id],
     )?;
+    people::share(db, id, &new.shared)?;
     Ok(id)
 }
 
@@ -103,7 +114,7 @@ pub fn add(db: &Connection, name: &str, iban: Option<&str>) -> Result<Id> {
     if name.trim().is_empty() {
         return Err(Error::Invalid("name_missing"));
     }
-    db.execute("INSERT INTO account (name, iban) VALUES (?, ?)", params![name.trim(), iban])?;
+    db.execute("INSERT INTO account (name, iban, holder) VALUES (?, ?, (SELECT person_id FROM temp.me))", params![name.trim(), iban])?;
     let id = Id(db.last_insert_rowid());
     show_accounts(db)?;
     Ok(id)
@@ -122,9 +133,8 @@ pub struct Change {
     opening: Option<i64>,
 }
 
-pub fn change(db: &Connection, who: &Who, new: Change) -> Result {
-    who.must_own()?;
-    must_see(db, new.id)?;
+pub fn change(db: &Connection, new: Change) -> Result {
+    must_hold(db, new.id)?;
     if let Some(name) = new.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
         db.execute("UPDATE account SET name = ? WHERE id = ?", params![name, new.id])?;
     }
@@ -148,13 +158,13 @@ pub fn change(db: &Connection, who: &Who, new: Change) -> Result {
 
 /// `contracts` takes those along that only this account was debited for, except
 /// that of a loan and those that have ended, which count nowhere.
-pub fn remove(db: &Connection, who: &Who, id: Id, contracts: bool, today: Date) -> Result {
-    who.must_own()?;
+pub fn remove(db: &Connection, id: Id, contracts: bool, today: Date) -> Result {
+    must_hold(db, id)?;
     let bank: Option<Id> = db.query_row("SELECT bank_id FROM account WHERE id = ?", [id], |r| r.get(0))?;
     if let Some(bank) = bank {
         // Another login at the same bank can bring it as well.
         db.execute(
-            "INSERT OR IGNORE INTO no_account SELECT k.id, a.bank_ref FROM account a JOIN bank own ON own.id = a.bank_id JOIN bank k ON k.way = own.way
+            "INSERT OR IGNORE INTO no_account SELECT k.id, a.bank_ref FROM account a JOIN bank own ON own.id = a.bank_id JOIN bank k ON k.way = own.way AND k.holder = own.holder
              WHERE a.id = ? AND a.bank_ref IS NOT NULL
                AND NOT EXISTS (SELECT 1 FROM account WHERE bank_id = k.id AND bank_ref = a.bank_ref AND id <> a.id)",
             [id],
@@ -169,6 +179,9 @@ pub fn remove(db: &Connection, who: &Who, id: Id, contracts: bool, today: Date) 
             params![id, month(today)],
         )?;
     }
+    people::start_over(db, id, None)?;
+    goals::forget_feeds(db, id)?;
+    pot::let_go(db, id)?;
     db.execute("DELETE FROM account WHERE id = ?", [id])?;
     rates::unsettle(db)?;
     show_accounts(db)
@@ -195,8 +208,9 @@ fn could_be(db: &Connection, of_bank: Id, by_hand: Id) -> Result<bool> {
 
 /// Lets the account of a bank go on as the one the user has kept by hand for it.
 /// What both have becomes one booking and keeps what the user said about it.
-pub fn join(db: &Connection, who: &Who, id: Id, by_hand: Id) -> Result {
-    who.must_own()?;
+pub fn join(db: &Connection, id: Id, by_hand: Id) -> Result {
+    must_hold(db, id)?;
+    must_hold(db, by_hand)?;
     let sql = "SELECT a.opening + coalesce((SELECT sum(amount) FROM booking WHERE account_id = a.id), 0) FROM account a, account b
                WHERE a.id = ? AND a.bank_id IS NOT NULL AND b.id = ? AND b.bank_id IS NULL AND NOT b.archived";
     let balance: i64 = db.query_row(sql, [id, by_hand], |r| r.get(0))?;
@@ -219,7 +233,7 @@ pub fn join(db: &Connection, who: &Who, id: Id, by_hand: Id) -> Result {
     for table in ["booking", "goal", "holding", "coin", "worth"] {
         db.execute(&format!("UPDATE OR REPLACE {table} SET account_id = ? WHERE account_id = ?"), [by_hand, id])?;
     }
-    people::start_over(db, id, by_hand)?;
+    people::start_over(db, id, None)?;
     db.execute("UPDATE booking SET route_from = iif(route_from = ?1, ?2, route_from), route_to = iif(route_to = ?1, ?2, route_to)", [id, by_hand])?;
     before.follow(db)?;
     db.execute(
@@ -304,6 +318,7 @@ fn absorb(db: &Connection, booking: Id, known: Id) -> Result {
                    WHERE id = ?2 AND receipt IS NULL";
     db.execute(receipt, [booking, known])?;
     db.execute("UPDATE booking SET refund_of = ?2 WHERE refund_of IN (SELECT id FROM booking WHERE id = ?1 OR split_of = ?1)", [booking, known])?;
+    pot::replaced(db, booking, known)?;
     db.execute("DELETE FROM booking WHERE id = ?1 OR split_of = ?1", [booking])?;
     Ok(())
 }
@@ -311,6 +326,14 @@ fn absorb(db: &Connection, booking: Id, known: Id) -> Result {
 pub fn must_see(db: &Connection, id: Id) -> Result {
     let seen = db.query_row("SELECT EXISTS (SELECT 1 FROM temp.visible WHERE account_id = ?)", [id], |r| r.get(0))?;
     if seen { Ok(()) } else { Err(Error::NotFound) }
+}
+
+/// Whether the account is this person's own. One they do not see at all is not
+/// there for them.
+pub fn must_hold(db: &Connection, id: Id) -> Result {
+    must_see(db, id)?;
+    let mine = db.query_row("SELECT holder = (SELECT person_id FROM temp.me) FROM account WHERE id = ?", [id], |r| r.get(0))?;
+    if mine { Ok(()) } else { Err(Error::HolderOnly) }
 }
 
 /// Brings an account in line with what is really there today and leaves a

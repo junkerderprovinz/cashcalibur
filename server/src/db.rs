@@ -9,31 +9,41 @@ use crate::sorts::guessed_kind;
 
 type Key = [u8; 32];
 
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001.sql"), include_str!("../migrations/0002.sql"), include_str!("../migrations/0003.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/0001.sql"),
+    include_str!("../migrations/0002.sql"),
+    include_str!("../migrations/0003.sql"),
+    include_str!("../migrations/0004.sql"),
+    include_str!("../migrations/0005.sql"),
+];
 
-/// Who is asking and what they may see, filled anew for every request. Someone
-/// invited sees a contract, a rule or a collection when it touches a booking
-/// they see, or when it is their own. The price of a contract is the last one
-/// they see too, while its amount may come from a hidden account. Its name is
-/// their own one for as long as they do not see the contract that has it.
+/// Who is asking and what they may see, filled anew for every request. People
+/// see a contract or a collection when it touches a booking they see, or when it
+/// is their own, and somebody else's rule when it fits a booking they both see.
+/// The price of a contract is the last one they see too, while its amount may
+/// come from a hidden account. Where a hidden contract has its name, it has a
+/// number behind it that only those get to read who see both.
 const SCOPE: &str = "
-    CREATE TEMP TABLE me (person_id INTEGER, owner INTEGER);
+    CREATE TEMP TABLE me (person_id INTEGER);
     CREATE TEMP TABLE visible (account_id INTEGER PRIMARY KEY);
+    CREATE TEMP VIEW reach AS SELECT holder AS person_id, id AS account_id FROM account UNION ALL SELECT person_id, account_id FROM sees;
     CREATE TEMP VIEW seen_booking AS SELECT * FROM booking WHERE account_id IN (SELECT account_id FROM visible);
     CREATE TEMP VIEW seen_contract AS SELECT c.*, coalesce((
             SELECT -coalesce(b.split_sum, b.amount) FROM seen_booking b WHERE b.contract_id = c.id
               AND (SELECT account_id FROM booking WHERE contract_id = c.id ORDER BY day DESC, id DESC LIMIT 1) NOT IN (SELECT account_id FROM visible)
             ORDER BY b.day DESC, b.id DESC LIMIT 1), c.amount) AS price,
-            iif(c.alias IS NOT NULL AND c.made_by = me.person_id
-                AND NOT EXISTS (SELECT 1 FROM contract o JOIN seen_booking b ON b.contract_id = o.id WHERE fold(o.name) = fold(c.alias)), c.alias, c.name) AS shown
+            iif(c.alias IS NOT NULL AND NOT EXISTS (SELECT 1 FROM contract o
+                WHERE (fold(o.name) = fold(c.alias) OR fold(o.alias) = fold(c.alias) AND o.id < c.id)
+                  AND (o.made_by = me.person_id OR EXISTS (SELECT 1 FROM seen_booking b WHERE b.contract_id = o.id))), c.alias, c.name) AS shown
         FROM contract c, me
-        WHERE me.owner OR c.made_by = me.person_id OR EXISTS (SELECT 1 FROM seen_booking b WHERE b.contract_id = c.id);
+        WHERE c.made_by = me.person_id OR EXISTS (SELECT 1 FROM seen_booking b WHERE b.contract_id = c.id);
     CREATE TEMP VIEW seen_project AS SELECT p.* FROM project p, me
-        WHERE me.owner OR p.made_by = me.person_id OR EXISTS (SELECT 1 FROM seen_booking b WHERE b.project_id = p.id);
-    CREATE TEMP VIEW seen_rule AS WITH payee AS MATERIALIZED (SELECT DISTINCT fold(name) AS name FROM seen_booking)
+        WHERE p.made_by = me.person_id OR EXISTS (SELECT 1 FROM seen_booking b WHERE b.project_id = p.id);
+    CREATE TEMP VIEW seen_rule AS WITH payee AS MATERIALIZED (
+            SELECT DISTINCT fold(b.name) AS name, r.person_id FROM seen_booking b JOIN reach r ON r.account_id = b.account_id)
         SELECT r.* FROM rule r, me
-        WHERE me.owner OR r.made_by = me.person_id
-           OR EXISTS (SELECT 1 FROM rule_word w JOIN payee ON holds(payee.name, w.key) WHERE w.rule_id = r.id);";
+        WHERE r.made_by = me.person_id
+           OR EXISTS (SELECT 1 FROM rule_word w JOIN payee ON payee.person_id = r.made_by AND holds(payee.name, w.key) WHERE w.rule_id = r.id);";
 
 /// The database is encrypted with the key from its first page on, its
 /// write-ahead log included.
@@ -106,7 +116,8 @@ pub fn in_memory() -> anyhow::Result<Connection> {
 }
 
 fn prepare(mut db: Connection) -> anyhow::Result<Connection> {
-    db.pragma_update(None, "foreign_keys", true)?;
+    // A migration may put a new table in the place of one that others refer to.
+    db.pragma_update(None, "foreign_keys", false)?;
     // SQLite only lowers ASCII, which would make a search miss every umlaut.
     let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
     db.create_scalar_function("fold", 1, flags, |c| Ok(c.get::<Option<String>>(0)?.map(|t| t.to_lowercase())))?;
@@ -122,6 +133,7 @@ fn prepare(mut db: Connection) -> anyhow::Result<Connection> {
         tx.pragma_update(None, "user_version", version)?;
         tx.commit()?;
     }
+    db.pragma_update(None, "foreign_keys", true)?;
     db.execute_batch(SCOPE)?;
     db.set_prepared_statement_cache_capacity(64);
     Ok(db)
@@ -129,6 +141,7 @@ fn prepare(mut db: Connection) -> anyhow::Result<Connection> {
 
 #[cfg(test)]
 mod tests {
+    use rusqlite::OptionalExtension;
     use tempfile::TempDir;
 
     use super::*;
@@ -174,6 +187,25 @@ mod tests {
     }
 
     #[test]
+    fn a_database_from_before_the_common_pot_keeps_what_was_spent() {
+        let pot = include_str!("../migrations/0005.sql");
+        let db = Connection::open_in_memory().unwrap();
+        let older = MIGRATIONS.iter().take_while(|m| **m != pot);
+        db.execute_batch(&older.clone().copied().collect::<String>()).unwrap();
+        db.pragma_update(None, "user_version", older.count() as i64).unwrap();
+        db.execute_batch(
+            "INSERT INTO account (name) VALUES ('Giro');
+             INSERT INTO category (id, name, kind) VALUES (1, 'Wohnen', NULL), (2, 'Einkommen', 'in');
+             INSERT INTO booking (account_id, day, name, payee_key, amount, category_id) VALUES (1, '2026-12-01', 'Miete', 'miete', -89000, 1), (1, '2026-12-01', 'Gehalt', 'gehalt', 100, 2);",
+        )
+        .unwrap();
+        let db = prepare(db).unwrap();
+        let spent = db.query_row("SELECT name, amount, counts, top_id FROM spending", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)));
+        assert_eq!(spent.unwrap(), ("Miete".to_owned(), -89000, -89000, 1));
+        assert_eq!(db.query_row("SELECT count(*) FROM booking", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
+    }
+
+    #[test]
     fn a_database_goes_from_encrypted_to_readable_and_back() {
         let folder = TempDir::new().unwrap();
         let mut db = open(&folder.path().join("a.db"), &KEY).unwrap();
@@ -191,5 +223,47 @@ mod tests {
         assert!(!holds(&std::fs::read(path).unwrap(), "Sparschwein"));
         // Nothing stays attached that would stand in the way of the next copy.
         readable(&mut db).unwrap();
+    }
+
+    #[test]
+    fn a_database_for_two_becomes_one_for_many_and_keeps_its_data() {
+        let people = include_str!("../migrations/0004.sql");
+        let db = Connection::open_in_memory().unwrap();
+        let older = MIGRATIONS.iter().take_while(|m| **m != people);
+        db.execute_batch(&older.clone().copied().collect::<String>()).unwrap();
+        db.pragma_update(None, "user_version", older.count() as i64).unwrap();
+        db.execute_batch(
+            "INSERT INTO person (name) VALUES ('Mara');
+             INSERT INTO bank (id, name, way) VALUES (4, 'Nordbank', 'fints');
+             INSERT INTO no_account VALUES (4, 'alt');
+             INSERT INTO account (name, bank_id) VALUES ('Giro', 4), ('Geheim', NULL);
+             INSERT INTO sees VALUES (2, 1);
+             INSERT INTO moved_in VALUES ('app', 'Konto', 1), ('app', 'Tresor', 2);
+             INSERT INTO category (id, name, monthly_limit) VALUES (7, 'Freizeit', 20000), (8, 'Wohnen', NULL);
+             INSERT INTO rule (id, category_id, by) VALUES (3, 7, 'du');
+             INSERT INTO rule_word VALUES ('kino', 'Kino', 3, 0);
+             INSERT INTO no_contract VALUES ('chor');
+             INSERT INTO share VALUES ('DE0005140008');
+             INSERT INTO contract (name, payee_key, amount, day, since, made_by) VALUES ('Strom', 'strom', 1, 1, '2026-01', NULL), ('Rad', 'rad', 1, 1, '2026-01', 2);
+             INSERT INTO booking (account_id, day, name, payee_key, amount) VALUES (1, '2026-12-01', 'Kino', 'kino', -100), (2, '2026-12-01', 'Bar', 'bar', -100);",
+        )
+        .unwrap();
+
+        let db = prepare(db).unwrap();
+        let read = |sql: &str| db.query_row(sql, [], |r| r.get::<_, Option<String>>(0)).unwrap().unwrap_or_default();
+        assert_eq!(read("SELECT group_concat(name || holder || coalesce(bank_id, '-')) FROM account"), "Giro14,Geheim1-");
+        assert_eq!(read("SELECT name || holder || way FROM bank WHERE id = 4"), "Nordbank1fints");
+        assert_eq!(read("SELECT group_concat(person_id || name) FROM moved_in ORDER BY 1"), "1Konto,1Tresor,2Konto");
+        assert_eq!(read("SELECT group_concat(person_id || '-' || category_id || '-' || amount) FROM monthly_limit"), "1-7-20000,2-7-20000");
+        assert_eq!(read("SELECT group_concat(person_id || payee_key) FROM no_contract"), "1chor,2chor");
+        assert_eq!(read("SELECT group_concat(name || made_by) FROM contract"), "Strom1,Rad2");
+        assert_eq!(read("SELECT group_concat(assisted) FROM person"), "1,0");
+        assert_eq!(read("SELECT word FROM rule_word WHERE rule_id = 3"), "Kino");
+        assert_eq!(read("SELECT group_concat(name) FROM booking"), "Kino,Bar");
+        assert_eq!(db.query_row("PRAGMA foreign_key_check", [], |_| Ok(())).optional().unwrap(), None);
+
+        db.execute_batch("DELETE FROM bank; DELETE FROM person WHERE id = 1").unwrap();
+        assert_eq!(read("SELECT count(*) || '' FROM no_account"), "0");
+        assert_eq!(read("SELECT group_concat(account_id) FROM gone"), "1,2");
     }
 }

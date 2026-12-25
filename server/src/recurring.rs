@@ -85,7 +85,7 @@ struct Seen {
 /// The contracts to offer.
 pub fn candidates(db: &Connection, today: Date) -> Result<Vec<Candidate>> {
     let mut list = regular(db, today)?;
-    let mut declined = db.prepare("SELECT payee_key FROM no_contract")?;
+    let mut declined = db.prepare("SELECT payee_key FROM no_contract WHERE person_id = (SELECT person_id FROM temp.me)")?;
     let declined = declined.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<HashSet<String>>>()?;
     list.retain(|c| !declined.contains(&c.key));
     Ok(list)
@@ -97,7 +97,7 @@ pub fn regular(db: &Connection, today: Date) -> Result<Vec<Candidate>> {
         db,
         "SELECT payee_key, name, day, amount, category_id, account_id FROM spending
          WHERE amount < 0 AND contract_id IS NULL AND day >= ? AND account_id IN temp.visible
-           AND payee_key NOT IN (SELECT payee_key FROM contract)
+           AND payee_key NOT IN (SELECT payee_key FROM temp.seen_contract)
          ORDER BY day",
         [days_later(today, -400)],
     )?;

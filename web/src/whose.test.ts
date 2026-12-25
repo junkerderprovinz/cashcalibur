@@ -2,11 +2,11 @@ import { beforeEach, expect, test, vi } from "vitest";
 import type { Account } from "./data.ts";
 import { brought, byHand, candidates, joining, left, newest } from "./whose.ts";
 
-const { shared } = vi.hoisted(() => ({ shared: { today: "2026-12-24", bookings: [], positions: [], accounts: [] as Account[], widget: { shows: "free", small: true } } }));
+const { shared } = vi.hoisted(() => ({ shared: { person: { id: "1" }, today: "2026-12-24", bookings: [], positions: [], accounts: [] as Account[], widget: { shows: "free", small: true } } }));
 vi.mock("./state.ts", () => ({ state: shared }));
 
-const own = (id: string, name: string, more: Partial<Account> = {}): Account => ({ id, name, bank: null, connected: false, balance: 0, kind: "bar", ...more });
-const ofBank = (id: string, name: string, more: Partial<Account> = {}): Account => ({ id, name, bank: "Hafenbank", connected: true, balance: 0, kind: "giro", ...more });
+const own = (id: string, name: string, more: Partial<Account> = {}): Account => ({ id, holder: "1", name, bank: null, connected: false, balance: 0, kind: "bar", ...more });
+const ofBank = (id: string, name: string, more: Partial<Account> = {}): Account => ({ id, holder: "1", name, bank: "Hafenbank", connected: true, balance: 0, kind: "giro", ...more });
 const names = (list: Account[]) => list.map((a) => a.name);
 beforeEach(() => {
   shared.accounts = [own("1", "Haushalt"), own("2", "Tagesgeld", { kind: "sparen" }), own("3", "Bargeld"), own("4", "Altes Depot", { bank: "Nordbank", kind: "depot" }), own("5", "Früher", { archived: true }), ofBank("6", "Girokonto")];
@@ -46,4 +46,9 @@ test("the widget follows an account that goes on as another one", () => {
   expect(joining(giro, haushalt)).toEqual([join]);
   shared.widget.shows = "6";
   expect(joining(giro, haushalt)).toEqual([join, { do: "prefs", patch: { widget: { shows: "1", small: true } } }]);
+});
+test("an account somebody shares with me is never one of my bank", () => {
+  shared.accounts = [own("1", "Haushaltskonto", { holder: "2" }), own("2", "Sparbuch"), ofBank("3", "Giro"), ofBank("4", "Giro", { holder: "2" })];
+  expect(names(candidates(shared.accounts[2]))).toEqual(["Sparbuch"]);
+  expect(brought(2).map((a) => a.id)).toEqual(["3"]);
 });

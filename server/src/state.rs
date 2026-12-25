@@ -16,7 +16,7 @@ use crate::app::App;
 use crate::auth::{self, Caller, Who};
 use crate::error::{Error, Result};
 use crate::ids::Id;
-use crate::{accounts, backups, bookings, categories, contracts, goals, loans, people, projects, rates, recurring, rules, shares, ways};
+use crate::{accounts, backups, bookings, categories, contracts, goals, loans, people, pot, projects, rates, recurring, rules, shares, ways};
 
 /// What a client shows. Bookings come as changes since the revision it knows,
 /// the rest is small enough to come whole.
@@ -43,7 +43,9 @@ pub struct State {
     coins: BTreeMap<String, Coin>,
     upcoming: Vec<recurring::Expected>,
     worth: Vec<accounts::Worth>,
-    partner: Option<people::Partner>,
+    people: Vec<people::Person>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pot: Option<pot::Pot>,
     prefs: BTreeMap<String, Value>,
     ki: Map<String, Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -120,7 +122,8 @@ pub fn collect(app: &App, who: &Who, since: i64) -> Result<State> {
         upcoming: recurring::upcoming(&db, &contracts, today)?,
         contracts,
         worth: accounts::worth(&db, today)?,
-        partner: people::partner(&db, who)?,
+        people: people::everybody(&db)?,
+        pot: pot::of(&db, who)?,
         prefs: people::prefs(&db, who)?,
         ki: people::ki(&db, who)?,
         backups: if who.owner { Some(backups::settings(&db)?) } else { None },
@@ -131,7 +134,7 @@ pub fn collect(app: &App, who: &Who, since: i64) -> Result<State> {
 fn banks(db: &Connection) -> Result<Vec<Bank>> {
     let mut read = db.prepare(
         "SELECT name, way, valid_until, synced_at, trouble, loading, refusals >= ? FROM bank
-         WHERE (SELECT owner FROM temp.me) OR id IN (SELECT bank_id FROM account WHERE id IN temp.visible) ORDER BY id",
+         WHERE holder = (SELECT person_id FROM temp.me) ORDER BY id",
     )?;
     let list = read.query_map([ways::fints::TRIES], |r| {
         Ok(Bank { name: r.get(0)?, via: r.get(1)?, until: r.get(2)?, synced: r.get(3)?, trouble: r.get(4)?, loading: r.get(5)?, given_up: r.get(6)? })

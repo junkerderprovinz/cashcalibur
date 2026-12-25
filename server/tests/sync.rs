@@ -22,7 +22,7 @@ async fn a_device_only_gets_what_changed_since_it_last_asked() {
 
     c.act(json!({ "do": "deleteAccount", "id": c.account("Giro").await["id"] })).await;
     let later = c.ok("GET", &format!("/state?since={}", news["rev"]), Value::Null).await;
-    assert_eq!((later["bookings"].as_array().unwrap().len(), later["gone"].as_array().unwrap().len()), (0, 2));
+    assert_eq!((&later["full"], later["bookings"].as_array().unwrap().len()), (&json!(true), 0));
 }
 
 #[tokio::test]
@@ -110,7 +110,7 @@ async fn a_press_belongs_to_the_person_who_made_it() {
     let c = Client::new().await;
     let giro = c.account("Giro").await["id"].clone();
     let owner = c.locked("correct horse").await;
-    let code = press(&owner, "a", json!({ "do": "invite", "name": "Mara", "sees": [giro] })).await.1["result"].clone();
+    let code = press(&owner, "a", json!({ "do": "invite", "name": "Mara", "sees": [giro] })).await.1["result"]["code"].clone();
     let mara = owner.accept(&code, "mara mag meer").await;
     let (_, hers) = press(&mara, "a", json!({ "do": "addBooking", "account": giro, "name": "Kaffee", "amount": -300 })).await;
     assert_eq!(hers["result"], owner.booking("Kaffee").await["id"]);

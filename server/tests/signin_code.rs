@@ -153,7 +153,7 @@ async fn it_goes_off_with_a_code_and_not_without() {
 #[tokio::test]
 async fn everybody_has_a_second_factor_of_their_own() {
     let owner = Client::new().await.locked(OWNERS).await;
-    let invite = owner.act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await;
+    let invite = owner.act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await["code"].clone();
     let mara = owner.accept(&invite, "mara mag meer").await;
     let (secret, codes) = guarded(&owner).await;
     assert_eq!(mara.signin("GET", "me", Value::Null).await["twoFactor"], false);
@@ -165,7 +165,7 @@ async fn everybody_has_a_second_factor_of_their_own() {
     assert_eq!(answer["visitor"]["account"], "2");
 
     // Whoever gets a new invitation may have lost the phone with it.
-    let again = owner.act(json!({ "do": "inviteAgain" })).await;
+    let again = owner.act(json!({ "do": "inviteAgain", "person": "2" })).await;
     let mara = owner.accept(&again, "mara mag wald").await;
     assert_eq!(mara.signin("GET", "me", Value::Null).await["twoFactor"], false);
     owner.sign_in("mara mag wald").await;

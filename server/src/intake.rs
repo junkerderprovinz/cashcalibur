@@ -212,9 +212,9 @@ pub fn sort(db: &Connection) -> Result {
 pub fn sort_trades(db: &Connection, before: &Sorter) -> Result {
     let sorter = Sorter::new(db)?;
     let mut read = db.prepare(
-        "SELECT id, name, purpose, amount, category_id FROM booking
+        "SELECT id, name, purpose, amount, category_id FROM temp.seen_booking
          WHERE contract_id IS NULL AND route_from IS NULL AND refund_of IS NULL AND NOT fix
-           AND EXISTS (SELECT 1 FROM share WHERE instr(upper(name || ' ' || purpose), isin))",
+           AND EXISTS (SELECT 1 FROM share WHERE person_id = (SELECT person_id FROM temp.me) AND instr(upper(name || ' ' || purpose), isin))",
     )?;
     let mut rows = read.query([])?;
     while let Some(r) = rows.next()? {
@@ -375,14 +375,18 @@ fn around(db: &Connection, account: Id, entries: &[Entry]) -> Result<Vec<Here>> 
 }
 
 /// Money between two accounts known here is no spending. The second account
-/// may have come later, so this looks at the older bookings as well. Somebody
-/// invited only ties what they see, or a guess would tell them about the rest.
+/// may have come later, so this looks at the older bookings as well. Everybody
+/// only ties what they see, or a guess would tell them about the rest, and
+/// whoever holds the one account has to see the other. Two people can both have
+/// the account they share, and then their own goes first.
 fn tie_transfers(db: &Connection) -> Result {
     db.execute(
         "UPDATE booking SET aside = 1, category_id = coalesce(?, category_id),
-                route_from = iif(amount < 0, account_id, o.id), route_to = iif(amount < 0, o.id, account_id)
-         FROM account o WHERE o.iban = booking.iban AND o.id <> booking.account_id AND booking.route_from IS NULL
-           AND o.id IN temp.visible AND booking.account_id IN temp.visible",
+                route_from = iif(amount < 0, account_id, t.other), route_to = iif(amount < 0, t.other, account_id)
+         FROM (SELECT b.id AS booking, o.id AS other, row_number() OVER (PARTITION BY b.id ORDER BY o.holder <> a.holder, o.id) AS nth
+               FROM temp.seen_booking b JOIN account a ON a.id = b.account_id JOIN account o ON o.iban = b.iban AND o.id <> a.id
+               WHERE b.route_from IS NULL AND o.id IN temp.visible AND o.id IN (SELECT account_id FROM temp.reach WHERE person_id = a.holder)) t
+         WHERE t.booking = booking.id AND t.nth = 1",
         [places::fixed(db, "move")?],
     )?;
     Ok(())

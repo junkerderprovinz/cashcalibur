@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createRoot, createSignal, untrack } from "solid-js";
 import { finished, thisMonth, today } from "./calendar.ts";
-import { INCOME, total, type Account, type Booking, type Contract, type Expected } from "./data.ts";
+import { INCOME, moved, total, type Account, type Booking, type Contract, type Expected } from "./data.ts";
 import { daysBetween, farMonth, hasAmount, money, shortDay } from "./format.ts";
 import { dayIn, dayOpen } from "./rhythm.ts";
 import { monthRange, monthsOf, within, type Range } from "./periods.ts";
@@ -177,8 +177,9 @@ export const dayOf = (b: Pick<Expected, "day" | "contract">) => (isVague(b) ? fa
 export const openComing = (b: Pick<Expected, "id" | "contract">) => open(b.contract ? { kind: "contract", id: b.contract } : { kind: "coming", id: b.id });
 export const kindOf = (category: string | null) => state.categories.find((c) => c.name === category)?.kind;
 export const active = () => state.accounts.filter((a) => !a.archived);
-/** The accounts somebody can be shown, and the archived ones they already see. */
-export const shareable = (sees: string[]) => state.accounts.filter((a) => !a.archived || sees.includes(a.id));
+export const isMine = (a: Account) => a.holder === state.person.id;
+/** My accounts that somebody can be shown, and the archived ones they already see. */
+export const shareable = (person: string) => state.accounts.filter((a) => isMine(a) && (!a.archived || a.shared?.includes(person)));
 /** A correction has no name of its own. */
 export const nameOfBooking = (b: Pick<Booking, "name" | "fix">) => b.name || "Korrektur";
 /** The note a booking shows, and whether the assistant wrote it. */
@@ -279,6 +280,6 @@ export function free() {
   const aside = reserves.reduce((s, c) => s + c.saved!, 0);
   const left = balance - owed - aside;
   const days = Math.max(1, daysBetween(today(), payday().day));
-  const daily = -total(spending(bookedIn(monthRange(thisMonth()))).filter((b) => !contractOf(b))) / Number(today().slice(8));
+  const daily = -moved(spending(bookedIn(monthRange(thisMonth()))).filter((b) => !contractOf(b))) / Number(today().slice(8));
   return { from: main?.name, balance, debits, reserves, owed, aside, left, days, perDay: left / days, atPayday: left - daily * days };
 }

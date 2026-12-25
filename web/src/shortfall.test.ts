@@ -13,7 +13,7 @@ async function fill(balance: number, spent = 0) {
     rev: ++rev, full: true, gone: [], today: "2026-12-24", currency: "EUR", person: { id: "1", name: "", owner: true }, prefs: {}, ki: {}, accounts: [{ id: "1", name: "Girokonto", bank: null, kind: "giro", balance }],
     bookings: spent ? [{ id: "1", day: "2026-12-05", name: "Markt", amount: -spent, category: null, account: "1" }] : [],
     upcoming: [{ id: "g", day: "2026-12-28", name: "Gehalt", amount: 200000, category: "Einkommen", account: "1" }], categories: [{ name: "Einkommen", kind: "in", art: null, hue: 3, limit: null, subs: [] }],
-    banks: [], contracts: [], candidates: [], rules: [], goals: [], loans: [], projects: [], positions: [], coins: {}, worth: [], partner: null, locked: false,
+    banks: [], contracts: [], candidates: [], rules: [], goals: [], loans: [], projects: [], positions: [], coins: {}, worth: [], people: [], locked: false,
   };
   vi.stubGlobal("fetch", async () => Response.json(reply));
   await state.sync();

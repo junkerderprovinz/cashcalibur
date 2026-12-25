@@ -13,7 +13,7 @@ let rev = 0;
 async function fill(more: { categories?: Partial<Category>[]; bookings?: Partial<Booking>[] }) {
   const reply = {
     rev: ++rev, full: true, gone: [], today: "2026-12-24", currency: "EUR", person: { name: "", owner: true }, prefs: {}, ki: {}, accounts: [{ id: "1", name: "Girokonto", bank: null, balance: 0 }],
-    banks: [], contracts: [], candidates: [], rules: [], goals: [], loans: [], projects: [], positions: [], coins: {}, upcoming: [], worth: [], partner: null, locked: false, bookings: [], categories: [], ...more,
+    banks: [], contracts: [], candidates: [], rules: [], goals: [], loans: [], projects: [], positions: [], coins: {}, upcoming: [], worth: [], people: [], locked: false, bookings: [], categories: [], ...more,
   };
   vi.stubGlobal("fetch", async () => Response.json(reply));
   await state.sync();

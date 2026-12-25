@@ -12,6 +12,8 @@ pub enum Error {
     SignedOut,
     /// Only the owner of the app may do this.
     OwnerOnly,
+    /// Only whoever holds the account may do this.
+    HolderOnly,
     NotFound,
     Invalid(&'static str),
     /// A bank or another service outside did not do its part.
@@ -24,6 +26,7 @@ impl Error {
         match self {
             Error::SignedOut => "signed_out",
             Error::OwnerOnly => "owner_only",
+            Error::HolderOnly => "holder_only",
             Error::NotFound => "not_found",
             Error::Invalid(code) | Error::Upstream(code) => code,
             Error::Internal(_) => "internal",
@@ -47,7 +50,7 @@ impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let status = match &self {
             Error::SignedOut => StatusCode::UNAUTHORIZED,
-            Error::OwnerOnly => StatusCode::FORBIDDEN,
+            Error::OwnerOnly | Error::HolderOnly => StatusCode::FORBIDDEN,
             Error::NotFound => StatusCode::NOT_FOUND,
             Error::Invalid(_) => StatusCode::UNPROCESSABLE_ENTITY,
             Error::Upstream(_) => StatusCode::BAD_GATEWAY,

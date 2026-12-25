@@ -49,7 +49,7 @@ describe("an amount is found", () => {
 
 test("the sign of an amount and its spoken name follow the main currency", async () => {
   expect([format.currencySign(), format.currencyName()]).toEqual(["€", "Euro"]);
-  const none = { rev: 1, full: true, gone: [], today: "2026-12-24", person: { name: "", owner: true }, bookings: [], prefs: {}, ki: {}, accounts: [], banks: [], contracts: [], candidates: [], rules: [], goals: [], loans: [], projects: [], positions: [], coins: {}, upcoming: [], worth: [], partner: null, locked: false, categories: [] };
+  const none = { rev: 1, full: true, gone: [], today: "2026-12-24", person: { name: "", owner: true }, bookings: [], prefs: {}, ki: {}, accounts: [], banks: [], contracts: [], candidates: [], rules: [], goals: [], loans: [], projects: [], positions: [], coins: {}, upcoming: [], worth: [], people: [], locked: false, categories: [] };
   vi.stubGlobal("fetch", async () => Response.json({ ...none, currency: "USD" }));
   await state.sync();
   expect([format.currencySign(), format.currencyName()]).toEqual(["$", "US-Dollar"]);

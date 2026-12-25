@@ -131,6 +131,9 @@ pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, press:
     let Read::Statements { list, .. } = read(file, options.columns()?)? else { return Err(Error::Invalid("columns_unknown")) };
     have_rates(&app, &list).await?;
     let done = press.count(&app, &who, |db| {
+        if let Some(account) = options.account {
+            accounts::must_see(db, account)?;
+        }
         let leading = called(&list[0]).map(str::to_owned);
         let mut done: Option<Done> = None;
         for statement in list {
@@ -154,7 +157,6 @@ pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, press:
             let account = match account {
                 Some(id) => id,
                 None => {
-                    who.must_own()?;
                     let name = match first {
                         Some(first) => {
                             let name: String = db.query_row("SELECT name FROM account WHERE id = ?", [first], |r| r.get(0))?;
@@ -168,14 +170,15 @@ pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, press:
                     id
                 }
             };
-            accounts::must_see(db, account)?;
             accounts::bring_back(db, account)?;
-            // An IBAN also decides which transfers belong to an account.
-            if by_iban.is_none() && who.owner {
-                db.execute("UPDATE account SET iban = coalesce(iban, ?) WHERE id = ?", (&statement.iban, account))?;
+            // An IBAN also decides which transfers belong to an account, so only
+            // whoever holds it can give it one.
+            if by_iban.is_none() {
+                let sql = "UPDATE account SET iban = coalesce(iban, ?) WHERE id = ? AND holder = (SELECT person_id FROM temp.me)";
+                db.execute(sql, (&statement.iban, account))?;
             }
             if let Some(title) = &statement.title {
-                let sql = "INSERT OR IGNORE INTO moved_in VALUES (?, ?, ?)";
+                let sql = "INSERT OR IGNORE INTO moved_in SELECT person_id, ?, ?, ? FROM temp.me";
                 db.execute(sql, params![source(first.unwrap_or(account)), title, account])?;
             }
             let taken = intake::take(db, account, &converted(statement, &currency, rates::factor(db, &currency)?), &Origin::File)?;
@@ -222,12 +225,14 @@ fn source(first: Id) -> String {
 }
 
 fn went_to(db: &Connection, first: Id, title: &str) -> Result<Option<Id>> {
-    let sql = "SELECT account_id FROM moved_in WHERE source = ? AND name = ? AND account_id IN temp.visible";
+    let sql = "SELECT account_id FROM moved_in WHERE source = ? AND name = ? AND account_id IN temp.visible AND person_id = (SELECT person_id FROM temp.me)";
     Ok(db.query_row(sql, params![source(first), title], |r| r.get(0)).optional()?)
 }
 
 fn owner(db: &Connection, iban: &str) -> Result<Option<Id>> {
-    Ok(db.query_row("SELECT id FROM account WHERE iban = ? AND id IN temp.visible", [iban], |r| r.get(0)).optional()?)
+    // Two people can both have the account they share.
+    let sql = "SELECT id FROM account WHERE iban = ? AND id IN temp.visible ORDER BY holder <> (SELECT person_id FROM temp.me) LIMIT 1";
+    Ok(db.query_row(sql, [iban], |r| r.get(0)).optional()?)
 }
 
 /// Some formats only have the national number, which is a part of the IBAN.

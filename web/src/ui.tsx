@@ -102,6 +102,7 @@ export function BookingRow(props: { b: Booking; day?: string; onOpen?: () => voi
   const place = () => routeOf(props.b) ?? (props.b.fix ? "Stand angepasst" : (props.b.sub ?? props.b.category ?? "Kategorie wählen"));
   const note = createMemo(() => noteOf(props.b));
   const returned = () => (props.b.amount < 0 ? backFor(props.b.id).reduce((s, x) => s + x.amount, 0) : 0);
+  const share = () => props.b.others !== undefined && `Anteil ${money(Math.max(0, -props.b.amount - returned() - props.b.others))}`;
   const toggle = () => set({ picked: state.picked.includes(props.b.id) ? state.picked.filter((x) => x !== props.b.id) : [...state.picked, props.b.id] });
   const sub = () => {
     if (props.day) return routeOf(props.b) ? `${routeOf(props.b)}, ${props.day}` : props.day;
@@ -115,7 +116,7 @@ export function BookingRow(props: { b: Booking; day?: string; onOpen?: () => voi
       tile={props.b.fix ? <Tile art="a-waage" /> : <BookingTile b={props.b} />}
       below={<Show when={note().text}><span class="noted"><Glyph name={note().ki ? "IconKi" : "IconNote"} size={13} /><span>{note().text}</span></span></Show>}
       value={<span class={props.b.aside ? "quiet" : undefined}>{signed(props.b.amount)}</span>}
-      under={returned() > 0 ? `${money(returned())} zurück` : undefined}
+      under={share() || (returned() > 0 ? `${money(returned())} zurück` : undefined)}
       picked={picking() ? state.picked.includes(props.b.id) : props.picked}
       plain={picking()}
       onHold={props.pickable ? toggle : undefined}
