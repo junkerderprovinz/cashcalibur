@@ -138,3 +138,18 @@ async fn an_address_with_a_typo_is_turned_down_before_anybody_is_asked() {
     }
     assert!(fake.asked().is_empty());
 }
+
+#[tokio::test]
+async fn an_archived_wallet_comes_back_when_its_address_is_typed_in_again() {
+    let fake = Fake::start().await;
+    fake.answer("GET /api/address/*", chain(10_000_000, 1));
+    let c = Client::with(&fake);
+    connect(&c, "Bitcoin", FIRST, "Alt").await;
+    connect(&c, "Bitcoin", SECOND, "Neu").await;
+    c.act(json!({ "do": "patchAccount", "id": c.account("Alt").await["id"], "archived": true })).await;
+    c.ok("POST", "/banks/Bitcoin/fetch", json!({ "since": 0 })).await;
+    connect(&c, "Bitcoin", SECOND, "Neu").await;
+    assert_eq!(c.account("Alt").await["archived"], true);
+    connect(&c, "Bitcoin", FIRST, "Alt").await;
+    assert_eq!(c.account("Alt").await["archived"], false);
+}
