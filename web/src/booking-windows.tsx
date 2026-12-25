@@ -144,7 +144,7 @@ function BookingSteps(props: { b: Accessor<Booking>; frame: Frame }) {
         <div class="stack">
           <Amount b={b()} />
           <p class="note">Damit stimmt der Stand wieder mit dem überein, was wirklich da war.</p>
-          <Show when={b().amount < 0}><div class="rows"><Switch label="Zählt als Ausgabe" art="b-kasse" checked={false} onChange={() => patchBooking(b().id, { aside: false, fix: false })} /></div></Show>
+          <Show when={b().amount < 0 && !kind()}><div class="rows"><Switch label="Zählt als Ausgabe" art="b-kasse" checked={false} onChange={() => patchBooking(b().id, { aside: false, fix: false })} /></div></Show>
           <NoteField b={b()} />
           <div class="acts at-own">{dropping()}</div>
         </div>
