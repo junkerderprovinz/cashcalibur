@@ -83,6 +83,19 @@ async fn a_press_that_arrives_twice_counts_once() {
 }
 
 #[tokio::test]
+async fn a_new_contract_whose_answer_was_lost_is_there_once() {
+    let c = Client::new().await;
+    let both = json!({ "do": "all", "commands": [
+        { "do": "putContract", "was": null, "contract": { "name": "Verein", "amount": 1500, "day": 20, "from": "2026-12", "every": 1 } },
+        { "do": "addBooking", "account": c.account("Giro").await["id"], "name": "Verein", "amount": -1500, "day": "2026-12-20", "contract": "Verein" }
+    ] });
+    let (_, first) = press(&c, "a", both.clone()).await;
+    let (status, again) = press(&c, "a", both).await;
+    assert_eq!((status, &again["result"]), (StatusCode::OK, &first["result"]));
+    assert_eq!((again["state"]["contracts"].as_array().unwrap().len(), again["state"]["bookings"].as_array().unwrap().len()), (1, 1));
+}
+
+#[tokio::test]
 async fn a_press_that_was_refused_can_still_go_through() {
     let c = Client::new().await;
     let limit = json!({ "do": "putGoal", "goal": { "name": "Zelt", "art": "z-stern", "target": 30000, "saved": 0, "monthly": 0, "account": "77" } });
