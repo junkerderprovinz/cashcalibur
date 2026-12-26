@@ -28,7 +28,7 @@ export function Toast(props: { width: string; up: boolean }) {
     <Portal>
       <div class="toast" classList={{ up: props.up, over: !!state.sheet }} data-w={props.width} role="status">
         <Show when={state.toast}>
-          <div class="note-pill" classList={{ asks: !!state.undo }} onPointerEnter={holdToast} onPointerLeave={linger} onFocusIn={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) before = e.relatedTarget; holdToast(); }} onFocusOut={linger}>
+          <div classList={{ asks: !!state.undo }} onPointerEnter={holdToast} onPointerLeave={linger} onFocusIn={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) before = e.relatedTarget; holdToast(); }} onFocusOut={linger}>
             <span>{state.toast}</span>
             <Show when={state.undo}>
               <button type="button" class="undo" aria-keyshortcuts="Control+Z Meta+Z" onClick={() => press(() => void takeBack())}>Rückgängig</button>

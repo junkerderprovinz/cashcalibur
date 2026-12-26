@@ -163,7 +163,7 @@ function Data() {
       <Card title="Buchungen" hueIndex={6}>
         <div class="rows">
           <Row name="Kontoauszug einlesen" tile={<Tile art="dokumente" />} plain onClick={() => open({ kind: "connect", way: "file" })} />
-          <Show when={!state.person.owner}><Row name="Für die Steuer" sub="Liste, Summen und Belege" tile={<Tile art="b-paragraf" />} onClick={() => open({ kind: "tax" })} /></Show>
+          <Row name="Für die Steuer" sub="Liste, Summen und Belege" tile={<Tile art="b-paragraf" />} onClick={() => open({ kind: "tax" })} />
         </div>
       </Card>
     </div>

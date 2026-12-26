@@ -88,7 +88,6 @@ function BackupCard(props: { settings: Settings; hueIndex: number }) {
       <Action label="Exportieren" glyph="IconExport" disabled={busy()} onClick={() => void run(() => download("backup", "Die Sicherung")).then(() => refetch())} />
       <Action label="Importieren" glyph="IconImport" disabled={busy()} onClick={() => open({ kind: "backups" })} />
       <Action label="Als Tabelle speichern" glyph="IconFileSheet" disabled={busy()} onClick={() => void run(() => download("export.csv", "Die Tabelle"))} />
-      <Action label="Für die Steuer" glyph="IconFolder" onClick={() => open({ kind: "tax" })} />
     </AutoBackupCard>
   );
 }

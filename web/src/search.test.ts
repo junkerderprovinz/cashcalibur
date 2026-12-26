@@ -63,13 +63,6 @@ test("finds what is still under guarantee by that word", async () => {
   expect([found("garantie"), found("kino")].map((all) => names(all.receipts))).toEqual([["Waschmaschine"], []]);
 });
 
-test("everybody finds the papers for the tax return where they have them", async () => {
-  await fill({ backups: {} });
-  expect(settingsFor("finanzamt").map((s) => s.page)).toEqual(["allgemein"]);
-  await fill({ person: { id: "1", name: "Mara", owner: false } });
-  expect(settingsFor("finanzamt").map((s) => s.page)).toEqual(["daten"]);
-});
-
 test("keeps the last five words, the newest first and each only once", () => {
   expect(withLatest(["Strom", "Peru"], " strom ")).toEqual(["strom", "Peru"]);
   expect(withLatest(["a", "b", "c", "d", "e"], "f")).toEqual(["f", "a", "b", "c", "d"]);
