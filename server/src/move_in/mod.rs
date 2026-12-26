@@ -1,6 +1,8 @@
 //! Brings over what somebody has collected in another finance app.
 
+mod actual;
 mod apps;
+mod qif;
 mod sheet;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -75,6 +77,8 @@ struct Look {
     to: Option<Date>,
     /// Lines that stay behind because nobody can read their day.
     undated: usize,
+    /// Bookings of shares, which stay behind as well.
+    trades: usize,
     accounts: Vec<LookAccount>,
     categories: Vec<LookCategory>,
 }
@@ -114,6 +118,9 @@ async fn open(app: &App, from: &str, file: Vec<u8>, choices: &Choices) -> Result
     let read = tokio::task::spawn_blocking(move || apps::read(&from, &file, columns.as_ref(), today)).await??;
     let Read::Found(mut found) = read else { return Ok(read) };
     found.rows.retain(|r| r.entry.amount != 0);
+    for amount in found.rows.iter().map(|r| r.entry.amount).chain(found.openings.values().map(|o| o.amount)) {
+        apps::payable(amount)?;
+    }
     let written = found.rows.iter_mut().map(|r| &mut r.currency).chain(found.openings.values_mut().map(|o| &mut o.currency));
     for currency in written.flatten() {
         *currency = rates::code(currency).ok_or(Error::Invalid("currency_unknown"))?;
@@ -152,7 +159,16 @@ pub async fn look(State(app): State<App>, Extension(who): Extension<Who>, Query(
     let accounts = accounts_of(&tx, &from.from, &found, &choices)?;
     let known = run(&tx, &from.from, &found, &choices)?.known;
     let days = || found.rows.iter().map(|r| r.entry.day);
-    Ok(Json(json!(Look { count: found.rows.len(), known, from: days().min(), to: days().max(), undated: found.undated, accounts, categories })))
+    Ok(Json(json!(Look {
+        count: found.rows.len(),
+        known,
+        from: days().min(),
+        to: days().max(),
+        undated: found.undated,
+        trades: found.trades,
+        accounts,
+        categories
+    })))
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -327,10 +343,16 @@ fn run(db: &Connection, from: &str, found: &Found, choices: &Choices) -> Result<
         let id = match account.account {
             Some(id) => {
                 accounts::must_see(db, id)?;
-                accounts::bring_back(db, id)?;
+                if !found.closed.contains(&account.name) {
+                    accounts::bring_back(db, id)?;
+                }
                 id
             }
-            None => create(db, from, &account.name, iban, &currency, choices)?,
+            None => {
+                let id = create(db, from, &account.name, iban, &currency, choices)?;
+                db.execute("UPDATE account SET archived = ? WHERE id = ?", params![found.closed.contains(&account.name), id])?;
+                id
+            }
         };
         let entries = rows.iter().map(|r| Entry { reference: r.entry.reference.as_ref().map(|r| format!("{from}:{r}")), ..r.entry.clone() });
         // The bank itself knows better what a connected account holds.
@@ -386,6 +408,12 @@ fn create(db: &Connection, from: &str, name: &str, iban: Option<&str>, currency:
         "monarch" => "Monarch",
         "securo" => "Securo",
         "firefly" => "Firefly III",
+        "finanzblick" => "finanzblick",
+        "moneymanager" => "Money Manager",
+        "monefy" => "Monefy",
+        "actual" => "Actual Budget",
+        "lexware" => "Lexware FinanzManager",
+        "quicken" => "Quicken",
         _ => "Konto",
     };
     rates::settle(db, [currency].into_iter())?;

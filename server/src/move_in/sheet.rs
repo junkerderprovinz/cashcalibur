@@ -11,7 +11,7 @@ use zip::ZipArchive;
 
 use crate::error::{Error, Result};
 use crate::import::dates::Written;
-use crate::import::{cents, decode};
+use crate::import::{cents, decode, in_cents};
 use crate::payee::without_umlauts;
 
 /// Decades of bookings with twenty columns each.
@@ -19,6 +19,9 @@ const MOST_CELLS: usize = 2_000_000;
 
 /// What that many cells take when they are unpacked, with room to spare.
 const MOST_UNPACKED: u64 = 200 << 20;
+
+/// More than any booking may have, and little enough to add up.
+const MOST_WRITTEN: f64 = 1e12;
 
 #[derive(Default, Debug)]
 pub struct Sheet {
@@ -124,7 +127,7 @@ impl Days {
 }
 
 fn day_part(text: &str) -> &str {
-    text.split([' ', 'T']).next().unwrap_or_default()
+    text.split([' ', 'T', ',']).next().unwrap_or_default()
 }
 
 pub struct Line<'a> {
@@ -153,6 +156,14 @@ impl<'a> Line<'a> {
         let (column, cell) = self.at(names)?;
         amount(cell, &self.sheet.marks[column])
     }
+
+    /// The name and the amount of the column to the left of another one, for a
+    /// column that is called differently in every file.
+    pub fn left_of(&self, name: &str) -> Option<(&'a str, i64)> {
+        let left = self.sheet.columns.get(name)?.checked_sub(1)?;
+        let (name, _) = self.sheet.columns.iter().find(|(_, column)| **column == left)?;
+        Some((name, amount(self.cells.get(left)?, &self.sheet.marks[left])?))
+    }
 }
 
 /// Some apps put an apostrophe before what a spreadsheet would run.
@@ -178,6 +189,12 @@ fn decimal_mark(cell: &str) -> Option<char> {
 /// Three digits there are thousands, unless the column has `marks` that say
 /// otherwise.
 fn amount(text: &str, marks: &str) -> Option<i64> {
+    // Java writes large numbers as 1.2E7.
+    if text.contains('E')
+        && let Ok(number) = text.parse::<f64>()
+    {
+        return Some(in_cents(number.clamp(-MOST_WRITTEN, MOST_WRITTEN)));
+    }
     let bare = bare(text);
     let thousands = decimal_mark(&bare).is_none() && !bare.contains(|c| marks.contains(c));
     if bare.matches(['.', ',']).count() == 1
@@ -238,7 +255,7 @@ fn first_sheet(bytes: &[u8]) -> Result<Vec<Vec<String>>> {
 }
 
 /// Counts what the packed files hold before any of it is kept.
-fn must_fit(bytes: &[u8]) -> Result {
+pub fn must_fit(bytes: &[u8]) -> Result {
     let unknown = |_| Error::Invalid("file_unknown");
     let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(unknown)?;
     let mut room = MOST_UNPACKED;
@@ -284,6 +301,7 @@ mod tests {
             ("€1,234.56", 123456),
             ("7", 700),
             ("1234.0", 123400),
+            ("1.20000005E7", 1200000050),
         ] {
             assert_eq!(amount(text, ""), Some(expected), "{text}");
         }

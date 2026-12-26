@@ -1,9 +1,14 @@
 mod common;
 
+use std::io::{Cursor, Write};
+
 use axum::http::StatusCode;
 use common::{Client, Fake, named};
+use rusqlite::Connection;
 use rust_xlsxwriter::{ExcelDateTime, Format, Workbook};
 use serde_json::{Value, json};
+use zip::ZipWriter;
+use zip::write::SimpleFileOptions;
 
 async fn look(client: &Client, from: &str, choices: Value, file: &[u8]) -> Value {
     let (status, answer) = client.upload(&format!("/move-in/look?from={from}"), &[("choices", &choices.to_string())], file).await;
@@ -627,4 +632,465 @@ async fn a_refund_follows_its_purchase_into_the_category_of_the_file() {
     let choices = json!({ "accounts": [{ "name": "Haushalt", "to": giro }], "places": [{ "name": "Groceries", "place": { "category": "Wohnen" } }] });
     take(&c, "wallet", choices, WALLET.as_bytes()).await;
     assert_eq!((&c.booking("Markthalle").await["category"], &c.booking("Zurück").await["category"]), (&json!("Wohnen"), &json!("Wohnen")));
+}
+
+const FINANZBLICK: &str = "\u{feff}Buchungsdatum;Wertstellungsdatum;Empfaenger;Verwendungszweck;Buchungstext;Betrag;IBAN;BIC;Kategorie;Konto;Umbuchung;Notiz;Schlagworte;SteuerKategorie;ParentKategorie;AbweichenderEmpfaenger;Splitbuchung;Auswertungsdatum\r\n";
+
+#[tokio::test]
+async fn finanzblick_marks_moves_and_names_accounts_by_their_iban() {
+    let (giro, save) = ("DE02120300000000202051", "DE89370400440532013000");
+    let file = format!(
+        "{FINANZBLICK}\
+         20.12.2026;20.12.2026;Bäckerei Korn;Brot;Kartenzahlung;-1.004,20;;;Bäcker;{giro};false;für Kim;;;Lebensmittel;;false;20.12.2026\r\n\
+         18.12.2026;18.12.2026;Alex Beispiel;Sparen;;-100,00;{save};;Umbuchung;{giro};true;;;;Umbuchung;;false;18.12.2026\r\n\
+         18.12.2026;18.12.2026;Alex Beispiel;Sparen;;100,00;{giro};;Umbuchung;{save};true;;;;Umbuchung;;false;18.12.2026\r\n\
+         17.12.2026;17.12.2026;;Zinsen;;0,50;;;;{giro};false;;;;;;false;17.12.2026\r\n"
+    );
+    let client = Client::new().await;
+    let seen = look(&client, "finanzblick", json!({}), file.as_bytes()).await;
+    assert_eq!(seen["accounts"], json!([{ "name": giro, "account": null, "count": 3 }, { "name": save, "account": null, "count": 1 }]));
+    assert_eq!(
+        seen["categories"],
+        json!([{ "group": "Lebensmittel", "name": "Bäcker", "count": 1, "place": { "category": "Lebensmittel", "sub": "Bäcker" } }])
+    );
+    assert_eq!(take(&client, "finanzblick", json!({}), file.as_bytes()).await["added"], 4);
+    let expected = [
+        "2026-12-20 Bäckerei Korn -100420 Lebensmittel/Bäcker",
+        "2026-12-18 Alex Beispiel 10000 Umbuchung",
+        "2026-12-18 Alex Beispiel -10000 Umbuchung",
+        "2026-12-17 Zinsen 50 Einkommen",
+    ];
+    assert_eq!(lines(&client).await, expected);
+    assert_eq!(client.booking("Bäckerei Korn").await["note"], "für Kim");
+    let (giro, save) = (client.account(giro).await, client.account(save).await);
+    assert_eq!(client.bookings().await[1]["route"], json!([giro["id"], save["id"]]));
+    assert_eq!(take(&client, "finanzblick", json!({}), file.as_bytes()).await["known"], 4);
+}
+
+#[tokio::test]
+async fn a_divided_booking_in_finanzblick_counts_once_whether_or_not_the_whole_comes_along() {
+    let row =
+        |amount: &str, category: &str, split: bool| format!("17.12.2026;17.12.2026;Drogerie;;;{amount};;;{category};Giro;false;;;;;;{split};17.12.2026\r\n");
+    let parts = [row("-20,00", "Kleidung", true), row("-5,00", "Bäcker", true)].concat();
+    let other = row("-3,00", "Bäcker", false);
+    for whole in [String::new(), row("-25,00", "Drogerie", true), row("-25,00", "Drogerie", false)] {
+        let client = Client::new().await;
+        take(&client, "finanzblick", json!({}), format!("{FINANZBLICK}{other}{whole}{parts}").as_bytes()).await;
+        let mut amounts: Vec<_> = client.bookings().await.iter().map(|b| b["amount"].as_i64().unwrap()).collect();
+        amounts.sort();
+        assert_eq!(amounts, [-2000, -500, -300], "{whole}");
+    }
+}
+
+#[tokio::test]
+async fn an_older_finanzblick_file_does_not_name_the_account() {
+    let file = "\"Buchungsdatum\";\"Wertstellungsdatum\";\"Empfaenger\";\"Verwendungszweck\";\"Buchungstext\";\"Betrag\";\"IBAN\";\"BIC\";\"Kategorie\";\"Notiz\";\"Schlagworte\";\"SteuerKategorie\";\"ParentKategorie\";\"Splitbuchung\";\"AbweichenderEmpfaenger\"\n\
+        \"05.11.2026\";\"05.11.2026\";\"Stadtwerke\";\"Abschlag\";\"Lastschrift\";\"-96,00\";\"\";\"\";\"Strom\";\"\";\"\";\"\";\"Wohnen\";\"false\";\"\"\n";
+    let client = Client::new().await;
+    take(&client, "finanzblick", json!({}), file.as_bytes()).await;
+    assert_eq!(client.account("finanzblick").await["balance"], -9600);
+}
+
+/// A sheet as Money Manager writes it, with the day as a real date and the rest as text.
+fn excel(head: &[&str], rows: &[(i8, &[&str])]) -> Vec<u8> {
+    let mut book = Workbook::new();
+    let sheet = book.add_worksheet().set_name("Money Manager").unwrap();
+    let date = Format::new().set_num_format("MM/dd/yyyy HH:mm:ss");
+    for (i, name) in head.iter().enumerate() {
+        sheet.write_string(0, i as u16, *name).unwrap();
+    }
+    for (r, (day, cells)) in rows.iter().enumerate() {
+        let r = r as u32 + 1;
+        let at = ExcelDateTime::from_ymd(2026, 12, *day as u8).unwrap().and_hms(23, 58, 0).unwrap();
+        sheet.write_with_format(r, 0, at, &date).unwrap();
+        for (c, cell) in cells.iter().enumerate() {
+            // The amount in the main currency and the one of the account are numbers.
+            match cell.parse::<f64>() {
+                Ok(number) if matches!(head[c + 1], "EUR" | "Account" | "Accounts") => sheet.write_number(r, c as u16 + 1, number).unwrap(),
+                _ => sheet.write_string(r, c as u16 + 1, *cell).unwrap(),
+            };
+        }
+    }
+    book.save_to_buffer().unwrap()
+}
+
+const MONEY_MANAGER: [&str; 12] =
+    ["Date", "Account", "Category", "Subcategory", "Note", "EUR", "Income/Expense", "Tag", "Description", "Amount", "Currency", "Account"];
+
+#[tokio::test]
+async fn money_manager_on_android_writes_one_line_for_a_transfer() {
+    let file = excel(
+        &MONEY_MANAGER,
+        &[
+            (20, &["Karte", "Essen", "Bäcker", "Bäckerei Korn", "3.2", "Expense", "", "mit Kim", "3.2", "EUR", "3.2"]),
+            (18, &["Karte", "Bargeld", "", "", "50", "Transfer-Out", "", "", "50.0", "EUR", "50"]),
+            (17, &["Karte", "Gehalt", "", "", "12000000.5", "Income", "", "", "1.20000005E7", "EUR", "12000000.5"]),
+            (16, &["Bargeld", "Modified Bal.", "", "difference", "7", "Expense", "", "", "7.0", "EUR", "7"]),
+        ],
+    );
+    let client = Client::new().await;
+    let seen = look(&client, "moneymanager", json!({}), &file).await;
+    assert_eq!(seen["accounts"], json!([{ "name": "Karte", "account": null, "count": 3 }, { "name": "Bargeld", "account": null, "count": 2 }]));
+    assert_eq!(seen["categories"].as_array().unwrap().len(), 2, "{seen}");
+    take(&client, "moneymanager", json!({}), &file).await;
+    let mut seen = lines(&client).await;
+    seen.sort();
+    assert_eq!(
+        seen,
+        [
+            "2026-12-16 difference -700 Umbuchung",
+            "2026-12-17 Gehalt 1200000050 Einkommen/Gehalt",
+            "2026-12-18 Bargeld -5000 Umbuchung",
+            "2026-12-18 Karte 5000 Umbuchung",
+            "2026-12-20 Bäckerei Korn -320 Lebensmittel/Bäcker",
+        ]
+    );
+    assert_eq!(client.booking("Bäckerei Korn").await["note"], "mit Kim");
+    let (card, cash) = (client.account("Karte").await, client.account("Bargeld").await);
+    assert_eq!((&cash["balance"], &client.booking("Karte").await["route"]), (&json!(4300), &json!([card["id"], cash["id"]])));
+    assert_eq!(take(&client, "moneymanager", json!({}), &file).await["known"], 5);
+}
+
+#[tokio::test]
+async fn money_manager_on_an_iphone_writes_both_sides_of_a_transfer() {
+    let head = MONEY_MANAGER.map(|name| match name {
+        "Date" => "Period",
+        "Account" => "Accounts",
+        name => name,
+    });
+    let file = excel(
+        &head,
+        &[
+            (20, &["Giro 2", "Food", "", "Kiosk", "3.2", "Exp.", "", "", "3.2", "EUR", "3.2"]),
+            (18, &["Tagesgeld", "Giro 2", "", "", "50", "Transfer-In", "", "", "50", "EUR", "50"]),
+            (18, &["Giro 2", "Tagesgeld", "", "", "50", "Transfer-Out", "", "", "50", "EUR", "50"]),
+            (17, &["Tagesgeld", "Modified Bal.", "", "", "7", "Income Balance", "", "", "7", "EUR", "7"]),
+        ],
+    );
+    let table = "Period;Accounts;Category;Subcategory;Note;EUR;Income/Expense;Tag;Description;Amount;Currency;Accounts\r\n\
+        20.12.2026, 23:46:49;Giro 2;Food;;Kiosk;3,2;Exp.;;;3,2;EUR;3,20000000000001\r\n\
+        18.12.2026, 10:16:36;Tagesgeld;Giro 2;;;50;Transfer-In;;;50;EUR;50\r\n\
+        18.12.2026, 10:16:36;Giro 2;Tagesgeld;;;50;Transfer-Out;;;50;EUR;50\r\n\
+        17.12.2026, 10:16:36;Tagesgeld;Modified Bal.;;;7;Income Balance;;;7;EUR;7";
+    for file in [file.as_slice(), table.as_bytes()] {
+        let client = Client::new().await;
+        assert_eq!(take(&client, "moneymanager", json!({}), file).await["added"], 4);
+        let (giro, save) = (client.account("Giro 2").await, client.account("Tagesgeld").await);
+        assert_eq!((&giro["balance"], &save["balance"]), (&json!(-5320), &json!(5700)));
+        assert_eq!(client.booking("Tagesgeld").await["route"], json!([giro["id"], save["id"]]));
+    }
+}
+
+#[tokio::test]
+async fn money_manager_may_write_in_german() {
+    let file = excel(
+        &MONEY_MANAGER,
+        &[
+            (20, &["Karte", "Essen", "", "Kiosk", "3.2", "Ausgabe", "", "", "3.2", "EUR", "3.2"]),
+            (18, &["Karte", "Bargeld", "", "", "50", "Ausgehender Transfer", "", "", "50", "EUR", "50"]),
+            (17, &["Karte", "Gehalt", "", "", "100", "Einkommen", "", "", "100", "EUR", "100"]),
+        ],
+    );
+    let client = Client::new().await;
+    take(&client, "moneymanager", json!({}), &file).await;
+    assert_eq!((&client.account("Karte").await["balance"], &client.account("Bargeld").await["balance"]), (&json!(4680), &json!(5000)));
+}
+
+#[tokio::test]
+async fn an_account_in_money_manager_may_hold_foreign_money_or_a_mix_of_it() {
+    let fake = Fake::start().await;
+    fake.answer_text("GET /stats/eurofxref/eurofxref-daily.xml", "<Cube><Cube currency='USD' rate='1.25'/></Cube>");
+    let client = Client::with(&fake).begun().await;
+    let file = excel(
+        &MONEY_MANAGER,
+        &[
+            (20, &["Travel", "Food", "", "Diner", "9", "Expense", "", "", "12.5", "USD", "12.5"]),
+            (19, &["Karte", "Food", "", "Deli", "8", "Expense", "", "", "10", "USD", "8"]),
+            (18, &["Karte", "Food", "", "Kiosk", "3", "Expense", "", "", "3", "EUR", "3"]),
+        ],
+    );
+    take(&client, "moneymanager", json!({}), &file).await;
+    assert_eq!((&client.account("Travel").await["balance"], &client.account("Karte").await["balance"]), (&json!(-1000), &json!(-1100)));
+}
+
+fn monefy(rows: &[&str]) -> String {
+    format!("\u{feff}date,account,category,amount,currency,converted amount,currency,description\r\n{}\r\n", rows.join("\r\n"))
+}
+
+#[tokio::test]
+async fn monefy_puts_transfers_and_opening_balances_in_the_category() {
+    let file = monefy(&[
+        "12/1/2026,Cash,Initial balance 'Cash',500,EUR,500,EUR,",
+        "12/14/2026,Cash,Bäcker,-1\u{a0}250.5,EUR,-1\u{a0}250.5,EUR,\"Torte, groß\"",
+        "12/14/2026,Cash,From grandma,20,EUR,20,EUR,",
+        "12/15/2026,Cash,To 'Payment card',-200,EUR,-200,EUR,",
+        "12/15/2026,Payment card,From 'Cash',200,EUR,200,EUR,",
+    ]);
+    let client = Client::new().await;
+    take(&client, "monefy", json!({}), file.as_bytes()).await;
+    let mut seen = lines(&client).await;
+    seen.sort();
+    assert_eq!(
+        seen,
+        [
+            "2026-12-14 From grandma 2000 Einkommen",
+            "2026-12-14 Torte, groß -125050 Lebensmittel/Bäcker",
+            "2026-12-15 Cash 20000 Umbuchung",
+            "2026-12-15 Payment card -20000 Umbuchung",
+        ]
+    );
+    let (cash, card) = (client.account("Cash").await, client.account("Payment card").await);
+    assert_eq!((&cash["balance"], &card["balance"]), (&json!(-93050), &json!(20000)));
+    assert_eq!(client.booking("Cash").await["route"], json!([cash["id"], card["id"]]));
+}
+
+#[tokio::test]
+async fn the_whole_monefy_file_settles_whether_the_day_or_the_month_comes_first() {
+    let days = async |days: &[&str]| {
+        let rows: Vec<String> = days.iter().map(|day| format!("{day},Cash,Bills,-5,EUR,-5,EUR,")).collect();
+        let client = Client::new().await;
+        take(&client, "monefy", json!({}), monefy(&rows.iter().map(String::as_str).collect::<Vec<_>>()).as_bytes()).await;
+        let mut days: Vec<_> = client.bookings().await.iter().map(|b| b["day"].as_str().unwrap().to_owned()).collect();
+        days.sort();
+        days
+    };
+    assert_eq!(days(&["03/11/2026", "14/11/2026"]).await, ["2026-11-03", "2026-11-14"]);
+    assert_eq!(days(&["11/3/2026", "11/14/2026"]).await, ["2026-11-03", "2026-11-14"]);
+    assert_eq!(days(&["03/11/2026", "04/11/2026"]).await, ["2026-11-03", "2026-11-04"]);
+    assert_eq!(days(&["03.11.2026", "04.11.2026"]).await, ["2026-11-03", "2026-11-04"]);
+}
+
+/// The tables of Actual Budget that a move reads, as its migrations leave them.
+const ACTUAL: &str = "
+    CREATE TABLE accounts (id TEXT PRIMARY KEY, name TEXT, offbudget INTEGER DEFAULT 0, closed INTEGER DEFAULT 0, tombstone INTEGER DEFAULT 0);
+    CREATE TABLE payees (id TEXT PRIMARY KEY, name TEXT, category TEXT, tombstone INTEGER DEFAULT 0, transfer_acct TEXT);
+    CREATE TABLE payee_mapping (id TEXT PRIMARY KEY, targetId TEXT);
+    CREATE TABLE categories (id TEXT PRIMARY KEY, name TEXT, is_income INTEGER DEFAULT 0, cat_group TEXT, sort_order REAL, tombstone INTEGER DEFAULT 0);
+    CREATE TABLE category_groups (id TEXT PRIMARY KEY, name TEXT UNIQUE, is_income INTEGER DEFAULT 0, sort_order REAL, tombstone INTEGER DEFAULT 0);
+    CREATE TABLE category_mapping (id TEXT PRIMARY KEY, transferId TEXT);
+    CREATE TABLE preferences (id TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE transactions (id TEXT PRIMARY KEY, isParent INTEGER DEFAULT 0, isChild INTEGER DEFAULT 0, acct TEXT, category TEXT, amount INTEGER,
+        description TEXT, notes TEXT, date INTEGER, financial_id TEXT, imported_description TEXT, starting_balance_flag INTEGER DEFAULT 0,
+        transferred_id TEXT, sort_order REAL, tombstone INTEGER DEFAULT 0, parent_id TEXT);
+    INSERT INTO accounts (id, name, offbudget, closed, tombstone) VALUES ('a1', 'Girokonto', 0, 0, 0), ('a2', 'Tagesgeld', 1, 0, 0), ('a3', 'Alte Karte', 0, 1, 0), ('a4', 'Weg', 0, 0, 1);
+    INSERT INTO payees VALUES ('p1', 'Markthalle', NULL, 0, NULL), ('p2', 'Markthalle alt', NULL, 1, NULL), ('p3', '', NULL, 0, 'a2'), ('p4', '', NULL, 0, 'a1'), ('p5', 'Starting Balance', NULL, 0, NULL), ('p6', '', NULL, 0, 'a3');
+    INSERT INTO payee_mapping VALUES ('p1', 'p1'), ('p2', 'p1'), ('p3', 'p3'), ('p4', 'p4'), ('p5', 'p5'), ('p6', 'p6');
+    INSERT INTO category_groups (id, name) VALUES ('g1', 'Alltag');
+    INSERT INTO categories (id, name, cat_group, tombstone) VALUES ('c1', 'Supermarkt', 'g1', 0), ('c2', 'Essen', 'g1', 1), ('c3', 'Kleidung', 'g1', 0), ('c4', 'Vergessen', 'g1', 1);
+    INSERT INTO category_mapping VALUES ('c1', 'c1'), ('c2', 'c1'), ('c3', 'c3'), ('c4', 'c4');";
+
+const ACTUAL_BOOKINGS: &str = "
+    INSERT INTO transactions (id, acct, description, category, amount, date, notes, starting_balance_flag, tombstone, isParent, isChild, parent_id) VALUES
+        ('t1', 'a1', 'p5', NULL, 50000, 20261101, NULL, 1, 0, 0, 0, NULL),
+        ('t2', 'a1', 'p2', 'c2', -4250, 20261102, 'Wocheneinkauf', 0, 0, 0, 0, NULL),
+        ('t3', 'a1', 'p3', NULL, -10000, 20261103, NULL, 0, 0, 0, 0, NULL),
+        ('t4', 'a2', 'p4', NULL, 10000, 20261103, NULL, 0, 0, 0, 0, NULL),
+        ('t5', 'a1', 'p1', NULL, -3000, 20261104, NULL, 0, 0, 1, 0, NULL),
+        ('t5/1', 'a1', 'p1', 'c1', -1000, 20261104, 'Brot', 0, 0, 0, 1, 't5'),
+        ('t5/2', 'a1', NULL, 'c3', -1500, 20261104, NULL, 0, 0, 0, 1, 't5'),
+        ('t5/3', 'a1', 'p1', 'c3', -9900, 20261104, NULL, 0, 1, 0, 1, 't5'),
+        ('t6', 'a1', 'p1', 'c1', -7700, 20261105, NULL, 0, 1, 0, 0, NULL),
+        ('t7', 'a4', 'p1', 'c1', -8800, 20261105, NULL, 0, 0, 0, 0, NULL),
+        ('t8', 'a1', NULL, 'c4', 700, 20261106, 'Pfand', 0, 0, 0, 0, NULL),
+        ('t9', 'a3', 'p4', NULL, -500, 20261107, NULL, 0, 0, 0, 0, NULL),
+        ('t10', 'a1', 'p6', NULL, 500, 20261107, NULL, 0, 0, 0, 0, NULL),
+        ('t11', 'a3', 'p5', NULL, 500, 20261101, NULL, 1, 0, 0, 0, NULL);";
+
+fn zipped(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut zip = ZipWriter::new(Cursor::new(vec![]));
+    for (name, bytes) in files {
+        zip.start_file(*name, SimpleFileOptions::default()).unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+fn database(sql: &[&str]) -> Vec<u8> {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch(&sql.concat()).unwrap();
+    db.serialize("main").unwrap().to_vec()
+}
+
+fn actual(sql: &[&str]) -> Vec<u8> {
+    zipped(&[("db.sqlite", &database(sql)), ("metadata.json", b"{}")])
+}
+
+#[tokio::test]
+async fn actual_budget_brings_its_database() {
+    let file = actual(&[ACTUAL, ACTUAL_BOOKINGS]);
+    let client = Client::new().await;
+    let seen = look(&client, "actual", json!({}), &file).await;
+    assert_eq!((&seen["count"], &seen["accounts"].as_array().unwrap().len()), (&json!(9), &3), "{seen}");
+    assert_eq!(
+        named(&seen["categories"], "Supermarkt"),
+        json!({ "group": "Alltag", "name": "Supermarkt", "count": 2, "place": { "category": "Lebensmittel", "sub": "Supermarkt" } })
+    );
+    take(&client, "actual", json!({}), &file).await;
+    let mut seen = lines(&client).await;
+    seen.sort();
+    assert_eq!(
+        seen,
+        [
+            "2026-11-02 Markthalle -4250 Lebensmittel/Supermarkt",
+            "2026-11-03 Girokonto 10000 Umbuchung",
+            "2026-11-03 Tagesgeld -10000 Umbuchung",
+            "2026-11-04 Markthalle -1000 Lebensmittel/Supermarkt",
+            "2026-11-04 Markthalle -1500",
+            "2026-11-04 Markthalle -500 Lebensmittel/Supermarkt",
+            "2026-11-06 Pfand 700 Einkommen",
+            "2026-11-07 Alte Karte 500 Umbuchung",
+            "2026-11-07 Girokonto -500 Umbuchung",
+        ]
+    );
+    assert_eq!(client.booking("Markthalle").await["note"], Value::Null);
+    let (giro, save, old) = (client.account("Girokonto").await, client.account("Tagesgeld").await, client.account("Alte Karte").await);
+    assert_eq!((&giro["balance"], &save["balance"], &old["balance"]), (&json!(33950), &json!(10000), &json!(0)));
+    assert_eq!((&giro["archived"], &old["archived"]), (&json!(false), &json!(true)));
+    assert_eq!(client.booking("Tagesgeld").await["route"], json!([giro["id"], save["id"]]));
+
+    assert_eq!(take(&client, "actual", json!({}), &file).await["known"], 9);
+    assert_eq!(client.account("Alte Karte").await["archived"], true);
+}
+
+#[tokio::test]
+async fn two_accounts_of_the_same_name_in_actual_stay_apart() {
+    let twice = "INSERT INTO accounts (id, name, closed) VALUES ('b1', 'Karte', 0), ('b2', 'Karte', 1);
+        INSERT INTO transactions (id, acct, amount, date) VALUES ('u1', 'b1', -100, 20261201), ('u2', 'b2', -200, 20261202);";
+    let client = Client::new().await;
+    take(&client, "actual", json!({}), &actual(&[ACTUAL, twice])).await;
+    assert_eq!((&client.account("Karte").await["balance"], &client.account("Karte 2").await["balance"]), (&json!(-100), &json!(-200)));
+}
+
+#[tokio::test]
+async fn actual_says_in_its_settings_which_currency_it_counts_in() {
+    let fake = Fake::start().await;
+    fake.answer_text("GET /stats/eurofxref/eurofxref-daily.xml", "<Cube><Cube currency='USD' rate='1.25'/></Cube>");
+    let client = Client::with(&fake).begun().await;
+    let dollars = "INSERT INTO preferences VALUES ('defaultCurrencyCode', 'USD');";
+    take(&client, "actual", json!({}), &actual(&[ACTUAL, ACTUAL_BOOKINGS, dollars])).await;
+    assert_eq!(client.booking("Pfand").await["amount"], 560);
+}
+
+#[tokio::test]
+async fn a_database_that_is_not_what_it_should_be_is_turned_down() {
+    let client = Client::new().await;
+    let whole = database(&[ACTUAL, ACTUAL_BOOKINGS]);
+    let mut torn = whole.clone();
+    let middle = torn.len() / 2;
+    torn[middle - 6000..middle + 6000].fill(0xa5);
+    let as_view = ACTUAL_BOOKINGS.replace("INSERT INTO transactions", "INSERT INTO other")
+        + "CREATE VIEW transactions AS WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT i AS id, 0 AS isParent, 0 AS isChild, 'a1' AS acct FROM n;";
+    let as_view = database(&[&ACTUAL.replace("CREATE TABLE transactions", "CREATE TABLE other"), &as_view]);
+    let computed = database(&[
+        &ACTUAL.replace("notes TEXT,", "notes TEXT AS (hex(zeroblob(1000000))) VIRTUAL,"),
+        "INSERT INTO transactions (id, acct, amount, date) VALUES ('u1', 'a1', -100, 20261201);",
+    ]);
+    let files = [
+        zipped(&[("db.sqlite", &whole[..whole.len() / 2])]),
+        zipped(&[("db.sqlite", &torn)]),
+        zipped(&[("db.sqlite", b"nothing")]),
+        zipped(&[("db.sqlite", b"")]),
+        zipped(&[("other.txt", &whole)]),
+        zipped(&[("db.sqlite", &as_view)]),
+        zipped(&[("db.sqlite", &computed)]),
+        zipped(&[("db.sqlite", &database(&["CREATE TABLE notes (id TEXT);"]))]),
+        whole,
+        WALLET.as_bytes().to_vec(),
+    ];
+    for (i, file) in files.iter().enumerate() {
+        assert_eq!(refused(&client, "actual", file).await, "file_unknown", "{i}");
+    }
+    assert_eq!(refused(&client, "actual", &actual(&[ACTUAL])).await, "file_empty");
+    let absurd = "INSERT INTO transactions (id, acct, amount, date) VALUES ('u1', 'a1', -9223372036854775807 - 1, 20261201);";
+    assert_eq!(refused(&client, "actual", &actual(&[ACTUAL, absurd])).await, "amount_too_large");
+    assert_eq!(client.bookings().await.len(), 0);
+}
+
+#[tokio::test]
+async fn the_constraints_of_a_foreign_database_are_not_run() {
+    let slow = ACTUAL.replace("notes TEXT,", "notes TEXT CHECK (length(hex(zeroblob(400000000))) > 0),");
+    let bookings: String = (0..400).map(|i| format!("INSERT INTO transactions (id, acct, amount, date) VALUES ('u{i}', 'a1', -100, 20261201);")).collect();
+    let started = std::time::Instant::now();
+    let file = actual(&[&slow, "PRAGMA ignore_check_constraints = ON;", &bookings]);
+    assert_eq!(look(&Client::new().await, "actual", json!({}), &file).await["count"], 400);
+    assert!(started.elapsed().as_secs() < 20);
+}
+
+#[tokio::test]
+async fn a_database_that_unpacks_without_end_is_turned_down() {
+    let file = zipped(&[("db.sqlite", &vec![0; 201 << 20])]);
+    assert!(file.len() < 1 << 20);
+    assert_eq!(refused(&Client::new().await, "actual", &file).await, "file_too_large");
+}
+
+/// What Lexware FinanzManager writes: the month first in spite of the dots, lists before the bookings and classes behind the categories.
+const LEXWARE: &str = "!Option:MDY\r\n!Type:Class\r\nNHaus 1\r\nDAusgaben\r\n^\r\n\
+    !Type:Cat\r\nNWohnen:Nebenkosten:Strom\r\nDStrom\r\nE\r\nSWohnen\r\n^\r\nNStrom/Gas\r\nE\r\n^\r\nNLebenshaltung:Supermarkt\r\nE\r\n^\r\n\
+    !Option:AutoSwitch\r\n!Account\r\nNGirokonto\r\nTBank\r\n^\r\nNTagesgeld\r\nTOth T\r\n^\r\nNDepot\r\nTInvst\r\n^\r\n!Clear:AutoSwitch\r\n\
+    !Option:AutoSwitch\r\n!Account\r\nNGirokonto\r\nDHaushalt\r\nTBank\r\n^\r\n!Type:Bank \r\n\
+    D11.1.26\r\nU1,500.00\r\nT1,500.00\r\nCX\r\nPEröffnungssaldo\r\nL[Girokonto]\r\n^\r\n\
+    D11.2.26\r\nU-85.40\r\nT-85.40\r\nPStadtwerke\r\nMAbschlag November\r\nLWohnen:Nebenkosten:Strom/Haus 1\r\n^\r\n\
+    D11.3.26\r\nT-20.00\r\nPWärmewerk\r\nLStrom/Gas\r\n^\r\n\
+    D11.4.26\r\nT-60.00\r\nPMarkthalle\r\nMEinkauf\r\nLLebenshaltung:Supermarkt\r\nSLebenshaltung:Supermarkt\r\nEObst\r\n$-40.00\r\nSKleidung/Haus 1\r\n$-15.00\r\nSKleidung\r\n$0.00\r\n^\r\n\
+    D11.5.26\r\nT-300.00\r\nPSparen\r\nL[Tagesgeld]\r\n^\r\n\
+    !Account\r\nNTagesgeld\r\nTOth T\r\n^\r\n!Type:Oth T\r\n\
+    D11.5.26\r\nT300.00\r\nPSparen\r\nL[Girokonto]\r\n^\r\n\
+    !Account\r\nNDepot\r\nTInvst\r\n^\r\n!Type:Invst\r\nD11.6.26\r\nV11.6.26\r\nNKauf\r\nFEUR\r\nYFonds\r\nT521.99\r\nL|[Girokonto]\r\n^\r\nD11.7.26\r\nNDiv\r\nT1.00\r\n^\r\n\
+    !Type:Memorized\r\nKD\r\nT200.00\r\nPSpende\r\n^\r\n";
+
+#[tokio::test]
+async fn lexware_finanzmanager_brings_all_accounts_in_one_file() {
+    let file = encoding_rs::WINDOWS_1252.encode(LEXWARE).0;
+    let client = Client::new().await;
+    let seen = look(&client, "lexware", json!({}), &file).await;
+    assert_eq!((&seen["count"], &seen["trades"], &seen["undated"]), (&json!(7), &json!(2), &json!(0)));
+    assert_eq!(seen["accounts"], json!([{ "name": "Girokonto", "account": null, "count": 6 }, { "name": "Tagesgeld", "account": null, "count": 1 }]));
+    let categories: Vec<_> =
+        seen["categories"].as_array().unwrap().iter().map(|c| format!("{}|{}", c["group"].as_str().unwrap(), c["name"].as_str().unwrap())).collect();
+    assert_eq!(categories, ["Wohnen:Nebenkosten|Strom", "|Strom/Gas", "Lebenshaltung|Supermarkt", "|Kleidung"]);
+    take(&client, "lexware", json!({}), &file).await;
+    let mut seen = lines(&client).await;
+    seen.sort();
+    assert_eq!(
+        seen.iter().filter(|l| l.contains("Markthalle")).collect::<Vec<_>>(),
+        ["2026-11-04 Markthalle -1500", "2026-11-04 Markthalle -4000 Lebensmittel/Supermarkt", "2026-11-04 Markthalle -500 Lebensmittel/Supermarkt"]
+    );
+    assert!(seen.iter().any(|l| l.starts_with("2026-11-02 Stadtwerke -8540")), "{seen:?}");
+    let (giro, save) = (client.account("Girokonto").await, client.account("Tagesgeld").await);
+    assert_eq!((&giro["balance"], &save["balance"]), (&json!(103460), &json!(30000)));
+    assert_eq!(client.booking("Sparen").await["route"], json!([giro["id"], save["id"]]));
+    assert_eq!(client.booking("Stadtwerke").await["purpose"], "Abschlag November");
+    assert_eq!(take(&client, "lexware", json!({}), &file).await["known"], 7);
+}
+
+#[tokio::test]
+async fn quicken_writes_the_american_way_and_may_leave_the_account_to_the_opening_balance() {
+    let file = "!Type:Bank\nD11/ 1'26\nT1,000.00\nPOpening Balance\nL[Checking]\n^\nD11/14'26\nU-1,234.56\nT-1,234.56\nPMarket\nMWeekly\nLFood:Supermarkt\n^\nD11/15'26\nT-50.00\nPLinda\nL[Savings]\n^\n";
+    let client = Client::new().await;
+    take(&client, "quicken", json!({}), file.as_bytes()).await;
+    assert_eq!(lines(&client).await, ["2026-11-15 Linda -5000 Umbuchung", "2026-11-14 Market -123456 Lebensmittel/Supermarkt"]);
+    assert_eq!(client.account("Checking").await["balance"], -28456);
+}
+
+#[tokio::test]
+async fn a_qif_with_german_days_and_marks_is_read_the_german_way() {
+    let file = "!Account\nNGiro 2\nTBank\n^\n!Type:Bank\nD03.11.2026\nT-1.234,56\nPKiosk\n^\nD14.11.2026\nT-5\nPKiosk\n^\nDirgendwann\nT-7,00\nPKiosk\n^\n";
+    let client = Client::new().await;
+    assert_eq!(look(&client, "quicken", json!({}), file.as_bytes()).await["undated"], 1);
+    take(&client, "quicken", json!({}), file.as_bytes()).await;
+    assert_eq!(lines(&client).await, ["2026-11-14 Kiosk -500", "2026-11-03 Kiosk -123456"]);
+}
+
+#[tokio::test]
+async fn the_file_of_another_app_is_turned_down_under_each_tile() {
+    let client = Client::new().await;
+    let shares = "!Type:Invst\nD11.6.26\nNKauf\nT5.00\n^\n";
+    for from in ["finanzblick", "moneymanager", "monefy", "actual", "lexware", "quicken"] {
+        for file in [WALLET.as_bytes(), b"PK\x03\x04nothing", b"", b"SQLite format 3\0"] {
+            assert_eq!(refused(&client, from, file).await, "file_unknown", "{from}");
+        }
+    }
+    assert_eq!(refused(&client, "monefy", FINANZBLICK.as_bytes()).await, "file_unknown");
+    assert_eq!(refused(&client, "finanzblick", FINANZBLICK.as_bytes()).await, "file_empty");
+    assert_eq!(refused(&client, "lexware", shares.as_bytes()).await, "file_empty");
 }

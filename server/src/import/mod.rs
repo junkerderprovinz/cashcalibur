@@ -5,7 +5,7 @@ pub mod dates;
 mod mt940;
 mod node;
 mod ofx;
-mod qif;
+pub mod qif;
 mod table;
 
 use std::collections::BTreeSet;
