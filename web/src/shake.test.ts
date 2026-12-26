@@ -1,11 +1,10 @@
-import { beforeAll, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import { shelf } from "./fake-state.ts";
 
 vi.stubGlobal("localStorage", shelf());
 vi.stubGlobal("window", globalThis);
-let shakes: typeof import("./shake.ts");
-let state: typeof import("./state.ts").state;
-beforeAll(async () => { [shakes, { state }] = await Promise.all([import("./shake.ts"), import("./state.ts")]); });
+const shakes = await import("./shake.ts");
+const { state } = await import("./state.ts");
 
 /** Hands the detector one reading every 20 milliseconds and counts the shakes. */
 function count(readings: [x: number, y: number, z: number][], heard = shakes.shakeOf()) {

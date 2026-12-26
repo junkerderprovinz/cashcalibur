@@ -1,9 +1,8 @@
-import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
-let state: typeof import("./state.ts");
-let words: typeof import("./shortfall.ts");
-beforeAll(async () => { [state, words] = await Promise.all([import("./state.ts"), import("./shortfall.ts")]); });
+const state = await import("./state.ts");
+const words = await import("./shortfall.ts");
 afterEach(() => state.forget());
 
 let rev = 0;

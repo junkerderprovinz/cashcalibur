@@ -1,16 +1,13 @@
 import cases from "../../server/src/notice-cases.json";
-import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import type { Contract } from "./data.ts";
 import { answer } from "./fake-state.ts";
 
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
-let notice: typeof import("./notice.ts");
-let rhythm: typeof import("./rhythm.ts");
-let state: typeof import("./state.ts");
-beforeAll(async () => {
-  vi.setSystemTime("2026-12-22T12:00");
-  [notice, rhythm, state] = await Promise.all([import("./notice.ts"), import("./rhythm.ts"), import("./state.ts")]);
-});
+vi.setSystemTime("2026-12-22T12:00");
+const notice = await import("./notice.ts");
+const rhythm = await import("./rhythm.ts");
+const state = await import("./state.ts");
 afterEach(() => on("2026-12-22"));
 
 /** Lets the server say what day it is. */

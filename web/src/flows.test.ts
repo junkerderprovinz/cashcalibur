@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import * as data from "./data.ts";
 import type { Booking, Contract } from "./data.ts";
 
@@ -11,15 +11,12 @@ vi.mock("./glyph.tsx", () => ({}));
 vi.mock("./monthline.tsx", () => ({}));
 vi.mock("./projects.tsx", () => ({}));
 vi.mock("@glimstone/solid", () => ({}));
-let state: typeof import("./state.ts");
-let store: typeof import("./store.ts");
-let flows: typeof import("./flows.ts");
-let charts: typeof import("./charts.tsx");
-let review: typeof import("./review.tsx");
-let periods: typeof import("./periods.ts");
-beforeAll(async () => {
-  [state, store, flows, charts, review, periods] = await Promise.all([import("./state.ts"), import("./store.ts"), import("./flows.ts"), import("./charts.tsx"), import("./review.tsx"), import("./periods.ts")]);
-});
+const state = await import("./state.ts");
+const store = await import("./store.ts");
+const flows = await import("./flows.ts");
+const charts = await import("./charts.tsx");
+const review = await import("./review.tsx");
+const periods = await import("./periods.ts");
 afterEach(() => { state.set({ range: null, focus: null }); state.forget(); });
 
 type Line = [day: string, name: string, cents: number, category?: string, more?: Partial<Pick<Booking, "account" | "route" | "sub" | "contract" | "split" | "others">>];

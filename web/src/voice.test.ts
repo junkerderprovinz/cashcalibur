@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 
 /** A browser that listens the way the test wants it to. */
 let ear: { onresult: (e: object) => void; onerror: (e: { error: string }) => void; onend: () => void };
@@ -10,9 +10,8 @@ class Recognition {
 vi.mock("./glyph.tsx", () => ({ Glyph: () => null }));
 vi.stubGlobal("window", { SpeechRecognition: Recognition, setTimeout, document: { addEventListener() {} } });
 vi.stubGlobal("localStorage", { getItem: () => null });
-let state: typeof import("./state.ts");
-let useVoice: typeof import("./voice.tsx").useVoice;
-beforeAll(async () => { [state, { useVoice }] = await Promise.all([import("./state.ts"), import("./voice.tsx")]); });
+const state = await import("./state.ts");
+const { useVoice } = await import("./voice.tsx");
 beforeEach(() => state.set({ toast: null }));
 
 const end = (error?: string) => {

@@ -1,15 +1,12 @@
-import { beforeAll, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { answer, shelf } from "./fake-state.ts";
 
 vi.stubGlobal("localStorage", shelf());
 vi.stubGlobal("window", globalThis);
-let state: typeof import("./state.ts");
-let store: typeof import("./store.ts");
-let rhythm: typeof import("./rhythm.ts");
-let ahead: typeof import("./forecast.ts").ahead;
-beforeAll(async () => {
-  [state, store, rhythm, { ahead }] = await Promise.all([import("./state.ts"), import("./store.ts"), import("./rhythm.ts"), import("./forecast.ts")]);
-});
+const state = await import("./state.ts");
+const store = await import("./store.ts");
+const rhythm = await import("./rhythm.ts");
+const { ahead } = await import("./forecast.ts");
 
 let rev = 0;
 /** Fills the page the way the server does, in cents. */

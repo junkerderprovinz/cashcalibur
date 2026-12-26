@@ -1,14 +1,11 @@
-import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Contract, Loan } from "./data.ts";
 import { answer } from "./fake-state.ts";
 
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
-let loans: typeof import("./loans.ts");
-let state: typeof import("./state.ts");
-beforeAll(async () => {
-  vi.setSystemTime("2026-12-22T12:00");
-  [state, loans] = await Promise.all([import("./state.ts"), import("./loans.ts")]);
-});
+vi.setSystemTime("2026-12-22T12:00");
+const loans = await import("./loans.ts");
+const state = await import("./state.ts");
 afterEach(() => state.forget());
 
 const car = (more: Partial<Loan> = {}): Loan => ({ id: "1", name: "Auto", art: "auto", sum: 1200, rate: 0, pay: 100, from: "2026-07", extras: [], ...more });

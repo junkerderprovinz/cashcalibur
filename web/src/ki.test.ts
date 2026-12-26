@@ -1,13 +1,10 @@
-import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Said } from "./ki.ts";
 
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
-let ki: typeof import("./ki.ts");
-let calendar: typeof import("./calendar.ts");
-let state: typeof import("./state.ts");
-beforeAll(async () => {
-  [state, calendar, ki] = await Promise.all([import("./state.ts"), import("./calendar.ts"), import("./ki.ts")]);
-});
+const state = await import("./state.ts");
+const calendar = await import("./calendar.ts");
+const ki = await import("./ki.ts");
 afterEach(() => state.forget());
 
 type Line = [day: string, name: string, cents: number, category?: string];

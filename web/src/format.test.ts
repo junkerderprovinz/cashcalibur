@@ -1,9 +1,8 @@
-import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
-let format: typeof import("./format.ts");
-let state: typeof import("./state.ts");
-beforeAll(async () => { [state, format] = await Promise.all([import("./state.ts"), import("./format.ts")]); });
+const format = await import("./format.ts");
+const state = await import("./state.ts");
 
 describe("a typed amount", () => {
   const read = (list: [string, number][]) => expect(list.map(([text]) => [text, format.toNumber(text)])).toEqual(list);

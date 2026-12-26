@@ -1,11 +1,10 @@
-import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Booking, Category } from "./data.ts";
 
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 vi.stubGlobal("window", globalThis);
-let state: typeof import("./state.ts");
-let store: typeof import("./store.ts");
-beforeAll(async () => { [state, store] = await Promise.all([import("./state.ts"), import("./store.ts")]); });
+const state = await import("./state.ts");
+const store = await import("./store.ts");
 afterEach(() => { state.set({ filter: {}, find: "", hide: false }); state.forget(); });
 
 let rev = 0;

@@ -1,11 +1,8 @@
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Item, Reading } from "./receipt-parts.ts";
 
 vi.stubGlobal("localStorage", { getItem: () => null });
-let othersOn: typeof import("./receipt-parts.ts").othersOn;
-let partsOf: typeof import("./receipt-parts.ts").partsOf;
-let whyWhole: typeof import("./receipt-parts.ts").whyWhole;
-beforeAll(async () => { ({ othersOn, partsOf, whyWhole } = await import("./receipt-parts.ts")); });
+const { othersOn, partsOf, whyWhole } = await import("./receipt-parts.ts");
 
 const care = { category: "Gesundheit & Pflege", sub: "Drogerie" };
 const item = (name: string, amount: number, place: Item["place"] = null): Item => ({ name, amount, place });
