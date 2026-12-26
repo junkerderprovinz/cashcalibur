@@ -54,9 +54,14 @@ test("a stretch of your own starts with the days that are shown", () => {
   expect(state.filter.range).toEqual({ kind: "own", from: "2026-12-01", to: "2026-12-31" });
 });
 
-test("a month from the calendar below is a choice only when it is the running one", () => {
-  expect(spanOf({ month: "2026-12" })).toBe("month");
-  expect(spanOf({ month: "2026-07" })).toBeUndefined();
+test("a single month keeps the one that is shown and starts with the running one", () => {
+  expect(choose("one")).toEqual(DAYS.slice(1, 4));
+  set({ filter: { month: "2026-07", category: "Essen" } });
+  expect(spanOf(state.filter)).toBe("one");
+  expect(choose("one")).toEqual(["2026-07-01"]);
+  choose("year");
+  choose("one");
+  expect(state.filter).toMatchObject({ month: "2026-12", range: undefined, category: "Essen" });
 });
 
 test("what the evaluation sends along counts as a stretch of your own where the list has no name for it", () => {

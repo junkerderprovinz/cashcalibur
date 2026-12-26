@@ -1,27 +1,28 @@
-import { For, Show, createMemo, createSignal, onCleanup, untrack, type Accessor, type JSX } from "solid-js";
+import { Show, createMemo, createSignal, onCleanup, untrack, type Accessor, type JSX } from "solid-js";
+import { Select } from "@glimstone/solid/Select";
 import { dropAsk, dropSaid, sortedSaid } from "./booking-words.ts";
 import { useBusy } from "./busy.ts";
 import { history, thisMonth, today } from "./calendar.ts";
 import { ArtGrid, CategoryPick, count } from "./categories.tsx";
-import { type Art, type Booking } from "./data.ts";
-import { SymbolButton } from "./fields.tsx";
+import { type Art, type Booking, type Tint } from "./data.ts";
+import { MonthPick, SymbolButton } from "./fields.tsx";
 import { useEdit } from "./entry.tsx";
-import { daysBetween, joined, longDay, money, monthName, monthShort, shortDay, signed } from "./format.ts";
+import { daysBetween, joined, longDay, money, monthName, shortDay, signed } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { goalStep } from "./goals.tsx";
 import { Amount, Ties, useLink, useSplit } from "./parts.tsx";
 import { guaranteeSaid, isRunning } from "./guarantee.ts";
-import { SPANS } from "./periods.ts";
+import { SPANS, type Span } from "./periods.ts";
 import { pictureOf } from "./pictures.ts";
 import { PotRow, potStep } from "./pot.tsx";
 import { projectStep } from "./projects.tsx";
 import { useReceipt } from "./receipt.tsx";
 import { isShort, outlook, paid } from "./shortfall.ts";
 import { fedBy, standingOf } from "./standing.ts";
-import { act, set, state, type Filter, type Place } from "./state.ts";
+import { WHOLE, act, set, state, type Filter, type Place } from "./state.ts";
 import { active, alikeOf, attempt, bookingOf, close, closeWithout, dayOf, free, ideaOf, noteOf, open, patchBooking, payday, sayDone, sortBooking, spanFilter, spanOf, tell } from "./store.ts";
 import { byCategory, countsForTax } from "./tax.ts";
-import { Action, CategoryTile, Drop, Facts, Row, SheetFrame, Shut, Switch, Tile, accountName, steps, type FrameParts } from "./ui.tsx";
+import { Action, CategoryTile, Drop, Facts, Picture, Row, SheetFrame, Shut, Switch, Tile, accountName, steps, type FrameParts } from "./ui.tsx";
 import { RangeWheels } from "./wheels.tsx";
 
 /** A day without its weekday. */
@@ -223,26 +224,39 @@ export function ComingSheet(props: { id: string }) {
 }
 
 export function FilterSheet() {
-  const [y, setY] = createSignal(untrack(() => (state.filter.month ?? thisMonth()).slice(0, 4)));
-  const subs = () => state.categories.find((c) => c.name === state.filter.category)?.subs.map((s) => s.name) ?? [];
+  /** The running month is also a choice of its own, so its value does not tell that one month is being picked. */
+  const [single, setSingle] = createSignal(untrack(() => spanOf(state.filter)) === "one");
+  const span = () => (single() ? "one" : spanOf(state.filter));
   const covered = createMemo(() => state.bookings.some(isRunning));
   const taxed = createMemo(() => state.bookings.some(countsForTax));
   const put = (patch: Filter) => set({ filter: { ...state.filter, ...patch } });
+  const cut = (to: Span) => { setSingle(to === "one"); put(spanFilter(to)); };
   /** Planned bookings may lie beyond the running year. */
   const latest = () => {
     const newest = state.bookings[0]?.day ?? "";
     return `${(newest > today() ? newest : today()).slice(0, 4)}-12-31`;
   };
   const chip = (label: string, on: () => boolean, click: () => void) => <button type="button" class="chip" aria-pressed={on()} onClick={click}>{label}</button>;
-  const turn = (by: number, name: string, glyph: string, off: () => boolean) => <button type="button" class="icon" aria-label={name} title={name} disabled={off()} onClick={() => setY(String(Number(y()) + by))}><Glyph name={glyph} size={18} /></button>;
+  const spans = SPANS.map(([value, label]) => ({ value, label, glyph: () => <Glyph name="IconCalendar" size={16} /> }));
+  const all = (label: string) => ({ value: "", label, glyph: () => <Glyph name="IconViewList" size={16} /> });
+  const pictured = (label: string, art: Art | null, tint: Tint) => ({ value: label, label, glyph: () => <span class="optionart"><Picture art={art} letter={label} tint={tint} /></span> });
+  const categories = createMemo(() => [all("Alle"), ...state.categories.map((c) => pictured(c.name, c.art, c.hue)), pictured("Ohne Kategorie", "z-fragezeichen", 0)]);
+  const parts = createMemo(() => {
+    const c = state.categories.find((x) => x.name === state.filter.category);
+    return c?.subs.length ? [all("Alle"), ...c.subs.map((s) => pictured(s.name, s.art ?? c.art, c.hue)), pictured(WHOLE, c.art, c.hue)] : [];
+  });
   return (
     <SheetFrame title="Filtern" foot={<><Action label="Alles zeigen" glyph="IconUndo" onClick={() => set({ filter: {}, off: [], sheet: null })} /><Action label="Fertig" glyph="IconCheck" main onClick={close} /></>}>
       <h3 class="cap">Zeitraum</h3>
-      <div class="chips halves" role="radiogroup" aria-label="Zeitraum"><For each={SPANS}>{([id, name]) => <button type="button" role="radio" aria-checked={id === spanOf(state.filter)} class="chip" onClick={() => put(spanFilter(id))}>{name}</button>}</For></div>
-      <Show when={spanOf(state.filter) === "own" && state.filter.range}>{(r) => <RangeWheels from={r().from} to={r().to} last={latest()} onPick={(from, to) => put({ month: undefined, range: { kind: "own", from, to } })} />}</Show>
+      <Select label="Zeitraum" hideLabel width="fill" options={spans} value={span()} onChange={cut} />
+      <Show when={single() && state.filter.month}>{(month) => <MonthPick value={month()} first={history()[0]} onPick={(m) => put({ month: m, range: undefined })} />}</Show>
+      <Show when={span() === "own" && state.filter.range}>{(r) => <RangeWheels from={r().from} to={r().to} last={latest()} onPick={(from, to) => put({ month: undefined, range: { kind: "own", from, to } })} />}</Show>
       <h3 class="cap">Kategorie</h3>
-      <div class="chips"><For each={[...state.categories.map((c) => c.name), "Ohne Kategorie"]}>{(n) => { const on = () => state.filter.category === n; return chip(n, on, () => put({ category: on() ? undefined : n, sub: undefined })); }}</For></div>
-      <Show when={subs().length}><h3 class="cap">Unterkategorie</h3><div class="chips"><For each={subs()}>{(n) => { const on = () => state.filter.sub === n; return chip(n, on, () => put({ sub: on() ? undefined : n })); }}</For></div></Show>
+      <Select label="Kategorie" hideLabel width="fill" options={categories()} value={state.filter.category ?? ""} onChange={(name) => put({ category: name || undefined, sub: undefined })} />
+      <Show when={parts().length}>
+        <h3 class="cap">Unterkategorie</h3>
+        <Select label="Unterkategorie" hideLabel width="fill" options={parts()} value={state.filter.sub ?? ""} onChange={(name) => put({ sub: name || undefined })} />
+      </Show>
       <Show when={covered() || taxed()}>
         <h3 class="cap">Nur zeigen</h3>
         <div class="chips">
@@ -250,10 +264,6 @@ export function FilterSheet() {
           <Show when={taxed()}>{chip("Für die Steuer", () => !!state.filter.tax, () => put({ tax: !state.filter.tax }))}</Show>
         </div>
       </Show>
-      <section class="labelled years">
-        <div class="monthstep">{turn(-1, "Voriges Jahr", "IconBack", () => y() <= history()[0].slice(0, 4))}<b aria-live="polite">{y()}</b>{turn(1, "Nächstes Jahr", "IconForward", () => y() >= thisMonth().slice(0, 4))}</div>
-        <div class="monthpick"><For each={history().filter((m) => m.startsWith(y()))}>{(m) => <button type="button" aria-label={y() === thisMonth().slice(0, 4) ? `${monthName(m)} ${y()}` : monthName(m)} aria-pressed={state.filter.month === m} onClick={() => put({ month: state.filter.month === m ? undefined : m, range: undefined })}>{monthShort(m)}</button>}</For></div>
-      </section>
     </SheetFrame>
   );
 }

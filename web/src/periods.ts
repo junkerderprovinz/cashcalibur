@@ -50,9 +50,9 @@ export function when(r: Range) {
 }
 export const nameOf = (r: Range) => (r.kind === "own" ? spell(r.from, r.to) : r.kind === "month" ? monthName(r.from.slice(0, 7)) : NAMES[r.kind]);
 
-export type Span = "all" | "month" | "3" | "6" | "year" | "own";
+export type Span = "all" | "month" | "3" | "6" | "year" | "one" | "own";
 /** What the list of bookings can be cut to. */
-export const SPANS: [Span, string][] = [["all", "Alle"], ["month", "Dieser Monat"], ["3", "Letzte 3 Monate"], ["6", "Letzte 6 Monate"], ["year", "Dieses Jahr"], ["own", "Eigener Zeitraum"]];
+export const SPANS: [Span, string][] = [["all", "Alle"], ["month", "Dieser Monat"], ["3", "Letzte 3 Monate"], ["6", "Letzte 6 Monate"], ["year", "Dieses Jahr"], ["one", "Ein Monat"], ["own", "Eigener Zeitraum"]];
 
 /** The days the widget adds up. Week, month and year always mean the running one. */
 export interface Period { kind: "week" | "month" | "year" | "own"; from: string; to: string }

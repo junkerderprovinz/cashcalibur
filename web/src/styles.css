@@ -523,7 +523,10 @@ section > .rows { padding-inline: 8px; }
 .monthstep b { min-width: 8.5rem; font-weight: 600; text-align: center; }
 .app .chips.halves { display: grid; grid-template-columns: 1fr 1fr; }
 .app .halves .chip { justify-content: center; min-height: 44px; padding: 0 8px; }
-.sheet-body > .chips + .rangewheels { margin-top: 18px; }
+.sheet-body > * + .rangewheels { margin-top: 18px; }
+/* A picture in a list of choices takes no more height than a glyph. */
+.optionart { display: block; width: 24px; height: 24px; margin: -4px; }
+.optionart > * { display: grid; place-items: center; width: 100%; height: 100%; object-fit: contain; }
 
 /* Which accounts the list of bookings shows */
 .which { display: flex; gap: 10px; margin: 0 -12px 12px; padding: 4px 12px 8px; overflow-x: auto; overscroll-behavior-x: contain; scroll-padding-inline: 12px; scrollbar-width: none; }
