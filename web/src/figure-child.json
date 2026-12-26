@@ -57,14 +57,15 @@
 ]
 },
 "swaps": {
-"hair": {"receding": "buzz", "fringe-of-hair": "buzz"},
-"hairColour": {"grey": "dark-blond", "white": "blond"},
+"hair": {"receding": "buzz", "fringe-of-hair": "buzz", "thinning": "buzz", "perm": "short-curls", "low-bun": "low-ponytail", "blow-dried": "side-parting", "finger-waves": "wavy-bob", "updo": "bun", "fringe-of-curls": "short-afro", "mane": "chin-length"},
+"hairColour": {"grey": "dark-blond", "white": "blond", "silver": "blond", "dark-grey": "dark-brown"},
 "eyes": {"long-lashes": "lashes", "eyeliner": "lashes"},
 "mouth": {"red-lips": "smile"},
 "face": {"wrinkles": "", "laugh-lines": ""},
-"glasses": {"reading": "round", "monocle": ""},
+"glasses": {"reading": "round", "monocle": "", "half-moon": "round", "chained": "round", "double-bridge": "aviator"},
 "jewellery": {"nose-ring": "", "pearls": ""},
-"top": {"suit": "shirt", "tie": "shirt", "bow-tie": "shirt", "waistcoat": "shirt", "blazer": "cardigan", "leather-jacket": "denim-jacket", "workwear": "quilted-vest"}
+"top": {"suit": "shirt", "tie": "shirt", "bow-tie": "shirt", "waistcoat": "shirt", "blazer": "cardigan", "leather-jacket": "denim-jacket", "workwear": "quilted-vest", "knitted-vest": "v-neck", "braces": "dungarees", "shawl-collar": "cardigan", "brooch-blouse": "blouse"},
+"hat": {"ivy-cap": "flat-cap", "headscarf": "bandana", "cloche": "bucket-hat", "alpine-hat": "fedora"}
 },
 "parts": {
 "eyes": {

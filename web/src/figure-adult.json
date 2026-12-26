@@ -73,9 +73,13 @@
 ]
 },
 "swaps": {
-"hair": {"spiky": "tousled", "cowlick": "short", "bowl-cut": "fringe-bob", "curly-fringe": "shoulder-curls", "two-afro-puffs": "afro-puff", "loose-with-braids": "long-straight", "high-pigtails": "pigtails", "side-ponytail": "ponytail", "looped-braids": "two-braids"},
-"hat": {"bear-beanie": "bobble-hat", "propeller-cap": "cap", "cat-ears": "", "paper-hat": ""},
-"top": {"dino-sweater": "t-shirt", "star-sweater": "t-shirt", "heart-sweater": "t-shirt", "rocket-sweater": "t-shirt", "bear-sweater": "t-shirt", "pinafore": "dungarees", "cape": "t-shirt", "pyjamas": "shirt"}
+"hair": {"spiky": "tousled", "cowlick": "short", "bowl-cut": "fringe-bob", "curly-fringe": "shoulder-curls", "two-afro-puffs": "afro-puff", "loose-with-braids": "long-straight", "high-pigtails": "pigtails", "side-ponytail": "ponytail", "looped-braids": "two-braids", "thinning": "receding", "perm": "short-curls", "low-bun": "bun", "blow-dried": "slicked-back", "finger-waves": "wavy-bob", "updo": "bun", "fringe-of-curls": "fringe-of-hair", "mane": "chin-length"},
+"hat": {"bear-beanie": "bobble-hat", "propeller-cap": "cap", "cat-ears": "", "paper-hat": "", "ivy-cap": "flat-cap", "headscarf": "bandana", "cloche": "bucket-hat", "alpine-hat": "fedora"},
+"top": {"dino-sweater": "t-shirt", "star-sweater": "t-shirt", "heart-sweater": "t-shirt", "rocket-sweater": "t-shirt", "bear-sweater": "t-shirt", "pinafore": "dungarees", "cape": "t-shirt", "pyjamas": "shirt", "knitted-vest": "v-neck", "braces": "shirt", "shawl-collar": "cardigan", "brooch-blouse": "blouse"},
+"glasses": {"half-moon": "reading", "chained": "round", "double-bridge": "aviator"},
+"hairColour": {"silver": "grey", "dark-grey": "grey"},
+"beard": {"imperial": "walrus"},
+"beardColour": {"silver": "grey", "dark-grey": "grey"}
 },
 "parts": {
 "eyes": {
