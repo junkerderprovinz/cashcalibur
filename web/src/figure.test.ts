@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { figure, heads } from "./figure-heads.ts";
-import type { Look, Recipe } from "./figure.ts";
+import { figures, type Look, type Recipe } from "./figure.ts";
 import { lookHistory } from "./look-history.ts";
 
 const { data } = heads.adult;
@@ -156,6 +156,33 @@ test("a choice comes back after any way round the heads", () => {
   expect(figure.recipe(figure.change(figure.change(child, "head", "adult"), "head", "older"))).toEqual(figure.recipe(chosen));
 });
 
+const both = figures({ ...heads, woman: { ...heads.adult, name: "Frau", woman: true, start: { hair: "bob", eyes: "lashes", mouth: "red-lips", top: "blouse" } } });
+const asWoman = (look: Look) => both.change(look, "head", "woman");
+
+test("a woman brings her own looks, and what somebody chose by hand stays", () => {
+  expect(asWoman(both.start({ skin: "honey" })).parts).toMatchObject({ hair: "bob", eyes: "lashes", mouth: "red-lips", top: "blouse", skin: "honey" });
+  const chosen = both.change(both.change(both.start(), "hair", "afro"), "glasses", "round");
+  expect(asWoman(chosen).parts).toMatchObject({ hair: "afro", glasses: "round", eyes: "lashes", top: "blouse" });
+  expect(both.recipe(both.change(asWoman(chosen), "head", "adult"))).toEqual(both.recipe(chosen));
+});
+
+test("what the dice threw and any beard stay behind with the man", () => {
+  const random = chance(3);
+  for (let i = 0; i < 100; i++) {
+    const thrown = both.roll(both.start(), random);
+    expect(both.recipe(asWoman(thrown))).toEqual(both.recipe(asWoman(both.start({ skin: thrown.parts.skin }))));
+  }
+  const bearded = both.change(both.start(), "beard", "full");
+  expect(asWoman(bearded).parts.beard).toBe("");
+  expect(both.change(asWoman(bearded), "beard", "full").parts.beard).toBe("full");
+});
+
+test("a man who grows older keeps what the dice threw", () => {
+  const thrown = both.roll(both.start(), chance(11));
+  expect(both.change(thrown, "head", "older").parts.skin).toBe(thrown.parts.skin);
+  expect(both.change(both.change(thrown, "head", "older"), "head", "adult").parts).toEqual(thrown.parts);
+});
+
 test("lines chosen for a grown-up go on the older head, which has its own, and come back", () => {
   const lined = figure.start({ hair: "bob", face: "wrinkles" });
   expect(lined.parts).toMatchObject({ head: "adult", face: "wrinkles" });
@@ -171,15 +198,14 @@ test("heads share the pictures that are the same", () => {
   expect(child.filter((name) => !name.startsWith("child/"))).toEqual([]);
 });
 
-test("the heads stand above the skin, and only a child has no beards", () => {
+test("the heads and the skin come first, and only a child has no beards", () => {
   const [adult, child, older] = names.map((head) => figure.kinds(figure.start({ head })));
-  expect(names.map((head) => figure.nameOf(figure.start(), adult[0].groups[0], head))).toEqual(["Erwachsen", "Kind", "Älter"]);
+  expect(names.map((head) => figure.nameOf(figure.start(), adult[0], head))).toEqual(["Erwachsen", "Kind", "Älter"]);
   expect(older.map((k) => k.id)).toEqual(adult.map((k) => k.id));
-  expect(adult[0].word).toBe("Figur");
-  expect(adult[0].groups.map((g) => g.id)).toEqual(["head", "skin"]);
-  expect(adult[0].groups[0].values).toEqual(names);
+  expect(adult.slice(0, 3).map((k) => k.word)).toEqual(["Figur", "Haut", "Haare"]);
+  expect(adult[0].values).toEqual(names);
   expect(adult.map((k) => k.id).filter((id) => !child.some((k) => k.id === id))).toEqual(["beard"]);
-  expect(figure.describe(figure.start({ head: "child" }))).toMatch(/^Alter: Kind, Haut: /);
+  expect(figure.describe(figure.start({ head: "child" }))).toMatch(/^Figur: Kind, Haut: /);
 });
 
 test.each(names)("the server takes every value a recipe can hold: %s", (head) => {

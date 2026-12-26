@@ -1,4 +1,4 @@
-import { For, Index, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
 import "./builder.css";
 import { useBusy } from "./busy.ts";
 import { SIZE, SMALL, type Cut, type Group, type Look, type Recipe } from "./figure.ts";
@@ -14,7 +14,7 @@ import { say } from "./store.ts";
 import { Action } from "./ui.tsx";
 
 addGlyphs(glyphs, lines);
-const GLYPHS: Record<string, string> = { skin: "FigureSkin", hair: "FigureHair", eyes: "IconEye", brows: "FigureBrows", mouth: "FigureMouth", face: "FigureFace", beard: "FigureBeard", glasses: "FigureGlasses", hat: "FigureHat", jewellery: "FigureJewellery", top: "FigureTop" };
+const GLYPHS: Record<string, string> = { head: "FigureHead", skin: "IconTabLook", hair: "FigureHair", eyes: "IconEye", brows: "FigureBrows", mouth: "FigureMouth", face: "FigureFace", beard: "FigureBeard", glasses: "FigureGlasses", hat: "FigureHat", jewellery: "FigureJewellery", top: "FigureTop" };
 const WHOLE: Cut = [0, 0, 1];
 /** The side of the picture that is kept. */
 const KEPT = 512;
@@ -140,7 +140,7 @@ export function Builder(props: { recipe?: Recipe; onTake: (recipe: Recipe, pictu
   };
 
   const revealAll = (behavior?: ScrollBehavior, within = "") => root.querySelectorAll(`${within}[role=radio][aria-checked=true]`).forEach((b) => reveal(b, behavior));
-  /** For the shelves out of sight. The open one stays put, so the heads at its top are not pushed away. */
+  /** For the shelves out of sight. The open one stays where the user has it. */
   const revealHidden = () => revealAll("instant", ".kind[inert] ");
   createEffect(on(kinds, () => {
     heading = -1;
@@ -176,8 +176,6 @@ export function Builder(props: { recipe?: Recipe; onTake: (recipe: Recipe, pictu
     <div ref={root} class="builder">
       <section class="stage" aria-label="Deine Figur">
         <canvas ref={stage.canvas} width={SIZE} height={SIZE} role="img" aria-label="Deine Figur" />
-        <button type="button" class="round" disabled={!canUndo()} aria-label="Zurück zum vorigen Aussehen" onClick={back}><Glyph name="IconUndo" size={20} /><span>Zurück</span></button>
-        <button ref={dice} type="button" class="round" onClick={throwDice}><Glyph name="FigureDice" size={20} /><span>Würfeln</span></button>
       </section>
       <section class="wardrobe" aria-label="Teile">
         <div ref={row} class="kinds" role="tablist" aria-label="Kategorien" tabIndex={-1} onKeyDown={turn} onWheel={(e) => { if (!e.deltaX) row.scrollLeft += e.deltaY; }}>
@@ -190,22 +188,24 @@ export function Builder(props: { recipe?: Recipe; onTake: (recipe: Recipe, pictu
           <For each={ids()}>
             {(id, i) => (
               <div class="kind" role="tabpanel" id={`page-${id}`} aria-labelledby={`kind-${id}`} inert={i() !== at()}>
-                <Index each={kindOf(id).groups}>{(g) => <Show when={g().colour}>{(c) => <Swatches group={g()} colour={c()} look={look()} onPick={(v) => set(c().key, v)} />}</Show>}</Index>
+                <Show when={kindOf(id).colour}>{(c) => <Swatches group={kindOf(id)} colour={c()} look={look()} onPick={(v) => set(c().key, v)} />}</Show>
                 <div class="shelf" tabIndex={-1} onScroll={maker.plan}>
-                  <Index each={kindOf(id).groups}>
-                    {(g) => (
-                      <Choice label={g().title} class="partgrid" item="part" values={g().values} value={look().parts[g().id]} name={(v) => figure.nameOf(look(), g(), v)} onPick={(v) => set(g().id, v)}>
-                        {(value) => <canvas ref={(canvas) => { const tile = { canvas, group: g().id, value, page: i, painted: "" }; tiles.add(tile); onCleanup(() => tiles.delete(tile)); }} width={1} height={1} />}
-                      </Choice>
-                    )}
-                  </Index>
+                  <Choice label={kindOf(id).title} class="partgrid" item="part" values={kindOf(id).values} value={look().parts[id]} name={(v) => figure.nameOf(look(), kindOf(id), v)} onPick={(v) => set(id, v)}>
+                    {(value) => <canvas ref={(canvas) => { const tile = { canvas, group: id, value, page: i, painted: "" }; tiles.add(tile); onCleanup(() => tiles.delete(tile)); }} width={1} height={1} />}
+                  </Choice>
                 </div>
               </div>
             )}
           </For>
         </div>
-        <div class="take"><Action label="Übernehmen" glyph="IconApply" main wide disabled={busy()} onClick={() => void take()} /></div>
       </section>
+      <div class="finish">
+        <div class="tries">
+          <button type="button" class="btn" disabled={!canUndo()} aria-label="Zurück zum vorigen Aussehen" title="Zurück zum vorigen Aussehen" onClick={back}><Glyph name="IconUndo" size={16} /><span class="lb">Zurück</span></button>
+          <button ref={dice} type="button" class="btn" title="Würfeln" onClick={throwDice}><Glyph name="FigureDice" size={16} /><span class="lb">Würfeln</span></button>
+        </div>
+        <Action label="Übernehmen" glyph="IconApply" main disabled={busy()} onClick={() => void take()} />
+      </div>
       <div class="unseen" role="status">{said()}</div>
     </div>
   );

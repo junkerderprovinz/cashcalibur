@@ -48,17 +48,17 @@ export interface FigureData {
 
 /** One kind of head with everything that fits on it. */
 export interface Head {
-  name: string; data: FigureData;
+  name: string; data: FigureData; woman?: boolean;
+  /** What a new figure with this head has on, where that is not the usual. */
+  start?: Recipe;
   /** What a tile shows of the figure, by group, and by place for parts that have one. */
   cuts: Record<string, Cut>; cutsByPlace: Record<string, Cut>;
   /** What is kept as the picture of a person. */
   portrait: Cut;
 }
-/** What is chosen together on one tab. */
-export interface Kind { id: string; word: string; groups: Group[] }
 
-interface Chosen { parts: Recipe; given: Recipe }
-/** The head and one value for every group and colour it has. `given` names the part a colour was chosen for by hand, and `wish` holds what was chosen before another head had to replace some of it. */
+interface Chosen { parts: Recipe; given: Recipe; loose: Recipe }
+/** The head and one value for every group and colour it has. `given` names the part a colour was chosen for by hand, `loose` holds the values nobody chose, from the start or the dice, and `wish` holds what was chosen before another head had to replace some of it. */
 export interface Look extends Chosen { wish?: Chosen }
 /** What the painter needs: the parts and every colour as a hex value. Eyes without one keep the colour they are drawn in. */
 export interface Order { parts: Recipe; colours: Record<string, string>; skin: Skin }
@@ -71,20 +71,21 @@ const HAPPY_MOUTHS = ["laugh", "gap", "tongue", "red-lips"];
 const breaks = (parts: Recipe, rule: Rule) => Object.entries(rule).every(([key, values]) => values.includes(parts[key]));
 
 /** What the rules need to know about one head. */
-function plan({ data }: Head, choice: Group) {
+function plan({ data, start }: Head, choice: Group) {
   const { groups } = data;
   return {
     ...data,
+    start: { ...START, ...start } as Recipe,
     values: Object.fromEntries([choice, ...groups].flatMap((g) => [[g.id, g.values], ...(g.colour ? [[g.colour.key, g.colour.values]] : [])])) as Record<string, string[]>,
     coloured: Object.fromEntries(groups.flatMap((g) => (g.colour ? [[g.colour.key, g]] : []))),
-    kinds: groups.map((g, i): Kind => (i ? { id: g.id, word: g.word, groups: [g] } : { id: g.id, word: choice.word, groups: [choice, g] })),
+    kinds: [choice, ...groups],
   };
 }
 
 export type Figures = ReturnType<typeof figures>;
 /** The rules by which a figure is put together. */
 export function figures(heads: Record<string, Head>) {
-  const choice: Group = { id: "head", title: "Alter", word: "Figur", values: Object.keys(heads) };
+  const choice: Group = { id: "head", title: "Figur", word: "Figur", values: Object.keys(heads) };
   const plans = Object.fromEntries(Object.entries(heads).map(([id, head]) => [id, plan(head, choice)]));
   const planOf = (look: Look) => plans[look.parts.head];
   const partOf = (look: Look, group: string): Part | undefined => planOf(look).parts[group]?.[look.parts[group]];
@@ -114,13 +115,13 @@ export function figures(heads: Record<string, Head>) {
   }
   /** Everything a head needs, taken from what is wanted as far as the head has it. */
   function fitting(head: string, wanted: Recipe): Recipe {
-    const { values, swaps } = plans[head];
-    return Object.fromEntries(Object.entries(values).map(([key, known]) => [key, key === "head" ? head : [wanted[key], swaps[key]?.[wanted[key]], START[key], ""].find((v) => v !== undefined && known.includes(v)) ?? known[0]]));
+    const { values, swaps, start } = plans[head];
+    return Object.fromEntries(Object.entries(values).map(([key, known]) => [key, key === "head" ? head : [wanted[key], swaps[key]?.[wanted[key]], start[key], ""].find((v) => v !== undefined && known.includes(v)) ?? known[0]]));
   }
   /** The figure of a stored recipe. A value nobody knows any more falls back to the start. */
   function start(from: Recipe = {}): Look {
     const head = choice.values.includes(from.head) ? from.head : START.head, parts = fitting(head, from), { coloured } = plans[head];
-    return { parts, given: Object.fromEntries(Object.keys(coloured).filter((key) => parts[key] === from[key]).map((key) => [key, parts[coloured[key].id]])) };
+    return { parts, given: Object.fromEntries(Object.keys(coloured).filter((key) => parts[key] === from[key]).map((key) => [key, parts[coloured[key].id]])), loose: fitting(head, {}) };
   }
 
   /** Lets go of what is in the way of the part chosen last. Hair changes its cut before it goes. */
@@ -135,22 +136,25 @@ export function figures(heads: Record<string, Head>) {
     return all;
   }
   /** A colour somebody gave to a part goes on to the one that takes its place. */
-  const handOn = ({ parts, given }: Chosen, to: Recipe) => Object.fromEntries(Object.entries(given).map(([key, part]) => {
+  const handOn = ({ parts, given }: Pick<Chosen, "parts" | "given">, to: Recipe) => Object.fromEntries(Object.entries(given).map(([key, part]) => {
     const group = Object.values(plans).find((p) => key in p.coloured)!.coloured[key].id;
     return [key, part === parts[group] ? to[group] : part];
   }));
+  /** What a man and a woman have in common: the skin and whatever was chosen by hand, except a beard. */
+  const chosenOf = ({ parts, loose }: Chosen) => Object.fromEntries(Object.entries(parts).filter(([key, value]) => key === "skin" || (value !== loose[key] && !key.startsWith("beard"))));
   function changeHead(look: Look, head: string): Look {
-    const wish = look.wish ?? look, parts = settle(fitting(head, wish.parts));
-    return { parts, given: handOn(wish, parts), wish };
+    const wish = look.wish ?? look, same = !heads[wish.parts.head].woman === !heads[head].woman;
+    const parts = settle(fitting(head, same ? wish.parts : chosenOf(wish)));
+    return { parts, given: handOn(wish, parts), loose: wish.loose, wish };
   }
   function change(look: Look, key: string, value: string): Look {
     if (key === "head") return value === look.parts.head ? look : changeHead(look, value);
     const { coloured } = planOf(look), next = { ...look.parts, [key]: value };
     if (key === "hair" && partOf(look, "hat")?.hidesHair) next.hat = "";
-    const parts = settle(next, key), given = coloured[key] ? { ...look.given, [key]: look.parts[coloured[key].id] } : look.given;
-    if (!look.wish) return { parts, given };
+    const parts = settle(next, key), given = coloured[key] ? { ...look.given, [key]: look.parts[coloured[key].id] } : look.given, { loose } = look;
+    if (!look.wish) return { parts, given, loose };
     const wished = { ...look.wish.parts, ...Object.fromEntries(Object.entries(parts).filter(([k, v]) => v !== look.parts[k])) };
-    return { parts, given, wish: { parts: wished, given: { ...look.wish.given, ...handOn({ parts, given }, wished) } } };
+    return { parts, given, loose, wish: { loose, parts: wished, given: { ...look.wish.given, ...handOn({ parts, given }, wished) } } };
   }
   /** A figure by chance that looks different from the one there is. It keeps the head. */
   function roll(before: Look, random = Math.random): Look {
@@ -161,7 +165,7 @@ export function figures(heads: Record<string, Head>) {
       return (all.find(([, weight]) => (left -= weight) < 0) ?? all[0])[0];
     };
     for (;;) {
-      const look: Look = { parts: Object.fromEntries(Object.keys(values).map((key) => [key, key === "head" ? head : draw(key)])), given: {} };
+      const parts: Recipe = Object.fromEntries(Object.keys(values).map((key) => [key, key === "head" ? head : draw(key)])), look: Look = { parts, given: {}, loose: parts };
       for (const [key, g] of Object.entries(coloured)) {
         const own = partOf(look, g.id)?.ownColours;
         if (own) look.parts[key] = own[Math.floor(random() * own.length)];
@@ -202,6 +206,6 @@ export function figures(heads: Record<string, Head>) {
     },
     portraitCut: (look: Look) => heads[look.parts.head].portrait,
     swatch: (look: Look, g: Group, value: string) => planOf(look).palettes[g.colour?.palette ?? g.id][value],
-    describe: (look: Look) => planOf(look).kinds.flatMap((k) => k.groups).filter((g) => look.parts[g.id]).map((g) => `${g.title}: ${nameOf(look, g, look.parts[g.id])}`).join(", "),
+    describe: (look: Look) => planOf(look).kinds.filter((g) => look.parts[g.id]).map((g) => `${g.title}: ${nameOf(look, g, look.parts[g.id])}`).join(", "),
   };
 }
