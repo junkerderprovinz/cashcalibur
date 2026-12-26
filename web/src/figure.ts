@@ -50,6 +50,9 @@ const START: Recipe = { skin: "light", eyes: "open", eyeColour: "dark-brown", mo
 const CUTS: Record<string, Cut> = { skin: [0.17, 0.1, 0.64], eyes: [0.34, 0.23, 0.42], brows: [0.36, 0.19, 0.4], mouth: [0.35, 0.35, 0.38], hair: [0.1, 0.01, 0.8], beard: [0.24, 0.24, 0.54], glasses: [0.25, 0.17, 0.58], hat: [0.1, 0, 0.8], top: [0.17, 0.33, 0.67], face: [0.29, 0.22, 0.47], jewellery: [0.24, 0.24, 0.54] };
 const CUTS_BY_PLACE: Record<string, Cut> = { neck: [0.24, 0.48, 0.5], ear: [0.16, 0.28, 0.46], earTop: [0.16, 0.22, 0.46], face: [0.3, 0.3, 0.4] };
 
+/** Mouths a figure keeps when it is happy, because they laugh already or belong to its face. */
+const HAPPY_MOUTHS = ["laugh", "gap", "tongue", "red-lips"];
+
 const breaks = (parts: Recipe, rule: Rule) => Object.entries(rule).every(([key, values]) => values.includes(parts[key]));
 
 export type Figures = ReturnType<typeof figures>;
@@ -122,8 +125,13 @@ export function figures({ groups, palettes, clashes, dice, parts }: FigureData) 
 
   const hairOf = (look: Look) => palettes.hair[look.parts.hairColour];
   const nameOf = (g: Group, value: string) => (value ? (g.id === "skin" ? palettes.skin[value].name : parts[g.id][value].name!) : g.none!);
+  /** The same figure when it is happy. Brows that came with the eyes change with them. */
+  function happy(look: Look): Look {
+    const { mouth } = look.parts;
+    return { ...look, parts: { ...look.parts, eyes: "happy-closed", mouth: HAPPY_MOUTHS.includes(mouth) ? mouth : "cheer" } };
+  }
   return {
-    groups, start, change, roll, recipe, appearance, colourOf, nameOf, hairOf,
+    groups, start, change, roll, happy, recipe, appearance, colourOf, nameOf, hairOf,
     order(look: Look): Order {
       const hair = hairOf(look).hex;
       const colours = Object.values(coloured).map((g) => [g.id, palettes[g.colour!.palette][colourOf(look, g.colour!.key)]?.hex ?? hair]);

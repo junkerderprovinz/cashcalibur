@@ -365,6 +365,10 @@ section > .rows { padding-inline: 8px; }
 .portrait { display: block; justify-self: center; width: 128px; height: 128px; margin-bottom: -8px; }
 .portrait img { width: 100%; height: 100%; object-fit: contain; }
 .portrait:has(> .tile) { margin-bottom: 0; }
+/* The figure and what it is glad about share the place that the picture has alone otherwise, and stand on the line of text as it does. */
+.glad { position: relative; display: inline-block; width: 100%; height: 100%; }
+.glad > img:first-child { position: absolute; inset: 0 auto auto -21%; }
+.glad > :last-child { position: absolute; bottom: 0; inset-inline-start: 53%; width: 54%; height: 54%; }
 .portrait > .tile { width: 100%; height: 100%; margin: 0; font-size: 3rem; }
 .tile.photo { background: none; }
 .tile.photo img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }

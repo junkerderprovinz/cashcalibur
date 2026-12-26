@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Account, Person } from "./data.ts";
-import { heldBy, portraitOf, seers } from "./persons.ts";
+import { heldBy, ownFigure, portraitOf, seers } from "./persons.ts";
 
 const { shared } = vi.hoisted(() => ({ shared: { today: "2026-12-24", bookings: [], person: { id: "1" }, people: [] as Person[] } }));
 vi.mock("./state.ts", () => ({ state: shared }));
@@ -26,4 +26,14 @@ test("a picture comes from the server, from the page or is missing", () => {
   expect(portraitOf(mara)).toBeUndefined();
   expect(portraitOf({ ...mara, photo: "a1" })).toBe("/api/people/2/photo?v=a1");
   expect(portraitOf({ ...mara, photo: "data:image/jpeg;base64,AA" })).toBe("data:image/jpeg;base64,AA");
+});
+test("only somebody who built a figure for themselves has one to cheer", () => {
+  const built = { figure: { hair: "short" }, photo: "a1" };
+  shared.person = { id: "1" };
+  shared.people = [person("1", "Lina"), { ...person("2", "Mara"), ...built }];
+  expect(ownFigure()).toBeUndefined();
+  shared.people = [{ ...person("1", "Lina"), photo: "a1" }];
+  expect(ownFigure()).toBeUndefined();
+  shared.people = [{ ...person("1", "Lina"), ...built }];
+  expect(ownFigure()).toMatchObject(built);
 });

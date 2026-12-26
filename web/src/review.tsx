@@ -1,13 +1,15 @@
-import { For, Index, createMemo, createSignal, onCleanup, onMount, untrack, type JSX } from "solid-js";
+import { For, Index, Show, createMemo, createSignal, onCleanup, onMount, untrack, type JSX } from "solid-js";
 import { history, isPartial, thisMonth, today } from "./calendar.ts";
 import { INCOME, total, type Tint } from "./data.ts";
 import { drag } from "./drag.ts";
 import { euros, monthName } from "./format.ts";
 import { savedIn } from "./flows.ts";
+import { Glad } from "./glad.tsx";
 import { Glyph } from "./glyph.tsx";
 import { done, inside } from "./goal-end.ts";
 import { still } from "./motion.ts";
 import { monthCount, type Range } from "./periods.ts";
+import { ownFigure } from "./persons.ts";
 import { costOf } from "./projects.tsx";
 import { state } from "./state.ts";
 import { active, bookingsIn, contractOf, inMonth, spending, spentParts, worthOf } from "./store.ts";
@@ -74,7 +76,7 @@ export function YearReview() {
         <Index each={list()}>
           {(s, i) => (
             <section class="slide glim-hue-own" style={hue(s().tint)} data-on={i === at() ? "" : undefined} aria-hidden={i !== at()}>
-              <span class="slide-art"><Picture art={s().art} letter={s().big} /></span>
+              <span class="slide-art"><Show when={i === 0 && ownFigure()} fallback={<Picture art={s().art} letter={s().big} />}>{(me) => <Glad me={me()} art={s().art} leaps />}</Show></span>
               <p class="slide-over">{s().over}</p>
               <p class={s().big.length > 14 ? "slide-big long" : "slide-big"}>{s().big}</p>
               <p class="slide-text">{s().text}</p>

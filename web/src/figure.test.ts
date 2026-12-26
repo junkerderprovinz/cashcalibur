@@ -144,3 +144,14 @@ test("undo walks back to the start and counts only what changed", () => {
   history.undo();
   expect(history.look()).toEqual(start);
 });
+
+test("a happy figure cheers with closed eyes and keeps everything else", () => {
+  const random = chance(11);
+  for (let i = 0; i < 200; i++) {
+    const look = figure.roll(figure.start(), random), { eyes, mouth, ...others } = figure.happy(look).parts;
+    expect(others).toEqual(Object.fromEntries(Object.entries(look.parts).filter(([key]) => key !== "eyes" && key !== "mouth")));
+    expect(data.parts.eyes[eyes].name).toBe("Fröhlich zu");
+    expect(mouth).toBe(["laugh", "gap", "tongue", "red-lips"].includes(look.parts.mouth) ? look.parts.mouth : "cheer");
+    expect(figure.recipe(figure.happy(look)).hatColour).toBe(figure.recipe(look).hatColour);
+  }
+});

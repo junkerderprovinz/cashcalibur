@@ -27,6 +27,11 @@ export function goalEnd(g: Pick<Goal, "target" | "saved" | "monthly">) {
   return g.monthly > 0 && months <= CENTURY ? monthAfter(thisMonth(), months) : null;
 }
 export const done = (g: Goal) => inside(g) >= g.target;
+/** Tells a single time that something has been reached which was still open at the start. */
+export function onceReached(reached: () => boolean) {
+  let waiting = !reached();
+  return () => { const now = waiting && reached(); if (now) waiting = false; return now; };
+}
 const COUNT = ["zweit", "dritt", "viert", "fünft", "sechst"];
 const together = (n: number) => `Zu ${COUNT[n - 2] ?? n}`;
 export function goalLine(g: Goal) {

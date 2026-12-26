@@ -10,12 +10,14 @@ import { Face } from "./face.tsx";
 import { AmountInput, Field, SymbolButton, amountOnly } from "./fields.tsx";
 import { flowOf } from "./flows.ts";
 import { asTyped, currencySign, euros, farMonth, money, shortDay, toNumber } from "./format.ts";
+import { Glad } from "./glad.tsx";
 import { Glyph } from "./glyph.tsx";
-import { done, goalEnd, goalLine, inside, isOwner, ownTarget, savers, unplanned } from "./goal-end.ts";
+import { done, goalEnd, goalLine, inside, isOwner, onceReached, ownTarget, savers, unplanned } from "./goal-end.ts";
 import { onlyChanges } from "./merge.ts";
 import { burst } from "./motion.ts";
 import { Seers, ShareRow, turned } from "./people.tsx";
 import { monthRange } from "./periods.ts";
+import { ownFigure } from "./persons.ts";
 import { nameFor } from "./pot.ts";
 import { everyday } from "./sorts.ts";
 import { arriving, canFeed, holders, isLoose, keepsFeeds, lastFor, spareOf, standing, stillComes, withFeeds, type Standing } from "./standing.ts";
@@ -126,6 +128,7 @@ type Step = "view" | "form" | "art" | "share" | "money" | "feed" | "feedsum" | {
 function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
   const { old, feed } = untrack(() => ({ old: props.old, feed: props.feed }));
   const start = untrack(() => old?.());
+  const isNew = untrack(() => onceReached(() => !!old && done(old())));
   const { busy, run } = useBusy();
   const streams = () => (old ? standing().filter((s) => canFeed(s, old())) : []);
   const [step, setStep] = createSignal<Step>(!start ? "form" : untrack(streams).some((s) => s.key === feed) ? "feedsum" : "view");
@@ -307,7 +310,7 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
     });
     return (
       <div class="stack">
-        <Portrait art={g().art} name={g().name} />
+        <Show when={done(g()) && ownFigure()} fallback={<Portrait art={g().art} name={g().name} />}>{(me) => <span class="portrait" aria-hidden="true"><Glad me={me()} art={g().art} leaps={isNew()} /></span>}</Show>
         <div class="head"><p class="big glim-num">{money(inside(g()))}</p><p class="quiet">von {euros(g().target)}</p></div>
         <Bar share={inside(g()) / g().target} />
         <Show when={done(g())}><p class="note ok">Geschafft! {g().joint ? <>Zusammen habt ihr das Geld für {g().name}.</> : <>Das Geld für {g().name} ist zusammen.</>}</p></Show>

@@ -4,28 +4,28 @@
   --ct-arrive-travel: 10px; --ct-arrive-dur: 260ms; --ct-arrive-step: 30ms;
   --ct-draw-dur: 420ms; --ct-roll-dur: 360ms; --ct-roll-step: 15ms;
   --ct-pop-dur: 240ms; --ct-pop-step: 50ms; --ct-pop-from: 0.8;
-  --ct-coin-dur: 900ms; --ct-float: 0px; --ct-sway: 0deg; --ct-spark: 0; --ct-bob: 3px;
+  --ct-coin-dur: 900ms; --ct-float: 0px; --ct-sway: 0deg; --ct-spark: 0; --ct-bob: 3px; --ct-leap: 3%;
 }
 :root[data-motion="wild"] {
   --ct-page-travel: 46px; --ct-page-dur: 460ms;
   --ct-arrive-travel: 34px; --ct-arrive-dur: 620ms; --ct-arrive-step: 80ms;
   --ct-draw-dur: 1100ms; --ct-roll-dur: 1000ms; --ct-roll-step: 70ms;
   --ct-pop-dur: 620ms; --ct-pop-step: 130ms; --ct-pop-from: 0.2;
-  --ct-coin-dur: 1900ms; --ct-float: 6px; --ct-sway: 1.6deg; --ct-spark: 1; --ct-bob: 7px;
+  --ct-coin-dur: 1900ms; --ct-float: 6px; --ct-sway: 1.6deg; --ct-spark: 1; --ct-bob: 7px; --ct-leap: 8%;
 }
 :root[data-motion="off"] {
   --ct-page-travel: 0px; --ct-page-dur: 0ms;
   --ct-arrive-travel: 0px; --ct-arrive-dur: 0ms; --ct-arrive-step: 0ms;
   --ct-draw-dur: 0ms; --ct-roll-dur: 0ms; --ct-roll-step: 0ms;
   --ct-pop-dur: 0ms; --ct-pop-step: 0ms; --ct-pop-from: 1;
-  --ct-coin-dur: 0ms; --ct-float: 0px; --ct-sway: 0deg; --ct-spark: 0; --ct-bob: 0px;
+  --ct-coin-dur: 0ms; --ct-float: 0px; --ct-sway: 0deg; --ct-spark: 0; --ct-bob: 0px; --ct-leap: 0%;
 }
 :root[data-motion="storm"] {
   --ct-page-travel: 90px; --ct-page-dur: 620ms;
   --ct-arrive-travel: 70px; --ct-arrive-dur: 800ms; --ct-arrive-step: 110ms;
   --ct-draw-dur: 1500ms; --ct-roll-dur: 1400ms; --ct-roll-step: 110ms;
   --ct-pop-dur: 800ms; --ct-pop-step: 170ms; --ct-pop-from: 0;
-  --ct-coin-dur: 2600ms; --ct-float: 11px; --ct-sway: 4deg; --ct-spark: 1; --ct-bob: 12px;
+  --ct-coin-dur: 2600ms; --ct-float: 11px; --ct-sway: 4deg; --ct-spark: 1; --ct-bob: 12px; --ct-leap: 11%;
 }
 
 /* A digit runs through the ones before it. Only the real one is text, the others are drawn. */
@@ -58,6 +58,7 @@
     .flow > svg { animation: draw var(--ct-draw-dur) cubic-bezier(0.4, 0, 0.2, 1) backwards; }
     .flow-out > * { animation: fade 260ms calc(var(--ct-draw-dur) * 0.7) backwards; }
     .portrait img { animation: pop var(--ct-pop-dur) var(--motion-spring) backwards; }
+    .glad > img[data-leap] { animation: leap calc(var(--ct-pop-dur) * 2.4) 160ms; }
 
     .scrim { animation: fade var(--motion-modal-dur); }
     .sheet { animation: rise calc(var(--motion-modal-dur) * 1.8) var(--motion-spring), fade 120ms; }
@@ -106,6 +107,11 @@
 @keyframes sweep { from { transform: rotate(-250deg) scale(0.7); opacity: 0; } }
 @keyframes pop { from { transform: scale(var(--ct-pop-from)); opacity: 0; } to { transform: none; } }
 @keyframes hop { 40% { transform: translateY(calc(var(--ct-float) * -3)) scale(1.08); } }
+@keyframes leap {
+  0%, 50%, 100% { transform: none; animation-timing-function: cubic-bezier(0.2, 0.7, 0.4, 1); }
+  25% { transform: translateY(calc(var(--ct-leap) * -1)) rotate(calc(var(--ct-sway) * -2)); animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.3); }
+  75% { transform: translateY(calc(var(--ct-leap) * -0.6)) rotate(calc(var(--ct-sway) * 2)); animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.3); }
+}
 /* The sway keeps the picture off the pixel grid, where a slow straight path moves in visible steps. */
 @keyframes float { from { transform: translateY(calc(var(--ct-float) * 0.5)) rotate(calc(var(--ct-sway) * -1)); } to { transform: translateY(calc(var(--ct-float) * -0.5)) rotate(var(--ct-sway)); } }
 @keyframes bob { from { transform: translateY(calc(var(--ct-bob) * -1)); } to { transform: none; } }
