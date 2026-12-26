@@ -8,14 +8,19 @@ vi.mock("./state.ts", () => ({ state: shared }));
 const HERE = [{ id: "a", name: "Giro" }];
 
 test("says where the bookings of a file without an account name go", () => {
-  expect(hints({ accounts: [{ name: "", account: "a" }], undated: 0 }, HERE)).toBe("In der Datei steht kein Kontoname. Die Buchungen kommen zu „Giro“.");
-  expect(hints({ accounts: [{ name: "", account: null }], undated: 0 }, HERE)).toBe("In der Datei steht kein Kontoname. Für die Buchungen entsteht ein neues Konto.");
-  expect(hints({ accounts: [{ name: "Sparbuch", account: null }], undated: 0 }, HERE)).toBe("");
+  expect(hints({ accounts: [{ name: "", account: "a" }], undated: 0, trades: 0 }, HERE)).toBe("In der Datei steht kein Kontoname. Die Buchungen kommen zu „Giro“.");
+  expect(hints({ accounts: [{ name: "", account: null }], undated: 0, trades: 0 }, HERE)).toBe("In der Datei steht kein Kontoname. Für die Buchungen entsteht ein neues Konto.");
+  expect(hints({ accounts: [{ name: "Sparbuch", account: null }], undated: 0, trades: 0 }, HERE)).toBe("");
 });
 
 test("counts the lines without a day", () => {
-  expect(hints({ accounts: [], undated: 1 }, HERE)).toBe("Eine Zeile bleibt weg, weil ich ihr Datum nicht lesen kann.");
-  expect(hints({ accounts: [], undated: 3 }, HERE)).toBe("3 Zeilen bleiben weg, weil ich ihr Datum nicht lesen kann.");
+  expect(hints({ accounts: [], undated: 1, trades: 0 }, HERE)).toBe("Eine Zeile bleibt weg, weil ich ihr Datum nicht lesen kann.");
+  expect(hints({ accounts: [], undated: 3, trades: 0 }, HERE)).toBe("3 Zeilen bleiben weg, weil ich ihr Datum nicht lesen kann.");
+});
+
+test("counts the trades that stay behind", () => {
+  expect(hints({ accounts: [], undated: 0, trades: 1 }, HERE)).toBe("Eine Depotbuchung bleibt weg, weil ich nur Geldkonten übernehme.");
+  expect(hints({ accounts: [], undated: 0, trades: 1200 }, HERE)).toBe("1.200 Depotbuchungen bleiben weg, weil ich nur Geldkonten übernehme.");
 });
 
 test("names new accounts where no booking came with them", () => {

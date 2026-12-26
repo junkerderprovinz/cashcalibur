@@ -16,12 +16,20 @@ import { forwardFoot, walk } from "./way.tsx";
 import { ask } from "./wire.ts";
 
 const source = (id: keyof typeof APP_MARKS, name: string): Choice => ({ id, name, group: "Aus einer App", mark: APP_MARKS[id] });
-const APPS = [source("finanzguru", "Finanzguru"), source("wallet", "Wallet"), source("ynab", "YNAB"), source("moneymoney", "MoneyMoney"), source("outbank", "Outbank"), source("monarch", "Monarch"), source("securo", "Securo"), source("firefly", "Firefly III")];
+const APPS = [source("finanzguru", "Finanzguru"), source("wallet", "Wallet"), source("ynab", "YNAB"), source("moneymoney", "MoneyMoney"), source("outbank", "Outbank"), source("monarch", "Monarch"), source("securo", "Securo"), source("firefly", "Firefly III"), source("finanzblick", "finanzblick"), source("lexware", "FinanzManager"), source("moneymanager", "Money Manager"), source("monefy", "Monefy"), source("actual", "Actual Budget"), source("quicken", "Quicken")];
 const FROM: Choice[] = [...APPS, { id: "tabelle", name: "Tabelle", group: "Aus einer Datei", mark: "IconFileSheet" }];
 
+/** How to get the file out of an app that does not simply save a CSV under its own name. */
+const SAVE: Record<string, string> = {
+  wallet: "Speicher deine Buchungen in Wallet von BudgetBakers als CSV-Datei",
+  lexware: "Exportier deine Buchungen in Lexware FinanzManager als QIF-Datei",
+  moneymanager: "Speicher deine Buchungen in Money Manager als Excel-Datei",
+  actual: "Exportier deine Daten in den Einstellungen von Actual Budget als ZIP-Datei",
+  quicken: "Speicher deine Buchungen in Quicken über „File“, „File Export“ und „QIF File“ als Datei",
+};
 const NEW = "Ein neues Konto";
 /** What a file holds and where the server would put it. Without a booking there is no first and last day. */
-interface Look { count: number; known: number; from: string | null; to: string | null; undated: number; accounts: Arriving[]; categories: { group: string; name: string; count: number; place: Place | null }[] }
+interface Look { count: number; known: number; from: string | null; to: string | null; undated: number; trades: number; accounts: Arriving[]; categories: { group: string; name: string; count: number; place: Place | null }[] }
 
 export function MoveInWindow() {
   const [from, setFrom] = createSignal<string>();
@@ -57,7 +65,7 @@ export function MoveInWindow() {
     }
   });
   const choose = async () => {
-    const picked = await pickFile(".csv,.txt,.xlsx,.xls");
+    const picked = await pickFile(".csv,.txt,.xlsx,.xls,.zip,.qif");
     if (!picked) return;
     setFile(picked);
     setColumns();
@@ -76,7 +84,7 @@ export function MoveInWindow() {
     title: app().name, back: toTiles,
     body: (
       <div class="stack">
-        <p class="said">{from() === "tabelle" ? "Die Tabelle aus Excel oder als CSV-Datei braucht mindestens Datum, Name und Betrag. Alles andere ist willkommen, aber nicht nötig." : `Speicher deine Buchungen in ${app().name}${from() === "wallet" ? " von BudgetBakers" : ""} als CSV-Datei und wähl sie dann hier aus.`}</p>
+        <p class="said">{from() === "tabelle" ? "Die Tabelle aus Excel oder als CSV-Datei braucht mindestens Datum, Name und Betrag. Alles andere ist willkommen, aber nicht nötig." : `${SAVE[from()!] ?? `Speicher deine Buchungen in ${app().name} als CSV-Datei`} und wähl sie dann hier aus.`}</p>
         <Action label="Datei wählen" glyph="IconUpload" main wide disabled={busy()} onClick={() => void choose()} />
         <p class="from">Bevor etwas übernommen wird, siehst du, was wohin kommt. Was schon da ist, kommt nicht doppelt.</p>
       </div>
