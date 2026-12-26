@@ -509,9 +509,14 @@ async fn everybody_says_what_they_are_called() {
 
 const PHOTO: &[u8] = b"\xff\xd8\xff\xe0 a photo";
 const OTHER: &[u8] = b"\xff\xd8\xff\xe1 another one";
+const FIGURE: &[u8] = b"\x89PNG\r\n\x1a\n a figure";
 
 fn photo(bytes: &[u8]) -> Value {
     json!({ "photo": STANDARD.encode(bytes) })
+}
+
+fn figure(parts: Value, bytes: &[u8]) -> Value {
+    json!({ "figure": { "parts": parts, "image": STANDARD.encode(bytes) } })
 }
 
 fn look(id: &str, picture: Value) -> Value {
@@ -525,13 +530,16 @@ async fn a_picture_reaches_the_devices_of_everybody_else() {
     let mut news = owner.news().await;
     let seen = async || owner.ok("GET", &format!("/state?since={rev}"), Value::Null).await["people"][1].clone();
 
-    mara.act(look("2", json!({ "drawn": "p07" }))).await;
+    let parts = json!({ "hair": "bob", "hair-colour": "#5a3825" });
+    mara.act(look("2", figure(parts.clone(), FIGURE))).await;
     assert!(news.next().await.is_some());
-    assert_eq!(seen().await, json!({ "id": "2", "name": "Mara", "owner": false, "joined": true, "drawn": "p07" }));
+    let built = seen().await;
+    assert!(built["photo"].is_string() && built["figure"] == parts, "{built}");
+    assert_eq!(owner.raw("GET", "/people/2/photo", vec![]).await, (StatusCode::OK, FIGURE.to_vec()));
 
     mara.act(look("2", photo(PHOTO))).await;
     let first = seen().await;
-    assert!(first["photo"].is_string() && first["drawn"].is_null(), "{first}");
+    assert!(first["photo"] != built["photo"] && first["figure"].is_null(), "{first}");
     assert_eq!(owner.raw("GET", "/people/2/photo", vec![]).await, (StatusCode::OK, PHOTO.to_vec()));
 
     mara.act(json!({ "do": "putPerson", "id": "2", "name": "Mara B." })).await;
@@ -548,9 +556,12 @@ async fn a_picture_reaches_the_devices_of_everybody_else() {
 #[tokio::test]
 async fn a_photo_is_only_sent_to_who_is_signed_in_and_cannot_run_as_a_page() {
     let (owner, mara) = couple().await;
-    mara.act(look("2", photo(PHOTO))).await;
+    for (picture, kind) in [(figure(json!({}), FIGURE), "image/png"), (figure(json!({}), b"RIFF\0\0\0\0WEBPVP8 "), "image/webp"), (photo(PHOTO), "image/jpeg")]
+    {
+        mara.act(look("2", picture)).await;
+        assert_eq!(owner.full("GET", "/people/2/photo", "", vec![]).await.1["content-type"], kind);
+    }
     let (_, head, _) = owner.full("GET", "/people/2/photo", "", vec![]).await;
-    assert_eq!(head["content-type"], "image/jpeg");
     assert_eq!(head["x-content-type-options"], "nosniff");
     assert_eq!(head["content-security-policy"], "default-src 'none'; sandbox");
     assert_eq!(head["cache-control"], "private, no-cache");
@@ -570,7 +581,7 @@ async fn only_the_owner_changes_somebody_else() {
     assert!(before[1]["photo"].is_string());
 
     for (who, id) in [(&mara, "1"), (&mara, "3"), (&kim, "1"), (&kim, "2")] {
-        for picture in [json!("none"), json!({ "drawn": "p01" }), photo(OTHER)] {
+        for picture in [json!("none"), figure(json!({}), FIGURE), photo(OTHER)] {
             assert_eq!(who.refused(look(id, picture)).await, "owner_only");
         }
     }
@@ -586,11 +597,18 @@ async fn only_photos_of_a_sane_size_become_a_picture() {
         assert_eq!(mara.refused(look("2", photo(file))).await, "picture_unknown");
     }
     assert_eq!(mara.refused(look("2", json!({ "photo": "no base64" }))).await, "picture_unknown");
-    for drawn in ["", "p", "p7", "p007", "../p07", "P07"] {
-        assert_eq!(mara.refused(look("2", json!({ "drawn": drawn }))).await, "picture_unknown", "{drawn}");
-    }
+    assert_eq!(mara.refused(look("2", figure(json!({}), b"<svg onload=alert(1)>"))).await, "picture_unknown");
     let large = [PHOTO, &vec![0; 512 << 10]].concat();
     assert_eq!(mara.refused(look("2", photo(&large))).await, "file_too_large");
+}
+
+#[tokio::test]
+async fn a_figure_is_made_of_a_few_short_names() {
+    let (_, mara) = couple().await;
+    let many = (0..40).map(|i| (format!("part-{i}"), json!("a"))).collect::<serde_json::Map<_, _>>();
+    for parts in [Value::Object(many), json!({ "hair": "a".repeat(41) }), json!({ "a".repeat(41): "bob" }), json!({ "hair": "<b>" })] {
+        assert_eq!(mara.refused(look("2", figure(parts, FIGURE))).await, "picture_unknown");
+    }
 }
 
 #[tokio::test]

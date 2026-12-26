@@ -9,7 +9,7 @@ mod fitting;
 pub mod look;
 mod money;
 mod plain;
-mod receipt;
+pub mod receipt;
 mod services;
 mod talk;
 

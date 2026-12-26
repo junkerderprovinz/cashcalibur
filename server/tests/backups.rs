@@ -110,7 +110,7 @@ async fn the_photo_of_a_person_goes_along_and_comes_back() {
     client.change_password("", WORD).await;
     let file = copy(&client).await;
 
-    client.act(wear(json!({ "drawn": "p03" }))).await;
+    client.act(wear(json!("none"))).await;
     assert_eq!(client.raw("GET", "/people/1/photo", vec![]).await.0, StatusCode::NOT_FOUND);
     let other = Client::on_disk();
     for (server, word) in [(&client, ""), (&other, WORD)] {

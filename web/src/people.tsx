@@ -7,7 +7,6 @@ import type { Account, Person } from "./data.ts";
 import { goesTo } from "./at-home.ts";
 import { Face } from "./face.tsx";
 import { Field } from "./fields.tsx";
-import { FIGURES } from "./figures.ts";
 import { toClipboard } from "./files.ts";
 import { canShare, invitationFor, linkOf, mailTo, type Message } from "./invitation.ts";
 import { nameOf, others, portraitOf, seers } from "./persons.ts";
@@ -78,13 +77,13 @@ export function PersonWindow(props: { id: string }) {
   return <Show when={person()}>{(p) => <Show when={p().id === state.person.id} fallback={<Other p={p()} />}><Myself p={p()} /></Show>}</Show>;
 }
 
-type Picture = "none" | { drawn: string } | { photo: string };
+type Picture = "none" | { photo: string };
 /** The step in which a person gets a name and a picture. */
 function looks(p: Accessor<Person>, title: string, done: () => void, back?: () => void): FrameParts {
   const { busy, run } = useBusy();
   const [name, setName] = createSignal(p().name);
   const [picked, setPicked] = createSignal<Picture>();
-  const shown = (): Person => { const x = picked(); return x ? { ...p(), drawn: undefined, photo: undefined, ...(x !== "none" && x) } : p(); };
+  const shown = (): Person => { const x = picked(); return x ? { ...p(), figure: undefined, photo: undefined, ...(x !== "none" && x) } : p(); };
   const choose = () => run(async () => {
     const file = await pickFile("image/*");
     if (!file) return;
@@ -93,7 +92,7 @@ function looks(p: Accessor<Person>, title: string, done: () => void, back?: () =
   });
   const save = () => run(async () => {
     const x = picked();
-    const picture = typeof x === "object" && "photo" in x ? { photo: x.photo.slice(x.photo.indexOf(",") + 1) } : x;
+    const picture = typeof x === "object" ? { photo: x.photo.slice(x.photo.indexOf(",") + 1) } : x;
     if (!(await tell({ do: "putPerson", id: p().id, name: name().trim(), picture }))) return;
     done();
     say("Gespeichert.");
@@ -109,7 +108,6 @@ function looks(p: Accessor<Person>, title: string, done: () => void, back?: () =
           <Action label="Foto auswählen" glyph="IconFileImage" disabled={busy()} onClick={() => void choose()} />
           <Show when={portraitOf(shown())}><Action label="Ohne Bild" glyph="IconClose" onClick={() => setPicked("none")} /></Show>
         </div>
-        <div class="picks arts people"><For each={FIGURES}>{(id, i) => <button type="button" aria-label={`Figur ${i() + 1}`} aria-pressed={shown().drawn === id} onClick={() => setPicked({ drawn: id })}><img src={`/personen/${id}.webp`} alt="" draggable={false} /></button>}</For></div>
       </div>
     ),
   };

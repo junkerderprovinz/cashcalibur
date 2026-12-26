@@ -95,7 +95,9 @@ fn cents(amount: f64) -> i64 {
     (amount * 100.0).round() as i64
 }
 
-fn kind(photo: &[u8]) -> Option<&'static str> {
+/// The type of a picture the browsers can show. It goes by the content, since a
+/// name can claim anything.
+pub fn kind(photo: &[u8]) -> Option<&'static str> {
     match photo {
         [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
         [0x89, b'P', b'N', b'G', ..] => Some("image/png"),

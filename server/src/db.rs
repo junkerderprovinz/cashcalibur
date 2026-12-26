@@ -225,7 +225,7 @@ mod tests {
         db.pragma_update(None, "user_version", older.count() as i64).unwrap();
         db.execute("INSERT INTO person (name, password) VALUES ('Mara', 'a hash')", []).unwrap();
         let db = prepare(db).unwrap();
-        let kept = db.query_row("SELECT name, password, picture, (SELECT count(*) FROM photo) FROM person WHERE id = 2", [], |r| {
+        let kept = db.query_row("SELECT name, password, figure, (SELECT count(*) FROM photo) FROM person WHERE id = 2", [], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
         });
         assert_eq!(kept.unwrap(), ("Mara".to_owned(), "a hash".to_owned(), None::<String>, 0));

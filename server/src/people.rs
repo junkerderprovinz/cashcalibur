@@ -14,13 +14,16 @@ use crate::app::{App, show_accounts};
 use crate::auth::{self, Who};
 use crate::error::{Error, Result};
 use crate::ids::Id;
-use crate::ki::look;
+use crate::ki::{look, receipt};
 use crate::{accounts, goals, pot, rates, secrets, settings, web};
 
 /// The secret that holds the key of the assistant's service.
 pub const KI_KEY: &str = "ki_key";
-/// The page sends a photo of 512 pixels, which stays far below this.
-const LARGEST_PHOTO: usize = 512 << 10;
+/// The page sends a picture of 512 pixels, which stays far below this.
+const LARGEST_PICTURE: usize = 512 << 10;
+/// How many parts a figure may have, and how long their names may be.
+const MOST_PARTS: usize = 32;
+const LONGEST_PART: usize = 40;
 
 pub fn prefs(db: &Connection, who: &Who) -> Result<BTreeMap<String, Value>> {
     let mut read = db.prepare("SELECT key, value FROM pref WHERE person_id = ?")?;
@@ -89,18 +92,21 @@ pub struct Person {
     owner: bool,
     /// Whether the invitation was accepted.
     joined: bool,
+    /// What their picture was put together from, if it is no photo.
     #[serde(skip_serializing_if = "Option::is_none")]
-    drawn: Option<String>,
-    /// The mark of their photo.
+    figure: Option<BTreeMap<String, String>>,
+    /// The mark of their picture.
     #[serde(skip_serializing_if = "Option::is_none")]
     photo: Option<String>,
 }
 
 pub fn everybody(db: &Connection) -> Result<Vec<Person>> {
     let mut read =
-        db.prepare("SELECT id, name, owner, owner OR password IS NOT NULL, picture, mark FROM person LEFT JOIN photo ON person_id = id ORDER BY id")?;
-    let list =
-        read.query_map([], |r| Ok(Person { id: r.get(0)?, name: r.get(1)?, owner: r.get(2)?, joined: r.get(3)?, drawn: r.get(4)?, photo: r.get(5)? }))?;
+        db.prepare("SELECT id, name, owner, owner OR password IS NOT NULL, figure, mark FROM person LEFT JOIN photo ON person_id = id ORDER BY id")?;
+    let list = read.query_map([], |r| {
+        let figure = r.get::<_, Option<String>>(4)?.and_then(|parts| serde_json::from_str(&parts).ok());
+        Ok(Person { id: r.get(0)?, name: r.get(1)?, owner: r.get(2)?, joined: r.get(3)?, figure, photo: r.get(5)? })
+    })?;
     Ok(list.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -134,10 +140,14 @@ fn given(name: &str) -> Result<&str> {
 #[serde(rename_all = "camelCase")]
 pub enum Picture {
     None,
-    /// One of the people the page has drawn.
-    Drawn(String),
-    /// A JPEG in base64.
+    /// In base64.
     Photo(String),
+    /// Put together on the page, which draws it as well.
+    Figure {
+        parts: BTreeMap<String, String>,
+        /// In base64.
+        image: String,
+    },
 }
 
 /// Changes the name of a person, and the picture if one is given.
@@ -150,48 +160,48 @@ pub fn put(db: &Connection, who: &Who, person: Id, name: &str, picture: Option<&
     }
     let Some(picture) = picture else { return Ok(()) };
     db.execute("DELETE FROM photo WHERE person_id = ?", [person])?;
-    let drawn = match picture {
-        Picture::Drawn(id) if is_drawn(id) => Some(id),
-        Picture::Drawn(_) => return Err(Error::Invalid("picture_unknown")),
-        Picture::Photo(photo) => {
-            let mark = hex::encode(secrets::random::<8>()?);
-            db.execute("INSERT INTO photo VALUES (?, ?, ?)", params![person, mark, jpeg(photo)?])?;
-            None
-        }
-        Picture::None => None,
+    let (parts, image) = match picture {
+        Picture::None => (None, None),
+        Picture::Photo(photo) => (None, Some(photo)),
+        Picture::Figure { parts, image } => (Some(figure(parts)?), Some(image)),
     };
-    db.execute("UPDATE person SET picture = ? WHERE id = ?", params![drawn, person])?;
+    db.execute("UPDATE person SET figure = ? WHERE id = ?", params![parts, person])?;
+    if let Some(image) = image {
+        let mark = hex::encode(secrets::random::<8>()?);
+        db.execute("INSERT INTO photo VALUES (?, ?, ?)", params![person, mark, decoded(image)?])?;
+    }
     Ok(())
 }
 
-/// Which ones there are is up to the page, so this only looks at the form.
-fn is_drawn(id: &str) -> bool {
-    matches!(id.as_bytes(), [b'p', b'0'..=b'9', b'0'..=b'9'])
-}
-
-fn jpeg(photo: &str) -> Result<Vec<u8>> {
-    let bytes = STANDARD.decode(photo).map_err(|_| Error::Invalid("picture_unknown"))?;
-    if !bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+/// Which parts there are is up to the page, so this only looks at the form.
+fn figure(parts: &BTreeMap<String, String>) -> Result<String> {
+    let is_name = |s: &str| s.len() <= LONGEST_PART && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_#".contains(&b));
+    if parts.len() > MOST_PARTS || !parts.iter().all(|(part, one)| is_name(part) && is_name(one)) {
         return Err(Error::Invalid("picture_unknown"));
     }
-    if bytes.len() > LARGEST_PHOTO { Err(Error::Invalid("file_too_large")) } else { Ok(bytes) }
+    Ok(serde_json::to_string(parts)?)
+}
+
+fn decoded(image: &str) -> Result<Vec<u8>> {
+    let bytes = STANDARD.decode(image).ok().filter(|b| receipt::kind(b).is_some()).ok_or(Error::Invalid("picture_unknown"))?;
+    if bytes.len() > LARGEST_PICTURE { Err(Error::Invalid("file_too_large")) } else { Ok(bytes) }
 }
 
 /// The browser may keep a photo but asks each time, so it is gone for whoever
 /// has signed out.
 pub async fn photo(State(app): State<App>, Extension(who): Extension<Who>, Path(id): Path<Id>, asked: HeaderMap) -> Result<Response> {
-    let (mark, jpeg): (String, Vec<u8>) =
-        app.read(&who)?.query_row("SELECT mark, jpeg FROM photo WHERE person_id = ?", [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let (mark, image): (String, Vec<u8>) =
+        app.read(&who)?.query_row("SELECT mark, image FROM photo WHERE person_id = ?", [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
     let tag = format!("\"{mark}\"");
     let known = web::is_known(&asked, &tag);
     let head = [
-        (header::CONTENT_TYPE, "image/jpeg"),
+        (header::CONTENT_TYPE, receipt::kind(&image).unwrap_or("application/octet-stream")),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         (header::CONTENT_SECURITY_POLICY, "default-src 'none'; sandbox"),
         (header::CACHE_CONTROL, "private, no-cache"),
         (header::ETAG, tag.as_str()),
     ];
-    Ok(if known { (StatusCode::NOT_MODIFIED, head).into_response() } else { (head, jpeg).into_response() })
+    Ok(if known { (StatusCode::NOT_MODIFIED, head).into_response() } else { (head, image).into_response() })
 }
 
 /// Lets the assistant know of the accounts this person holds, or not. The owner

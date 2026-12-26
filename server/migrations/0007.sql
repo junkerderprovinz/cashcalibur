@@ -1,10 +1,10 @@
--- What stands for a person without a photo, such as the id of one of the people
--- the page has drawn.
-ALTER TABLE person ADD COLUMN picture TEXT;
+-- The parts the picture of a person was put together from, as JSON. A photo has
+-- none.
+ALTER TABLE person ADD COLUMN figure TEXT;
 
--- A photo gets another mark each time, so that a page knows when to load it anew.
+-- A picture gets another mark each time, so that a page knows when to load it anew.
 CREATE TABLE photo (
     person_id INTEGER PRIMARY KEY REFERENCES person ON DELETE CASCADE,
     mark      TEXT NOT NULL,
-    jpeg      BLOB NOT NULL
+    image     BLOB NOT NULL
 ) STRICT;

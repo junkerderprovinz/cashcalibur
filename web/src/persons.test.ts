@@ -21,10 +21,9 @@ test("only what somebody else holds carries a name", () => {
   shared.person = { id: "2" };
   expect(heldBy(account({ holder: "1" }))).toBe("Für dich freigegeben");
 });
-test("a picture is drawn, a photo or missing", () => {
+test("a picture comes from the server, from the page or is missing", () => {
   const mara = person("2", "Mara");
   expect(portraitOf(mara)).toBeUndefined();
-  expect(portraitOf({ ...mara, drawn: "p07" })).toBe("/personen/p07.webp");
   expect(portraitOf({ ...mara, photo: "a1" })).toBe("/api/people/2/photo?v=a1");
   expect(portraitOf({ ...mara, photo: "data:image/jpeg;base64,AA" })).toBe("data:image/jpeg;base64,AA");
 });

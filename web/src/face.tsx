@@ -10,7 +10,7 @@ export function Face(props: { p?: Person; name: string }) {
   const [loaded, setLoaded] = createSignal<string>();
   const ready = () => { const at = src(); return !!at && (at === loaded() || seen.has(at)); };
   return (
-    <span class={!ready() ? "tile" : props.p!.drawn ? "tile art" : "tile photo"} aria-hidden="true">
+    <span class={!ready() ? "tile" : props.p!.figure ? "tile art" : "tile photo"} aria-hidden="true">
       <Show when={src()}>{(at) => <img src={at()} alt="" draggable={false} hidden={!ready()} onLoad={() => { seen.add(at()); setLoaded(at()); }} />}</Show>
       <Show when={!ready()}>{props.name.charAt(0).toUpperCase()}</Show>
     </span>
