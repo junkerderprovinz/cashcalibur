@@ -29,12 +29,16 @@ test("by hand only parts that are in each other's way go", () => {
   expect(look.parts).toMatchObject({ beard: "full", mouth: "red-lips", eyes: "lashes", top: "blouse", hairColour: "pink", face: "wrinkles" });
 });
 
-test("what was chosen last stays when two parts are in each other's way", () => {
-  for (const rule of data.clashes) for (const last of Object.keys(rule)) {
-    let look = figure.start();
-    for (const key of [...Object.keys(rule).filter((k) => k !== last), last]) look = figure.change(look, key, rule[key][0]);
-    expect(look.parts[last]).toBe(rule[last][0]);
-    expect(data.clashes.filter((other) => meets(look.parts, other))).toEqual([]);
+test.each(names)("what was chosen last stays when two parts are in each other's way: %s", (head) => {
+  const { clashes } = heads[head].data;
+  for (const rule of clashes) for (const last of Object.keys(rule)) for (const value of rule[last]) {
+    const others = Object.keys(rule).filter((k) => k !== last);
+    for (let i = 0; i < Math.max(...others.map((k) => rule[k].length)); i++) {
+      const before = others.reduce((look, key) => figure.change(look, key, rule[key][i % rule[key].length]), figure.start({ head }));
+      const { parts } = figure.change(before, last, value);
+      expect(parts[last]).toBe(value);
+      expect(clashes.filter((other) => meets(parts, other))).toEqual([]);
+    }
   }
 });
 
