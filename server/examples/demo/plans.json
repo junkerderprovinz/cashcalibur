@@ -65,7 +65,9 @@
   "goals": [
     {"saved": 115000, "goal": {"name": "Urlaub am Meer", "art": "strand", "target": 180000, "monthly": 10000, "account": "tages", "feeds": [{"key": "Umbuchung|giro>tages", "amount": 10000}]}},
     {"saved": 64000, "goal": {"name": "Neues Fahrrad", "art": "fahrrad", "target": 90000, "monthly": 6000, "account": "tages", "feeds": []}},
-    {"saved": 450000, "goal": {"name": "Notgroschen", "art": "tresor", "target": 600000, "monthly": 14000, "account": "tages", "feeds": []}}
+    {"saved": 450000, "goal": {"name": "Notgroschen", "art": "tresor", "target": 600000, "monthly": 14000, "account": "tages", "feeds": []}},
+    {"saved": 36000, "goal": {"name": "Hütte in den Bergen", "art": "r-berge", "target": 120000, "monthly": 5000, "account": "tages", "feeds": []}, "common": [
+      {"person": "Mara", "saved": 28000, "monthly": 4000}, {"person": "Luis", "saved": 15000, "monthly": 3000}]}
   ],
   "projects": [
     {"key": "peru", "project": {"name": "Peru", "art": "i-peru", "from": "2027-05-08", "to": "2027-05-29", "budget": 240000, "words": ["Peru"], "early": true}},

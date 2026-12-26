@@ -87,6 +87,17 @@ async fn fill(app: &App) -> anyhow::Result<()> {
 
     act(&router, json!({ "do": "putPerson", "id": "1", "name": plans["me"] })).await?;
     let people = people(&app.db(), &plans)?;
+    for goal in list(&plans["goals"]).iter().filter(|g| g["common"].is_array()) {
+        let id: i64 = app.db().query_row("SELECT id FROM goal WHERE name = ?", [goal["goal"]["name"].as_str()], |r| r.get(0))?;
+        let with: Vec<String> = people.iter().skip(1).map(i64::to_string).collect();
+        act(&router, json!({ "do": "shareGoal", "id": id.to_string(), "with": with })).await?;
+        for part in list(&goal["common"]) {
+            app.db().execute(
+                "UPDATE goal SET saved = ?, monthly = ?, paid = '2026-12-01' WHERE joint_id = ? AND person_id = (SELECT id FROM person WHERE name = ?)",
+                params![part["saved"].as_i64(), part["monthly"].as_i64(), id, part["person"].as_str()],
+            )?;
+        }
+    }
     for expense in list(&plans["common"]) {
         let sql = "SELECT id FROM booking WHERE day = ? AND name = ?";
         let id: i64 = app.db().query_row(sql, params![expense["day"].as_str(), expense["name"].as_str()], |r| r.get(0))?;
