@@ -157,6 +157,16 @@ p, h1, h2, h3, dl, dd { margin: 0; }
 .app .field input { flex: 1; min-width: 0; height: 48px; padding: 0; border: 0; outline: 0; background: none; color: var(--stone-text); font-size: 1rem; appearance: none; }
 .field input::placeholder { color: var(--stone-text-muted); opacity: 1; }
 .field:focus-within { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+.headfind { background: var(--stone-surface); box-shadow: var(--elevation-raised); }
+.headfind input::-webkit-search-cancel-button { display: none; }
+.headfind > .icon { flex: none; margin-inline-end: -10px; }
+/* A card's heading stands above its edge. */
+.view .glim-panel { scroll-margin-top: 20px; }
+.finder { width: 100%; max-width: 46rem; margin-inline: auto; }
+.app:not([data-w="phone"]) .top:has(.headfind) { width: 100%; max-width: 48rem; box-sizing: border-box; margin-inline: auto; }
+.finder > .month:first-child, .finder > section:first-child > .month { margin-top: 6px; }
+.month > .aside { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; margin: -4px 0; padding: 0 4px; border-radius: var(--radius-control); color: var(--stone-text-sub); font-size: 0.8125rem; font-weight: 500; }
+.month > .aside:hover { color: var(--stone-text); }
 .search { display: flex; gap: 8px; }
 .amount { display: flex; align-items: baseline; justify-content: center; gap: 8px; padding: 8px 0; font-size: 2.5rem; line-height: 1.2; font-weight: 600; letter-spacing: -0.03em; }
 .app .amount input { min-width: 0; max-width: 80%; padding: 0; border: 0; border-radius: var(--radius-control); outline: 0; background: none; text-align: end; font: inherit; letter-spacing: inherit; }

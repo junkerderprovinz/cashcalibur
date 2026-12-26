@@ -39,6 +39,7 @@ const PAGES: [id: string, name: string, glyph: string, page: () => JSX.Element][
 ];
 const pageAt = (id?: string | null) => PAGES.find((p) => p[0] === id);
 export const settingName = (id?: string) => pageAt(id)?.[1];
+export const settingGlyph = (id: string) => pageAt(id)?.[2];
 const words = componentText("de");
 const GROUPS = [{ title: "Einstellungen", items: PAGES.map(([id, label, glyph]) => ({ id, label, glyph: () => <Glyph name={glyph} size={18} />, href: `#/einstellungen/${id}` })) }];
 

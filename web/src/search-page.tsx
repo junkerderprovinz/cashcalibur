@@ -1,0 +1,87 @@
+import { For, Show, createEffect, createMemo, createSignal, on, onMount, type JSX } from "solid-js";
+import { AccountTile } from "./bank-tile.tsx";
+import { today } from "./calendar.ts";
+import { toCategory } from "./charts.tsx";
+import { euros, money, shortDay, signed } from "./format.ts";
+import { Glyph } from "./glyph.tsx";
+import { monthRange } from "./periods.ts";
+import { found, withLatest, type Setting } from "./search.ts";
+import { settingGlyph, settingName } from "./settings.tsx";
+import { set, state } from "./state.ts";
+import { nameOfBooking, open, prefer, spentOn, worthOf } from "./store.ts";
+import { BookingTile, CategoryTile, Row, Tile, go } from "./ui.tsx";
+
+const FIRST = 3;
+
+/** Takes the place of the heading. Coming back to a word leaves the keyboard of a phone closed. */
+export function SearchHead() {
+  let box!: HTMLInputElement;
+  onMount(() => { if (!state.seek) box.focus({ preventScroll: true }); });
+  return (
+    <label class="field headfind">
+      <Glyph name="IconSearch" size={18} />
+      <input ref={box} type="search" enterkeyhint="search" aria-label="Alles durchsuchen" placeholder="Was suchst du?" value={state.seek} onInput={(e) => set({ seek: e.currentTarget.value })} onKeyDown={(e) => { if (e.key === "Enter") box.blur(); }} />
+      <Show when={state.seek}><button type="button" class="icon" aria-label="Eingabe löschen" title="Eingabe löschen" onClick={() => { set({ seek: "" }); box.focus(); }}><Glyph name="IconClose" size={16} /></button></Show>
+    </label>
+  );
+}
+
+function Hits<T>(props: { name: string; items: T[]; first?: number; all?: () => void; row: (t: T) => JSX.Element }) {
+  const [more, setMore] = createSignal(false);
+  const first = () => props.first ?? FIRST;
+  createEffect(on(() => state.seek, () => setMore(false), { defer: true }));
+  return (
+    <Show when={props.items.length}>
+      <section>
+        <h2 class="month"><span>{props.name}</span><Show when={props.items.length > first() && !more()}><button type="button" class="aside" onClick={() => (props.all ? props.all() : setMore(true))}>Alle {props.items.length.toLocaleString("de-DE")}<Glyph name={props.all ? "IconForward" : "IconMoveDown"} size={12} /></button></Show></h2>
+        <div class="rows"><For each={more() ? props.items : props.items.slice(0, first())}>{props.row}</For></div>
+      </section>
+    </Show>
+  );
+}
+
+/** Opens a page of the settings where its card with this heading begins. Some cards are drawn only once the server has answered. */
+function toSetting({ page, card }: Setting) {
+  let tries = 60;
+  const show = () => {
+    const heading = [...document.querySelectorAll(".view .glim-panel-heading")].find((h) => h.textContent === card);
+    if (heading) heading.closest(".glim-panel")!.scrollIntoView({ block: "start" });
+    else if (tries--) requestAnimationFrame(show);
+  };
+  if (card) addEventListener("hashchange", () => requestAnimationFrame(show), { once: true });
+  go(`einstellungen/${page}`);
+}
+
+export function SearchPage() {
+  const hits = createMemo(() => found(state.seek));
+  const none = () => !!state.seek.trim() && Object.values(hits()).every((list) => !list.length);
+  /** A word counts as looked for once it has led somewhere. */
+  const then = (run: () => void) => () => {
+    const words = withLatest(state.searched, state.seek);
+    if (words.join("\n") !== state.searched.join("\n")) void prefer({ searched: words });
+    run();
+  };
+  const allBookings = () => {
+    set({ filter: {}, find: state.seek.trim(), off: [], archive: state.accounts.some((a) => a.archived) });
+    go("buchungen");
+  };
+  return (
+    <div class="finder glim-hue">
+      <Show when={!state.seek.trim()}>
+        <Show when={state.searched.length} fallback={<p class="nothing">Such nach Buchungen, Verträgen, Beträgen oder Einstellungen.</p>}>
+          <h2 class="month"><span>Zuletzt gesucht</span><button type="button" class="aside" onClick={() => void prefer({ searched: [] })}>Leeren</button></h2>
+          <div class="rows"><For each={state.searched}>{(word) => <Row name={word} tile={<Tile glyph="IconSearch" />} onClick={() => set({ seek: word })} />}</For></div>
+        </Show>
+      </Show>
+      <Hits name="Konten" items={hits().accounts} row={(a) => <Row name={a.name} sub={a.archived ? "Archiviert" : (a.bank ?? "Von Hand geführt")} tile={<AccountTile a={a} />} value={money(worthOf(a))} onClick={then(() => go(`konto/${a.id}`))} />} />
+      <Hits name="Verträge" items={hits().contracts} row={(c) => <Row name={c.name} sub={c.sub ?? c.category ?? undefined} tile={<CategoryTile name={c.category} sub={c.sub} />} value={money(c.amount)} onClick={then(() => open({ kind: "contract", id: c.name }))} />} />
+      <Hits name="Kredite" items={hits().loans} row={(l) => <Row name={l.name} sub={`${money(l.pay)} im Monat`} tile={<Tile art={l.art} />} onClick={then(() => open({ kind: "loan", id: l.id }))} />} />
+      <Hits name="Sparziele" items={hits().goals} row={(g) => <Row name={g.name} sub={`von ${euros(g.target)}`} tile={<Tile art={g.art} />} value={euros(g.saved)} onClick={then(() => open({ kind: "goal", id: g.id }))} />} />
+      <Hits name="Sammlungen" items={hits().projects} row={(p) => <Row name={p.name} tile={<Tile art={p.art} />} onClick={then(() => go(`projekte/${p.id}`))} />} />
+      <Hits name="Kategorien" items={hits().categories} row={({ c, sub, name }) => <Row name={name} sub={sub && c.name} tile={<CategoryTile name={c.name} sub={sub} />} value={c.kind ? undefined : money(spentOn(c.name, today().slice(0, 7), sub))} under={c.kind ? undefined : "diesen Monat"} onClick={then(() => toCategory(c.name, monthRange(today().slice(0, 7))))} />} />
+      <Hits name="Einstellungen" items={hits().settings} row={(s) => <Row name={s.name} sub={settingName(s.page)} tile={<Tile glyph={settingGlyph(s.page)} />} onClick={then(() => toSetting(s))} />} />
+      <Hits name="Buchungen" items={hits().bookings} first={5} all={then(allBookings)} row={(b) => <Row name={nameOfBooking(b)} sub={`${shortDay(b.day)}, ${b.sub ?? b.category ?? (b.fix ? "Stand angepasst" : "ohne Kategorie")}`} tile={b.fix ? <Tile art="a-waage" /> : <BookingTile b={b} />} value={signed(b.amount)} onClick={then(() => open({ kind: "booking", id: b.id }))} />} />
+      <Show when={none()}><p class="nothing">{`Nichts gefunden zu „${state.seek.trim()}“.`}</p></Show>
+    </div>
+  );
+}

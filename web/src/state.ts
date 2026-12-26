@@ -36,6 +36,8 @@ export interface Prefs {
   /** The person the letters are from. */
   me: Me;
   widget: { shows: string; hide: boolean; period: Period };
+  /** The last words that were looked for, the newest first. */
+  searched: string[];
 }
 type Server = Omit<Reply, "full" | "gone" | "prefs" | "ki"> & Prefs & { ki: Ki };
 
@@ -46,6 +48,8 @@ export interface View {
   sheet: Sheet | null; toast: string | null; picked: string[]; filter: Filter;
   /** What is typed into the search of the bookings. */
   find: string;
+  /** What is typed into the search over everything. */
+  seek: string;
   /** Accounts whose bookings are switched off in the list, and whether archived ones can be chosen at all. */
   off: string[]; archive: boolean;
   /** `done` is the booking an answer has entered. */
@@ -73,14 +77,14 @@ function fields<T extends object>(start: T) {
 }
 
 const NO_KI: Ki = { on: false, service: null, address: "", model: "", hasKey: false, ask: true, review: true, sort: true, notes: true, receipts: true, finds: true, saving: true, entry: true };
-const NO_PREFS: Prefs = { cards: CARDS, hidden: MORE_CARDS, dense: false, settings: [], seen: [], notify: { low: true, limit: true, price: true, access: true, review: false, pot: false }, me: { name: "", street: "", town: "" }, widget: { shows: "free", hide: false, period: { kind: "month", from: "", to: "" } } };
+const NO_PREFS: Prefs = { cards: CARDS, hidden: MORE_CARDS, dense: false, settings: [], seen: [], notify: { low: true, limit: true, price: true, access: true, review: false, pot: false }, me: { name: "", street: "", town: "" }, widget: { shows: "free", hide: false, period: { kind: "month", from: "", to: "" } }, searched: [] };
 const NOBODY = { id: "", name: "", owner: true };
 const [server, putServer] = fields<Server>({
   rev: 0, today: new Date().toLocaleDateString("sv"), currency: "EUR", person: NOBODY, bookings: [], accounts: [], banks: [], categories: [], contracts: [], candidates: [], rules: [], goals: [], loans: [], projects: [], positions: [], coins: {}, upcoming: [], pot: undefined, worth: [], people: [], backups: undefined, locked: false,
   ...NO_PREFS, ki: NO_KI,
 });
 /** What somebody has looked for, picked and asked, which is nobody else's business. */
-const UNTOUCHED = { sheet: null, toast: null, picked: [], filter: {}, find: "", off: [], archive: false, chat: [], readings: {}, range: null, focus: null } satisfies Partial<View>;
+const UNTOUCHED = { sheet: null, toast: null, picked: [], filter: {}, find: "", seek: "", off: [], archive: false, chat: [], readings: {}, range: null, focus: null } satisfies Partial<View>;
 const device = (key: string) => localStorage.getItem(`coinrealm-${key}`);
 const [view, set] = fields<View>({ stage: "loading", ...UNTOUCHED, head: (device("head") as HeadId | null) ?? "weg", hide: device("hide") === "true", lock: device("lock") === "true" });
 

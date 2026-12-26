@@ -194,13 +194,15 @@ export function routeOf(b: Booking) {
   const name = (id: string | null) => (id === null ? "Anderes Konto" : (state.accounts.find((a) => a.id === id)?.name ?? "Gelöschtes Konto"));
   return b.route && `${name(b.route[0])} > ${name(b.route[1])}`;
 }
+/** Whether a booking has the word in its name, its place, a note or its amount. The word comes in small letters. */
+export const mentions = (b: Booking, word: string) => `${nameOfBooking(b)} ${b.category ?? (b.fix ? "" : "ohne kategorie")} ${b.sub ?? ""} ${noteOf(b).text} ${b.purpose ?? ""} ${routeOf(b) ?? ""}`.toLowerCase().includes(word) || hasAmount(word, b.amount);
 /** Whether the list of bookings shows this one, after accounts, filter and search. */
 export function listed(b: Booking) {
   const { filter, find, off, archive, accounts } = state;
   const q = find.trim().toLowerCase();
   return !off.includes(b.account) && (archive || !accounts.find((a) => a.id === b.account)?.archived) &&
     (!filter.category || (b.fix ? "Korrektur" : (b.category ?? "Ohne Kategorie")) === filter.category) && (!filter.sub || (b.sub ?? WHOLE) === filter.sub) && (!filter.month || b.day.startsWith(filter.month)) && (!filter.range || (b.day >= filter.range.from && b.day <= filter.range.to)) &&
-    (!q || `${nameOfBooking(b)} ${b.category ?? (b.fix ? "" : "ohne kategorie")} ${b.sub ?? ""} ${noteOf(b).text} ${b.purpose ?? ""} ${routeOf(b) ?? ""}`.toLowerCase().includes(q) || hasAmount(q, b.amount));
+    (!q || mentions(b, q));
 }
 /** Opens the list with just these bookings, or with those of one account. Archived accounts count in every sum a filter comes from, so they show as well. */
 export function showBookings(filter: Filter, account?: string) {

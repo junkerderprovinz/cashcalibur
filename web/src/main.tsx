@@ -25,6 +25,7 @@ import { ProjectPage, Projects } from "./projects.tsx";
 import { keepHearing } from "./push.ts";
 import { sentence } from "./refusals.ts";
 import { YearReview } from "./review.tsx";
+import { SearchHead, SearchPage } from "./search-page.tsx";
 import { Settings, settingName } from "./settings.tsx";
 import { followShakes } from "./shake.ts";
 import { Sheets } from "./sheets.tsx";
@@ -45,7 +46,7 @@ const tabAt = (id: string) => NAV.findIndex((n) => n[0] === id);
 const HOME_OF: Record<string, string> = { konto: "vermoegen", ziele: "uebersicht", kredite: "uebersicht", projekte: "auswertung", rueckblick: "auswertung", geldfluss: "auswertung", verlauf: "auswertung", fragen: "uebersicht", kasse: "uebersicht", einstellungen: "uebersicht" };
 const parse = () => (location.hash.replace(/^#\/?/, "") || "uebersicht").split("/").map(decodeURIComponent);
 /** Pages that lie one step below a tab, with their names. */
-const BELOW: Record<string, () => string> = { ziele: () => "Sparziele", kredite: () => "Kredite", projekte: () => "Sammlungen", rueckblick: () => `Dein Jahr ${thisMonth().slice(0, 4)}`, fragen: () => "Fragen", kasse: () => "Gemeinsame Kasse", einstellungen: () => "Einstellungen" };
+const BELOW: Record<string, () => string> = { ziele: () => "Sparziele", kredite: () => "Kredite", projekte: () => "Sammlungen", rueckblick: () => `Dein Jahr ${thisMonth().slice(0, 4)}`, fragen: () => "Fragen", kasse: () => "Gemeinsame Kasse", suche: () => "Suche", einstellungen: () => "Einstellungen" };
 const PLUS: Record<string, { label: string; sheet: Sheet }> = {
   buchungen: { label: "Buchung eintragen", sheet: { kind: "add" } },
   uebersicht: { label: "Buchung eintragen", sheet: { kind: "add" } },
@@ -88,6 +89,8 @@ function App(props: { width: Width }) {
   const stack: string[] = [];
   let last = untrack(key);
   let way: string | undefined;
+  // The search belongs to the tab it was opened from.
+  const [asker, setAsker] = createSignal("uebersicht");
   const showReview = (month?: string) => { if (month) open({ kind: "ki-month", month }); };
   const moved = () => { const month = askedReview(); follow(); showReview(month); };
   const follow = () => {
@@ -102,6 +105,7 @@ function App(props: { width: Width }) {
     if (back) stack.pop();
     else { stack.push(last); places.delete(pageOf(to)); }
     way = turn(last, to, back);
+    if (next[0] === "suche" && !back && !(top() in BELOW)) setAsker(tab());
     last = to;
     set({ picked: [], sheet: null });
     setPath(next);
@@ -113,7 +117,8 @@ function App(props: { width: Width }) {
   arrive(() => view, key);
   createEffect(() => { if (!state.categories.length && top() !== "start") { nav.replaced = true; location.replace("#/start"); } });
 
-  const tab = () => HOME_OF[top()] ?? top();
+  const homeOf = () => (top() === "suche" ? asker() : HOME_OF[top()]);
+  const tab = () => homeOf() ?? top();
   // How far the light of the bar has to slide, counted from the tab before.
   const lit = createMemo<{ now: number; from: number }>((was) => { const now = tabAt(tab()); return now === was.now ? was : { now, from: was.now - now }; }, { now: untrack(() => tabAt(tab())), from: 0 });
   const isHome = () => top() === "startbildschirm";
@@ -127,7 +132,7 @@ function App(props: { width: Width }) {
     if (top() === "projekte" && sub()) return state.projects.find((p) => p.id === sub())?.name ?? BELOW.projekte();
     return sub() ?? BELOW[top()]?.() ?? NAV[tabAt(tab())]?.[1] ?? "";
   };
-  const up = () => (deep() ? (top() === "konto" ? "vermoegen" : top()) : (HOME_OF[top()] ?? "uebersicht"));
+  const up = () => (deep() ? (top() === "konto" ? "vermoegen" : top()) : (homeOf() ?? "uebersicht"));
   const leave = () => (stack.length ? history.back() : go(up()));
   const back = () => (top() === "konto" ? shrink(leave) : leave());
   const plus = () => (deep() && top() === "projekte" ? undefined : PLUS[top()]);
@@ -162,6 +167,7 @@ function App(props: { width: Width }) {
       case "projekte": return id ? <ProjectPage id={id} /> : <Projects />;
       case "rueckblick": return <YearReview />;
       case "fragen": return <Ask />;
+      case "suche": return <SearchPage />;
       case "kasse": return <PotPage />;
       case "einstellungen": return <Settings page={wide() ? sub() : id} />;
       default: return <Home />;
@@ -178,7 +184,8 @@ function App(props: { width: Width }) {
           <Show when={!isStart()}>
             <header class="top">
               <Show when={nested()}><button type="button" class="icon" aria-label="Zurück" title="Zurück" onClick={back}><Glyph name="IconBack" size={20} /></button></Show>
-              <h1>{title()}</h1>
+              <Show when={top() === "suche"} fallback={<h1>{title()}</h1>}><SearchHead /></Show>
+              <Show when={!nested()}><button type="button" class="icon" aria-label="Suchen" title="Suchen" onClick={() => { set({ seek: "" }); go("suche"); }}><Glyph name="IconSearch" size={22} /></button></Show>
               <Show when={state.ki.on && state.ki.ask && !nested()}><button type="button" class="icon" aria-label="KI fragen" title="KI fragen" onClick={() => go("fragen")}><Glyph name="IconKi" size={22} /></button></Show>
               <Show when={!nested()}><button type="button" class="icon" aria-label="Einstellungen" title="Einstellungen" onClick={() => go("einstellungen")}><Glyph name="IconGear" size={22} /></button></Show>
             </header>
