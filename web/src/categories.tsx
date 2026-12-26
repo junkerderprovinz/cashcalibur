@@ -6,13 +6,13 @@ import { Select } from "@glimstone/solid/Select";
 import { OPTIONAL } from "./catalog.ts";
 import { PICTURES, fromEntry, type Art, type Category, type Tint } from "./data.ts";
 import { AmountInput, Field, amountOnly } from "./fields.tsx";
-import { asTyped, count, currencySign, euros, exact, toNumber } from "./format.ts";
+import { asTyped, count, currencySign, euros, exact, joined, toNumber } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { SPARE, guess, plain } from "./guess.ts";
 import { onlyChanges } from "./merge.ts";
 import { act, state, type Hit, type Place } from "./state.ts";
 import { attempt, bookingOf, close, closeWithout, held, open, say, sayDone, sortBooking, tell, useSent, usual } from "./store.ts";
-import { Action, CategoryTile, Drop, Picture, Row, SheetFrame, Tile, Typing, nav, saveFoot, steps, type FrameParts } from "./ui.tsx";
+import { Action, CategoryTile, Drop, Picture, Row, SheetFrame, Switch, Tile, Typing, nav, saveFoot, steps, type FrameParts } from "./ui.tsx";
 import { ask } from "./wire.ts";
 
 export { count, guess };
@@ -51,8 +51,8 @@ export function CategoryPick(props: { value: Partial<Place> | null; onPick: (p: 
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 /** `was` is the name of a subcategory that is there already. Without a picture of its own it gets one that fits its name. */
-interface Part { key: number; was?: string; name: string; art: Art | null | undefined }
-type Step = "form" | "art" | "away" | "into" | "sorting";
+interface Part { key: number; was?: string; name: string; art: Art | null | undefined; tax?: boolean }
+type Step = "form" | "tax" | "art" | "away" | "into" | "sorting";
 
 export function CategoryWindow(props: { id?: string; assign?: string }) {
   const old = untrack(() => state.categories.find((c) => c.name === props.id));
@@ -64,7 +64,8 @@ export function CategoryWindow(props: { id?: string; assign?: string }) {
   const [tint, setTint] = createSignal<Tint>(old?.hue ?? untrack(() => state.categories.length % 8));
   const [limit, setLimit] = createSignal(old?.limit ? asTyped(old.limit) : "");
   const [words, setWords] = createSignal(old?.words ?? "");
-  const [subs, setSubs] = createStore<Part[]>((old?.subs ?? []).map((s, key) => ({ key, was: s.name, name: s.name, art: s.art })));
+  const [subs, setSubs] = createStore<Part[]>((old?.subs ?? []).map((s, key) => ({ key, was: s.name, name: s.name, art: s.art, tax: s.tax })));
+  const [tax, setTax] = createSignal(!!old?.tax);
   const [step, setStep] = createSignal<Step>("form");
   const [target, setTarget] = createSignal<number | null>(null);
   const [busy, setBusy] = createSignal(false);
@@ -84,12 +85,19 @@ export function CategoryWindow(props: { id?: string; assign?: string }) {
   const uses = (sub?: string) => (sub ? mine().filter((b) => b.sub === sub).length : 0);
   const sorts = () => state.ki.on && state.ki.sort;
   const saved = (name: string) => { close(); say(old ? `${name} ist gespeichert.` : `${name} ist angelegt.`); };
-  const typed = () => ({ name: clean(), limit: toNumber(limit()) || null, art: shown(), hue: tint(), subs: list().map((s) => ({ name: s.name, art: pictureOf(s), was: s.was })), words: words().trim() });
+  const typed = () => ({ name: clean(), limit: toNumber(limit()) || null, tax: tax(), art: shown(), hue: tint(), subs: list().map((s) => ({ name: s.name, art: pictureOf(s), tax: !!s.tax, was: s.was })), words: words().trim() });
   const opened = untrack(typed);
+  /** Without one of its parts the whole becomes the others. */
+  const gather = (key: number, on: boolean) => {
+    if (tax()) setSubs({}, "tax", true);
+    setTax(false);
+    setSubs((s) => s.key === key, "tax", on);
+  };
+  const forTax = () => { const parts = list().filter((s) => s.tax).map((s) => s.name); return tax() ? "Alles" : parts.length ? `Nur ${joined(parts)}` : "Nichts davon"; };
 
   const save = async () => {
     const was = now();
-    const category = old ? onlyChanges(opened, typed(), { ...was!, subs: was!.subs.map((s) => ({ ...s, was: s.name })) }) : typed();
+    const category = old ? onlyChanges(opened, typed(), { ...was!, tax: !!was!.tax, subs: was!.subs.map((s) => ({ ...s, tax: !!s.tax, was: s.name })) }) : typed();
     const { name: to, words: about, subs: parts } = category;
     const dropped = opened.subs.filter((s) => !list().some((x) => x.was === s.name)).map((s) => s.name);
     setBusy(true);
@@ -136,6 +144,13 @@ export function CategoryWindow(props: { id?: string; assign?: string }) {
       </div>
       <Show when={sorts() && !fixed}><Field label="Gehört dazu" glyph="IconKi" hint="Was gehört dazu? Etwa Werkstatt" value={words()} onChange={setWords} /></Show>
       <Show when={!old?.kind}><Field label={`${currencySign()} höchstens im Monat`} hint={`Höchstens im Monat, in ${currencySign()}`} value={limit()} onChange={setLimit} clean={amountOnly} number /></Show>
+      <Show when={old?.kind !== "move"}>
+        <div class="rows">
+          <Show when={list().length} fallback={<Switch label="Für die Steuer" art="b-paragraf" checked={tax()} onChange={setTax} />}>
+            <Row name="Für die Steuer" sub={forTax()} tile={<Tile art="b-paragraf" />} onClick={() => setStep("tax")} />
+          </Show>
+        </div>
+      </Show>
       <div class="labelled"><span class="cap">Farbe</span>
         <TintChoice value={tint()} onChange={setTint} />
         <p class="from">In dieser Farbe erkennst du die Kategorie in Balken und Diagrammen.</p>
@@ -149,6 +164,12 @@ export function CategoryWindow(props: { id?: string; assign?: string }) {
         const part = target() === null ? undefined : subs.find((s) => s.key === target());
         return { title: "Bild wählen", back: () => setStep("form"), body: <ArtGrid value={part ? part.art : shown()} onPick={(a) => { if (part) setSubs((s) => s.key === part.key, "art", a); else setArt(a); setStep("form"); }} /> };
       }
+      case "tax": return { title: "Für die Steuer", back: () => setStep("form"), foot: <Action label="Fertig" glyph="IconCheck" main onClick={() => setStep("form")} />, body: (
+        <div class="rows">
+          <Switch label={`Alles in ${clean() || "dieser Kategorie"}`} tile={<span class="tile art" aria-hidden="true"><Picture art={shown()} letter={clean()} /></span>} checked={tax()} onChange={setTax} />
+          <For each={list()}>{(s) => <Switch label={s.name} tile={<span class="tile art" aria-hidden="true"><Picture art={pictureOf(s)} letter={s.name} tint={tint()} /></span>} checked={tax() || !!s.tax} onChange={(on) => gather(s.key, on)} />}</For>
+        </div>
+      ) };
       case "away": return {
         get title() { return `Wohin mit ${mine().length === 1 ? "der Buchung" : `den ${mine().length} Buchungen`}?`; },
         back: () => setStep("form"),

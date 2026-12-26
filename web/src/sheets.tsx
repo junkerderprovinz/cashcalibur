@@ -22,6 +22,7 @@ import { RuleWindow } from "./rules.tsx";
 import { News } from "./settings.tsx";
 import { state, type Sheet } from "./state.ts";
 import { bookingOf, nameOfBooking } from "./store.ts";
+import { TaxWindow } from "./tax-window.tsx";
 import { SheetFrame, type FrameParts } from "./ui.tsx";
 import { WidgetChoice } from "./widget.tsx";
 
@@ -54,6 +55,7 @@ function windowOf(sheet: Sheet): JSX.Element {
     case "loan": return <LoanWindow id={sheet.id} />;
     case "project": return <ProjectWindow id={sheet.id} />;
     case "import": return <MoveInWindow />;
+    case "tax": return <TaxWindow />;
     case "backups": return <ImportWindow />;
     case "unlock": return <UnlockWindow from={sheet.from} />;
     case "invite": return <InviteWindow />;

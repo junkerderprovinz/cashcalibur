@@ -12,6 +12,7 @@ use crate::intake;
 use crate::ki::look;
 use crate::places::{self, Place};
 use crate::sorting::{Sorter, learn};
+use crate::tax;
 
 /// Income, savings and moves always stand behind the others.
 const BEHIND: i64 = 1000;
@@ -25,6 +26,10 @@ pub struct Category {
     /// A place in the palette or a colour as a hex.
     hue: Value,
     limit: Option<i64>,
+    /// Whether this person gathers it for their tax return. Left out by a
+    /// client that does not know of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tax: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     kind: Option<String>,
     #[serde(default)]
@@ -36,19 +41,22 @@ pub struct Category {
 struct Sub {
     name: String,
     art: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tax: Option<bool>,
     /// What it was called before, for one that is not new.
     #[serde(skip_serializing)]
     was: Option<String>,
 }
 
 pub fn list(db: &Connection) -> Result<Vec<Category>> {
-    let mut subs = db.prepare("SELECT name, art FROM category WHERE parent_id = ? ORDER BY position, id")?;
-    let mut read = db.prepare(
+    const TAX: &str = "(SELECT 1 FROM tax_category WHERE category_id = category.id AND person_id = (SELECT person_id FROM temp.me))";
+    let mut subs = db.prepare(&format!("SELECT name, art, {TAX} FROM category WHERE parent_id = ? ORDER BY position, id"))?;
+    let mut read = db.prepare(&format!(
         "SELECT id, name, art, hue, (SELECT amount FROM monthly_limit WHERE category_id = category.id AND person_id = (SELECT person_id FROM temp.me)),
-                kind, words FROM category WHERE parent_id IS NULL ORDER BY position, id",
-    )?;
+                kind, words, {TAX} FROM category WHERE parent_id IS NULL ORDER BY position, id",
+    ))?;
     let list = read.query_map([], |r| {
-        let subs = subs.query_map([r.get::<_, i64>(0)?], |s| Ok(Sub { name: s.get(0)?, art: s.get(1)?, was: None }))?;
+        let subs = subs.query_map([r.get::<_, i64>(0)?], |s| Ok(Sub { name: s.get(0)?, art: s.get(1)?, tax: s.get(2)?, was: None }))?;
         let hue: String = r.get(3)?;
         Ok(Category {
             id: r.get(0)?,
@@ -58,6 +66,7 @@ pub fn list(db: &Connection) -> Result<Vec<Category>> {
             limit: r.get(4)?,
             kind: r.get(5)?,
             words: r.get(6)?,
+            tax: r.get(7)?,
             subs: subs.collect::<rusqlite::Result<_>>()?,
         })
     })?;
@@ -99,6 +108,7 @@ fn insert(db: &Connection, new: Category, position: i64) -> Result<i64> {
     )?;
     let id = db.last_insert_rowid();
     set_limit(db, id, new.limit)?;
+    tax::gather(db, id, new.tax)?;
     for (i, sub) in (0i64..).zip(new.subs) {
         insert_sub(db, id, new.kind.as_deref(), &sub, i)?;
     }
@@ -108,7 +118,7 @@ fn insert(db: &Connection, new: Category, position: i64) -> Result<i64> {
 fn insert_sub(db: &Connection, parent: i64, kind: Option<&str>, sub: &Sub, position: i64) -> Result {
     let sql = "INSERT INTO category (parent_id, kind, name, art, position) VALUES (?, ?, ?, ?, ?)";
     db.execute(sql, params![parent, kind, sub.name.trim(), sub.art, position])?;
-    Ok(())
+    tax::gather(db, db.last_insert_rowid(), sub.tax)
 }
 
 fn shade(hue: &Value) -> String {
@@ -158,6 +168,7 @@ pub fn put(db: &Connection, who: &Who, was: Option<&str>, new: Category, dropped
 fn update(db: &Connection, who: &Who, id: i64, new: &Category, dropped: &[String]) -> Result {
     db.execute("UPDATE category SET name = ?, art = ?, hue = ?, words = ? WHERE id = ?", params![new.name.trim(), new.art, shade(&new.hue), new.words, id])?;
     set_limit(db, id, new.limit)?;
+    tax::gather(db, id, new.tax)?;
     let kind: Option<String> = db.query_row("SELECT kind FROM category WHERE id = ?", [id], |r| r.get(0))?;
     for name in dropped {
         let Some(sub) = sub(db, id, name)? else { continue };
@@ -172,6 +183,7 @@ fn update(db: &Connection, who: &Who, id: i64, new: &Category, dropped: &[String
         match known {
             Some(known) => {
                 db.execute("UPDATE category SET name = ?, art = ?, position = ? WHERE id = ?", params![part.name.trim(), part.art, i, known])?;
+                tax::gather(db, known, part.tax)?;
             }
             // Renamed or deleted on another device.
             None if part.was.as_ref() == Some(&part.name) => {}

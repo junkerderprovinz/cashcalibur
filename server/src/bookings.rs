@@ -8,7 +8,7 @@ use crate::ids::{Id, given};
 use crate::payee::Payee;
 use crate::places::{self, Place};
 use crate::sorting::{Sorter, learn};
-use crate::{contracts, goals, people, pot, projects};
+use crate::{contracts, goals, people, pot, projects, tax};
 
 /// Fields a client reads as absent are left out, which keeps years of
 /// bookings small.
@@ -61,6 +61,10 @@ pub struct Booking {
     receipt: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     guarantee: Option<String>,
+    /// Whether this person wants it in their tax return, where that is not what
+    /// they said of its category.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tax: Option<bool>,
     /// What others bear of it.
     #[serde(skip_serializing_if = "Option::is_none")]
     others: Option<i64>,
@@ -113,6 +117,7 @@ fn read(r: &Row) -> rusqlite::Result<Booking> {
         project: link("project_id", "no_project")?,
         receipt: r.get::<_, Option<String>>("receipt")?.is_some(),
         guarantee: r.get("guarantee")?,
+        tax: r.get("tax")?,
         others: r.get("others")?,
         idea: r.get::<_, Option<String>>("idea")?.map(|category| r.get("idea_sub").map(|sub| Place { category, sub })).transpose()?,
         position: r.get("paid_by")?,
@@ -130,7 +135,8 @@ pub fn since(db: &Connection, rev: i64) -> Result<Vec<Booking>> {
                 iif(b.holding_id IN (SELECT id FROM holding WHERE account_id IN temp.visible), b.holding_id, NULL) AS paid_by,
                 iif(b.refund_of IN (SELECT id FROM temp.seen_booking), b.refund_of, NULL) AS purchase,
                 coalesce(ip.name, i.name) AS idea, iif(ip.id IS NULL, NULL, i.name) AS idea_sub,
-                (SELECT amount FROM borne WHERE booking_id = b.id) AS others
+                (SELECT amount FROM borne WHERE booking_id = b.id) AS others,
+                (SELECT counts FROM tax_booking WHERE booking_id = b.id AND person_id = (SELECT person_id FROM temp.me)) AS tax
          FROM booking b
          LEFT JOIN category c ON c.id = b.category_id LEFT JOIN category p ON p.id = c.parent_id
          LEFT JOIN category i ON i.id = iif(b.category_id IS NULL, b.idea_id, NULL) LEFT JOIN category ip ON ip.id = i.parent_id
@@ -202,6 +208,9 @@ pub struct Change {
     /// The last day of the guarantee on what was bought.
     #[serde(default, deserialize_with = "given")]
     guarantee: Option<Option<Date>>,
+    /// Null goes by the category again.
+    #[serde(default, deserialize_with = "given")]
+    tax: Option<Option<bool>>,
 }
 
 pub fn change(db: &Connection, new: Change) -> Result {
@@ -233,6 +242,9 @@ pub fn change(db: &Connection, new: Change) -> Result {
         && db.execute("UPDATE booking SET guarantee = ? WHERE id = ? AND receipt IS NOT NULL", params![guarantee, id])? == 0
     {
         return Err(Error::Invalid("receipt_missing"));
+    }
+    if let Some(tax) = new.tax {
+        tax::mark(db, id, tax)?;
     }
     Ok(())
 }

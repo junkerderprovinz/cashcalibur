@@ -6,7 +6,7 @@ use crate::app::App;
 use crate::auth::Who;
 use crate::error::Result;
 
-/// All bookings as a table a German spreadsheet opens with a double click.
+/// All bookings as a table.
 pub async fn table(State(app): State<App>, Extension(who): Extension<Who>) -> Result<Response> {
     let db = app.read(&who)?;
     let mut read = db.prepare(
@@ -16,8 +16,7 @@ pub async fn table(State(app): State<App>, Extension(who): Extension<Who>) -> Re
          LEFT JOIN category c ON c.id = b.category_id LEFT JOIN category p ON p.id = c.parent_id
          ORDER BY b.day DESC, b.id DESC",
     )?;
-    let mut out = csv::WriterBuilder::new().delimiter(b';').from_writer("\u{feff}".as_bytes().to_vec());
-    out.write_record(["Tag", "Name", "Betrag", "Kategorie", "Unterkategorie", "Konto", "Notiz"])?;
+    let mut out = sheet(&["Tag", "Name", "Betrag", "Kategorie", "Unterkategorie", "Konto", "Notiz"])?;
     let mut rows = read.query([])?;
     while let Some(r) = rows.next()? {
         let cell = |i: usize| r.get::<_, String>(i).map(|text| if i == 2 { text } else { harmless(text) });
@@ -27,9 +26,16 @@ pub async fn table(State(app): State<App>, Extension(who): Extension<Who>) -> Re
     Ok(download("text/csv; charset=utf-8", &name, out.into_inner()?))
 }
 
+/// The beginning of a table that a German spreadsheet opens with a double click.
+pub fn sheet(head: &[&str]) -> Result<csv::Writer<Vec<u8>>> {
+    let mut out = csv::WriterBuilder::new().delimiter(b';').from_writer("\u{feff}".as_bytes().to_vec());
+    out.write_record(head)?;
+    Ok(out)
+}
+
 /// A payee is a stranger's text, and a spreadsheet runs what starts like a
 /// formula.
-fn harmless(text: String) -> String {
+pub fn harmless(text: String) -> String {
     if text.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{text}") } else { text }
 }
 

@@ -6,7 +6,7 @@ import type { Reading } from "./receipt-parts.ts";
 import { Refused, ask, readReply, toCents, type Reply } from "./wire.ts";
 
 export type Sheet =
-  | { kind: "free" } | { kind: "add"; monthly?: boolean; account?: string } | { kind: "connect"; way?: string; bank?: string; landed?: Landed } | { kind: "ki-connect"; edit?: boolean } | { kind: "category"; id?: string; assign?: string } | { kind: "sort-in"; id: string; hits: Hit[] } | { kind: "ki-month"; month: string } | { kind: "filter" } | { kind: "bulk" } | { kind: "widget" } | { kind: "range" } | { kind: "cards" } | { kind: "news" } | { kind: "goal"; id?: string; feed?: string } | { kind: "rule" | "loan" | "project"; id?: string } | { kind: "import" } | { kind: "invite" } | { kind: "backups" } | { kind: "unlock"; from: File | string }
+  | { kind: "free" } | { kind: "add"; monthly?: boolean; account?: string } | { kind: "connect"; way?: string; bank?: string; landed?: Landed } | { kind: "ki-connect"; edit?: boolean } | { kind: "category"; id?: string; assign?: string } | { kind: "sort-in"; id: string; hits: Hit[] } | { kind: "ki-month"; month: string } | { kind: "filter" } | { kind: "bulk" } | { kind: "widget" } | { kind: "range" } | { kind: "cards" } | { kind: "news" } | { kind: "goal"; id?: string; feed?: string } | { kind: "rule" | "loan" | "project"; id?: string } | { kind: "import" } | { kind: "tax" } | { kind: "invite" } | { kind: "backups" } | { kind: "unlock"; from: File | string }
   | { kind: "settle"; from: string; to: string }
   | { kind: "settled" | "coming" | "person" | "booking" | "contract" | "limit" | "position" | "bank" | "account" | "balance" | "cancel" | "notice" | "shared" | "collect"; id: string };
 /** A bank that has just been allowed, and the number of the newest account from before. */
@@ -16,7 +16,7 @@ export interface Place { category: string; sub?: string }
 export interface Hit extends Place { name: string; count: number; from: string | null }
 /** What a filter calls bookings that lie right in the category. */
 export const WHOLE = "Ohne Unterkategorie";
-export interface Filter { category?: string; sub?: string; month?: string; range?: Range; guarantee?: boolean }
+export interface Filter { category?: string; sub?: string; month?: string; range?: Range; guarantee?: boolean; tax?: boolean }
 /** Whoever was invited learns with `offered` whether they could switch it on. */
 export interface Ki { on: boolean; offered?: boolean; service: string | null; address: string; model: string; hasKey: boolean; ask: boolean; review: boolean; sort: boolean; notes: boolean; receipts: boolean; finds: boolean; saving: boolean; entry: boolean }
 export type CardId = "vermoegen" | "ki" | "grenzen" | "offen" | "kommt" | "ziele" | "kredite" | "jahr" | "monat" | "wofuer" | "zuletzt" | "fristen" | "projekte" | "dividenden" | "kasse";

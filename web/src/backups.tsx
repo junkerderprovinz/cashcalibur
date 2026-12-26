@@ -25,7 +25,7 @@ const FOLDER = ["folder_unusable", "folder_unmapped"];
 /** How long somebody pauses who has finished typing. */
 const PAUSE = 600;
 
-async function download(path: string, what: string) {
+export async function download(path: string, what: string) {
   const got = await attempt(load(path));
   if (!got) return;
   saveAs(got.name, got.file);
@@ -88,6 +88,7 @@ function BackupCard(props: { settings: Settings; hueIndex: number }) {
       <Action label="Exportieren" glyph="IconExport" disabled={busy()} onClick={() => void run(() => download("backup", "Die Sicherung")).then(() => refetch())} />
       <Action label="Importieren" glyph="IconImport" disabled={busy()} onClick={() => open({ kind: "backups" })} />
       <Action label="Als Tabelle speichern" glyph="IconFileSheet" disabled={busy()} onClick={() => void run(() => download("export.csv", "Die Tabelle"))} />
+      <Action label="Für die Steuer" glyph="IconFolder" onClick={() => open({ kind: "tax" })} />
     </AutoBackupCard>
   );
 }

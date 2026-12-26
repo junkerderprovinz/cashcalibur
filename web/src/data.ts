@@ -42,6 +42,8 @@ export interface Booking {
   receipt?: boolean;
   /** The last day of the guarantee on what was bought. Only a booking with a receipt has one. */
   guarantee?: string;
+  /** Whether it goes into the user's tax return, where that is not what they said of its category. */
+  tax?: boolean;
   /** What other people bear of it. */
   others?: number;
   /** The category the assistant suggests. */
@@ -52,11 +54,11 @@ export interface Booking {
 /** What is expected within the next weeks. `due` is its regular day, which lies before `day` once it is late. */
 export type Expected = Pick<Booking, "id" | "day" | "name" | "amount" | "category" | "sub" | "contract"> & { account: string; due: string };
 export type Art = string;
-export interface Sub { name: string; art: Art | null }
+export interface Sub { name: string; art: Art | null; tax?: boolean }
 /** A place in the palette, or a colour of its own as a hex. */
 export type Tint = number | string;
-/** `words` tells the assistant what belongs here. Without an `id` it is about to be added. */
-export interface Category { id?: string; name: string; limit: number | null; art: Art | null; hue: Tint; subs: Sub[]; kind?: Kind; words: string }
+/** `words` tells the assistant what belongs here, and `tax` gathers it for the user's tax return. Without an `id` it is about to be added. */
+export interface Category { id?: string; name: string; limit: number | null; tax?: boolean; art: Art | null; hue: Tint; subs: Sub[]; kind?: Kind; words: string }
 /** What an account is, for the split of the wealth. The server guesses it where nobody has said it. */
 export type AccountKind = "giro" | "sparen" | "depot" | "krypto" | "bar";
 export type Sort = "giro" | "gemeinschaft" | "geschaeft" | "kinder" | "kreditkarte" | "guthabenkarte" | "online" | "bargeld" | "tagesgeld" | "festgeld" | "sparkonto" | "sparbuch" | "bausparen" | "vl" | "depot" | "rente" | "leben" | "kaution" | "verliehen" | "sonstiges";

@@ -5,6 +5,7 @@ A calm finance tracker for your own server. It shows what is left until payday, 
 - Fetches accounts over FinTS, Enable Banking and similar services, from crypto exchanges and from wallet addresses. You can also import bank statements or type in what you spend.
 - Sorts bookings into your own categories and subcategories, with rules you can change.
 - Keeps an eye on contracts, savings goals, loans and trips.
+- Keeps receipts with their bookings, tells you before a guarantee runs out and packs a year of tax papers into one file.
 - Lets you invite as many people as you like. Each has their own sign-in and accounts, and picks who else sees one.
 - Can ask a model on your own Ollama, or a cloud service you choose, to suggest categories, read receipts and answer questions. This is off until you turn it on.
 

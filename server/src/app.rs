@@ -19,7 +19,7 @@ use crate::keybox::{self, Keybox};
 use crate::outside::Outside;
 use crate::patience::Late;
 use crate::secrets::Vault;
-use crate::{about, backups, commands, db, export, import, ki, move_in, patience, people, pot, push, receipts, state, undo, ways, web};
+use crate::{about, backups, commands, db, export, import, ki, move_in, patience, people, pot, push, receipts, state, tax, undo, ways, web};
 
 pub const DATABASE: &str = "coinrealm.db";
 pub const KEY_FILE: &str = "key";
@@ -224,6 +224,7 @@ impl App {
             .route("/version", get(about::version).post(about::look))
             .route("/report", get(about::report))
             .route("/export.csv", get(export::table))
+            .route("/tax.zip", get(tax::folder))
             .nest("/ki", ki::routes())
             .route_layer(middleware::from_fn_with_state(self.clone(), auth::require));
         let gone = || async { Error::NotFound };

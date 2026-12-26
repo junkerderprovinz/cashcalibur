@@ -19,6 +19,7 @@ import { isShort, outlook, paid } from "./shortfall.ts";
 import { fedBy, standingOf } from "./standing.ts";
 import { act, set, state, type Filter, type Place } from "./state.ts";
 import { active, alikeOf, attempt, bookingOf, close, closeWithout, dayOf, free, ideaOf, noteOf, open, patchBooking, payday, sayDone, sortBooking, tell } from "./store.ts";
+import { byCategory, countsForTax } from "./tax.ts";
 import { Action, CategoryTile, Drop, Facts, Row, SheetFrame, Shut, Switch, Tile, accountName, steps, type FrameParts } from "./ui.tsx";
 
 /** A day without its weekday. */
@@ -100,6 +101,7 @@ function BookingSteps(props: { b: Accessor<Booking>; frame: Frame; shut?: boolea
         </Show>
         <Show when={b().contract}>{(name) => <Row name="Zum Vertrag" tile={<Tile art="y-vertrag" />} onClick={() => open({ kind: "contract", id: name() })} />}</Show>
         <Show when={!kind() && !b().refundOf}><Switch label="Zählt als Ausgabe" art="b-kasse" checked={!b().aside} onChange={(on) => patchBooking(b().id, { aside: !on })} /></Show>
+        <Show when={kind() !== "move" && !b().route && !b().refundOf}><Switch label="Für die Steuer" art="b-paragraf" checked={countsForTax(b())} onChange={(on) => patchBooking(b().id, { tax: on === byCategory(b()) ? null : on })} /></Show>
       </div>
       {ties()}
       <Show when={b().amount < 0 && !b().route}>
@@ -221,6 +223,8 @@ export function ComingSheet(props: { id: string }) {
 export function FilterSheet() {
   const [y, setY] = createSignal(untrack(() => (state.filter.month ?? thisMonth()).slice(0, 4)));
   const subs = () => state.categories.find((c) => c.name === state.filter.category)?.subs.map((s) => s.name) ?? [];
+  const covered = createMemo(() => state.bookings.some(isRunning));
+  const taxed = createMemo(() => state.bookings.some(countsForTax));
   const put = (patch: Filter) => set({ filter: { ...state.filter, ...patch } });
   const chip = (label: string, on: () => boolean, click: () => void) => <button type="button" class="chip" aria-pressed={on()} onClick={click}>{label}</button>;
   const turn = (by: number, name: string, glyph: string, off: () => boolean) => <button type="button" class="icon" aria-label={name} title={name} disabled={off()} onClick={() => setY(String(Number(y()) + by))}><Glyph name={glyph} size={18} /></button>;
@@ -229,7 +233,13 @@ export function FilterSheet() {
       <h3 class="cap">Kategorie</h3>
       <div class="chips"><For each={[...state.categories.map((c) => c.name), "Ohne Kategorie"]}>{(n) => { const on = () => state.filter.category === n; return chip(n, on, () => put({ category: on() ? undefined : n, sub: undefined })); }}</For></div>
       <Show when={subs().length}><h3 class="cap">Unterkategorie</h3><div class="chips"><For each={subs()}>{(n) => { const on = () => state.filter.sub === n; return chip(n, on, () => put({ sub: on() ? undefined : n })); }}</For></div></Show>
-      <Show when={state.bookings.some(isRunning)}><h3 class="cap">Nur zeigen</h3><div class="chips">{chip("Mit Garantie", () => !!state.filter.guarantee, () => put({ guarantee: !state.filter.guarantee }))}</div></Show>
+      <Show when={covered() || taxed()}>
+        <h3 class="cap">Nur zeigen</h3>
+        <div class="chips">
+          <Show when={covered()}>{chip("Mit Garantie", () => !!state.filter.guarantee, () => put({ guarantee: !state.filter.guarantee }))}</Show>
+          <Show when={taxed()}>{chip("Für die Steuer", () => !!state.filter.tax, () => put({ tax: !state.filter.tax }))}</Show>
+        </div>
+      </Show>
       <section class="labelled years">
         <div class="monthstep">{turn(-1, "Voriges Jahr", "IconBack", () => y() <= history()[0].slice(0, 4))}<b aria-live="polite">{y()}</b>{turn(1, "Nächstes Jahr", "IconForward", () => y() >= thisMonth().slice(0, 4))}</div>
         <div class="monthpick"><For each={history().filter((m) => m.startsWith(y()))}>{(m) => <button type="button" aria-label={y() === thisMonth().slice(0, 4) ? `${monthName(m)} ${y()}` : monthName(m)} aria-pressed={state.filter.month === m} onClick={() => put({ month: state.filter.month === m ? undefined : m, range: undefined })}>{monthShort(m)}</button>}</For></div>

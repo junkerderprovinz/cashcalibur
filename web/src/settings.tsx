@@ -161,7 +161,10 @@ function Data() {
         <div class="rows"><Row class="at-import" name="Aus einer anderen App" sub="Finanzguru, Wallet, YNAB und andere" tile={<Tile art="g-umzug" />} onClick={() => open({ kind: "import" })} /></div>
       </Card>
       <Card title="Buchungen" hueIndex={6}>
-        <div class="rows"><Row name="Kontoauszug einlesen" tile={<Tile art="dokumente" />} plain onClick={() => open({ kind: "connect", way: "file" })} /></div>
+        <div class="rows">
+          <Row name="Kontoauszug einlesen" tile={<Tile art="dokumente" />} plain onClick={() => open({ kind: "connect", way: "file" })} />
+          <Show when={!state.person.owner}><Row name="Für die Steuer" sub="Liste, Summen und Belege" tile={<Tile art="b-paragraf" />} onClick={() => open({ kind: "tax" })} /></Show>
+        </div>
       </Card>
     </div>
   );

@@ -322,6 +322,7 @@ fn absorb(db: &Connection, booking: Id, known: Id) -> Result {
     )?;
     db.execute("UPDATE contract SET payee_key = b.payee_key FROM booking b WHERE b.id = ? AND contract.id = b.contract_id", [known])?;
     bookings::hand_on_receipt(db, booking, known)?;
+    db.execute("INSERT OR IGNORE INTO tax_booking SELECT person_id, ?2, counts FROM tax_booking WHERE booking_id = ?1", [booking, known])?;
     db.execute("UPDATE booking SET refund_of = ?2 WHERE refund_of IN (SELECT id FROM booking WHERE id = ?1 OR split_of = ?1)", [booking, known])?;
     pot::replaced(db, booking, known)?;
     db.execute("DELETE FROM booking WHERE id = ?1 OR split_of = ?1", [booking])?;

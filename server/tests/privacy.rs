@@ -102,6 +102,8 @@ async fn what_is_hidden_is_refused_like_what_does_not_exist() {
             (json!({ "do": "addBooking", "account": account, "name": "Kiosk", "amount": -500 }), "account"),
             (json!({ "do": "editBooking", "id": bought, "account": account, "name": "Kiosk", "amount": 500, "day": "2026-12-01" }), "account"),
             (json!({ "do": "patchBooking", "id": booking, "note": "Hallo" }), "id"),
+            (json!({ "do": "patchBooking", "id": booking, "guarantee": "2028-12-01" }), "id"),
+            (json!({ "do": "patchBooking", "id": booking, "tax": true }), "id"),
             (json!({ "do": "editBooking", "id": booking, "account": own, "name": "Kiosk", "amount": 500, "day": "2026-12-01" }), "id"),
             (json!({ "do": "deleteBooking", "id": booking }), "id"),
             (json!({ "do": "sort", "id": booking, "place": { "category": "Freizeit" }, "always": false }), "id"),

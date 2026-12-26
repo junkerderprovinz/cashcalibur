@@ -8,6 +8,7 @@ import { monthRange, monthsOf, within, type Range } from "./periods.ts";
 import { sentence } from "./refusals.ts";
 import { SHARES, everyday, shareOf, type Share } from "./sorts.ts";
 import { WHOLE, act, arrange, lastUndo, send, set, state, type Filter, type Ki, type Place, type Prefs, type Sheet } from "./state.ts";
+import { countsForTax } from "./tax.ts";
 import { Refused } from "./wire.ts";
 
 export const open = (sheet: Sheet) => set({ sheet });
@@ -160,7 +161,7 @@ export async function linkRefund(id: string, to: string) {
   if (done) sayDone(`${money(b.amount)} von ${p.name} sind verrechnet.`);
   return done;
 }
-export type BookingPatch = Partial<Pick<Booking, "note" | "aside" | "fix" | "project">> & { art?: string | null; guarantee?: string | null };
+export type BookingPatch = Partial<Pick<Booking, "note" | "aside" | "fix" | "project">> & { art?: string | null; guarantee?: string | null; tax?: boolean | null };
 export const patchBooking = (id: string, patch: BookingPatch) => tell({ do: "patchBooking", id, ...patch });
 
 let sending: Promise<unknown> = Promise.resolve();
@@ -217,7 +218,7 @@ export function listed(b: Booking) {
   const { filter, find, off, archive, accounts } = state;
   const q = find.trim().toLowerCase();
   return !off.includes(b.account) && (archive || !accounts.find((a) => a.id === b.account)?.archived) &&
-    (!filter.category || (b.fix ? "Korrektur" : (b.category ?? "Ohne Kategorie")) === filter.category) && (!filter.sub || (b.sub ?? WHOLE) === filter.sub) && (!filter.month || b.day.startsWith(filter.month)) && (!filter.range || (b.day >= filter.range.from && b.day <= filter.range.to)) && (!filter.guarantee || isRunning(b)) &&
+    (!filter.category || (b.fix ? "Korrektur" : (b.category ?? "Ohne Kategorie")) === filter.category) && (!filter.sub || (b.sub ?? WHOLE) === filter.sub) && (!filter.month || b.day.startsWith(filter.month)) && (!filter.range || (b.day >= filter.range.from && b.day <= filter.range.to)) && (!filter.guarantee || isRunning(b)) && (!filter.tax || countsForTax(b)) &&
     (!q || mentions(b, q));
 }
 /** Opens the list with just these bookings, or with those of one account. Archived accounts count in every sum a filter comes from, so they show as well. */

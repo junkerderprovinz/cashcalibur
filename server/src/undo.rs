@@ -8,10 +8,11 @@ use crate::error::{Error, Result};
 use crate::secrets::random;
 
 /// What a change can touch. Parents come before the tables that refer to them.
-const TABLES: [&str; 19] = [
+const TABLES: [&str; 21] = [
     "account",
     "category",
     "monthly_limit",
+    "tax_category",
     "project",
     "contract",
     "no_contract",
@@ -23,6 +24,7 @@ const TABLES: [&str; 19] = [
     "rule",
     "rule_word",
     "booking",
+    "tax_booking",
     "fed",
     "common",
     "portion",
