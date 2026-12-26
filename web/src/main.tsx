@@ -26,6 +26,7 @@ import { keepHearing } from "./push.ts";
 import { sentence } from "./refusals.ts";
 import { YearReview } from "./review.tsx";
 import { Settings, settingName } from "./settings.tsx";
+import { followShakes } from "./shake.ts";
 import { Sheets } from "./sheets.tsx";
 import { Start } from "./start.tsx";
 import { followTabs, listen, set, signOut, state, sync, type Sheet } from "./state.ts";
@@ -107,6 +108,7 @@ function App(props: { width: Width }) {
   };
   onMount(() => { addEventListener("hashchange", moved); showReview(review); });
   onCleanup(() => removeEventListener("hashchange", moved));
+  onCleanup(followShakes());
   createEffect(on(place, (at) => { view.scrollTop = places.get(at) ?? 0; }));
   arrive(() => view, key);
   createEffect(() => { if (!state.categories.length && top() !== "start") { nav.replaced = true; location.replace("#/start"); } });

@@ -3,6 +3,7 @@ import { AccentChoice, Card, ColorPicker, ToneChoice } from "@glimstone/solid";
 import { RAINBOW, componentText, discoTap, leafTap, stoneTap, stormTap } from "@glimstone/core";
 import { Glyph } from "./glyph.tsx";
 import { look, setLook, type Look } from "./look.ts";
+import { askForMotion } from "./shake.ts";
 import { setOnDevice, state } from "./state.ts";
 import { open, prefer, say } from "./store.ts";
 import { Row, Seg, Switch, Tile } from "./ui.tsx";
@@ -42,7 +43,7 @@ export function Looks() {
         <div class="stack looks">
           {row("Helligkeit", "theme", () => [["system", "System", "IconThemeSystem"], ["light", "Hell", "IconSun"], ["dark", "Dunkel", "IconMoon"]])}
           <div class="rows"><Switch label="OLED" sub="Echtes Schwarz im dunklen Design" checked={look().oled} onChange={(oled) => setLook({ oled })} /></div>
-          <div class="rows"><Switch label="Beträge verbergen" sub="Gilt nur auf diesem Gerät" checked={state.hide} onChange={(hide) => setOnDevice({ hide })} /></div>
+          <div class="rows"><Switch label="Beträge verbergen" sub="Gilt nur auf diesem Gerät. Am Handy reicht auch Schütteln." checked={state.hide} onChange={(hide) => { setOnDevice({ hide }); void askForMotion(); }} /></div>
           <h3 class="cap">Grundton</h3>
           <ToneChoice label="Grundton" text={{ ...words.hueChoice, ...words.toneChoice, picker: words.colorPicker }} value={look().tone} onChange={(tone) => setLook({ tone })} />
           <Seg label="Stärke des Grundtons" items={[["neutral", "Neutral", "IconToneNeutral"], ["soft", "Leise", "IconToneSoft"], ["strong", "Kräftig", "IconToneStrong"]]} value={look().strength} onChange={(strength) => setLook({ strength: strength as Look["strength"] })} />
