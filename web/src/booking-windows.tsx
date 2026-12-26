@@ -11,6 +11,7 @@ import { Glyph } from "./glyph.tsx";
 import { goalStep } from "./goals.tsx";
 import { Amount, Ties, useLink, useSplit } from "./parts.tsx";
 import { guaranteeSaid, isRunning } from "./guarantee.ts";
+import { SPANS } from "./periods.ts";
 import { pictureOf } from "./pictures.ts";
 import { PotRow, potStep } from "./pot.tsx";
 import { projectStep } from "./projects.tsx";
@@ -18,9 +19,10 @@ import { useReceipt } from "./receipt.tsx";
 import { isShort, outlook, paid } from "./shortfall.ts";
 import { fedBy, standingOf } from "./standing.ts";
 import { act, set, state, type Filter, type Place } from "./state.ts";
-import { active, alikeOf, attempt, bookingOf, close, closeWithout, dayOf, free, ideaOf, noteOf, open, patchBooking, payday, sayDone, sortBooking, tell } from "./store.ts";
+import { active, alikeOf, attempt, bookingOf, close, closeWithout, dayOf, free, ideaOf, noteOf, open, patchBooking, payday, sayDone, sortBooking, spanFilter, spanOf, tell } from "./store.ts";
 import { byCategory, countsForTax } from "./tax.ts";
 import { Action, CategoryTile, Drop, Facts, Row, SheetFrame, Shut, Switch, Tile, accountName, steps, type FrameParts } from "./ui.tsx";
+import { RangeWheels } from "./wheels.tsx";
 
 /** A day without its weekday. */
 const plainDay = (iso: string) => longDay(iso).replace(/^\S+ /, "");
@@ -226,10 +228,18 @@ export function FilterSheet() {
   const covered = createMemo(() => state.bookings.some(isRunning));
   const taxed = createMemo(() => state.bookings.some(countsForTax));
   const put = (patch: Filter) => set({ filter: { ...state.filter, ...patch } });
+  /** Planned bookings may lie beyond the running year. */
+  const latest = () => {
+    const newest = state.bookings[0]?.day ?? "";
+    return `${(newest > today() ? newest : today()).slice(0, 4)}-12-31`;
+  };
   const chip = (label: string, on: () => boolean, click: () => void) => <button type="button" class="chip" aria-pressed={on()} onClick={click}>{label}</button>;
   const turn = (by: number, name: string, glyph: string, off: () => boolean) => <button type="button" class="icon" aria-label={name} title={name} disabled={off()} onClick={() => setY(String(Number(y()) + by))}><Glyph name={glyph} size={18} /></button>;
   return (
     <SheetFrame title="Filtern" foot={<><Action label="Alles zeigen" glyph="IconUndo" onClick={() => set({ filter: {}, off: [], sheet: null })} /><Action label="Fertig" glyph="IconCheck" main onClick={close} /></>}>
+      <h3 class="cap">Zeitraum</h3>
+      <div class="chips halves" role="radiogroup" aria-label="Zeitraum"><For each={SPANS}>{([id, name]) => <button type="button" role="radio" aria-checked={id === spanOf(state.filter)} class="chip" onClick={() => put(spanFilter(id))}>{name}</button>}</For></div>
+      <Show when={spanOf(state.filter) === "own" && state.filter.range}>{(r) => <RangeWheels from={r().from} to={r().to} last={latest()} onPick={(from, to) => put({ month: undefined, range: { kind: "own", from, to } })} />}</Show>
       <h3 class="cap">Kategorie</h3>
       <div class="chips"><For each={[...state.categories.map((c) => c.name), "Ohne Kategorie"]}>{(n) => { const on = () => state.filter.category === n; return chip(n, on, () => put({ category: on() ? undefined : n, sub: undefined })); }}</For></div>
       <Show when={subs().length}><h3 class="cap">Unterkategorie</h3><div class="chips"><For each={subs()}>{(n) => { const on = () => state.filter.sub === n; return chip(n, on, () => put({ sub: on() ? undefined : n })); }}</For></div></Show>

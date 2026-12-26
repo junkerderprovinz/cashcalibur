@@ -10,13 +10,14 @@ export const nextDayOf = (iso: string, by = 1) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
 
-/** The days the evaluation adds up: one month, the last so many months, or from one day to another. */
-export interface Range { kind: "month" | "6" | "12" | "24" | "own"; from: string; to: string }
+/** The days a page adds up or lists: one month, the last so many months, the running year, or from one day to another. */
+export interface Range { kind: "month" | "3" | "6" | "12" | "24" | "year" | "own"; from: string; to: string }
 export const firstDay = () => `${history()[0]}-01`;
 /** As far back as somebody may date what they enter. */
 export const longAgo = () => [firstDay(), `${Number(today().slice(0, 4)) - 10}-01-01`].sort()[0];
 export const monthRange = (month: string): Range => ({ kind: "month", from: `${month}-01`, to: lastOf(month) });
-export const lastMonths = (kind: "6" | "12" | "24"): Range => ({ kind, from: `${history().slice(-Number(kind))[0]}-01`, to: lastOf(thisMonth()) });
+export const lastMonths = (kind: "3" | "6" | "12" | "24"): Range => ({ kind, from: `${history().slice(-Number(kind))[0]}-01`, to: lastOf(thisMonth()) });
+export const thisYear = (): Range => ({ kind: "year", from: `${thisMonth().slice(0, 4)}-01-01`, to: `${thisMonth().slice(0, 4)}-12-31` });
 /** Exactly one calendar month is that month, however it was chosen. */
 export const ownRange = (from: string, to: string): Range => (from.endsWith("-01") && (to === lastOf(from.slice(0, 7)) || (to === today() && from.slice(0, 7) === thisMonth())) ? monthRange(from.slice(0, 7)) : { kind: "own", from, to });
 export const monthOf = (r: Range) => (r.kind === "month" ? r.from.slice(0, 7) : null);
@@ -41,13 +42,17 @@ export function before(r: Range): Range | null {
 
 const year = (iso: string) => (iso.slice(0, 4) === thisMonth().slice(0, 4) ? "" : iso.slice(2, 4));
 export const spell = (from: string, to: string) => (from === to ? `${tinyDay(from)}${year(from)}` : `${tinyDay(from)}${year(from)} bis ${tinyDay(to)}${year(to)}`);
-export const NAMES = { "6": "6 Monate", "12": "1 Jahr", "24": "2 Jahre" };
+export const NAMES = { "3": "3 Monate", "6": "6 Monate", "12": "1 Jahr", "24": "2 Jahre", year: "Dieses Jahr" };
 /** As it follows a verb: "Ausgegeben im Dezember". */
 export function when(r: Range) {
   if (r.kind === "own") return r.from === r.to ? `am ${spell(r.from, r.to)}` : `vom ${spell(r.from, r.to)}`;
-  return r.kind === "month" ? `im ${monthName(r.from.slice(0, 7))}` : { "6": "in 6 Monaten", "12": "in einem Jahr", "24": "in 2 Jahren" }[r.kind];
+  return r.kind === "month" ? `im ${monthName(r.from.slice(0, 7))}` : { "3": "in 3 Monaten", "6": "in 6 Monaten", "12": "in einem Jahr", "24": "in 2 Jahren", year: "in diesem Jahr" }[r.kind];
 }
 export const nameOf = (r: Range) => (r.kind === "own" ? spell(r.from, r.to) : r.kind === "month" ? monthName(r.from.slice(0, 7)) : NAMES[r.kind]);
+
+export type Span = "all" | "month" | "3" | "6" | "year" | "own";
+/** What the list of bookings can be cut to. */
+export const SPANS: [Span, string][] = [["all", "Alle"], ["month", "Dieser Monat"], ["3", "Letzte 3 Monate"], ["6", "Letzte 6 Monate"], ["year", "Dieses Jahr"], ["own", "Eigener Zeitraum"]];
 
 /** The days the widget adds up. Week, month and year always mean the running one. */
 export interface Period { kind: "week" | "month" | "year" | "own"; from: string; to: string }

@@ -4,7 +4,7 @@ import { INCOME, moved, total, type Account, type Booking, type Contract, type E
 import { daysBetween, farMonth, hasAmount, money, shortDay } from "./format.ts";
 import { isRunning } from "./guarantee.ts";
 import { dayIn, dayOpen } from "./rhythm.ts";
-import { monthRange, monthsOf, within, type Range } from "./periods.ts";
+import { SPANS, lastMonths, monthRange, monthsOf, thisYear, within, type Range, type Span } from "./periods.ts";
 import { sentence } from "./refusals.ts";
 import { SHARES, everyday, shareOf, type Share } from "./sorts.ts";
 import { WHOLE, act, arrange, lastUndo, send, set, state, type Filter, type Ki, type Place, type Prefs, type Sheet } from "./state.ts";
@@ -237,6 +237,19 @@ export const setFocus = (focus: string | null) => set({ focus });
 export const shownRange = () => (state.focus && monthsOf(range()).includes(state.focus) ? within(range(), state.focus) : range());
 /** The filter that shows the bookings of these days. */
 export const filterOf = (r: Range): Filter => (r.kind === "month" ? { month: r.from.slice(0, 7) } : { range: r });
+/** Which choice of time a filter stands for. A month that is over is none of them. */
+export function spanOf({ month, range }: Filter): Span | undefined {
+  if (month) return month === thisMonth() ? "month" : undefined;
+  return range ? (SPANS.find(([span]) => span === range.kind)?.[0] ?? "own") : "all";
+}
+/** The part of a filter that a choice of time sets. A stretch of your own starts with the days that are shown. */
+export function spanFilter(span: Span): Pick<Filter, "month" | "range"> {
+  if (span === "all") return { month: undefined, range: undefined };
+  if (span === "month") return { month: thisMonth(), range: undefined };
+  const { from, to } = state.filter.range ?? monthRange(state.filter.month ?? thisMonth());
+  return { month: undefined, range: span === "own" ? { kind: span, from, to } : span === "year" ? thisYear() : lastMonths(span) };
+}
+
 export const spending = (list: Booking[]) => list.filter((b) => !b.aside && !kindOf(b.category));
 /** Money back lowers what was spent. Income counts up, and moves count although they are no spending. */
 export const spentIn = (category: string | null, r: Range, sub?: string | null) => {
