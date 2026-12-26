@@ -1,0 +1,209 @@
+import { For, Show, createEffect, createSignal, onCleanup, onMount, type JSX } from "solid-js";
+import "./builder.css";
+import { useBusy } from "./busy.ts";
+import { figures, type Cut, type FigureData, type Group, type Look, type Recipe } from "./figure.ts";
+import glyphs from "./figure-glyphs.json";
+import lines from "./figure-lines.json";
+import parts from "./figure-parts.json";
+import { studio } from "./figure-studio.ts";
+import { Glyph, addGlyphs } from "./glyph.tsx";
+import { lookHistory } from "./look-history.ts";
+import { still } from "./motion.ts";
+import { sentence } from "./refusals.ts";
+import { say } from "./store.ts";
+import { Action } from "./ui.tsx";
+
+addGlyphs(glyphs, lines);
+const data = parts as unknown as FigureData;
+const figure = figures(data);
+const GLYPHS: Record<string, string> = { skin: "FigureSkin", hair: "FigureHair", eyes: "IconEye", brows: "FigureBrows", mouth: "FigureMouth", face: "FigureFace", beard: "FigureBeard", glasses: "FigureGlasses", hat: "FigureHat", jewellery: "FigureJewellery", top: "FigureTop" };
+const WHOLE: Cut = [0, 0, 1];
+/** The side of the picture that is kept. */
+const KEPT = 512;
+
+interface Easel { canvas: HTMLCanvasElement; painted: string }
+interface TileEasel extends Easel { group: Group; value: string; page: number }
+
+const smooth = (): ScrollBehavior => (still() ? "instant" : "smooth");
+const isLight = (hex: string) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)); return 0.299 * r + 0.587 * g + 0.114 * b > 140; };
+const urlOf = (file: Blob) => new Promise<string>((done) => { const reader = new FileReader(); reader.onload = () => done(reader.result as string); reader.readAsDataURL(file); });
+
+/** Brings the chosen one into its own scroller and moves nothing around it. */
+function reveal(button: Element, behavior = smooth()) {
+  const box = button.closest(".swatches, .shelf")!, a = button.getBoundingClientRect(), b = box.getBoundingClientRect();
+  if (box.matches(".swatches")) { if (a.left < b.left + 44 || a.right > b.right - 44) box.scrollBy({ left: a.left + a.width / 2 - b.left - b.width / 2, behavior }); }
+  else if (a.top < b.top || a.bottom > b.bottom) box.scrollBy({ top: a.top < b.top ? a.top - b.top - 8 : a.bottom - b.bottom + 12, behavior });
+}
+
+/** A choice of which the arrow keys pick the neighbour, in every direction there is one. */
+function Choice(props: { label: string; class: string; values: string[]; value: string; name: (value: string) => string; item: string; style?: (value: string) => JSX.CSSProperties | undefined; onPick: (value: string) => void; children: (value: string) => JSX.Element }) {
+  let box!: HTMLDivElement;
+  const key = (e: KeyboardEvent) => {
+    const columns = getComputedStyle(box).gridTemplateColumns.split(" ").length, i = props.values.indexOf(props.value);
+    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + columns, ArrowUp: i - columns, Home: 0, End: props.values.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    if (!(to in props.values)) return;
+    props.onPick(props.values[to]);
+    (box.children[to] as HTMLElement).focus({ preventScroll: true });
+    reveal(box.children[to]);
+  };
+  return (
+    <div ref={box} class={props.class} role="radiogroup" aria-label={props.label} tabIndex={-1} onKeyDown={key}>
+      <For each={props.values}>
+        {(value) => (
+          <button type="button" role="radio" class={props.item} style={props.style?.(value)} aria-label={props.name(value)} title={props.name(value)} aria-checked={value === props.value} tabIndex={value === props.value ? 0 : -1} onClick={() => props.onPick(value)}>
+            {props.children(value)}
+          </button>
+        )}
+      </For>
+    </div>
+  );
+}
+
+/** Puts a person together out of drawn parts. `onTake` gets the parts and the finished picture as a data URL. */
+export function Builder(props: { recipe?: Recipe; onTake: (recipe: Recipe, picture: string) => void }) {
+  const { look, set, roll, undo, canUndo } = lookHistory(figure, props.recipe);
+  const { busy, run } = useBusy();
+  const [at, setAt] = createSignal(0);
+  const [said, setSaid] = createSignal("");
+  let root!: HTMLDivElement, row!: HTMLDivElement, strip!: HTMLDivElement, dice!: HTMLButtonElement;
+  const stage = { painted: "" } as Easel;
+  const tiles: TileEasel[] = [];
+  const shelves: HTMLElement[] = [];
+  /** What could not be drawn, to be tried again once there is a connection. */
+  const missed = new Set<Easel>();
+
+  const mark = (l: Look, width: number) => `${figure.appearance(l)}|${width}`;
+  const maker = studio(data, figure.order, (busy) => {
+    const density = Math.min(devicePixelRatio, 3), width = Math.min(data.size, Math.round(stage.canvas.clientWidth * density));
+    if (width && stage.painted !== mark(look(), width) && !busy(stage)) {
+      // A new figure comes from the small pictures first and turns sharp a moment later.
+      const coarse = Math.min(width, data.small);
+      return { for: stage, look: look(), cut: WHOLE, width: stage.painted === mark(look(), coarse) ? width : coarse };
+    }
+    let best, rank = 3;
+    for (const tile of tiles) {
+      const away = Math.abs(tile.page - at());
+      if (away > 1 || busy(tile)) continue;
+      const shelf = shelves[tile.page], button = tile.canvas.parentElement!, room = shelf.clientHeight, y = button.offsetTop - shelf.scrollTop;
+      const hidden = y + button.offsetHeight < 0 || y > room, r = away ? 2 : hidden ? 1 : 0;
+      if (r >= rank || (hidden && (away || y > 2 * room || y < -room))) continue;
+      const side = Math.round(button.clientWidth * density), shown = figure.change(look(), tile.group.id, tile.value);
+      if (!side || tile.painted === mark(shown, side)) continue;
+      best = { for: tile, look: shown, cut: figure.cutOf(tile.group.id, tile.value), width: side };
+      rank = r;
+      if (!r) break;
+    }
+    return best;
+  }, (wish, picture) => {
+    const easel = wish.for as Easel;
+    easel.painted = mark(wish.look, wish.width);
+    if (!picture) {
+      if (!missed.size) say(sentence("offline"));
+      missed.add(easel);
+      return;
+    }
+    if (easel.canvas.width !== picture.width) easel.canvas.width = easel.canvas.height = picture.width;
+    easel.canvas.getContext("bitmaprenderer")!.transferFromImageBitmap(picture);
+  });
+  createEffect(() => { look(); at(); maker.plan(); });
+  const again = () => { for (const easel of missed) easel.painted = ""; missed.clear(); maker.plan(); };
+
+  // The strip scrolls by itself and the row of categories follows it.
+  let heading = -1;
+  const place = (i: number) => i * strip.getBoundingClientRect().width;
+  const arrive = (i: number) => {
+    setAt(i);
+    const tab = row.children[i] as HTMLElement;
+    row.scrollTo({ left: tab.offsetLeft - row.offsetLeft - (row.clientWidth - tab.offsetWidth) / 2, behavior: smooth() });
+  };
+  const go = (i: number) => {
+    const behavior = Math.abs(i - at()) === 1 ? smooth() : "instant";
+    heading = behavior === "smooth" ? i : -1;
+    arrive(i);
+    strip.scrollTo({ left: place(i), behavior });
+  };
+  const scrolled = () => {
+    const i = Math.round(strip.scrollLeft / strip.clientWidth);
+    if (heading >= 0) { if (i !== heading) return; heading = -1; }
+    if (i !== at() && i in figure.groups) arrive(i);
+  };
+  const settled = () => { if (heading >= 0) { heading = -1; strip.scrollTo({ left: place(at()), behavior: "instant" }); } };
+  const turn = (e: KeyboardEvent) => {
+    const to = { ArrowRight: at() + 1, ArrowLeft: at() - 1, Home: 0, End: figure.groups.length - 1 }[e.key];
+    if (to === undefined || !(to in figure.groups)) return;
+    e.preventDefault();
+    go(to);
+    (row.children[to] as HTMLElement).focus({ preventScroll: true });
+  };
+
+  const revealAll = (behavior?: ScrollBehavior) => root.querySelectorAll("[role=radio][aria-checked=true]").forEach((b) => reveal(b, behavior));
+  const step = (change: () => void) => { change(); revealAll(); setSaid(figure.describe(look())); };
+  const back = () => { step(undo); if (!canUndo()) dice.focus({ preventScroll: true }); };
+  const throwDice = () => {
+    step(roll);
+    if (!still()) dice.firstElementChild!.animate([{ transform: "none" }, { transform: "rotate(200deg) scale(0.8)", offset: 0.5 }, { transform: "rotate(360deg)" }], { duration: 450, easing: "ease-out" });
+  };
+  const take = () => run(async () => {
+    const taken = look(), file = await maker.keep(taken, KEPT);
+    if (file) props.onTake(figure.recipe(taken), await urlOf(file)); else say(sentence("offline"));
+  });
+
+  onMount(() => {
+    let first = true;
+    const sized = new ResizeObserver(() => {
+      strip.scrollTo({ left: place(at()), behavior: "instant" });
+      if (first) revealAll("instant");
+      first = false;
+      maker.plan();
+    });
+    sized.observe(strip);
+    addEventListener("online", again);
+    onCleanup(() => { sized.disconnect(); removeEventListener("online", again); maker.close(); });
+  });
+
+  return (
+    <div ref={root} class="builder">
+      <section class="stage" aria-label="Deine Figur">
+        <canvas ref={stage.canvas} width={data.size} height={data.size} role="img" aria-label="Deine Figur" />
+        <button type="button" class="round" disabled={!canUndo()} aria-label="Zurück zum vorigen Aussehen" onClick={back}><Glyph name="IconUndo" size={20} /><span>Zurück</span></button>
+        <button ref={dice} type="button" class="round" onClick={throwDice}><Glyph name="FigureDice" size={20} /><span>Würfeln</span></button>
+      </section>
+      <section class="wardrobe" aria-label="Teile">
+        <div ref={row} class="kinds" role="tablist" aria-label="Kategorien" tabIndex={-1} onKeyDown={turn} onWheel={(e) => { if (!e.deltaX) row.scrollLeft += e.deltaY; }}>
+          <For each={figure.groups}>
+            {(g, i) => <button type="button" role="tab" id={`kind-${g.id}`} aria-controls={`page-${g.id}`} aria-selected={i() === at()} tabIndex={i() === at() ? 0 : -1} onClick={() => go(i())}><Glyph name={GLYPHS[g.id]} size={20} /><span>{g.word}</span></button>}
+          </For>
+        </div>
+        {/* Firefox puts everything that scrolls into the tab order. The buttons inside are there already. */}
+        <div ref={strip} class="strip" tabIndex={-1} onScroll={scrolled} on:scrollend={settled} onPointerDown={() => { heading = -1; }}>
+          <For each={figure.groups}>
+            {(g, i) => (
+              <div class="kind" role="tabpanel" id={`page-${g.id}`} aria-labelledby={`kind-${g.id}`} inert={i() !== at()}>
+                <Show when={g.colour}>{(c) => <Swatches group={g} colour={c()} look={look()} onPick={(v) => set(c().key, v)} />}</Show>
+                <div ref={(el) => shelves.push(el)} class="shelf" tabIndex={-1} onScroll={maker.plan}>
+                  <Choice label={g.title} class="partgrid" item="part" values={g.values} value={look().parts[g.id]} name={(v) => figure.nameOf(g, v)} onPick={(v) => set(g.id, v)}>
+                    {(value) => <canvas ref={(canvas) => tiles.push({ canvas, group: g, value, page: i(), painted: "" })} width={1} height={1} />}
+                  </Choice>
+                </div>
+              </div>
+            )}
+          </For>
+        </div>
+        <div class="take"><Action label="Übernehmen" glyph="IconApply" main wide disabled={busy()} onClick={() => void take()} /></div>
+      </section>
+      <div class="unseen" role="status">{said()}</div>
+    </div>
+  );
+}
+
+/** The colours of a part. A beard may take the one of the hair. */
+function Swatches(props: { group: Group; colour: NonNullable<Group["colour"]>; look: Look; onPick: (value: string) => void }) {
+  const hexOf = (value: string) => (value ? figure.swatch(props.group, value) : figure.hairOf(props.look)).hex;
+  return (
+    <Choice label={`Farbe: ${props.group.title}`} class="swatches" item="swatch" values={props.colour.values} value={figure.colourOf(props.look, props.colour.key)} name={(v) => (v ? figure.swatch(props.group, v).name : "Wie die Haare")} style={(v) => ({ "--dye": hexOf(v), "--on-dye": isLight(hexOf(v)) ? "#1b1a18" : "#fff" })} onPick={props.onPick}>
+      {(value) => <Show when={!value}><Glyph name="IconLink" size={16} /></Show>}
+    </Choice>
+  );
+}

@@ -223,9 +223,12 @@ export function Facts(props: { list: [string, JSX.Element, (() => void)?][] }) {
   return <dl class="facts"><For each={props.list}>{([k, v, press]) => <div><dt>{k}</dt><dd class="glim-num"><Show when={press} fallback={v}><button type="button" aria-label={`${k} ändern`} onClick={() => press!()}>{v}<Glyph name="IconForward" size={14} /></button></Show></dd></div>}</For></dl>;
 }
 
-export interface FrameParts { title?: string; body: JSX.Element; foot?: JSX.Element; back?: () => void; at?: string }
-/** The parts of a window for the step it is at. Only another step draws them anew, so a field keeps its focus while somebody types. */
-export const steps = <T,>(step: Accessor<T>, draw: (step: T) => FrameParts): Accessor<FrameParts> => createMemo(on(step, draw));
+export interface FrameParts { title?: string; body: JSX.Element; foot?: JSX.Element; back?: () => void; at?: string; roomy?: boolean }
+/** The parts of a window for the step it is at. Only another step draws them anew, so a field keeps its focus while somebody types. A step may have steps of its own. */
+export function steps<T>(step: Accessor<T>, draw: (step: T) => FrameParts | Accessor<FrameParts>): Accessor<FrameParts> {
+  const drawn = createMemo(on(step, (at) => { const parts = draw(at); return typeof parts === "function" ? parts : () => parts; }));
+  return () => drawn()();
+}
 /** Where the first of several windows in a row was opened. */
 let opener: { button: HTMLElement; row: HTMLElement; at: number } | undefined;
 function noteOpener() {
@@ -239,8 +242,8 @@ const giveBack = () => queueMicrotask(() => {
   opener = undefined;
   ((button.isConnected ? button : row.children[at]) as HTMLElement | undefined)?.focus({ preventScroll: true });
 });
-/** Slides up over the app on a phone and stands in the middle where there is room. A `steady` one keeps its height through all of its steps, `at` names the step. */
-export function SheetFrame(props: { title: string; children: JSX.Element; foot?: JSX.Element; back?: () => void; steady?: boolean; at?: string }) {
+/** Slides up over the app on a phone and stands in the middle where there is room. A `steady` one keeps its height through all of its steps, `at` names the step. A `roomy` one takes all the room there is and brings its own buttons. */
+export function SheetFrame(props: { title: string; children: JSX.Element; foot?: JSX.Element; back?: () => void; steady?: boolean; roomy?: boolean; at?: string }) {
   let box!: HTMLDivElement;
   let body!: HTMLDivElement;
   const foot = children(() => props.foot);
@@ -275,14 +278,14 @@ export function SheetFrame(props: { title: string; children: JSX.Element; foot?:
   return (
     <div class="layer">
       <div class="scrim" onClick={close} />
-      <div ref={box} class={props.steady ? "sheet steady glim-hue" : "sheet glim-hue"} role="dialog" aria-modal="true" aria-label={props.title} tabIndex={-1}>
+      <div ref={box} class={`sheet glim-hue${props.steady ? " steady" : ""}${props.roomy ? " roomy" : ""}`} role="dialog" aria-modal="true" aria-label={props.title} tabIndex={-1}>
         <div class="sheet-head" onPointerDown={(e) => { if ((e.target as Element).closest("button")) return; from = e.clientY; e.currentTarget.setPointerCapture(e.pointerId); }} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
           <span class="handle" aria-hidden="true" />
           <Show when={props.back}><button type="button" class="icon" aria-label="Zurück" onClick={() => props.back!()}><Glyph name="IconBack" size={18} /></button></Show>
           <h2>{props.title}</h2>
         </div>
         <div ref={body} class="sheet-body">{props.children}</div>
-        <div class="sheet-foot"><Show when={foot()} fallback={<Shut />}>{foot()}</Show></div>
+        <Show when={!props.roomy}><div class="sheet-foot"><Show when={foot()} fallback={<Shut />}>{foot()}</Show></div></Show>
       </div>
     </div>
   );

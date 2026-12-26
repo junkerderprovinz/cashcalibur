@@ -3,7 +3,7 @@ import { Card } from "@glimstone/solid";
 import { confirmed } from "./access.ts";
 import { AccountTile } from "./bank-tile.tsx";
 import { useBusy } from "./busy.ts";
-import type { Account, Person } from "./data.ts";
+import type { Account, Figure, Person } from "./data.ts";
 import { goesTo } from "./at-home.ts";
 import { Face } from "./face.tsx";
 import { Field } from "./fields.tsx";
@@ -78,13 +78,16 @@ export function PersonWindow(props: { id: string }) {
   return <Show when={person()}>{(p) => <Show when={p().id === state.person.id} fallback={<Other p={p()} />}><Myself p={p()} /></Show>}</Show>;
 }
 
-type Picture = "none" | { photo: string };
-/** The step in which a person gets a name and a picture. */
-function looks(p: Accessor<Person>, title: string, done: () => void, back?: () => void): FrameParts {
+type Picture = "none" | { photo: string; figure?: Figure };
+const bare = (dataUrl: string) => dataUrl.slice(dataUrl.indexOf(",") + 1);
+/** The step in which a person gets a name and a picture. Building one is a step of its own, which is only loaded when somebody goes there. */
+function looks(p: Accessor<Person>, title: string, done: () => void, back?: () => void) {
   const { busy, run } = useBusy();
   const [name, setName] = createSignal(p().name);
   const [picked, setPicked] = createSignal<Picture>();
+  const [builder, setBuilder] = createSignal<typeof import("./builder.tsx")>();
   const shown = (): Person => { const x = picked(); return x ? { ...p(), figure: undefined, photo: undefined, ...(x !== "none" && x) } : p(); };
+  const build = () => run(() => import("./builder.tsx").then(setBuilder, () => say(sentence("offline"))));
   const choose = () => run(async () => {
     const file = await pickFile("image/*");
     if (!file) return;
@@ -93,30 +96,34 @@ function looks(p: Accessor<Person>, title: string, done: () => void, back?: () =
   });
   const save = () => run(async () => {
     const x = picked();
-    const picture = typeof x === "object" ? { photo: x.photo.slice(x.photo.indexOf(",") + 1) } : x;
+    const picture = typeof x !== "object" ? x : x.figure ? { figure: { parts: x.figure, image: bare(x.photo) } } : { photo: bare(x.photo) };
     if (!(await tell({ do: "putPerson", id: p().id, name: name().trim(), picture }))) return;
     done();
     say("Gespeichert.");
   });
-  return {
+  return steps(builder, (loaded): FrameParts => (loaded ? {
+    title: "Figur bauen", at: "build", roomy: true, back: () => setBuilder(),
+    body: <loaded.Builder recipe={shown().figure} onTake={(figure, photo) => { setPicked({ figure, photo }); setBuilder(); }} />,
+  } : {
     title, at: "looks", back,
     foot: saveFoot("Speichern", () => void save(), () => busy() || !name().trim()),
     body: (
       <div class="stack">
         <span class="portrait"><Face p={shown()} name={name().trim() || nameOf(p())} /></span>
         <Field label="Name" value={name()} onChange={setName} />
-        <div class={portraitOf(shown()) ? "pair" : "rows"}>
-          <Action label="Foto auswählen" glyph="IconFileImage" disabled={busy()} onClick={() => void choose()} />
+        <div class="oneline">
+          <Action label="Figur bauen" glyph="IconPencil" disabled={busy()} onClick={() => void build()} />
+          <Action label="Foto" glyph="IconFileImage" disabled={busy()} onClick={() => void choose()} />
           <Show when={portraitOf(shown())}><Action label="Ohne Bild" glyph="IconClose" onClick={() => setPicked("none")} /></Show>
         </div>
       </div>
     ),
-  };
+  }));
 }
 
 function Myself(props: { p: Person }) {
   const parts = looks(() => props.p, "Dein Profil", close);
-  return <SheetFrame steady title={parts.title!} foot={parts.foot}>{parts.body}</SheetFrame>;
+  return <SheetFrame title={parts().title!} at={parts().at} back={parts().back} roomy={parts().roomy} foot={parts().foot}>{parts().body}</SheetFrame>;
 }
 
 async function share(message: Message) {
@@ -163,7 +170,7 @@ function Other(props: { p: Person }) {
     close();
     say(`${name} ist nicht mehr dabei.`);
   });
-  const parts = steps(step, (at): FrameParts => {
+  const parts = steps(step, (at): FrameParts | Accessor<FrameParts> => {
     const name = nameOf(props.p);
     if (typeof at === "object") return sending(name, at.link, start);
     if (at === "looks") return looks(() => props.p, "Name und Bild", start, start);
@@ -190,7 +197,7 @@ function Other(props: { p: Person }) {
       ),
     };
   });
-  return <SheetFrame steady title={parts().title!} at={parts().at} back={parts().back} foot={parts().foot}>{parts().body}</SheetFrame>;
+  return <SheetFrame steady title={parts().title!} at={parts().at} back={parts().back} roomy={parts().roomy} foot={parts().foot}>{parts().body}</SheetFrame>;
 }
 
 export function InviteWindow() {

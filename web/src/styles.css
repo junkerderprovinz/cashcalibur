@@ -373,10 +373,8 @@ section > .rows { padding-inline: 8px; }
 .artpick .letter { font-size: 3rem; }
 .app .picks.arts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .arts img { width: 100%; max-width: 104px; }
-.app .picks.people { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); }
-.app .picks.people button { padding: 4px; }
-.people img { aspect-ratio: 1; }
-.app .picks.people [aria-pressed="true"] { background: none; box-shadow: inset 0 0 0 2px var(--accent-ink); }
+.oneline { display: flex; gap: 8px; }
+.oneline .btn { flex: 1 1 auto; padding-inline: 8px; gap: 6px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .pair .btn { padding-inline: 8px; }
 

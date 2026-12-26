@@ -114,8 +114,9 @@ test("the message about a guarantee names what was bought and the last day", asy
   expect([title, body, data]).toEqual(["Eine Garantie läuft bald ab", "Auf Kaffeemaschine hast du nur noch bis zum 22. Januar Garantie.", "/#/buchungen"]);
 });
 
-test("the people we have drawn stay on the device like every other picture", async () => {
-  await visit("/personen/p01.webp");
+test("the pictures of the categories stay on the device, the parts of a figure pass by", async () => {
+  await visit("/kat/weich-herz.webp");
   network = away;
-  expect(await visit("/personen/p01.webp")).toBe("/personen/p01.webp");
+  expect(await visit("/kat/weich-herz.webp")).toBe("/kat/weich-herz.webp");
+  expect(await open("/figure/hair-short.webp")).toBeUndefined();
 });
