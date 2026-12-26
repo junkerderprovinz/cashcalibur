@@ -11,7 +11,7 @@ import { covers, debts, loanNow, putLoan, withExtra, type LoanNow } from "./loan
 import { onlyChanges } from "./merge.ts";
 import { nextDebit } from "./rhythm.ts";
 import { state } from "./state.ts";
-import { attempt, close, closeWithout, open, say, tell, useSent } from "./store.ts";
+import { attempt, close, closeWithout, open, say, sayDone, tell, useSent } from "./store.ts";
 import { Portrait, ThingRow } from "./things.tsx";
 import { Action, Bar, CategoryTile, Curve, Drop, Facts, Hero, Limited, Row, SheetFrame, Shut, Tile, saveFoot, steps, type FrameParts } from "./ui.tsx";
 
@@ -111,7 +111,7 @@ function LoanSteps(props: { old?: Accessor<Loan> }) {
   });
   const drop = () => run(async () => {
     const gone = loan!().name;
-    if (await tell({ do: "deleteLoan", id: start!.id })) { close(); say(`${gone} ist gelöscht. Die Buchungen bleiben.`); }
+    if (await tell({ do: "deleteLoan", id: start!.id })) { close(); sayDone(`${gone} ist gelöscht. Die Buchungen bleiben.`); }
   });
   const formBody = () => (
     <div class="stack">
@@ -159,7 +159,7 @@ function LoanView(props: { l: Loan; onDebit: () => void }) {
     return props.l.rate ? [...list, ["Zinsen bis zum Ende", money(interest)] as [string, string]] : list;
   };
   const drop = (e: Extra) => run(async () => {
-    if (await attempt(putLoan({ ...props.l, extras: props.l.extras.filter((x) => x !== e) }))) say("Die Einmalzahlung ist entfernt.");
+    if (await attempt(putLoan({ ...props.l, extras: props.l.extras.filter((x) => x !== e) }))) sayDone("Die Einmalzahlung ist entfernt.");
   });
   return (
     <div class="stack">

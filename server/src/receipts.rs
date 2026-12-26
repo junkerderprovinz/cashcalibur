@@ -21,6 +21,7 @@ use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::secrets::random;
 use crate::state::Since;
+use crate::undo;
 
 pub const LARGEST: usize = 15 << 20;
 pub const FOLDER: &str = "receipts";
@@ -70,16 +71,17 @@ pub async fn put(
 }
 
 pub async fn remove(State(app): State<App>, Extension(who): Extension<Who>, Path(id): Path<Id>, Query(known): Query<Since>) -> Result<Json<Answer>> {
-    name_it(&app, &who, id, None)?;
+    let undo = name_it(&app, &who, id, None)?;
     tidy(&app).await?;
-    Answer::new(&app, &who, known.since, Value::Null)
+    Answer::undoable(&app, &who, known.since, Value::Null, undo)
 }
 
-fn name_it(app: &App, who: &Who, id: Id, name: Option<&str>) -> Result {
+fn name_it(app: &App, who: &Who, id: Id, name: Option<&str>) -> Result<Option<String>> {
     app.write(who, |db| {
         bookings::must_see(db, id)?;
+        let undo = if name.is_none() { Some(undo::record(db, who)?) } else { None };
         db.execute("UPDATE booking SET receipt = ? WHERE id = ?", params![name, id])?;
-        Ok(())
+        Ok(undo)
     })
 }
 
@@ -99,7 +101,8 @@ pub async fn show(State(app): State<App>, Extension(who): Extension<Who>, Path(i
     Ok((head, bytes).into_response())
 }
 
-/// Deletes the files that belong to no booking, whichever way it went.
+/// Deletes the files that belong to no booking, whichever way it went, unless it
+/// can still come back.
 pub async fn tidy(app: &App) -> Result {
     if app.dir.is_none() {
         return Ok(());
@@ -107,7 +110,9 @@ pub async fn tidy(app: &App) -> Result {
     let _files = app.files.lock().await;
     let used: HashSet<String> = {
         let db = app.db();
-        let mut read = db.prepare("SELECT receipt FROM booking WHERE receipt IS NOT NULL")?;
+        undo::forget_old(&db)?;
+        let mut read =
+            db.prepare("SELECT receipt FROM booking WHERE receipt IS NOT NULL UNION SELECT receipt FROM temp.was_booking WHERE receipt IS NOT NULL")?;
         read.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
     };
     let mut files = tokio::fs::read_dir(app.folder(FOLDER)?).await?;

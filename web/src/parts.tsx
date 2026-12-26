@@ -7,7 +7,7 @@ import { amountOnly } from "./fields.tsx";
 import { currencySign, foreign, hasAmount, longDay, money, shortDay, signed, toNumber } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import type { Place } from "./state.ts";
-import { backFor, bookingOf, canBeRefund, linkRefund, nameOfBooking, open, purchasesFor, refundIdea, refundsFor, routeOf, say, stillPaid, tell } from "./store.ts";
+import { backFor, bookingOf, canBeRefund, linkRefund, nameOfBooking, open, purchasesFor, refundIdea, refundsFor, routeOf, sayDone, stillPaid, tell } from "./store.ts";
 import { Action, BookingTile, CategoryTile, Limited, Row, Tile, accountName, type FrameParts } from "./ui.tsx";
 
 export const Amount = (props: { b: Booking }) => (
@@ -48,7 +48,7 @@ export function useSplit(b: Accessor<Booking>, done: () => void) {
     const [name, given] = [nameOfBooking(b()), parts.map((p, i) => ({ category: p.category, sub: p.sub, amount: sums()[i] }))];
     if (!(await tell({ do: "split", id: b().id, parts: given }))) return;
     leave();
-    say(`${name} ist auf ${given.length + 1} Teile verteilt.`);
+    sayDone(`${name} ist auf ${given.length + 1} Teile verteilt.`);
   });
 
   const choosing = (): FrameParts => {
@@ -110,7 +110,7 @@ export function Ties(props: { b: Booking; onSplit: () => void; onLink: () => voi
   const bought = () => (props.b.refundOf ? bookingOf(props.b.refundOf) : undefined);
   const idea = createMemo(() => refundIdea(props.b));
   const spent = () => props.b.amount < 0 && !props.b.route;
-  const unlink = () => run(async () => { if (await tell({ do: "unlinkRefund", id: props.b.id })) say("Die Erstattung ist wieder eine eigene Buchung."); });
+  const unlink = () => run(async () => { if (await tell({ do: "unlinkRefund", id: props.b.id })) sayDone("Die Erstattung ist wieder eine eigene Buchung."); });
   const join = () => {
     if (busy()) return;
     const name = nameOfBooking(props.b);
@@ -118,7 +118,7 @@ export function Ties(props: { b: Booking; onSplit: () => void; onLink: () => voi
     void run(async () => {
       if (!(await tell({ do: "join", id }))) return;
       open({ kind: "booking", id });
-      say(`${name} steht wieder mit ${money(-sum)} da.`);
+      sayDone(`${name} steht wieder mit ${money(-sum)} da.`);
     });
   };
   return (

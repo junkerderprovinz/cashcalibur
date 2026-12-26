@@ -63,7 +63,10 @@ async fn a_backup_brings_everything_back() {
 
     let id = client.booking("Kamera").await["id"].clone();
     client.act(json!({ "do": "deleteBooking", "id": id })).await;
-    client.act(json!({ "do": "addAccount", "name": "Später" })).await;
+    client.later();
+    let new = client.act(json!({ "do": "addAccount", "name": "Später" })).await;
+    let ice = client.act(json!({ "do": "addBooking", "account": new, "name": "Eis", "amount": -300 })).await;
+    client.act(json!({ "do": "deleteBooking", "id": ice })).await;
     assert_eq!(receipts(&client), 0);
 
     assert_eq!(restore(&client, "", &file).await.0, StatusCode::OK);

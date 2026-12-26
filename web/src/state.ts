@@ -45,7 +45,9 @@ type Server = Omit<Reply, "full" | "gone" | "prefs" | "ki"> & Prefs & { ki: Ki }
 export interface View {
   /** Nothing to show yet, the password is missing, the server cannot open its data, or it cannot be reached. */
   stage: "loading" | "locked" | "moved" | "offline" | "stranger" | "ready";
-  sheet: Sheet | null; toast: string | null; picked: string[]; filter: Filter;
+  sheet: Sheet | null; toast: string | null;
+  /** What takes the change back that the toast tells of. */
+  undo: string | null; picked: string[]; filter: Filter;
   /** What is typed into the search of the bookings. */
   find: string;
   /** What is typed into the search over everything. */
@@ -84,7 +86,7 @@ const [server, putServer] = fields<Server>({
   ...NO_PREFS, ki: NO_KI,
 });
 /** What somebody has looked for, picked and asked, which is nobody else's business. */
-const UNTOUCHED = { sheet: null, toast: null, picked: [], filter: {}, find: "", seek: "", off: [], archive: false, chat: [], readings: {}, range: null, focus: null } satisfies Partial<View>;
+const UNTOUCHED = { sheet: null, toast: null, undo: null, picked: [], filter: {}, find: "", seek: "", off: [], archive: false, chat: [], readings: {}, range: null, focus: null } satisfies Partial<View>;
 const device = (key: string) => localStorage.getItem(`coinrealm-${key}`);
 const [view, set] = fields<View>({ stage: "loading", ...UNTOUCHED, head: (device("head") as HeadId | null) ?? "weg", hide: device("hide") === "true", lock: device("lock") === "true" });
 
@@ -239,14 +241,17 @@ export function listen(unheard: () => void) {
   };
 }
 
+/** What takes back the change that was answered last, where the server can. */
+export let lastUndo: string | null = null;
 /** Sends something that changes data to an endpoint of its own and takes over what comes back. */
 export async function send<T = null>(path: string, body: object, method: "POST" | "PUT" | "DELETE" = "POST"): Promise<T> {
   // A window that closes with a change of person still wants to save what was typed there, and that is nothing for the next one.
   if (!state.person.id) throw new Refused("signed_out");
   const from = era;
   try {
-    const { result, state: reply } = await ask<{ result: T; state: Reply }>(method, path, body, state.rev);
+    const { result, undo, state: reply } = await ask<{ result: T; undo?: string; state: Reply }>(method, path, body, state.rev);
     void take(reply, from);
+    lastUndo = undo ?? null;
     return result;
   } catch (e) {
     if ((e as Refused).code === "signed_out" && from === era) set({ stage: "locked" });

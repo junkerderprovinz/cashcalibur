@@ -6,7 +6,7 @@ import { dayIn, dayOpen } from "./rhythm.ts";
 import { monthRange, monthsOf, within, type Range } from "./periods.ts";
 import { sentence } from "./refusals.ts";
 import { SHARES, everyday, shareOf, type Share } from "./sorts.ts";
-import { WHOLE, act, arrange, send, set, state, type Filter, type Ki, type Place, type Prefs, type Sheet } from "./state.ts";
+import { WHOLE, act, arrange, lastUndo, send, set, state, type Filter, type Ki, type Place, type Prefs, type Sheet } from "./state.ts";
 import { Refused } from "./wire.ts";
 
 export const open = (sheet: Sheet) => set({ sheet });
@@ -20,10 +20,25 @@ export function held<T extends { id?: string; name: string }>(list: () => T[], n
 export const closeWithout = (thing: () => unknown) => createEffect(() => { if (!thing()) close(); });
 
 let timer = 0;
-export function say(toast: string) {
-  set({ toast });
+export const unsay = () => { clearTimeout(timer); set({ toast: null, undo: null }); };
+/** Starts the time over that the toast stays. With a button on it that is long enough to get there without a pointer. */
+export function linger() {
   clearTimeout(timer);
-  timer = window.setTimeout(() => set({ toast: null }), 4000);
+  timer = window.setTimeout(unsay, state.undo ? 20_000 : 4000);
+}
+/** Keeps the toast while the pointer or the focus is on it. */
+export const holdToast = () => clearTimeout(timer);
+export function say(toast: string, undo: string | null = null) {
+  set({ toast, undo });
+  linger();
+}
+/** Says what has just been changed, with a button that takes it back. */
+export const sayDone = (toast: string) => say(toast, lastUndo);
+export async function takeBack() {
+  const id = state.undo;
+  if (!id) return;
+  unsay();
+  if (await tell({ do: "undo", id })) say("Alles ist wieder wie vorher.");
 }
 /** Runs something that can be refused. The reason goes to the user, and the answer is then missing. */
 export async function attempt<T>(run: Promise<T>): Promise<T | undefined> {
@@ -103,7 +118,7 @@ export async function sortBooking(id: string, place: Place, always: boolean) {
   const own = bookingOf(id)!;
   const others = always && !own.route ? alikeOf(own).filter((b) => b !== own && (b.category !== place.category || b.sub !== place.sub)).length : 0;
   const done = await tell({ do: "sort", id, place, always });
-  if (done) say(`${nameOfBooking(own)} zählt jetzt zu ${place.sub ?? place.category}${others ? ", auch früher" : ""}.`);
+  if (done) sayDone(`${nameOfBooking(own)} zählt jetzt zu ${place.sub ?? place.category}${others ? ", auch früher" : ""}.`);
   return done;
 }
 const LETTER = /[\p{Alphabetic}\p{N}]/u;
@@ -141,7 +156,7 @@ export const refundIdea = (b: Booking) => (canBeRefund(b) && b.refundOf === unde
 export async function linkRefund(id: string, to: string) {
   const [b, p] = [bookingOf(id)!, bookingOf(to)!];
   const done = await tell({ do: "linkRefund", id, to });
-  if (done) say(`${money(b.amount)} von ${p.name} sind verrechnet.`);
+  if (done) sayDone(`${money(b.amount)} von ${p.name} sind verrechnet.`);
   return done;
 }
 export type BookingPatch = Partial<Pick<Booking, "note" | "aside" | "fix" | "project">> & { art?: string | null };

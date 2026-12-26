@@ -256,7 +256,7 @@ export function SheetFrame(props: { title: string; children: JSX.Element; foot?:
       if (e.defaultPrevented) return;
       if (e.key === "Escape") close();
       if (e.key !== "Tab") return;
-      const list = [...box.querySelectorAll<HTMLElement>("button:not(:disabled), input, [tabindex='0']")];
+      const list = [...box.querySelectorAll<HTMLElement>("button:not(:disabled), input, [tabindex='0']"), ...document.querySelectorAll<HTMLElement>(".toast button")];
       const [first, last] = [list[0], list[list.length - 1]];
       if (e.shiftKey && (document.activeElement === first || document.activeElement === box)) { last?.focus(); e.preventDefault(); }
       else if (!e.shiftKey && document.activeElement === last) { first?.focus(); e.preventDefault(); }

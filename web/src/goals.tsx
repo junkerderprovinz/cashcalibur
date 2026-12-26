@@ -20,7 +20,7 @@ import { nameFor } from "./pot.ts";
 import { everyday } from "./sorts.ts";
 import { arriving, canFeed, holders, isLoose, keepsFeeds, lastFor, spareOf, standing, stillComes, withFeeds, type Standing } from "./standing.ts";
 import { act, state } from "./state.ts";
-import { attempt, close, closeWithout, inTurn, isMine, open, prefer, say, tell } from "./store.ts";
+import { attempt, close, closeWithout, inTurn, isMine, open, prefer, say, sayDone, tell } from "./store.ts";
 import { Portrait, ThingRow } from "./things.tsx";
 import { Action, Bar, Drop, Facts, Hero, Picture, Row, Seg, SheetFrame, Shut, Tile, accountName, saveFoot, steps, type FrameParts } from "./ui.tsx";
 
@@ -174,7 +174,7 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
   });
   const drop = () => run(async () => {
     const { name: gone, joint } = old!();
-    if (await tell({ do: "deleteGoal", id: start!.id })) { close(); say(`${gone} ist gelöscht. ${joint ? "Was die anderen beigetragen haben, behalten sie als eigenes Sparziel." : "Das Geld bleibt auf dem Konto."}`); }
+    if (await tell({ do: "deleteGoal", id: start!.id })) { close(); sayDone(`${gone} ist gelöscht. ${joint ? "Was die anderen beigetragen haben, behalten sie als eigenes Sparziel." : "Das Geld bleibt auf dem Konto."}`); }
   });
   const leave = () => run(async () => {
     const { saved } = old!();
@@ -236,7 +236,7 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
       if (!(await tell(lies() === old!().account ? pay : { do: "all", commands: [{ do: "putGoal", goal: { ...old!(), account: lies() } }, pay] }))) return;
       view();
       if (into) cheer();
-      say(into ? `${money(amount)} gehören jetzt zu ${old!().name}.` : `${money(amount)} sind wieder frei.`);
+      sayDone(into ? `${money(amount)} gehören jetzt zu ${old!().name}.` : `${money(amount)} sind wieder frei.`);
     });
     return {
       back: view,
@@ -303,7 +303,7 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
       ];
     };
     const unlink = (key: string) => run(async () => {
-      if (await feedOn(g().feeds!.filter((x) => x.key !== key))) say("Die Buchung zählt nicht mehr zu diesem Ziel.");
+      if (await feedOn(g().feeds!.filter((x) => x.key !== key))) sayDone("Die Buchung zählt nicht mehr zu diesem Ziel.");
     });
     return (
       <div class="stack">

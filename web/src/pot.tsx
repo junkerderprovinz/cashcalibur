@@ -8,7 +8,7 @@ import { asTyped, currencySign, farMonth, money, shortDay, toNumber } from "./fo
 import { arrived, byMonth, giveLine, givenLine, inOrder, isAbout, isEven, members, nameFor, owes, shareOut, standingLine, transfers, withWhom } from "./pot.ts";
 import { over } from "./rhythm.ts";
 import { state } from "./state.ts";
-import { bookingOf, close, closeWithout, held, isMine, kindOf, nameOfBooking, open, say, stillPaid, tell } from "./store.ts";
+import { bookingOf, close, closeWithout, held, isMine, kindOf, nameOfBooking, open, say, sayDone, stillPaid, tell } from "./store.ts";
 import { Portrait } from "./things.tsx";
 import { Action, BookingTile, Hero, Limited, Row, SheetFrame, Shut, Tile, accountName, go, saveFoot, useWidth, type FrameParts } from "./ui.tsx";
 
@@ -44,7 +44,7 @@ export function potStep(b: Accessor<Booking>, done: () => void): FrameParts {
     undo: async () => {
       if (!(await tell({ do: "deleteCommon", id: b().id }))) return;
       done();
-      say(`${nameOfBooking(b())} zählt wieder ganz für dich.`);
+      sayDone(`${nameOfBooking(b())} zählt wieder ganz für dich.`);
     },
   });
 }
@@ -68,7 +68,7 @@ export function SharedContractWindow(props: { name: string }) {
     undo: async () => {
       if (!(await tell({ do: "deleteCommonContract", name }))) return;
       leave();
-      say(`${name} zahlst du ab der nächsten Abbuchung wieder allein.`);
+      sayDone(`${name} zahlst du ab der nächsten Abbuchung wieder allein.`);
     },
   }));
   return <SheetFrame title={parts.title!} at={parts.at} back={width() === "phone" ? leave : undefined} foot={parts.foot}>{parts.body}</SheetFrame>;
@@ -242,7 +242,7 @@ export function SettledWindow(props: { id: string }) {
   const undo = () => run(async () => {
     if (!(await tell({ do: "unsettle", id: props.id }))) return;
     close();
-    say("Der Betrag ist wieder offen.");
+    sayDone("Der Betrag ist wieder offen.");
   });
   const tie = (b: Booking) => run(async () => { if (await tell({ do: "settledWith", id: props.id, booking: b.id })) say(`${b.name} zählt nicht mehr als Einnahme.`); });
   return (

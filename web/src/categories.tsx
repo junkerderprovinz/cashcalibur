@@ -11,7 +11,7 @@ import { Glyph } from "./glyph.tsx";
 import { SPARE, guess, plain } from "./guess.ts";
 import { onlyChanges } from "./merge.ts";
 import { act, state, type Hit, type Place } from "./state.ts";
-import { attempt, bookingOf, close, closeWithout, held, open, say, sortBooking, tell, useSent, usual } from "./store.ts";
+import { attempt, bookingOf, close, closeWithout, held, open, say, sayDone, sortBooking, tell, useSent, usual } from "./store.ts";
 import { Action, CategoryTile, Drop, Picture, Row, SheetFrame, Tile, Typing, nav, saveFoot, steps, type FrameParts } from "./ui.tsx";
 import { ask } from "./wire.ts";
 
@@ -115,7 +115,7 @@ export function CategoryWindow(props: { id?: string; assign?: string }) {
     if (!moved) return void setBusy(false);
     if (location.hash === categoryPage(from)) { nav.replaced = true; location.replace("#/auswertung"); }
     close();
-    say(goneSentence(from, to, moved));
+    sayDone(goneSentence(from, to, moved));
   };
 
   const form = () => (
@@ -253,7 +253,7 @@ export function SortInWindow(props: { id: string; hits: Hit[] }) {
     const done = await tell({ do: "sortIn", hits: on() });
     if (!done) return void setBusy(false);
     close();
-    say(`${count(moved)} ${moved === 1 ? "zählt" : "zählen"} jetzt zu ${id}.`);
+    sayDone(`${count(moved)} ${moved === 1 ? "zählt" : "zählen"} jetzt zu ${id}.`);
   };
   return (
     <SheetFrame title={`Passt das zu ${props.id}?`} foot={<><Action label="Nicht jetzt" glyph="IconClose" onClick={() => { const { id } = props; close(); say(`${id} ist gespeichert.`); }} /><Action label={`${n()} übernehmen`} glyph="IconCheck" main disabled={!n() || busy()} onClick={take} /></>}>

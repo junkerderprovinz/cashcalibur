@@ -10,7 +10,7 @@ import { Glyph } from "./glyph.tsx";
 import { onlyChanges } from "./merge.ts";
 import { longAgo, nextDayOf, spell } from "./periods.ts";
 import { act, state } from "./state.ts";
-import { attempt, bookingOf, close, closeWithout, nameOfBooking, noteOf, open, patchBooking, say, spending, tell } from "./store.ts";
+import { attempt, bookingOf, close, closeWithout, nameOfBooking, noteOf, open, patchBooking, say, sayDone, spending, tell } from "./store.ts";
 import { Portrait, ThingRow } from "./things.tsx";
 import { Action, Bar, BookingRow, BookingTile, CategoryTile, Drop, Hero, Limited, Picture, Row, SheetFrame, Switch, Tile, go, nav, saveFoot, steps, type FrameParts } from "./ui.tsx";
 import { RangeWheels } from "./wheels.tsx";
@@ -125,7 +125,7 @@ export function ProjectWindow(props: { id?: string }) {
     if (!(await tell({ do: "deleteProject", id }))) return;
     close();
     if (onPage) { nav.replaced = true; location.replace("#/projekte"); }
-    say(`${gone} ist gelöscht. Die Buchungen bleiben.`);
+    sayDone(`${gone} ist gelöscht. Die Buchungen bleiben.`);
   });
   const formBody = () => (
     <div class="stack">

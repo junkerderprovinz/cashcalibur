@@ -5,7 +5,7 @@ import { money } from "./format.ts";
 import { pickFile } from "./pick-file.ts";
 import { othersOn, partsOf, whyWhole, type Reading } from "./receipt-parts.ts";
 import { send, set, state } from "./state.ts";
-import { attempt, nameOfBooking, say, setKi, tell } from "./store.ts";
+import { attempt, nameOfBooking, sayDone, setKi, tell } from "./store.ts";
 import { Action, CategoryTile, Drop, Row, Tile, Typing, type FrameParts } from "./ui.tsx";
 import { ask } from "./wire.ts";
 
@@ -72,14 +72,14 @@ export function useReceipt(b: Accessor<Booking>, done: () => void) {
       const { [id]: _gone, ...readings } = state.readings;
       set({ readings });
       done();
-      say("Der Kassenzettel ist entfernt.");
+      sayDone("Der Kassenzettel ist entfernt.");
     };
     const divide = async () => {
       const parts = partsOf(others());
       const title = name();
       if (!(await upload.run(() => tell({ do: "split", id, parts })))) return;
       done();
-      say(`${title} ist auf ${parts.length + 1} Teile verteilt.`);
+      sayDone(`${title} ist auf ${parts.length + 1} Teile verteilt.`);
     };
     return { at: "receipt", back: done, foot: <><Drop label="Entfernen" ask="Wirklich entfernen?" disabled={upload.busy()} onClick={remove} /><Action label="Zurück" glyph="IconBack" onClick={done} /><Show when={!reader.busy() && others().length}><Action label="So aufteilen" glyph="IconModules" main disabled={upload.busy()} onClick={divide} /></Show></>, body: (
       <div class="stack">

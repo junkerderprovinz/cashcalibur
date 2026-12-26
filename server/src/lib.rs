@@ -45,5 +45,6 @@ mod shares;
 mod sorting;
 mod sorts;
 mod state;
+mod undo;
 mod ways;
 mod web;

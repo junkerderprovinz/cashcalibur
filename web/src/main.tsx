@@ -1,5 +1,5 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
-import { Portal, render } from "solid-js/web";
+import { render } from "solid-js/web";
 import "@fontsource-variable/ibm-plex-sans/wght.css";
 import "@glimstone/core/tokens.css";
 import "@fontsource/bree-serif/latin-400.css";
@@ -32,6 +32,7 @@ import { Sheets } from "./sheets.tsx";
 import { Start } from "./start.tsx";
 import { followTabs, listen, set, signOut, state, sync, type Sheet } from "./state.ts";
 import { listed, open, say } from "./store.ts";
+import { Toast } from "./toast.tsx";
 import { Action, WidthOf, accountName, go, nav, type Width } from "./ui.tsx";
 import { HomeScreen } from "./widget.tsx";
 
@@ -204,7 +205,7 @@ function App(props: { width: Width }) {
           </Show>
         </div>
         <Sheets />
-        <Portal><div class="toast" classList={{ up: !!plus(), over: !!state.sheet }} data-w={props.width} role="status"><Show when={state.toast}><span>{state.toast}</span></Show></div></Portal>
+        <Toast width={props.width} up={!!plus()} />
       </div>
     </WidthOf.Provider>
   );

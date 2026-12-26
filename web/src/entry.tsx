@@ -15,7 +15,7 @@ import { heldBy } from "./persons.ts";
 import { attachReceipt, pickReceipt, readReceipt, smaller } from "./receipt.tsx";
 import { RHYTHMS, rhythmFor } from "./rhythm.ts";
 import { act, actAll, state, type Place } from "./state.ts";
-import { accountsAt, active, attempt, close, isMine, ruleFor, say, synced, worthOf } from "./store.ts";
+import { accountsAt, active, attempt, close, isMine, ruleFor, say, sayDone, synced, worthOf } from "./store.ts";
 import { Action, Row, Seg, SheetFrame, Tile, Typing, accountName, go, steps, type FrameParts } from "./ui.tsx";
 import { Hearing, hears, useVoice } from "./voice.tsx";
 import { DateWheels } from "./wheels.tsx";
@@ -66,7 +66,9 @@ export function useEdit(b: Accessor<Booking>, done: () => void) {
   const home = () => setAt("edit");
   const fill = () => { const { category, sub } = b(); setAmount(plainAmount(Math.abs(b().amount))); setName(b().name); setPlace(category ? { category, sub } : null); setDay(b().day); setAccount(b().account); home(); };
   const save = () => run(async () => {
-    if (await attempt(actAll(editing(b(), { name: name(), amount: toNumber(amount()), day: day(), account: account() }, place())).then(() => true))) done();
+    if (!(await attempt(actAll(editing(b(), { name: name(), amount: toNumber(amount()), day: day(), account: account() }, place())).then(() => true)))) return;
+    done();
+    sayDone(`${name().trim()} ist geändert.`);
   });
   const form = (): FrameParts => ({ back: done, body: (
     <div class="stack">

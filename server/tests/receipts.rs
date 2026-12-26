@@ -65,9 +65,11 @@ async fn a_receipt_goes_with_its_booking() {
     client.ok("DELETE", &format!("/bookings/{first}/receipt"), Value::Null).await;
     assert_eq!(client.booking("Bäcker").await["receipt"], Value::Null);
     assert_eq!(client.raw("GET", &format!("/bookings/{first}/receipt"), vec![]).await.0, StatusCode::NOT_FOUND);
-    assert_eq!(files(&client), 1);
-
     client.act(json!({ "do": "deleteBooking", "id": second })).await;
+    assert_eq!(files(&client), 2, "both can still come back");
+
+    client.later();
+    client.act(json!({ "do": "deleteBooking", "id": first })).await;
     assert_eq!(files(&client), 0);
 }
 

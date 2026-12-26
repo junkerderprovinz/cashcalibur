@@ -12,7 +12,7 @@ use crate::ids::Id;
 use crate::places::Place;
 use crate::press::Press;
 use crate::state;
-use crate::{accounts, backups, bookings, categories, contracts, goals, keybox, loans, people, pot, projects, receipts, rules, ways};
+use crate::{accounts, backups, bookings, categories, contracts, goals, keybox, loans, people, pot, projects, receipts, rules, undo, ways};
 
 #[derive(Deserialize)]
 pub struct Request {
@@ -25,12 +25,19 @@ pub struct Request {
 #[derive(Serialize)]
 pub struct Answer {
     result: Value,
+    /// What takes the change back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    undo: Option<String>,
     state: state::State,
 }
 
 impl Answer {
     pub fn new(app: &App, who: &Who, since: i64, result: Value) -> Result<Json<Answer>> {
-        Ok(Json(Answer { result, state: state::collect(app, who, since)? }))
+        Answer::undoable(app, who, since, result, None)
+    }
+
+    pub fn undoable(app: &App, who: &Who, since: i64, result: Value, undo: Option<String>) -> Result<Json<Answer>> {
+        Ok(Json(Answer { result, undo, state: state::collect(app, who, since)? }))
     }
 }
 
@@ -228,6 +235,11 @@ enum Command {
         id: Id,
     },
 
+    /// Takes back a change of their own.
+    Undo {
+        id: String,
+    },
+
     /// Several at once, of which all happen or none.
     All {
         commands: Vec<Command>,
@@ -245,6 +257,19 @@ impl Command {
             _ => false,
         }
     }
+
+    /// Whether a slip of the finger does this and it can be taken back.
+    fn slips(&self) -> bool {
+        use Command::*;
+        match self {
+            PatchBooking(_) | EditBooking(_) | DeleteBooking { .. } | Sort { .. } | SortMany { .. } | SortIn { .. } | Split { .. } | Join { .. } => true,
+            LinkRefund { .. } | UnlinkRefund { .. } | DeleteCategory { .. } | PutRule { .. } | DeleteRule { .. } | DeleteContract { .. } => true,
+            TakeCandidate { .. } | DeclineCandidate { .. } | PutLoan { .. } | DeleteLoan { .. } | PutGoal { .. } | PayIn { .. } | DeleteGoal { .. } => true,
+            DeleteProject { .. } | DeleteCommon { .. } | DeleteCommonContract { .. } | Unsettle { .. } => true,
+            All { commands } => commands.iter().all(Command::slips),
+            _ => false,
+        }
+    }
 }
 
 pub async fn run(
@@ -258,13 +283,14 @@ pub async fn run(
     if request.command.shares() {
         auth::must_be_fresh(&app, &caller)?;
     }
-    let (result, fewer, dropped) = press.count(&app, &who, |db| {
+    let (result, fewer, dropped, undo) = press.count(&app, &who, |db| {
         let people = || db.query_row("SELECT count(*) FROM person", [], |r| r.get::<_, i64>(0));
         let before = people()?;
+        let undo = if request.command.slips() { Some(undo::record(db, &who)?) } else { None };
         let result = apply(&app, db, &who, request.command)?;
         bookings::follow_purchases(db)?;
         let fewer = db.query_row("SELECT EXISTS (SELECT 1 FROM gone WHERE rev = (SELECT rev FROM clock))", [], |r| r.get::<_, bool>(0))?;
-        Ok((result, fewer, people()? < before))
+        Ok((result, fewer, people()? < before, undo))
     })?;
     if dropped {
         let app = app.clone();
@@ -278,7 +304,7 @@ pub async fn run(
     if fewer {
         receipts::tidy(&app).await?;
     }
-    Ok(Answer::new(&app, &who, request.since, result)?)
+    Ok(Answer::undoable(&app, &who, request.since, result, undo)?)
 }
 
 fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Value> {
@@ -345,6 +371,8 @@ fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Valu
         Command::Settle(given) => json!(pot::settle(db, who, &given, today)?),
         Command::SettledWith { id, booking } => nothing(pot::settled_with(db, who, id, booking)?),
         Command::Unsettle { id } => nothing(pot::unsettle(db, who, id)?),
+
+        Command::Undo { id } => nothing(undo::take_back(db, who, &id)?),
 
         Command::All { commands } => commands.into_iter().map(|c| apply(app, db, who, c)).collect::<Result<Value>>()?,
     })

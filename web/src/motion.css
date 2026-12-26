@@ -62,7 +62,7 @@
     .scrim { animation: fade var(--motion-modal-dur); }
     .sheet { animation: rise calc(var(--motion-modal-dur) * 1.8) var(--motion-spring), fade 120ms; }
     .sheet-body > .stack > * { animation: arrive calc(var(--ct-arrive-dur) * 0.7) var(--motion-spring) backwards, fade 200ms backwards; }
-    .toast > span { animation: toast-in var(--ct-pop-dur) var(--motion-spring); }
+    .toast > div { animation: toast-in var(--ct-pop-dur) var(--motion-spring); }
     .fab { animation: pop var(--ct-pop-dur) var(--motion-spring) 160ms backwards; }
 
     .app :is(.btn, .icon, .chip, .fab, .account, .accountline, .pickaccount, .goaltile, .ringbox, .stop, .spot) { transition: transform var(--motion-control-dur) var(--motion-ease), background-color var(--motion-control-dur), opacity var(--motion-control-dur); }

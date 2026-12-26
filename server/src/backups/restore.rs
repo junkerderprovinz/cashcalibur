@@ -18,7 +18,7 @@ use crate::app::{App, DATABASE, KEY_FILE};
 use crate::auth::{self, Caller};
 use crate::error::{Error, Result};
 use crate::secrets::{Vault, reseal};
-use crate::{db, goals, keybox, receipts, settings, ways};
+use crate::{db, goals, keybox, receipts, settings, undo, ways};
 
 /// Replaces everything with what is in a backup, after a backup of what was here.
 /// The answer names that one, and signs the owner in where a password came along.
@@ -204,6 +204,7 @@ fn put_in_place(app: &App, unpacked: Unpacked, session: Option<Vec<u8>>) -> Resu
     Backup::new(&new, &mut live)?.step(-1)?;
     // Lets go of the file, which Windows would not delete otherwise.
     drop(new);
+    undo::forget_all(&live)?;
     app.announce(rev);
     Ok(())
 }

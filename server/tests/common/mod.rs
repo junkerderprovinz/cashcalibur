@@ -263,6 +263,11 @@ impl Client {
         answer["error"].as_str().unwrap().to_owned()
     }
 
+    /// Lets the time pass in which a change can be taken back.
+    pub fn later(&self) {
+        self.app.db().execute("UPDATE temp.undo SET at = at - 601", []).unwrap();
+    }
+
     pub async fn state(&self) -> Value {
         self.ok("GET", "/state", Value::Null).await
     }

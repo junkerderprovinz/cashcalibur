@@ -4,7 +4,7 @@ import { CategoryPick, count } from "./categories.tsx";
 import { Glyph } from "./glyph.tsx";
 import { onlyChanges } from "./merge.ts";
 import { act, state, type Place } from "./state.ts";
-import { attempt, close, closeWithout, held, open, ruleHits, say, tell, wordsOf } from "./store.ts";
+import { attempt, close, closeWithout, held, open, ruleHits, sayDone, tell, wordsOf } from "./store.ts";
 import { Action, CategoryTile, Drop, Row, SheetFrame, Switch, Tile, saveFoot } from "./ui.tsx";
 import { Words, allWords } from "./words.tsx";
 
@@ -58,14 +58,14 @@ export function RuleWindow(props: { id?: string }) {
     const n = await attempt(act<number>({ do: "putRule", ...rule, old: past(), was: was?.name ?? null }));
     if (n === undefined) return void setBusy(false);
     close();
-    say(n ? `Die Regel gilt, ${count(n)} ${n === 1 ? "ist" : "sind"} neu zugeordnet.` : "Die Regel gilt ab jetzt.");
+    sayDone(n ? `Die Regel gilt, ${count(n)} ${n === 1 ? "ist" : "sind"} neu zugeordnet.` : "Die Regel gilt ab jetzt.");
   };
   const drop = async () => {
     setBusy(true);
     const gone = wordsOf(now()!);
     if (!(await tell({ do: "deleteRule", name: gone[0] }))) return void setBusy(false);
     close();
-    say(`Die Regel für ${gone.join(", ")} ist gelöscht.`);
+    sayDone(`Die Regel für ${gone.join(", ")} ist gelöscht.`);
   };
   return (
     <SheetFrame steady title={old ? "Regel bearbeiten" : "Neue Regel"} foot={<><Show when={old}><Drop ask="Wirklich löschen?" disabled={busy()} onClick={drop} /></Show>{saveFoot(old ? "Speichern" : "Anlegen", save, () => !all().length || !place() || !!taken() || busy(), old ? "IconSave" : "IconCheck")}</>}>

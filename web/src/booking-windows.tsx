@@ -17,7 +17,7 @@ import { useReceipt } from "./receipt.tsx";
 import { isShort, outlook, paid } from "./shortfall.ts";
 import { fedBy, standingOf } from "./standing.ts";
 import { act, set, state, type Filter, type Place } from "./state.ts";
-import { active, alikeOf, attempt, bookingOf, close, closeWithout, dayOf, free, ideaOf, noteOf, open, patchBooking, payday, say, sortBooking, tell } from "./store.ts";
+import { active, alikeOf, attempt, bookingOf, close, closeWithout, dayOf, free, ideaOf, noteOf, open, patchBooking, payday, sayDone, sortBooking, tell } from "./store.ts";
 import { Action, CategoryTile, Drop, Facts, Row, SheetFrame, Shut, Switch, Tile, accountName, steps, type FrameParts } from "./ui.tsx";
 
 /** A day without its weekday. */
@@ -76,7 +76,7 @@ function BookingSteps(props: { b: Accessor<Booking>; frame: Frame; shut?: boolea
   );
   const drop = () => run(async () => {
     const said = dropSaid(b());
-    if (await tell({ do: "deleteBooking", id: b().id })) say(said);
+    if (await tell({ do: "deleteBooking", id: b().id })) sayDone(said);
   });
   const back = () => <Action label="Zurück" glyph="IconBack" onClick={home} />;
 
@@ -246,7 +246,7 @@ export function BulkSheet() {
       const sorted = await attempt(act<number>({ do: "sortMany", ids: all, place }));
       if (sorted === undefined) return;
       set({ picked: [], sheet: null });
-      say(sortedSaid(sorted, all.length, place));
+      sayDone(sortedSaid(sorted, all.length, place));
     });
   };
   return (

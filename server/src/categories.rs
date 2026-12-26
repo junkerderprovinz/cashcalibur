@@ -341,7 +341,10 @@ pub fn limit(db: &Connection, name: &str, limit: Option<i64>) -> Result {
 
 fn set_limit(db: &Connection, category: i64, limit: Option<i64>) -> Result {
     match limit {
-        Some(limit) => db.execute("INSERT OR REPLACE INTO monthly_limit SELECT person_id, ?, ? FROM temp.me", [category, limit])?,
+        Some(limit) => db.execute(
+            "INSERT INTO monthly_limit SELECT person_id, ?, ? FROM temp.me WHERE true ON CONFLICT DO UPDATE SET amount = excluded.amount",
+            [category, limit],
+        )?,
         None => db.execute("DELETE FROM monthly_limit WHERE category_id = ? AND person_id = (SELECT person_id FROM temp.me)", [category])?,
     };
     Ok(())

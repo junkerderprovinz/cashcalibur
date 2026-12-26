@@ -6,6 +6,7 @@ use rusqlite::functions::FunctionFlags;
 
 use crate::sorting::holds;
 use crate::sorts::guessed_kind;
+use crate::undo;
 
 type Key = [u8; 32];
 
@@ -144,6 +145,7 @@ fn prepare(mut db: Connection) -> anyhow::Result<Connection> {
     }
     db.pragma_update(None, "foreign_keys", true)?;
     db.execute_batch(SCOPE)?;
+    undo::prepare(&db)?;
     db.set_prepared_statement_cache_capacity(64);
     Ok(db)
 }

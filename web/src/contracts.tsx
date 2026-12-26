@@ -12,7 +12,7 @@ import { ContractPotRow } from "./pot.tsx";
 import { hearNews } from "./push.ts";
 import { RHYTHMS, dayOpen, foundRhythm, monthAfter, nextDebit, over, rhythmOf } from "./rhythm.ts";
 import { state } from "./state.ts";
-import { close, closeWithout, held, open, patchContract, placeOf, say, tell } from "./store.ts";
+import { close, closeWithout, held, open, patchContract, placeOf, sayDone, tell } from "./store.ts";
 import { Action, CategoryTile, Drop, Facts, Hero, Row, SheetFrame, Shut, Switch, Tile, accountName, useWidth } from "./ui.tsx";
 
 const monthly = (c: Contract) => (c.every ?? 1) === 1;
@@ -49,7 +49,7 @@ export function Contracts() {
   };
   const under = (c: Contract) => (dearer(c) ? "teurer geworden" : monthly(c) ? undefined : `${euros(perMonth(c))} im Monat`);
   const decide = (name: string, take: boolean) => run(async () => {
-    if (await tell({ do: take ? "takeCandidate" : "declineCandidate", name })) say(take ? `${name} steht jetzt bei deinen Verträgen.` : "Gut, das bleibt eine normale Buchung.");
+    if (await tell({ do: take ? "takeCandidate" : "declineCandidate", name })) sayDone(take ? `${name} steht jetzt bei deinen Verträgen.` : "Gut, das bleibt eine normale Buchung.");
   });
   return (
     <div class={wide() ? "panes" : undefined}>
@@ -91,7 +91,7 @@ function Acts(props: { c: Contract; shut?: boolean }) {
   const { busy, run } = useBusy();
   const drop = () => run(async () => {
     const gone = props.c.name;
-    if (await tell({ do: "deleteContract", name: gone })) { close(); say(`${gone} steht nicht mehr bei den Verträgen.`); }
+    if (await tell({ do: "deleteContract", name: gone })) { close(); sayDone(`${gone} steht nicht mehr bei den Verträgen.`); }
   });
   return (
     <>
