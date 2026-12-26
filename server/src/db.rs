@@ -19,6 +19,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0006.sql"),
     include_str!("../migrations/0007.sql"),
     include_str!("../migrations/0008.sql"),
+    include_str!("../migrations/0009.sql"),
     include_str!("../migrations/0010.sql"),
 ];
 
@@ -232,6 +233,23 @@ mod tests {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
         });
         assert_eq!(kept.unwrap(), ("Mara".to_owned(), "a hash".to_owned(), None::<String>, 0));
+    }
+
+    #[test]
+    fn receipts_from_before_there_were_guarantees_are_kept() {
+        let guarantees = include_str!("../migrations/0009.sql");
+        let db = Connection::open_in_memory().unwrap();
+        let older = MIGRATIONS.iter().take_while(|m| **m != guarantees);
+        db.execute_batch(&older.clone().copied().collect::<String>()).unwrap();
+        db.pragma_update(None, "user_version", older.count() as i64).unwrap();
+        db.execute_batch(
+            "INSERT INTO account (name) VALUES ('Giro');
+             INSERT INTO booking (account_id, day, name, payee_key, amount, receipt) VALUES (1, '2026-12-01', 'Kaffeemaschine', 'kaffeemaschine', -34900, 'a.jpg');",
+        )
+        .unwrap();
+        let db = prepare(db).unwrap();
+        let kept = db.query_row("SELECT name, amount, receipt, guarantee FROM booking", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)));
+        assert_eq!(kept.unwrap(), ("Kaffeemaschine".to_owned(), -34900, "a.jpg".to_owned(), None::<String>));
     }
 
     #[test]

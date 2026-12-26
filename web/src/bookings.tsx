@@ -42,8 +42,8 @@ export function Bookings() {
   const choice = () => [...active(), ...(state.archive ? shelved() : [])].filter((a) => !a.coins);
   const flip = (id: string) => set({ off: state.off.includes(id) ? state.off.filter((x) => x !== id) : [...state.off, id] });
   const chips = (): [keyof Filter, string][] => {
-    const { category, sub, month, range } = state.filter;
-    return [...(category ? [["category", category]] : []), ...(sub ? [["sub", sub]] : []), ...(month ? [["month", monthName(month)]] : []), ...(range ? [["range", nameOf(range)]] : [])] as [keyof Filter, string][];
+    const { category, sub, month, range, guarantee } = state.filter;
+    return [...(category ? [["category", category]] : []), ...(sub ? [["sub", sub]] : []), ...(month ? [["month", monthName(month)]] : []), ...(range ? [["range", nameOf(range)]] : []), ...(guarantee ? [["guarantee", "Mit Garantie"]] : [])] as [keyof Filter, string][];
   };
   /** The same figure the page of a category shows, where only the sending side of a transfer counts. */
   const monthSum = (month: string) => {

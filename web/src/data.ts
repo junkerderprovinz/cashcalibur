@@ -40,6 +40,8 @@ export interface Booking {
   hintArt?: Art;
   /** Whether the photo of a receipt hangs on it. */
   receipt?: boolean;
+  /** The last day of the guarantee on what was bought. Only a booking with a receipt has one. */
+  guarantee?: string;
   /** What other people bear of it. */
   others?: number;
   /** The category the assistant suggests. */

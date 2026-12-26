@@ -103,3 +103,48 @@ async fn only_who_sees_the_account_sees_the_receipt() {
     client.share("Giro", &[&partner]).await;
     assert_eq!(partner.raw("GET", &path, vec![]).await, (StatusCode::OK, PHOTO.to_vec()));
 }
+
+#[tokio::test]
+async fn a_guarantee_needs_a_receipt_and_goes_with_it() {
+    let client = Client::on_disk().begun().await;
+    let id = bought(&client, "Kaffeemaschine").await;
+    let until = |day: Value| json!({ "do": "patchBooking", "id": id, "guarantee": day });
+    assert_eq!(client.refused(until(json!("2028-12-20"))).await, "receipt_missing");
+
+    put(&client, &id, PHOTO).await;
+    client.act(until(json!("2028-12-20"))).await;
+    client.act(json!({ "do": "patchBooking", "id": id, "note": "Küche" })).await;
+    put(&client, &id, PAPER).await;
+    assert_eq!(client.booking("Kaffeemaschine").await["guarantee"], "2028-12-20", "a better picture changes nothing about it");
+
+    client.act(until(Value::Null)).await;
+    assert_eq!(client.booking("Kaffeemaschine").await["guarantee"], Value::Null);
+    client.act(until(json!("2028-12-20"))).await;
+    let gone = client.ok("DELETE", &format!("/bookings/{id}/receipt"), Value::Null).await;
+    assert_eq!(client.booking("Kaffeemaschine").await["guarantee"], Value::Null);
+    client.act(json!({ "do": "undo", "id": gone["undo"] })).await;
+    assert_eq!(client.booking("Kaffeemaschine").await["guarantee"], "2028-12-20");
+}
+
+#[tokio::test]
+async fn a_guarantee_moves_along_with_the_receipt_of_a_part() {
+    let client = Client::on_disk().begun().await;
+    let id = bought(&client, "Markt").await;
+    client.act(json!({ "do": "split", "id": id, "parts": [{ "category": "Freizeit", "amount": 200 }] })).await;
+    let part = client.bookings().await.iter().find(|b| b["amount"] == -200).unwrap()["id"].as_str().unwrap().to_owned();
+    put(&client, &part, PHOTO).await;
+    client.act(json!({ "do": "patchBooking", "id": part, "guarantee": "2028-12-20" })).await;
+    client.act(json!({ "do": "join", "id": id })).await;
+    assert_eq!(client.booking("Markt").await["guarantee"], "2028-12-20");
+}
+
+#[tokio::test]
+async fn nobody_sets_a_guarantee_on_what_they_do_not_see() {
+    let open = Client::on_disk().begun().await;
+    let id = bought(&open, "Geschenk").await;
+    put(&open, &id, PHOTO).await;
+    let owner = open.locked("ein langes Wort").await;
+    let partner = owner.invites("Kim", &[]).await;
+    assert_eq!(partner.refused(json!({ "do": "patchBooking", "id": id, "guarantee": "2028-12-20" })).await, "not_found");
+    assert_eq!(owner.booking("Geschenk").await["guarantee"], Value::Null);
+}

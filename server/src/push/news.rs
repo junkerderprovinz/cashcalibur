@@ -32,6 +32,7 @@ pub fn of(db: &Connection, who: &Who, today: Date) -> Result<Vec<News>> {
     let wanted = people::prefs(db, who)?.remove("notify").unwrap_or_default();
     let wants = |name: &str| wanted[name].as_bool().unwrap_or(!["review", "pot"].contains(&name));
     let mut list = reminders(db, today)?;
+    list.extend(guarantees(db, today)?);
     if wants("low") {
         list.extend(low(db, today)?);
     }
@@ -160,6 +161,20 @@ fn reminders(db: &Connection, today: Date) -> Result<Vec<News>> {
         };
         if day <= today {
             list.push(News { key: format!("remind:{id}:{day}"), code: "remind", values: json!({ "contract": name, "by": by }) });
+        }
+    }
+    Ok(list)
+}
+
+/// Guarantees that end within a month.
+fn guarantees(db: &Connection, today: Date) -> Result<Vec<News>> {
+    let mut read = db.prepare("SELECT id, name, guarantee FROM temp.seen_booking WHERE guarantee >= ? ORDER BY guarantee, id")?;
+    let mut rows = read.query([today])?;
+    let mut list = vec![];
+    while let Some(r) = rows.next()? {
+        let (id, name, until): (Id, String, Date) = (r.get(0)?, r.get(1)?, r.get(2)?);
+        if months_later(until, -1) <= today {
+            list.push(News { key: format!("guarantee:{id}:{until}"), code: "guarantee", values: json!({ "name": name, "until": until }) });
         }
     }
     Ok(list)

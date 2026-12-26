@@ -80,7 +80,7 @@ fn name_it(app: &App, who: &Who, id: Id, name: Option<&str>) -> Result<Option<St
     app.write(who, |db| {
         bookings::must_see(db, id)?;
         let undo = if name.is_none() { Some(undo::record(db, who)?) } else { None };
-        db.execute("UPDATE booking SET receipt = ? WHERE id = ?", params![name, id])?;
+        db.execute("UPDATE booking SET receipt = ?1, guarantee = iif(?1 IS NULL, NULL, guarantee) WHERE id = ?2", params![name, id])?;
         Ok(undo)
     })
 }

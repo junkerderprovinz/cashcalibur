@@ -10,13 +10,14 @@ import type { Bank } from "./data.ts";
 import { drag } from "./drag.ts";
 import { daysBetween, euros, money, monthName, shortDay, signed } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
+import { lastChances } from "./guarantee.ts";
 import { HEADS } from "./heads.tsx";
 import { MORE, type HomeCard } from "./more-cards.tsx";
 import { monthRange } from "./periods.ts";
 import { doubts } from "./prices.ts";
 import { sentence } from "./refusals.ts";
 import { setOnDevice, state, type CardId, type HeadId } from "./state.ts";
-import { active, dayOf, due, ideaOf, linkRefund, open, openComing, payday, placeOf, prefer, refundIdea, showBookings, sortBooking, spentOn, tell, worthOf } from "./store.ts";
+import { active, dayOf, due, ideaOf, linkRefund, nameOfBooking, open, openComing, payday, placeOf, prefer, refundIdea, showBookings, sortBooking, spentOn, tell, worthOf } from "./store.ts";
 import { Swipes } from "./swipe.tsx";
 import { Action, BookingRow, CategoryTile, Ring, Rolling, Row, Spark, Tile, go, useWidth } from "./ui.tsx";
 
@@ -118,6 +119,9 @@ function TodoCard() {
         <Show when={state.candidates.length <= FEW} fallback={<Row name={`${state.candidates.length} mögliche Verträge`} tile={<Tile art="y-vertrag" />} onClick={() => go("vertraege")} />}>
           <For each={state.candidates}>{(c) => <Row name={c.name} sub="Ist das ein Vertrag?" tile={<PlaceTile b={c} />} onClick={() => go("vertraege")} />}</For>
         </Show>
+        <Show when={lastChances().length <= FEW} fallback={<Row name={`${lastChances().length} Garantien laufen bald ab`} tile={<Tile art="beleg" />} onClick={() => showBookings({ guarantee: true })} />}>
+          <For each={lastChances()}>{(b) => <Row name={nameOfBooking(b)} sub={`Garantie nur noch bis ${shortDay(b.guarantee!)}`} tile={<Tile art="beleg" />} onClick={() => open({ kind: "booking", id: b.id })} />}</For>
+        </Show>
         <For each={ending()}>{(b) => <Row name={b.name} sub={ends(b)} tile={<Tile art="z-bank" />} end={<Action label="Erneuern" glyph="IconRetry" onClick={() => open({ kind: "connect", way: b.via, bank: b.name })} />} />}</For>
       </div>
     </Card>
@@ -138,7 +142,7 @@ const PARTS: Record<CardId, HomeCard> = {
   vermoegen: { body: () => <WorthCard /> },
   ki: { when: () => state.ki.on && (state.ki.review || noticed().length > 0), body: () => <KiCard /> },
   grenzen: { body: () => <LimitsCard /> },
-  offen: { when: () => loose().length + ending().length + state.candidates.length > 0 || cameBack().length > 0, body: () => <TodoCard /> },
+  offen: { when: () => loose().length + ending().length + state.candidates.length > 0 || cameBack().length + lastChances().length > 0, body: () => <TodoCard /> },
   kommt: { when: () => due().length + salary().length > 0, body: () => <ComingCard /> },
 };
 

@@ -2,6 +2,7 @@ import { createEffect, createMemo, createRoot, createSignal, untrack } from "sol
 import { finished, thisMonth, today } from "./calendar.ts";
 import { INCOME, moved, total, type Account, type Booking, type Contract, type Expected } from "./data.ts";
 import { daysBetween, farMonth, hasAmount, money, shortDay } from "./format.ts";
+import { isRunning } from "./guarantee.ts";
 import { dayIn, dayOpen } from "./rhythm.ts";
 import { monthRange, monthsOf, within, type Range } from "./periods.ts";
 import { sentence } from "./refusals.ts";
@@ -159,7 +160,7 @@ export async function linkRefund(id: string, to: string) {
   if (done) sayDone(`${money(b.amount)} von ${p.name} sind verrechnet.`);
   return done;
 }
-export type BookingPatch = Partial<Pick<Booking, "note" | "aside" | "fix" | "project">> & { art?: string | null };
+export type BookingPatch = Partial<Pick<Booking, "note" | "aside" | "fix" | "project">> & { art?: string | null; guarantee?: string | null };
 export const patchBooking = (id: string, patch: BookingPatch) => tell({ do: "patchBooking", id, ...patch });
 
 let sending: Promise<unknown> = Promise.resolve();
@@ -216,7 +217,7 @@ export function listed(b: Booking) {
   const { filter, find, off, archive, accounts } = state;
   const q = find.trim().toLowerCase();
   return !off.includes(b.account) && (archive || !accounts.find((a) => a.id === b.account)?.archived) &&
-    (!filter.category || (b.fix ? "Korrektur" : (b.category ?? "Ohne Kategorie")) === filter.category) && (!filter.sub || (b.sub ?? WHOLE) === filter.sub) && (!filter.month || b.day.startsWith(filter.month)) && (!filter.range || (b.day >= filter.range.from && b.day <= filter.range.to)) &&
+    (!filter.category || (b.fix ? "Korrektur" : (b.category ?? "Ohne Kategorie")) === filter.category) && (!filter.sub || (b.sub ?? WHOLE) === filter.sub) && (!filter.month || b.day.startsWith(filter.month)) && (!filter.range || (b.day >= filter.range.from && b.day <= filter.range.to)) && (!filter.guarantee || isRunning(b)) &&
     (!q || mentions(b, q));
 }
 /** Opens the list with just these bookings, or with those of one account. Archived accounts count in every sum a filter comes from, so they show as well. */

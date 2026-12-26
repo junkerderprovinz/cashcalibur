@@ -66,6 +66,7 @@ const NEWS = {
   price: (v) => [`${v.contract} ist teurer geworden`, `Du zahlst jetzt ${money(v.amount, v.currency)} statt ${money(v.before, v.currency)}.`, "vertraege"],
   access: (v) => ["Bankzugriff läuft ab", `Der Zugriff auf ${v.bank} gilt bis zum ${day(v.until)}. Danach musst du die Bank neu verbinden.`, "vermoegen"],
   remind: (v) => [`${v.contract} kündigen?`, v.by ? `Bis zum ${day(v.by)} kannst du noch kündigen.` : "Du wolltest daran erinnert werden.", "vertraege"],
+  guarantee: (v) => ["Eine Garantie läuft bald ab", `Auf ${v.name} hast du nur noch bis zum ${day(v.until)} Garantie.`, "buchungen"],
   pot: (v) => ["Neu in der gemeinsamen Kasse", `${v.name}: ${v.by} hat ${money(v.amount, v.currency)} bezahlt, dein Anteil ist ${money(v.mine, v.currency)}.`, "kasse"],
   review: (v) => ["Dein Monatsrückblick ist da", `So lief dein ${month(v.month)}.`, `uebersicht/${v.month}`],
 };

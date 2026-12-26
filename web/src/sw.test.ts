@@ -106,6 +106,14 @@ test("the message about a common expense names the own share and leads to the po
   expect([title, body.replace(/\u00a0/g, " "), data]).toEqual(["Neu in der gemeinsamen Kasse", "Markthalle Süd: Mara hat 60,00 € bezahlt, dein Anteil ist 12,00 €.", "/#/kasse"]);
 });
 
+test("the message about a guarantee names what was bought and the last day", async () => {
+  const shown = vi.fn();
+  registration.showNotification = shown;
+  await tell("push", { data: { json: () => ({ code: "guarantee", tag: "guarantee:4", values: { name: "Kaffeemaschine", until: "2027-01-22" } }) } });
+  const [title, { body, data }] = shown.mock.calls[0];
+  expect([title, body, data]).toEqual(["Eine Garantie läuft bald ab", "Auf Kaffeemaschine hast du nur noch bis zum 22. Januar Garantie.", "/#/buchungen"]);
+});
+
 test("the people we have drawn stay on the device like every other picture", async () => {
   await visit("/personen/p01.webp");
   network = away;

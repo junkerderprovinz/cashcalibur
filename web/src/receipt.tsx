@@ -1,15 +1,19 @@
 import { For, Match, Show, Switch, createSignal, onMount, type Accessor } from "solid-js";
 import { useBusy } from "./busy.ts";
 import type { Booking } from "./data.ts";
-import { money } from "./format.ts";
+import { farDay, money } from "./format.ts";
+import { usualEnd } from "./guarantee.ts";
 import { pickFile } from "./pick-file.ts";
 import { othersOn, partsOf, whyWhole, type Reading } from "./receipt-parts.ts";
 import { send, set, state } from "./state.ts";
-import { attempt, nameOfBooking, sayDone, setKi, tell } from "./store.ts";
+import { attempt, nameOfBooking, patchBooking, sayDone, setKi, tell } from "./store.ts";
 import { Action, CategoryTile, Drop, Row, Tile, Typing, type FrameParts } from "./ui.tsx";
+import { DateWheels } from "./wheels.tsx";
 import { ask } from "./wire.ts";
 
 const LONGEST = 2000;
+/** In years. Some makers stand in for a mattress or a pan that long. */
+const LONGEST_GUARANTEE = 30;
 /** A photo in the size the assistant takes. What the browser cannot draw, such as a PDF, stays as it is. */
 export async function smaller(file: Blob): Promise<Blob> {
   const picture = await createImageBitmap(file).catch(() => null);
@@ -34,6 +38,7 @@ export function useReceipt(b: Accessor<Booking>, done: () => void) {
   const reader = useBusy();
   const reads = () => state.ki.on && state.ki.receipts;
   const name = () => nameOfBooking(b());
+  const [dating, setDating] = createSignal(false);
   const read = (id: string, photo: Blob) => reader.run(async () => {
     const reading = await readReceipt(photo);
     if (reading) set({ readings: { ...state.readings, [id]: reading } });
@@ -83,6 +88,7 @@ export function useReceipt(b: Accessor<Booking>, done: () => void) {
     };
     return { at: "receipt", back: done, foot: <><Drop label="Entfernen" ask="Wirklich entfernen?" disabled={upload.busy()} onClick={remove} /><Action label="Zurück" glyph="IconBack" onClick={done} /><Show when={!reader.busy() && others().length}><Action label="So aufteilen" glyph="IconModules" main disabled={upload.busy()} onClick={divide} /></Show></>, body: (
       <div class="stack">
+        <div class="rows"><Row class="at-guarantee" name="Garantie bis" sub={b().guarantee ? farDay(b().guarantee!) : "Du bekommst rechtzeitig Bescheid"} tile={<Tile art="z-kalender" />} onClick={() => setDating(true)} /></div>
         <Show when={!paper()} fallback={<div class="rows"><Row name="Kassenzettel öffnen" sub="PDF" tile={<Tile art="beleg" />} onClick={() => window.open(url, "_blank", "noopener")} /></div>}>
           <div class="receipt"><img ref={photo} alt={`Kassenzettel von ${name()} über ${money(-b().amount)}`} style={{ width: "100%" }} /></div>
         </Show>
@@ -99,5 +105,24 @@ export function useReceipt(b: Accessor<Booking>, done: () => void) {
       </div>
     ) };
   };
-  return { at: () => (b().receipt ? "receipt" : "receipt-new"), parts: () => (b().receipt ? full() : empty()) };
+  const guarantee = (): FrameParts => {
+    const usual = usualEnd(b().day);
+    const [day, setDay] = createSignal(b().guarantee ?? usual);
+    const back = () => setDating(false);
+    const put = (until: string | null) => upload.run(async () => { if (await patchBooking(b().id, { guarantee: until })) back(); });
+    const drop = async () => { await put(null); if (!b().guarantee) sayDone("Die Garantie ist entfernt."); };
+    return { at: "receipt-guarantee", title: "Wie lange gilt die Garantie?", back, body: (
+      <div class="stack">
+        <div class="rows"><Row name="Zwei Jahre" sub={`Bis ${farDay(usual)}`} tile={<Tile art="z-kalender" />} plain picked={b().guarantee === usual} onClick={() => put(usual)} /></div>
+        <DateWheels name="Anderer Tag" value={day()} first={b().day} last={`${Number(b().day.slice(0, 4)) + LONGEST_GUARANTEE}-12-31`} onPick={setDay} />
+      </div>
+    ), foot: (
+      <>
+        <Show when={b().guarantee} fallback={<Action label="Zurück" glyph="IconBack" onClick={back} />}><Action label="Entfernen" glyph="IconTrash" disabled={upload.busy()} onClick={drop} /></Show>
+        <Action label="Speichern" glyph="IconSave" main disabled={upload.busy()} onClick={() => put(day())} />
+      </>
+    ) };
+  };
+  const at = () => (!b().receipt ? "receipt-new" : dating() ? "receipt-guarantee" : "receipt");
+  return { at, parts: () => (!b().receipt ? empty() : dating() ? guarantee() : full()) };
 }

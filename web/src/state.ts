@@ -16,7 +16,7 @@ export interface Place { category: string; sub?: string }
 export interface Hit extends Place { name: string; count: number; from: string | null }
 /** What a filter calls bookings that lie right in the category. */
 export const WHOLE = "Ohne Unterkategorie";
-export interface Filter { category?: string; sub?: string; month?: string; range?: Range }
+export interface Filter { category?: string; sub?: string; month?: string; range?: Range; guarantee?: boolean }
 /** Whoever was invited learns with `offered` whether they could switch it on. */
 export interface Ki { on: boolean; offered?: boolean; service: string | null; address: string; model: string; hasKey: boolean; ask: boolean; review: boolean; sort: boolean; notes: boolean; receipts: boolean; finds: boolean; saving: boolean; entry: boolean }
 export type CardId = "vermoegen" | "ki" | "grenzen" | "offen" | "kommt" | "ziele" | "kredite" | "jahr" | "monat" | "wofuer" | "zuletzt" | "fristen" | "projekte" | "dividenden" | "kasse";

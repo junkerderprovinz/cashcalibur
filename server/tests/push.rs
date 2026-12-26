@@ -487,6 +487,34 @@ async fn whoever_wants_to_hears_of_an_expense_that_is_theirs_too() {
 }
 
 #[tokio::test]
+async fn a_guarantee_that_ends_is_told_once_a_month_before_and_only_to_whoever_sees_the_purchase() {
+    let fake = Fake::start().await;
+    for name in ["lina", "mara"] {
+        fake.answer(&format!("POST /send/{name}"), json!({}));
+    }
+    let client = Client::with(&fake).begun().await;
+    client.act(json!({ "do": "addAccount", "name": "Haushalt", "balance": 200_000 })).await;
+    let table = ["01.12.2026;Kaffeemaschine;-349,00", "02.12.2026;Föhn;-39,00", "03.12.2026;Toaster;-29,00", "04.12.2026;Mixer;-59,00"];
+    client.import("Haushalt", &table).await;
+    for (name, until) in [("Kaffeemaschine", "2027-01-22"), ("Föhn", "2027-01-23"), ("Toaster", "2026-12-22"), ("Mixer", "2026-12-21")] {
+        let id = client.booking(name).await["id"].clone();
+        client.app.db().execute("UPDATE booking SET receipt = 'a.jpg' WHERE id = ?", [id.as_str().unwrap()]).unwrap();
+        client.act(json!({ "do": "patchBooking", "id": id, "guarantee": until })).await;
+    }
+    let owner = client.locked("correct horse").await;
+    let mara = owner.invites("Mara", &[]).await;
+    let (his, hers) = (Browser::on(&owner, "lina").await, Browser::on(&mara, "mara").await);
+    silence(&owner, "price").await;
+    tell(&client).await;
+    tell(&client).await;
+    let got = his.got(&fake);
+    assert_eq!(codes(&got), ["guarantee", "guarantee"]);
+    assert_eq!(got[0]["values"], json!({ "name": "Toaster", "until": "2026-12-22" }));
+    assert_eq!(got[1]["values"], json!({ "name": "Kaffeemaschine", "until": "2027-01-22" }));
+    assert_eq!(hers.got(&fake), Vec::<Value>::new());
+}
+
+#[tokio::test]
 async fn news_goes_only_to_whoever_sees_what_it_is_about() {
     let fake = Fake::start().await;
     for name in ["lina", "mara"] {

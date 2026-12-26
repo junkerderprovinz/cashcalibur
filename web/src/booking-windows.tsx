@@ -10,6 +10,7 @@ import { daysBetween, joined, longDay, money, monthName, monthShort, shortDay, s
 import { Glyph } from "./glyph.tsx";
 import { goalStep } from "./goals.tsx";
 import { Amount, Ties, useLink, useSplit } from "./parts.tsx";
+import { guaranteeSaid, isRunning } from "./guarantee.ts";
 import { pictureOf } from "./pictures.ts";
 import { PotRow, potStep } from "./pot.tsx";
 import { projectStep } from "./projects.tsx";
@@ -105,7 +106,7 @@ function BookingSteps(props: { b: Accessor<Booking>; frame: Frame; shut?: boolea
         <div class="rows">
           <PotRow b={b()} onClick={() => setStep("pot")} />
           <Row class="at-project" name={project()?.name ?? "Sammlung"} sub={project() ? "Sammlung" : "Etwa eine Reise, eine Feier oder ein Umbau"} tile={<Tile art={project()?.art ?? "h-muenzalbum"} />} onClick={() => setStep("project")} />
-          <Row class="at-receipt" name="Kassenzettel" sub={b().receipt ? "Ist angehängt" : "Foto anhängen"} tile={<Tile art="beleg" />} onClick={() => setStep("receipt")} />
+          <Row class="at-receipt" name="Kassenzettel" sub={b().guarantee ? guaranteeSaid(b().guarantee!) : b().receipt ? "Ist angehängt" : "Foto anhängen"} tile={<Tile art="beleg" />} onClick={() => setStep("receipt")} />
         </div>
       </Show>
       <Show when={steady()}><div class="rows"><Row class="at-goal" name="Sparziel" sub={fed().length ? `Zählt zu ${fed().join(" und ")}` : "Jeden Monat zu einem Ziel zählen"} tile={<Tile art="z-zielscheibe" />} onClick={() => setStep("goal")} /></div></Show>
@@ -121,7 +122,7 @@ function BookingSteps(props: { b: Accessor<Booking>; frame: Frame; shut?: boolea
       case "pot": return potStep(b, home);
       case "edit": case "edit-category": case "edit-account": case "edit-day": return edit.parts();
       case "split": case "split-pick": return split.parts();
-      case "receipt": case "receipt-new": return receipt.parts();
+      case "receipt": case "receipt-new": case "receipt-guarantee": return receipt.parts();
       case "art": return { at: "art", back: home, body: <ArtGrid value={art()} onPick={paint} hint="Zum Beispiel Peru oder Kino" />, foot: <>{back()}<Show when={b().art}><Action label="Zurücksetzen" glyph="IconUndo" onClick={() => paint(null)} /></Show></> };
       case "picked": {
         const place = picked()!;
@@ -228,6 +229,7 @@ export function FilterSheet() {
       <h3 class="cap">Kategorie</h3>
       <div class="chips"><For each={[...state.categories.map((c) => c.name), "Ohne Kategorie"]}>{(n) => { const on = () => state.filter.category === n; return chip(n, on, () => put({ category: on() ? undefined : n, sub: undefined })); }}</For></div>
       <Show when={subs().length}><h3 class="cap">Unterkategorie</h3><div class="chips"><For each={subs()}>{(n) => { const on = () => state.filter.sub === n; return chip(n, on, () => put({ sub: on() ? undefined : n })); }}</For></div></Show>
+      <Show when={state.bookings.some(isRunning)}><h3 class="cap">Nur zeigen</h3><div class="chips">{chip("Mit Garantie", () => !!state.filter.guarantee, () => put({ guarantee: !state.filter.guarantee }))}</div></Show>
       <section class="labelled years">
         <div class="monthstep">{turn(-1, "Voriges Jahr", "IconBack", () => y() <= history()[0].slice(0, 4))}<b aria-live="polite">{y()}</b>{turn(1, "Nächstes Jahr", "IconForward", () => y() >= thisMonth().slice(0, 4))}</div>
         <div class="monthpick"><For each={history().filter((m) => m.startsWith(y()))}>{(m) => <button type="button" aria-label={y() === thisMonth().slice(0, 4) ? `${monthName(m)} ${y()}` : monthName(m)} aria-pressed={state.filter.month === m} onClick={() => put({ month: state.filter.month === m ? undefined : m, range: undefined })}>{monthShort(m)}</button>}</For></div>

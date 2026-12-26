@@ -59,6 +59,8 @@ pub struct Booking {
     project: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     receipt: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    guarantee: Option<String>,
     /// What others bear of it.
     #[serde(skip_serializing_if = "Option::is_none")]
     others: Option<i64>,
@@ -110,6 +112,7 @@ fn read(r: &Row) -> rusqlite::Result<Booking> {
         refund_of: link("purchase", "no_refund")?,
         project: link("project_id", "no_project")?,
         receipt: r.get::<_, Option<String>>("receipt")?.is_some(),
+        guarantee: r.get("guarantee")?,
         others: r.get("others")?,
         idea: r.get::<_, Option<String>>("idea")?.map(|category| r.get("idea_sub").map(|sub| Place { category, sub })).transpose()?,
         position: r.get("paid_by")?,
@@ -196,6 +199,9 @@ pub struct Change {
     fix: Option<bool>,
     /// Empty takes it out of its collection.
     project: Option<String>,
+    /// The last day of the guarantee on what was bought.
+    #[serde(default, deserialize_with = "given")]
+    guarantee: Option<Option<Date>>,
 }
 
 pub fn change(db: &Connection, new: Change) -> Result {
@@ -223,6 +229,22 @@ pub fn change(db: &Connection, new: Change) -> Result {
         let project = if project.is_empty() { None } else { Some(projects::find(db, &project)?) };
         db.execute("UPDATE booking SET project_id = ?1, no_project = ?1 IS NULL WHERE id = ?2", params![project, id])?;
     }
+    if let Some(guarantee) = new.guarantee
+        && db.execute("UPDATE booking SET guarantee = ? WHERE id = ? AND receipt IS NOT NULL", params![guarantee, id])? == 0
+    {
+        return Err(Error::Invalid("receipt_missing"));
+    }
+    Ok(())
+}
+
+/// Hangs the receipt of a part on another booking that has none, together with
+/// the guarantee it proves.
+pub fn hand_on_receipt(db: &Connection, whole: Id, to: Id) -> Result {
+    db.execute(
+        "UPDATE booking SET (receipt, guarantee) = (SELECT receipt, guarantee FROM booking WHERE (id = ?1 OR split_of = ?1) AND receipt IS NOT NULL)
+         WHERE id = ?2 AND receipt IS NULL",
+        [whole, to],
+    )?;
     Ok(())
 }
 
@@ -423,8 +445,7 @@ pub fn join(db: &Connection, id: Id) -> Result {
     must_see(db, id)?;
     let whole: Id = db.query_row("SELECT split_of FROM booking WHERE id = ? AND split_of IS NOT NULL", [id], |r| r.get(0))?;
     db.execute("UPDATE booking SET refund_of = ?1 WHERE refund_of IN (SELECT id FROM booking WHERE split_of = ?1)", [whole])?;
-    let receipt = "UPDATE booking SET receipt = (SELECT receipt FROM booking WHERE split_of = ?1 AND receipt IS NOT NULL) WHERE id = ?1 AND receipt IS NULL";
-    db.execute(receipt, [whole])?;
+    hand_on_receipt(db, whole, whole)?;
     db.execute("DELETE FROM booking WHERE split_of = ?1 AND id <> ?1", [whole])?;
     db.execute("UPDATE booking SET amount = split_sum, split_of = NULL, split_sum = NULL WHERE id = ?", [whole])?;
     Ok(())

@@ -7,6 +7,7 @@ const SENTENCES: Record<string, string> = {
   command_unknown: "Damit kann der Server nichts anfangen. Lade die Seite neu und versuch es noch einmal.",
   owner_only: "Das darf nur, wer CoinRealm eingerichtet hat.",
   not_found: "Das gibt es inzwischen nicht mehr.",
+  receipt_missing: "Dafür brauche ich erst den Kassenzettel.",
   undo_changed: "Daran hat sich inzwischen etwas geändert, deshalb lasse ich alles, wie es ist.",
   undo_over: "Zum Zurücknehmen ist es inzwischen zu spät.",
   already_started: "CoinRealm ist schon eingerichtet.",

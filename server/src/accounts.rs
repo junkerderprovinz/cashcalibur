@@ -9,7 +9,7 @@ use crate::calendar::{month, months_later};
 use crate::error::{Error, Result};
 use crate::ids::{Id, given};
 use crate::intake::{self, Origin, Statement};
-use crate::{contracts, goals, people, pot, rates, sorts};
+use crate::{bookings, contracts, goals, people, pot, rates, sorts};
 
 /// More accounts than one file can sensibly hold.
 pub const TOO_MANY: usize = 200;
@@ -321,9 +321,7 @@ fn absorb(db: &Connection, booking: Id, known: Id) -> Result {
         [booking, known],
     )?;
     db.execute("UPDATE contract SET payee_key = b.payee_key FROM booking b WHERE b.id = ? AND contract.id = b.contract_id", [known])?;
-    let receipt = "UPDATE booking SET receipt = (SELECT receipt FROM booking WHERE (id = ?1 OR split_of = ?1) AND receipt IS NOT NULL)
-                   WHERE id = ?2 AND receipt IS NULL";
-    db.execute(receipt, [booking, known])?;
+    bookings::hand_on_receipt(db, booking, known)?;
     db.execute("UPDATE booking SET refund_of = ?2 WHERE refund_of IN (SELECT id FROM booking WHERE id = ?1 OR split_of = ?1)", [booking, known])?;
     pot::replaced(db, booking, known)?;
     db.execute("DELETE FROM booking WHERE id = ?1 OR split_of = ?1", [booking])?;
