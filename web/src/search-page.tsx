@@ -5,11 +5,12 @@ import { toCategory } from "./charts.tsx";
 import { euros, money, shortDay, signed } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { inside } from "./goal-end.ts";
+import { guaranteeSaid } from "./guarantee.ts";
 import { monthRange } from "./periods.ts";
 import { found, withLatest, type Setting } from "./search.ts";
 import { settingGlyph, settingName } from "./settings.tsx";
 import { set, state } from "./state.ts";
-import { nameOfBooking, open, prefer, spentOn, worthOf } from "./store.ts";
+import { nameOfBooking, open, prefer, showBookings, spentOn, worthOf } from "./store.ts";
 import { BookingTile, CategoryTile, Row, Tile, go } from "./ui.tsx";
 
 const FIRST = 3;
@@ -81,6 +82,7 @@ export function SearchPage() {
       <Hits name="Sammlungen" items={hits().projects} row={(p) => <Row name={p.name} tile={<Tile art={p.art} />} onClick={then(() => go(`projekte/${p.id}`))} />} />
       <Hits name="Kategorien" items={hits().categories} row={({ c, sub, name }) => <Row name={name} sub={sub && c.name} tile={<CategoryTile name={c.name} sub={sub} />} value={c.kind ? undefined : money(spentOn(c.name, today().slice(0, 7), sub))} under={c.kind ? undefined : "diesen Monat"} onClick={then(() => toCategory(c.name, monthRange(today().slice(0, 7))))} />} />
       <Hits name="Einstellungen" items={hits().settings} row={(s) => <Row name={s.name} sub={settingName(s.page)} tile={<Tile glyph={settingGlyph(s.page)} />} onClick={then(() => toSetting(s))} />} />
+      <Hits name="Belege mit Garantie" items={hits().receipts} all={then(() => showBookings({ guarantee: true }))} row={(b) => <Row name={nameOfBooking(b)} sub={guaranteeSaid(b.guarantee!)} tile={<BookingTile b={b} />} value={signed(b.amount)} onClick={then(() => open({ kind: "booking", id: b.id }))} />} />
       <Hits name="Buchungen" items={hits().bookings} first={5} all={then(allBookings)} row={(b) => <Row name={nameOfBooking(b)} sub={`${shortDay(b.day)}, ${b.sub ?? b.category ?? (b.fix ? "Stand angepasst" : "ohne Kategorie")}`} tile={b.fix ? <Tile art="a-waage" /> : <BookingTile b={b} />} value={signed(b.amount)} onClick={then(() => open({ kind: "booking", id: b.id }))} />} />
       <Show when={none()}><p class="nothing">{`Nichts gefunden zu „${state.seek.trim()}“.`}</p></Show>
     </div>
