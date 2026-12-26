@@ -308,7 +308,9 @@ section > .rows { padding-inline: 8px; }
 .toast.over:not([data-w="phone"]) > div { max-width: none; }
 .toast > .asks { padding-block: 4px; padding-inline-end: 4px; gap: 4px; pointer-events: auto; }
 .asks > span { flex: 1; min-width: 0; padding-block: 8px; overflow-wrap: anywhere; }
-.asks > button { flex: none; min-height: 44px; border-radius: var(--radius-control); }
+.asks > button { flex: none; display: grid; place-items: center; min-height: 44px; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: inherit; font: inherit; cursor: pointer; }
+.asks > button:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+.asks > button:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
 .asks > .undo { padding-inline: 12px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .asks > .icon { width: 44px; }
 
