@@ -4,6 +4,7 @@ import { today } from "./calendar.ts";
 import { toCategory } from "./charts.tsx";
 import { euros, money, shortDay, signed } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
+import { inside } from "./goal-end.ts";
 import { monthRange } from "./periods.ts";
 import { found, withLatest, type Setting } from "./search.ts";
 import { settingGlyph, settingName } from "./settings.tsx";
@@ -76,7 +77,7 @@ export function SearchPage() {
       <Hits name="Konten" items={hits().accounts} row={(a) => <Row name={a.name} sub={a.archived ? "Archiviert" : (a.bank ?? "Von Hand geführt")} tile={<AccountTile a={a} />} value={money(worthOf(a))} onClick={then(() => go(`konto/${a.id}`))} />} />
       <Hits name="Verträge" items={hits().contracts} row={(c) => <Row name={c.name} sub={c.sub ?? c.category ?? undefined} tile={<CategoryTile name={c.category} sub={c.sub} />} value={money(c.amount)} onClick={then(() => open({ kind: "contract", id: c.name }))} />} />
       <Hits name="Kredite" items={hits().loans} row={(l) => <Row name={l.name} sub={`${money(l.pay)} im Monat`} tile={<Tile art={l.art} />} onClick={then(() => open({ kind: "loan", id: l.id }))} />} />
-      <Hits name="Sparziele" items={hits().goals} row={(g) => <Row name={g.name} sub={`von ${euros(g.target)}`} tile={<Tile art={g.art} />} value={euros(g.saved)} onClick={then(() => open({ kind: "goal", id: g.id }))} />} />
+      <Hits name="Sparziele" items={hits().goals} row={(g) => <Row name={g.name} sub={`von ${euros(g.target)}`} tile={<Tile art={g.art} />} value={euros(inside(g))} onClick={then(() => open({ kind: "goal", id: g.id }))} />} />
       <Hits name="Sammlungen" items={hits().projects} row={(p) => <Row name={p.name} tile={<Tile art={p.art} />} onClick={then(() => go(`projekte/${p.id}`))} />} />
       <Hits name="Kategorien" items={hits().categories} row={({ c, sub, name }) => <Row name={name} sub={sub && c.name} tile={<CategoryTile name={c.name} sub={sub} />} value={c.kind ? undefined : money(spentOn(c.name, today().slice(0, 7), sub))} under={c.kind ? undefined : "diesen Monat"} onClick={then(() => toCategory(c.name, monthRange(today().slice(0, 7))))} />} />
       <Hits name="Einstellungen" items={hits().settings} row={(s) => <Row name={s.name} sub={settingName(s.page)} tile={<Tile glyph={settingGlyph(s.page)} />} onClick={then(() => toSetting(s))} />} />
