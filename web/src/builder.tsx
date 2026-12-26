@@ -26,7 +26,6 @@ interface TileEasel extends Easel { group: Group; value: string; page: number }
 
 const smooth = (): ScrollBehavior => (still() ? "instant" : "smooth");
 const isLight = (hex: string) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)); return 0.299 * r + 0.587 * g + 0.114 * b > 140; };
-const urlOf = (file: Blob) => new Promise<string>((done) => { const reader = new FileReader(); reader.onload = () => done(reader.result as string); reader.readAsDataURL(file); });
 
 /** Brings the chosen one into its own scroller and moves nothing around it. */
 function reveal(button: Element, behavior = smooth()) {
@@ -146,8 +145,8 @@ export function Builder(props: { recipe?: Recipe; onTake: (recipe: Recipe, pictu
     if (!still()) dice.firstElementChild!.animate([{ transform: "none" }, { transform: "rotate(200deg) scale(0.8)", offset: 0.5 }, { transform: "rotate(360deg)" }], { duration: 450, easing: "ease-out" });
   };
   const take = () => run(async () => {
-    const taken = look(), file = await maker.keep(taken, KEPT);
-    if (file) props.onTake(figure.recipe(taken), await urlOf(file)); else say(sentence("offline"));
+    const taken = look(), picture = await maker.keep(taken, KEPT);
+    if (picture) props.onTake(figure.recipe(taken), picture); else say(sentence("offline"));
   });
 
   onMount(() => {

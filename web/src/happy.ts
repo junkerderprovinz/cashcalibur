@@ -9,10 +9,10 @@ const WIDTH = 512;
 
 async function draw(recipe: Recipe) {
   const maker = studio(data, figure.order, () => undefined, () => {});
-  const file = await maker.keep(figure.happy(figure.start(recipe)), WIDTH);
+  const picture = await maker.keep(figure.happy(figure.start(recipe)), WIDTH);
   maker.close();
-  if (!file) last = undefined;
-  return file && URL.createObjectURL(file);
+  if (!picture) last = undefined;
+  return picture;
 }
 let last: { of: string; picture: Promise<string | undefined> } | undefined;
 /** The address of the picture on which a figure is happy, or nothing if a part of it could not be fetched. */

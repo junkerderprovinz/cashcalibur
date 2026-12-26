@@ -7,6 +7,8 @@ export interface Wish { for: object; look: Look; cut: Cut; width: number }
 /** Enough to use the time in which files arrive, and few enough that a new figure is not kept waiting. */
 const AT_ONCE = 4;
 
+const urlOf = (file: Blob) => new Promise<string>((done) => { const reader = new FileReader(); reader.onload = () => done(reader.result as string); reader.readAsDataURL(file); });
+
 /** Lets a worker draw. It always gets the most urgent picture next, so nothing waits behind a wish that is over. */
 export function studio(data: FigureData, order: (look: Look) => Order, next: (busy: (it: object) => boolean) => Wish | undefined, done: (wish: Wish, picture?: ImageBitmap) => void) {
   const worker = new Worker(new URL("./figure-worker.ts", import.meta.url), { type: "module" });
@@ -32,8 +34,8 @@ export function studio(data: FigureData, order: (look: Look) => Order, next: (bu
   };
   return {
     plan() { planned ||= requestAnimationFrame(() => { planned = 0; deal(); }); },
-    /** The whole figure as a file, or nothing if a part of it could not be fetched. */
-    keep: (look: Look, width: number) => new Promise<Blob | undefined>((end) => send({ order: order(look), cut: [0, 0, 1], width, kept: true }, (file) => end(file as Blob | undefined))),
+    /** The whole figure as a data URL, or nothing if a part of it could not be fetched. The server's policy allows no blob addresses for pictures. */
+    keep: (look: Look, width: number) => new Promise<string | undefined>((end) => send({ order: order(look), cut: [0, 0, 1], width, kept: true }, (file) => end(file && urlOf(file as Blob)))),
     close() { cancelAnimationFrame(planned); worker.terminate(); },
   };
 }
