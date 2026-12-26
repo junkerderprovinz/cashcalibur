@@ -127,9 +127,13 @@ pub fn record(db: &Connection, who: &Who) -> Result<String> {
 }
 
 /// Keeps what the change has made of the rows, once nothing follows any more.
+/// One that reaches into what somebody else has saved cannot be taken back.
 pub fn finish(db: &Connection) -> Result {
     if !db.query_row("SELECT EXISTS (SELECT 1 FROM temp.recording)", [], |r| r.get(0))? {
         return Ok(());
+    }
+    if reaches_others(db)? {
+        forget(db, "id IN (SELECT undo FROM temp.recording)")?;
     }
     for shape in Shape::all(db)? {
         let (table, same) = (shape.table, shape.same("w", "t"));
@@ -142,7 +146,31 @@ pub fn finish(db: &Connection) -> Result {
     Ok(())
 }
 
-/// Drops what can no longer be taken back.
+/// Whether what is being recorded changes the part of somebody else in a common
+/// goal, or what feeds it. Their parts are also written again with nothing new
+/// in them, which does not count.
+fn reaches_others(db: &Connection) -> Result<bool> {
+    let goal = Shape::of(db, "goal")?;
+    let (same, each) = (goal.same("t", "was_goal"), goal.each(|c| format!("t.{c} IS was_goal.{c}")));
+    db.execute(
+        &format!("DELETE FROM temp.was_goal WHERE undo IN (SELECT undo FROM temp.recording) AND EXISTS (SELECT 1 FROM main.goal t WHERE {same} AND {each})"),
+        [],
+    )?;
+    let sql = "WITH part AS (
+                   SELECT undo, id FROM temp.was_goal
+                   UNION ALL SELECT undo, goal_id FROM temp.was_feed
+                   UNION ALL SELECT undo, goal_id FROM temp.was_fed
+               ), whose AS (SELECT undo, id, person_id FROM temp.was_goal UNION ALL SELECT r.undo, g.id, g.person_id FROM temp.recording r, main.goal g)
+               SELECT EXISTS (SELECT 1 FROM temp.recording JOIN part USING (undo) JOIN whose USING (undo, id) WHERE person_id <> (SELECT person_id FROM temp.me))";
+    Ok(db.query_row(sql, [], |r| r.get(0))?)
+}
+
+/// Whether a change can still be taken back.
+pub fn holds(db: &Connection, token: &str) -> Result<bool> {
+    Ok(db.query_row("SELECT EXISTS (SELECT 1 FROM temp.undo WHERE token = ?)", [token], |r| r.get(0))?)
+}
+
+/// Drops what is too old to be taken back.
 pub fn forget_old(db: &Connection) -> Result {
     forget(db, &format!("at < unixepoch() - {SECONDS}"))
 }
@@ -186,6 +214,11 @@ pub fn take_back(db: &Connection, who: &Who, token: &str) -> Result {
     })?;
     for shape in &shapes {
         must_not(db, &strayed(shape), id)?;
+    }
+    // A goal can have become a common one since.
+    let differs = "SELECT EXISTS (SELECT 1 FROM goal g JOIN goal j ON j.id = g.joint_id WHERE (g.name, g.art, g.target) <> (j.name, j.art, j.target))";
+    if reaches_others(db)? || db.query_row(differs, [], |r| r.get(0))? {
+        return Err(CHANGED);
     }
     db.execute("DELETE FROM gone WHERE booking_id IN (SELECT id FROM temp.was_booking WHERE undo = ?) AND booking_id IN (SELECT id FROM booking)", [id])?;
     forget(db, &format!("id = {id} OR id IN (SELECT undo FROM temp.recording)"))?;

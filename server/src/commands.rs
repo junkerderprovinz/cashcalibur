@@ -37,7 +37,8 @@ impl Answer {
     }
 
     pub fn undoable(app: &App, who: &Who, since: i64, result: Value, undo: Option<String>) -> Result<Json<Answer>> {
-        Ok(Json(Answer { result, undo, state: state::collect(app, who, since)? }))
+        let holds = undo.as_ref().map(|token| undo::holds(&app.db(), token)).transpose()?;
+        Ok(Json(Answer { result, undo: undo.filter(|_| holds == Some(true)), state: state::collect(app, who, since)? }))
     }
 }
 

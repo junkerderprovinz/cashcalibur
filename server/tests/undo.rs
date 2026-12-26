@@ -285,3 +285,102 @@ async fn a_restored_backup_leaves_nothing_to_take_back() {
     assert_eq!(c.refused(undo(&first)).await, "undo_over");
     there_and_back(&c, note("zwei")).await;
 }
+
+/// Whether the answer to a command offers to take it back.
+async fn offers(client: &Client, command: Value) -> bool {
+    client.ok("POST", "/do", json!({ "since": 0, "command": command })).await["undo"].is_string()
+}
+
+async fn goal(client: &Client) -> Value {
+    client.state().await["goals"][0].clone()
+}
+
+/// A goal on an account of the owner that Mara sees too, fed by a monthly
+/// booking there.
+async fn fed() -> (Client, Client, Value) {
+    let owner = Client::new().await.locked("correct horse").await;
+    let mara = owner.invites("Mara", &["Giro"]).await;
+    mara.act(json!({ "do": "addAccount", "name": "Sparbuch", "balance": 100_000 })).await;
+    let giro = owner.account("Giro").await["id"].clone();
+    let feed = json!({ "key": format!("Rate|{}", giro.as_str().unwrap()), "amount": 700 });
+    owner.act(json!({ "do": "putGoal", "goal": { "name": "Sofa", "art": "sofa", "target": 90000, "monthly": 700, "account": giro, "feeds": [feed] } })).await;
+    let id = owner.act(json!({ "do": "addBooking", "account": giro, "name": "Rate", "amount": -700 })).await;
+    assert_eq!(goal(&owner).await["saved"], 700);
+    (owner, mara, id)
+}
+
+async fn share_goal(owner: &Client, with: &Client) {
+    owner.act(json!({ "do": "shareGoal", "id": goal(owner).await["id"], "with": [with.id().await] })).await;
+}
+
+/// Puts something into the goal from an account of one's own and returns what
+/// takes just that back.
+async fn pay(client: &Client, account: &str, amount: i64) -> Value {
+    let mut part = goal(client).await;
+    part["account"] = client.account(account).await["id"].clone();
+    client.act(json!({ "do": "putGoal", "goal": part })).await;
+    did(client, json!({ "do": "payIn", "id": part["id"], "amount": amount })).await
+}
+
+#[tokio::test]
+async fn what_others_have_saved_since_for_a_common_goal_stays() {
+    let (owner, mara, id) = fed().await;
+    share_goal(&owner, &mara).await;
+    let gone = did(&owner, json!({ "do": "deleteBooking", "id": id })).await;
+    pay(&mara, "Sparbuch", 5000).await;
+    owner.act(undo(&gone)).await;
+    assert_eq!((goal(&owner).await["saved"].clone(), goal(&mara).await["saved"].clone()), (json!(700), json!(5000)));
+
+    // Writing down one's own month puts nothing new into the other part.
+    let mut own = goal(&owner).await;
+    own["monthly"] = json!(900);
+    there_and_back(&owner, json!({ "do": "putGoal", "goal": own })).await;
+}
+
+#[tokio::test]
+async fn nothing_is_offered_that_would_reach_into_the_part_of_somebody_else() {
+    let (owner, mara, id) = fed().await;
+    share_goal(&owner, &mara).await;
+    let mut other = goal(&owner).await;
+    other["name"] = json!("Sessel");
+    assert!(!offers(&owner, json!({ "do": "putGoal", "goal": other })).await);
+    assert!(!offers(&mara, json!({ "do": "deleteBooking", "id": id })).await);
+    assert_eq!(goal(&owner).await["saved"], 0);
+    assert!(!offers(&owner, json!({ "do": "deleteGoal", "id": goal(&owner).await["id"] })).await);
+}
+
+#[tokio::test]
+async fn a_goal_shared_since_is_not_changed_for_the_others() {
+    let (owner, mara, id) = fed().await;
+    let mut other = goal(&owner).await;
+    other["name"] = json!("Sessel");
+    let renamed = did(&owner, json!({ "do": "putGoal", "goal": other })).await;
+    let gone = did(&mara, json!({ "do": "deleteBooking", "id": id })).await;
+    share_goal(&owner, &mara).await;
+    let now = all(&owner);
+    assert_eq!(owner.refused(undo(&renamed)).await, "undo_changed");
+    assert_eq!(mara.refused(undo(&gone)).await, "undo_changed");
+    assert_eq!(all(&owner), now);
+}
+
+#[tokio::test]
+async fn a_part_that_has_become_a_goal_of_its_own_stays_one() {
+    let (owner, mara, _) = fed().await;
+    share_goal(&owner, &mara).await;
+    pay(&mara, "Sparbuch", 5000).await;
+    let more = pay(&mara, "Sparbuch", 100).await;
+    owner.act(json!({ "do": "deleteGoal", "id": goal(&owner).await["id"] })).await;
+    mara.act(undo(&more)).await;
+    let kept = goal(&mara).await;
+    assert_eq!((&kept["saved"], &kept["joint"]), (&json!(5000), &Value::Null));
+    assert_eq!(owner.state().await["goals"], json!([]));
+
+    // An empty part goes with the goal it was a part of.
+    let (owner, mara, _) = fed().await;
+    share_goal(&owner, &mara).await;
+    let part = goal(&mara).await["id"].clone();
+    mara.act(json!({ "do": "payIn", "id": part, "amount": 100 })).await;
+    let less = did(&mara, json!({ "do": "payIn", "id": part, "amount": -100 })).await;
+    owner.act(json!({ "do": "deleteGoal", "id": goal(&owner).await["id"] })).await;
+    assert_eq!(mara.refused(undo(&less)).await, "undo_changed");
+}
