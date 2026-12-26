@@ -560,6 +560,47 @@ async fn a_restore_shares_no_account_that_is_not_shared_any_more() {
     assert_eq!((seen.as_array().unwrap().len(), &seen[0]["id"]), (1, &giro));
 }
 
+/// Lina and Mara with a common goal, to which both have added something.
+async fn savers() -> (Client, Client) {
+    let lina = household().await;
+    lina.change_password("", WORD).await;
+    let mara = lina.invites("Mara", &["Giro"]).await;
+    let giro = lina.account("Giro").await["id"].clone();
+    let goal = json!({ "name": "Sofa", "art": "sofa", "target": 90_000, "monthly": 0, "account": giro, "shared": ["2"] });
+    lina.act(json!({ "do": "putGoal", "goal": goal })).await;
+    for (who, amount) in [(&lina, 3_000), (&mara, 2_000)] {
+        let mut part = who.state().await["goals"][0].clone();
+        part["account"] = giro.clone();
+        who.act(json!({ "do": "putGoal", "goal": part })).await;
+        who.act(json!({ "do": "payIn", "id": part["id"], "amount": amount })).await;
+    }
+    (lina, mara)
+}
+
+#[tokio::test]
+async fn a_common_goal_comes_back_with_what_everybody_has_saved() {
+    let (lina, mara) = savers().await;
+    let file = copy(&lina).await;
+    let before = lina.state().await["goals"].clone();
+    lina.act(json!({ "do": "payIn", "id": before[0]["id"], "amount": 500 })).await;
+    mara.act(json!({ "do": "payIn", "id": mara.state().await["goals"][0]["id"], "amount": 500 })).await;
+    assert_eq!(restore(&lina, "", &file).await.0, StatusCode::OK);
+    assert_eq!(lina.state().await["goals"], before);
+    assert_eq!(before[0]["joint"]["people"][1], json!({ "person": "2", "saved": 2_000, "day": "2026-12-22" }));
+}
+
+#[tokio::test]
+async fn a_restore_puts_nobody_back_into_a_goal_they_have_left() {
+    let (lina, mara) = savers().await;
+    let file = copy(&lina).await;
+    mara.act(json!({ "do": "leaveGoal", "id": mara.state().await["goals"][0]["id"] })).await;
+    lina.act(json!({ "do": "share", "account": lina.account("Giro").await["id"], "with": [] })).await;
+    assert_eq!(restore(&lina, "", &file).await.0, StatusCode::OK);
+    let (hers, own) = (lina.state().await["goals"].clone(), lina.sign_in("Mara mag das meer").await.state().await["goals"].clone());
+    assert_eq!((&hers[0]["saved"], &hers[0]["joint"], hers.as_array().unwrap().len()), (&json!(3_000), &Value::Null, 1));
+    assert_eq!((&own[0]["saved"], &own[0]["joint"], &own[0]["account"]), (&json!(2_000), &Value::Null, &Value::Null));
+}
+
 #[tokio::test]
 async fn a_restore_keeps_what_it_replaces() {
     let client = household().await;

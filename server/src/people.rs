@@ -221,16 +221,21 @@ pub fn invite_again(db: &Connection, who: &Who, person: Id, today: Date) -> Resu
     auth::invite(db, person.0, today)
 }
 
-/// Shares an account with just these people. The devices of those who come or go
-/// start over, since the past of the account comes and goes with it.
-pub fn share(db: &Connection, account: Id, with: &[Id]) -> Result {
-    accounts::must_hold(db, account)?;
+pub fn must_be_others(db: &Connection, people: &[Id]) -> Result {
     let others = "SELECT count(*) FROM person WHERE id = ? AND id <> (SELECT person_id FROM temp.me)";
-    for person in with {
+    for person in people {
         if db.query_row(others, [person], |r| r.get::<_, i64>(0))? == 0 {
             return Err(Error::NotFound);
         }
     }
+    Ok(())
+}
+
+/// Shares an account with just these people. The devices of those who come or go
+/// start over, since the past of the account comes and goes with it.
+pub fn share(db: &Connection, account: Id, with: &[Id]) -> Result {
+    accounts::must_hold(db, account)?;
+    must_be_others(db, with)?;
     let with = serde_json::to_string(&with.iter().map(|p| p.0).collect::<Vec<_>>())?;
     db.execute(
         "UPDATE person SET fresh_from = (SELECT rev FROM clock)
@@ -239,7 +244,7 @@ pub fn share(db: &Connection, account: Id, with: &[Id]) -> Result {
     )?;
     db.execute("DELETE FROM sees WHERE account_id = ?", [account])?;
     db.execute("INSERT OR IGNORE INTO sees SELECT value, ?2 FROM json_each(?1)", params![with, account])?;
-    Ok(())
+    goals::untie_unseen(db)
 }
 
 /// Has everybody start over who saw the account that bookings have left but does
@@ -259,10 +264,12 @@ pub fn drop_person(db: &Connection, who: &Who, person: Id) -> Result {
     who.must_own()?;
     must_be_invited(db, person)?;
     pot::leave(db, person)?;
+    goals::leave_all(db, person)?;
     let mut read = db.prepare("SELECT id FROM account WHERE holder = ?")?;
     for account in read.query_map([person], |r| r.get(0))?.collect::<rusqlite::Result<Vec<Id>>>()? {
         start_over(db, account, None)?;
         goals::forget_feeds(db, account)?;
+        goals::untie_from(db, account)?;
     }
     for table in ["contract", "project"] {
         db.execute(

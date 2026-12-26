@@ -42,6 +42,9 @@ pub struct Account {
     #[serde(skip_serializing_if = "Option::is_none")]
     art: Option<String>,
     archived: bool,
+    /// What others have put aside on it that is in no goal one sees.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    meant: Option<i64>,
     holder: Id,
     /// Who else sees it, for whoever holds it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -53,7 +56,8 @@ pub fn list(db: &Connection) -> Result<Vec<Account>> {
     let mut shared = db.prepare("SELECT person_id FROM sees WHERE account_id = ? ORDER BY person_id")?;
     let mut read = db.prepare(&format!(
         "SELECT a.id, a.name, a.bank_name, a.opening + coalesce(sum(b.amount), 0), {KIND}, a.address, a.art, a.archived, a.bank_id IS NOT NULL, a.rates,
-                a.holder, a.holder = (SELECT person_id FROM temp.me), a.sort
+                a.holder, a.holder = (SELECT person_id FROM temp.me), a.sort,
+                (SELECT nullif(sum(saved), 0) FROM goal WHERE account_id = a.id AND person_id <> (SELECT person_id FROM temp.me))
          FROM account a LEFT JOIN booking b ON b.account_id = a.id
          WHERE a.id IN temp.visible GROUP BY a.id ORDER BY a.id",
     ))?;
@@ -74,6 +78,7 @@ pub fn list(db: &Connection) -> Result<Vec<Account>> {
             art: r.get(6)?,
             archived: r.get(7)?,
             connected: r.get(8)?,
+            meant: r.get(13)?,
             holder: r.get(10)?,
             shared,
             rates: r.get::<_, Option<String>>(9)?.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default(),
@@ -181,6 +186,7 @@ pub fn remove(db: &Connection, id: Id, contracts: bool, today: Date) -> Result {
     }
     people::start_over(db, id, None)?;
     goals::forget_feeds(db, id)?;
+    goals::untie_from(db, id)?;
     pot::let_go(db, id)?;
     db.execute("DELETE FROM account WHERE id = ?", [id])?;
     rates::unsettle(db)?;
@@ -245,6 +251,7 @@ pub fn join(db: &Connection, id: Id, by_hand: Id) -> Result {
         [id, by_hand],
     )?;
     db.execute("DELETE FROM account WHERE id = ?", [id])?;
+    goals::untie_unseen(db)?;
     show_accounts(db)?;
     // Its transfers and contracts are tied anew.
     intake::take(db, by_hand, &Statement::default(), &Origin::Bank)?;

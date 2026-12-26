@@ -15,7 +15,7 @@ use crate::calendar::{days_between, days_later, month, months_later};
 use crate::contracts::Contract;
 use crate::error::Result;
 use crate::free::Free;
-use crate::goals::{self, Goal};
+use crate::goals::{self, Goal, Joint};
 use crate::notice::{deadline, term_end};
 use crate::payee::words;
 use crate::{contracts, rates, sorts};
@@ -191,7 +191,7 @@ impl Facts {
         facts.categories(db, today, question)?;
         facts.contracts(contracts, today);
         facts.payees(db, today, question)?;
-        facts.goals(db)?;
+        facts.goals(db, today)?;
         facts.latest(db)?;
         Ok(facts)
     }
@@ -323,11 +323,23 @@ impl Facts {
         Ok(())
     }
 
-    fn goals(&mut self, db: &Connection) -> Result {
-        for Goal { name, saved, target, monthly, .. } in goals::list(db)? {
-            self.known.extend([target, monthly, target - saved]);
+    fn goals(&mut self, db: &Connection, today: Date) -> Result {
+        for Goal { name, saved, target, monthly, joint, .. } in goals::list(db, today)? {
+            let confided = |joint: &Joint| db.query_row("SELECT assisted FROM person WHERE id = ?", [joint.owner], |r| r.get(0));
+            if !joint.as_ref().map_or(Ok(true), confided)? {
+                continue;
+            }
+            self.known.extend([target, monthly]);
             let text = |cents| self.money.text(cents);
-            let about = format!("saved for a goal of {}, {} missing, {} planned every month", text(target), text(target - saved), text(monthly));
+            // What is missing would tell how much the others have saved.
+            let (who, missing) = match joint {
+                Some(_) => ("by the user, with others, ", String::new()),
+                None => ("", format!("{} missing, ", text(target - saved))),
+            };
+            let about = format!("saved {who}for a goal of {}, {missing}{} planned every month", text(target), text(monthly));
+            if !missing.is_empty() {
+                self.known.push(target - saved);
+            }
             self.row(about, Row { kind: "goal", name, amount: saved, category: None, month: None });
         }
         Ok(())

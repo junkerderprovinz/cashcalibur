@@ -157,6 +157,13 @@ enum Command {
     DeleteGoal {
         id: Id,
     },
+    ShareGoal {
+        id: Id,
+        with: Vec<Id>,
+    },
+    LeaveGoal {
+        id: Id,
+    },
     PutProject {
         project: projects::Project,
     },
@@ -231,8 +238,9 @@ impl Command {
     /// Whether it lets somebody else see something.
     fn shares(&self) -> bool {
         match self {
-            Command::Invite { .. } | Command::InviteAgain { .. } | Command::Share { .. } => true,
+            Command::Invite { .. } | Command::InviteAgain { .. } | Command::Share { .. } | Command::ShareGoal { .. } => true,
             Command::AddAccount(new) => !new.shared.is_empty(),
+            Command::PutGoal { goal } => !goal.shared.is_empty(),
             Command::All { commands } => commands.iter().any(Command::shares),
             _ => false,
         }
@@ -313,8 +321,10 @@ fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Valu
         Command::PutLoan { loan, now, debit } => json!(loans::put(db, loan, now, debit)?),
         Command::DeleteLoan { id } => nothing(loans::remove(db, id)?),
         Command::PutGoal { goal } => json!(goals::put(db, goal)?),
-        Command::PayIn { id, amount } => nothing(goals::pay_in(db, id, amount)?),
+        Command::PayIn { id, amount } => nothing(goals::pay_in(db, id, amount, today)?),
         Command::DeleteGoal { id } => nothing(goals::remove(db, id)?),
+        Command::ShareGoal { id, with } => nothing(goals::share(db, id, &with)?),
+        Command::LeaveGoal { id } => nothing(goals::leave(db, id)?),
         Command::PutProject { project } => json!(projects::put(db, project)?),
         Command::DeleteProject { id } => nothing(projects::remove(db, id)?),
 

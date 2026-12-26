@@ -18,6 +18,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0006.sql"),
     include_str!("../migrations/0007.sql"),
     include_str!("../migrations/0008.sql"),
+    include_str!("../migrations/0010.sql"),
 ];
 
 /// Who is asking and what they may see, filled anew for every request. People
@@ -229,6 +230,30 @@ mod tests {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
         });
         assert_eq!(kept.unwrap(), ("Mara".to_owned(), "a hash".to_owned(), None::<String>, 0));
+    }
+
+    #[test]
+    fn a_goal_from_before_there_were_common_ones_keeps_its_money_and_what_feeds_it() {
+        let common = include_str!("../migrations/0010.sql");
+        let db = Connection::open_in_memory().unwrap();
+        let older = MIGRATIONS.iter().take_while(|m| **m != common);
+        db.execute_batch(&older.clone().copied().collect::<String>()).unwrap();
+        db.pragma_update(None, "user_version", older.count() as i64).unwrap();
+        db.execute_batch(
+            "INSERT INTO account (name) VALUES ('Giro');
+             INSERT INTO booking (account_id, day, name, payee_key, amount) VALUES (1, '2026-12-01', 'Rate', 'rate', -100);
+             INSERT INTO goal VALUES (6, 1, 'Rad', 'rad', 90000, 5000, 1000);
+             INSERT INTO feed VALUES (6, 'Rate|1', 1000);
+             INSERT INTO fed VALUES (1, 6, 1000);",
+        )
+        .unwrap();
+        let db = prepare(db).unwrap();
+        let row = "SELECT concat_ws(' ', g.id, g.name, g.art, target, saved, monthly, person_id, joint_id, f.key, d.amount)
+                   FROM goal g JOIN feed f ON f.goal_id = g.id JOIN fed d ON d.goal_id = g.id";
+        assert_eq!(db.query_row(row, [], |r| r.get::<_, String>(0)).unwrap(), "6 Rad rad 90000 5000 1000 Rate|1 1000");
+        assert_eq!(db.query_row("PRAGMA foreign_key_check", [], |_| Ok(())).optional().unwrap(), None);
+        db.execute("DELETE FROM account", []).unwrap();
+        assert_eq!(db.query_row("SELECT count(*) FROM feed", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
     }
 
     #[test]

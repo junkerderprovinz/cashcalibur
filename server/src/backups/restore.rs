@@ -18,7 +18,7 @@ use crate::app::{App, DATABASE, KEY_FILE};
 use crate::auth::{self, Caller};
 use crate::error::{Error, Result};
 use crate::secrets::{Vault, reseal};
-use crate::{db, keybox, receipts, settings, ways};
+use crate::{db, goals, keybox, receipts, settings, ways};
 
 /// Replaces everything with what is in a backup, after a backup of what was here.
 /// The answer names that one, and signs the owner in where a password came along.
@@ -270,24 +270,27 @@ fn keep_own(app: &App, live: &Connection, new: &Connection, key: Option<&Key>) -
     keep_factors(live, new)
 }
 
-/// Everybody signs in with the password of today, sees no account that is not
-/// shared with them any more, and keeps the assistant away where they do now.
+/// Everybody signs in with the password of today, sees no account or goal that
+/// is not shared with them any more, and keeps the assistant away where they do now.
 /// Whoever has no access here gets none back.
 fn keep_people(live: &Connection, new: &Connection) -> Result {
     new.execute("UPDATE person SET password = NULL WHERE NOT owner", [])?;
-    let sql = "SELECT handle, password, assisted, (SELECT json_group_array(account_id) FROM sees WHERE person_id = person.id) FROM person";
+    let sql = "SELECT handle, password, assisted, (SELECT json_group_array(account_id) FROM sees WHERE person_id = person.id),
+                      (SELECT json_group_array(joint_id) FROM goal WHERE person_id = person.id AND joint_id IS NOT NULL) FROM person";
     let mut people = live.prepare(sql)?;
     let mut rows = people.query([])?;
     while let Some(r) = rows.next()? {
-        let (handle, password, assisted, sees): (Vec<u8>, Option<String>, bool, String) = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
+        let (handle, password, assisted, sees, joint): (Vec<u8>, Option<String>, bool, String, String) =
+            (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?);
         let back = "UPDATE person SET password = iif(owner, password, ?2), assisted = min(assisted, ?3) WHERE handle = ?1";
         new.execute(back, params![handle, password, assisted])?;
         new.execute(
             "DELETE FROM sees WHERE person_id = (SELECT id FROM person WHERE handle = ?) AND account_id NOT IN (SELECT value FROM json_each(?))",
             params![handle, sees],
         )?;
+        goals::keep_only(new, &handle, &joint)?;
     }
-    Ok(())
+    goals::untie_unseen(new)
 }
 
 /// Second factors and passkeys stay with everybody whose password did.

@@ -115,7 +115,7 @@ pub fn collect(app: &App, who: &Who, since: i64) -> Result<State> {
         categories: categories::list(&db)?,
         candidates: recurring::candidates(&db, today)?.into_iter().map(|c| c.into_contract(&db)).collect::<Result<_>>()?,
         rules: rules::list(&db)?,
-        goals: goals::list(&db)?,
+        goals: goals::list(&db, today)?,
         loans: loans::list(&db)?,
         projects: projects::list(&db)?,
         positions: shares::positions(&db, today)?,

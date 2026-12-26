@@ -1,11 +1,24 @@
+use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
-use crate::accounts;
+use crate::calendar::{days_later, month, months_later};
 use crate::error::{Error, Result};
 use crate::ids::Id;
+use crate::{accounts, people};
 
-/// Money put aside for something, as a part of what lies on an account.
+/// Whether a row of `goal` is there for whoever is asking.
+const MINE: &str = "(person_id = (SELECT person_id FROM temp.me) AND NOT EXISTS (SELECT 1 FROM temp.withheld w WHERE w.account_id = goal.account_id)
+    OR person_id IS NULL AND account_id IN temp.visible)";
+/// How long a feed counts after its last booking: a month, and some days for a
+/// debit that comes late.
+const OVERDUE: i32 = 41;
+/// How far ahead the month is told in which a goal is reached.
+const CENTURY: i64 = 1200;
+
+/// Money put aside for something, as a part of what lies on an account. In one
+/// that several people save for, everything beside `joint` is about the part of
+/// whoever is asking.
 #[derive(Serialize, Deserialize)]
 pub struct Goal {
     id: Option<Id>,
@@ -15,9 +28,15 @@ pub struct Goal {
     #[serde(skip_deserializing)]
     pub saved: i64,
     pub monthly: i64,
-    account: Id,
+    /// Only a part in a common goal can do without one.
+    account: Option<Id>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     feeds: Vec<Feed>,
+    /// Who saves for a new one too.
+    #[serde(default, skip_serializing)]
+    pub shared: Vec<Id>,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub joint: Option<Joint>,
 }
 
 /// A recurring booking that adds to a goal by itself. Its key is the name and
@@ -28,8 +47,29 @@ struct Feed {
     amount: i64,
 }
 
-pub fn list(db: &Connection) -> Result<Vec<Goal>> {
-    let mut read = db.prepare("SELECT id, name, art, target, saved, monthly, account_id FROM goal WHERE account_id IN temp.visible ORDER BY id")?;
+/// What everybody in a common goal learns of the others.
+#[derive(Serialize)]
+pub struct Joint {
+    /// Whoever shares it.
+    pub owner: Id,
+    people: Vec<Saver>,
+    /// The month it is reached in.
+    end: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Saver {
+    person: Id,
+    saved: i64,
+    /// When something was last put in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    day: Option<String>,
+}
+
+pub fn list(db: &Connection, today: Date) -> Result<Vec<Goal>> {
+    let mut read = db.prepare(&format!(
+        "SELECT id, name, art, target, saved, monthly, iif(account_id IN temp.visible, account_id, NULL), joint_id FROM goal WHERE {MINE} ORDER BY id"
+    ))?;
     let mut rows = read.query([])?;
     let mut list = vec![];
     while let Some(r) = rows.next()? {
@@ -44,21 +84,39 @@ pub fn list(db: &Connection) -> Result<Vec<Goal>> {
             monthly: (r.get::<_, i64>(5)? - hidden).max(0),
             account: r.get(6)?,
             feeds,
+            shared: vec![],
+            joint: r.get::<_, Option<Id>>(7)?.map(|id| joint(db, id, today)).transpose()?,
         });
     }
     Ok(list)
 }
 
+fn joint(db: &Connection, id: Id, today: Date) -> Result<Joint> {
+    let owner = db.query_row("SELECT person_id FROM goal WHERE id = ?", [id], |r| r.get(0))?;
+    let mut read = db.prepare("SELECT person_id, saved, iif(saved > 0, paid, NULL) FROM goal WHERE joint_id = ? ORDER BY id")?;
+    let people = read.query_map([id], |r| Ok(Saver { person: r.get(0)?, saved: r.get(1)?, day: r.get(2)? }))?.collect::<rusqlite::Result<_>>()?;
+    let sql = format!(
+        "SELECT max(target) - sum(saved), sum(monthly - (
+             SELECT coalesce(sum(f.amount), 0) FROM feed f WHERE f.goal_id = goal.id
+                AND NOT EXISTS (SELECT 1 FROM booking b WHERE b.day >= ?2 AND b.amount < 0 AND {} = f.key)))
+         FROM goal WHERE joint_id = ?1",
+        key("b")
+    );
+    let (missing, monthly): (i64, i64) = db.query_row(&sql, params![id, days_later(today, -OVERDUE)], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let months = (missing > 0 && monthly > 0).then(|| (missing + monthly - 1) / monthly).filter(|m| *m <= CENTURY);
+    Ok(Joint { owner, people, end: months.map(|m| month(months_later(today.first_of_month(), m as i32))) })
+}
+
 /// What feeds a goal, as far as one sees the accounts it comes from, and the
 /// sum of the rest.
 fn feeds(db: &Connection, goal: Id) -> Result<(Vec<Feed>, i64)> {
-    let account = db.query_row("SELECT account_id FROM goal WHERE id = ?", [goal], |r| r.get(0))?;
+    let person = db.query_row("SELECT coalesce(person_id, (SELECT holder FROM account WHERE id = account_id)) FROM goal WHERE id = ?", [goal], |r| r.get(0))?;
     let mut read = db.prepare("SELECT key, amount FROM feed WHERE goal_id = ?")?;
     let mut rows = read.query([goal])?;
     let (mut feeds, mut hidden) = (vec![], 0);
     while let Some(r) = rows.next()? {
         let feed = Feed { key: r.get(0)?, amount: r.get(1)? };
-        if feed.is_seen(db, account)? {
+        if feed.is_seen(db, person)? {
             feeds.push(feed);
         } else {
             hidden += feed.amount;
@@ -68,73 +126,250 @@ fn feeds(db: &Connection, goal: Id) -> Result<(Vec<Feed>, i64)> {
 }
 
 impl Feed {
-    /// `on` is the account the goal lies on.
-    fn is_seen(&self, db: &Connection, on: Id) -> Result<bool> {
-        let accounts = self.key.rsplit_once('|').map_or("", |(_, accounts)| accounts);
+    fn accounts(&self) -> impl Iterator<Item = &str> {
+        self.key.rsplit_once('|').map_or("", |(_, accounts)| accounts).split('>')
+    }
+
+    /// `person` is whoever the goal belongs to.
+    fn is_seen(&self, db: &Connection, person: Id) -> Result<bool> {
         // One that was deleted has only been left in the goals of whoever held it.
         let mut seen = db.prepare(
             "SELECT EXISTS (SELECT 1 FROM temp.visible WHERE account_id = CAST(?1 AS INTEGER)) OR NOT EXISTS (SELECT 1 FROM account WHERE id = CAST(?1 AS INTEGER))
-                AND (SELECT holder FROM account WHERE id = ?2) = (SELECT person_id FROM temp.me)",
+                AND ?2 = (SELECT person_id FROM temp.me)",
         )?;
-        Ok(accounts.split('>').map(|a| seen.query_row(params![a, on], |r| r.get(0))).collect::<rusqlite::Result<Vec<bool>>>()?.into_iter().all(|s| s))
+        Ok(self.accounts().map(|a| seen.query_row(params![a, person], |r| r.get(0))).collect::<rusqlite::Result<Vec<bool>>>()?.into_iter().all(|s| s))
+    }
+
+    /// Whether the money comes from an account of this person.
+    fn is_paid_by(&self, db: &Connection, person: Id) -> Result<bool> {
+        let sql = "SELECT EXISTS (SELECT 1 FROM account WHERE id = CAST(? AS INTEGER) AND holder = ?)";
+        Ok(db.query_row(sql, params![self.accounts().next(), person], |r| r.get(0))?)
     }
 }
 
-fn must_see(db: &Connection, id: Id) -> Result {
-    accounts::must_see(db, db.query_row("SELECT account_id FROM goal WHERE id = ?", [id], |r| r.get(0))?)
+/// One's own goal, or one's part in a common one.
+struct Part {
+    account: Option<Id>,
+    person: Option<Id>,
+    joint: Option<Id>,
+}
+
+fn find(db: &Connection, id: Id) -> Result<Part> {
+    let sql = format!("SELECT account_id, person_id, joint_id FROM goal WHERE id = ? AND {MINE}");
+    Ok(db.query_row(&sql, [id], |r| Ok(Part { account: r.get(0)?, person: r.get(1)?, joint: r.get(2)? }))?)
+}
+
+/// Finds a goal for a change that is up to whoever shares it.
+fn must_own(db: &Connection, id: Id) -> Result<Part> {
+    let part = find(db, id)?;
+    if part.joint.is_some_and(|joint| joint != id) { Err(Error::Invalid("goal_owner_only")) } else { Ok(part) }
+}
+
+fn me(db: &Connection) -> Result<Id> {
+    Ok(db.query_row("SELECT person_id FROM temp.me", [], |r| r.get(0))?)
 }
 
 pub fn put(db: &Connection, goal: Goal) -> Result<Id> {
-    accounts::must_see(db, goal.account)?;
-    if goal.name.trim().is_empty() {
+    if let Some(account) = goal.account {
+        accounts::must_see(db, account)?;
+    }
+    let name = goal.name.trim();
+    if name.is_empty() {
         return Err(Error::Invalid("name_missing"));
     }
     if goal.target < 0 || goal.monthly < 0 || goal.feeds.iter().any(|f| f.amount < 0) {
         return Err(Error::Invalid("amount_negative"));
     }
+    let me = me(db)?;
     let id = match goal.id {
-        Some(id) => {
-            must_see(db, id)?;
-            id
-        }
+        Some(id) => id,
         None => {
-            db.execute("INSERT INTO goal (account_id, name, art, target) VALUES (?, '', '', 0)", [goal.account])?;
+            let person = (!goal.shared.is_empty()).then_some(me);
+            let account = goal.account.ok_or(Error::Invalid("field_missing"))?;
+            db.execute("INSERT INTO goal (account_id, person_id, name, art, target) VALUES (?, ?, '', '', 0)", params![account, person])?;
             Id(db.last_insert_rowid())
         }
     };
+    let part = find(db, id)?;
+    if part.person.is_none() && goal.account.is_none() {
+        return Err(Error::Invalid("field_missing"));
+    }
+    let same = "SELECT (name, art, target) = (?, ?, ?) FROM goal WHERE id = ?";
+    if !db.query_row(same, params![name, goal.art, goal.target, id], |r| r.get::<_, bool>(0))? {
+        must_own(db, id)?;
+    }
     let (known, hidden) = feeds(db, id)?;
     // The sum that was shown comes back with every change.
     db.execute(
-        "UPDATE goal SET account_id = ?1, name = ?2, art = ?3, target = ?4, monthly = iif(?5 = max(0, monthly - ?6), monthly, ?5 + ?6) WHERE id = ?7",
-        params![goal.account, goal.name.trim(), goal.art, goal.target, goal.monthly, hidden, id],
+        "UPDATE goal SET account_id = ?1, monthly = iif(?2 = max(0, monthly - ?3), monthly, ?2 + ?3) WHERE id = ?4",
+        params![goal.account, goal.monthly, hidden, id],
     )?;
+    db.execute("UPDATE goal SET name = ?1, art = ?2, target = ?3 WHERE ?4 IN (id, joint_id)", params![name, goal.art, goal.target, id])?;
     for feed in known {
         db.execute("DELETE FROM feed WHERE goal_id = ? AND key = ?", params![id, feed.key])?;
     }
     for feed in goal.feeds {
-        if feed.is_seen(db, goal.account)? {
+        let fits = part.joint.is_none() || feed.is_paid_by(db, me)?;
+        if goal.account.is_some() && fits && feed.is_seen(db, me)? {
             db.execute("INSERT INTO feed VALUES (?, ?, ?)", params![id, feed.key, feed.amount])?;
         }
     }
+    if goal.id.is_none() && !goal.shared.is_empty() {
+        share(db, id, &goal.shared)?;
+    }
+    settle(db)?;
     Ok(id)
 }
 
-pub fn pay_in(db: &Connection, id: Id, amount: i64) -> Result {
-    must_see(db, id)?;
-    db.execute("UPDATE goal SET saved = max(0, saved + ?) WHERE id = ?", params![amount, id])?;
+pub fn pay_in(db: &Connection, id: Id, amount: i64, today: Date) -> Result {
+    find(db, id)?;
+    db.execute("UPDATE goal SET saved = max(0, saved + ?1), paid = iif(?1 > 0, ?2, paid) WHERE id = ?3", params![amount, today, id])?;
     Ok(())
 }
 
+/// Deletes a goal. The others who have saved for it keep their parts.
 pub fn remove(db: &Connection, id: Id) -> Result {
-    must_see(db, id)?;
+    must_own(db, id)?;
+    for other in others(db, id)? {
+        detach(db, other.0)?;
+    }
     db.execute("DELETE FROM goal WHERE id = ?", [id])?;
+    settle(db)
+}
+
+/// The parts of the others in a common goal and whose they are.
+fn others(db: &Connection, joint: Id) -> Result<Vec<(Id, Id)>> {
+    let mut read = db.prepare("SELECT id, person_id FROM goal WHERE joint_id = ?1 AND id <> ?1")?;
+    Ok(read.query_map([joint], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Has just these people save for a goal too.
+pub fn share(db: &Connection, id: Id, with: &[Id]) -> Result {
+    let part = must_own(db, id)?;
+    if let (None, Some(account)) = (part.person, part.account) {
+        accounts::must_hold(db, account)?;
+    }
+    people::must_be_others(db, with)?;
+    db.execute("UPDATE goal SET person_id = (SELECT person_id FROM temp.me), joint_id = id WHERE id = ?", [id])?;
+    let there = others(db, id)?;
+    for (part, _) in there.iter().filter(|(_, person)| !with.contains(person)) {
+        detach(db, *part)?;
+    }
+    for person in with.iter().filter(|person| there.iter().all(|(_, there)| there != *person)) {
+        take_in(db, id, *person)?;
+    }
+    untie_unseen(db)?;
+    settle(db)
+}
+
+/// Gives somebody a part, which begins with what their bookings have added.
+fn take_in(db: &Connection, joint: Id, person: Id) -> Result {
+    let sql = "INSERT OR IGNORE INTO goal (name, art, target, person_id, joint_id) SELECT name, art, target, ?, id FROM goal WHERE id = ?";
+    if db.execute(sql, params![person, joint])? == 0 {
+        return Ok(());
+    }
+    let part = Id(db.last_insert_rowid());
+    let mut read = db.prepare("SELECT key, amount FROM feed WHERE goal_id = ?")?;
+    let feeds = read.query_map([joint], |r| Ok(Feed { key: r.get(0)?, amount: r.get(1)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut monthly = 0;
+    for feed in feeds {
+        if feed.is_paid_by(db, person)? {
+            db.execute("UPDATE feed SET goal_id = ? WHERE goal_id = ? AND key = ?", params![part, joint, feed.key])?;
+            monthly += feed.amount;
+        }
+    }
+    let sql = "SELECT min(coalesce(sum(f.amount), 0), (SELECT saved FROM goal WHERE id = ?1)), max(b.day)
+               FROM fed f JOIN booking b ON b.id = f.booking_id JOIN account a ON a.id = b.account_id WHERE f.goal_id = ?1 AND a.holder = ?2";
+    let (saved, paid): (i64, Option<String>) = db.query_row(sql, [joint, person], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    if monthly == 0 && saved == 0 {
+        return Ok(());
+    }
+    let sql = "UPDATE fed SET goal_id = ?1 WHERE goal_id = ?2 AND booking_id IN (SELECT b.id FROM booking b JOIN account a ON a.id = b.account_id WHERE a.holder = ?3)";
+    db.execute(sql, [part, joint, person])?;
+    db.execute("UPDATE goal SET saved = saved - ?, monthly = max(0, monthly - ?) WHERE id = ?", params![saved, monthly, joint])?;
+    let sql = "UPDATE goal SET (account_id, saved, monthly, paid) = (SELECT account_id, ?1, ?2, ?3 FROM goal WHERE id = ?4) WHERE id = ?5";
+    db.execute(sql, params![saved, monthly, paid, joint, part])?;
     Ok(())
+}
+
+/// Takes oneself out of a goal that somebody else shares.
+pub fn leave(db: &Connection, id: Id) -> Result {
+    if find(db, id)?.joint.is_none_or(|joint| joint == id) {
+        return Err(Error::NotFound);
+    }
+    detach(db, id)?;
+    settle(db)
+}
+
+/// Takes a part out of its common goal. It goes on as a goal of its person,
+/// unless there is nothing in it.
+fn detach(db: &Connection, part: Id) -> Result {
+    db.execute("DELETE FROM goal WHERE id = ?1 AND saved = 0 AND monthly = 0 AND NOT EXISTS (SELECT 1 FROM feed WHERE goal_id = ?1)", [part])?;
+    db.execute("UPDATE goal SET joint_id = NULL WHERE id = ?", [part])?;
+    Ok(())
+}
+
+/// Lets goals be ordinary ones that nobody else saves for any more, once they
+/// lie on an account of their person.
+fn settle(db: &Connection) -> Result {
+    db.execute("UPDATE goal SET joint_id = NULL WHERE joint_id = id AND NOT EXISTS (SELECT 1 FROM goal o WHERE o.joint_id = goal.id AND o.id <> goal.id)", [])?;
+    db.execute("UPDATE goal SET person_id = NULL WHERE joint_id IS NULL AND person_id = (SELECT holder FROM account WHERE id = account_id)", [])?;
+    Ok(())
+}
+
+/// Keeps the parts that lie on an account which is about to go.
+pub fn untie_from(db: &Connection, account: Id) -> Result {
+    untie(db, &format!("account_id = {account}"))
+}
+
+/// Keeps the parts on accounts that their people do not see any more.
+pub fn untie_unseen(db: &Connection) -> Result {
+    untie(db, "account_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM temp.reach r WHERE r.person_id = goal.person_id AND r.account_id = goal.account_id)")
+}
+
+fn untie(db: &Connection, which: &str) -> Result {
+    db.execute(
+        &format!(
+            "UPDATE goal SET account_id = NULL, monthly = max(0, monthly - (SELECT coalesce(sum(amount), 0) FROM feed WHERE goal_id = goal.id))
+             WHERE person_id IS NOT NULL AND {which}"
+        ),
+        [],
+    )?;
+    db.execute("DELETE FROM feed WHERE goal_id IN (SELECT id FROM goal WHERE account_id IS NULL)", [])?;
+    Ok(())
+}
+
+/// Takes somebody who goes out of every common goal. One they share goes on
+/// with whoever has been in it the longest, if possible somebody who has joined.
+pub fn leave_all(db: &Connection, person: Id) -> Result {
+    let mut read = db.prepare(
+        "SELECT id, (SELECT o.id FROM goal o JOIN person p ON p.id = o.person_id WHERE o.joint_id = goal.id AND o.id <> goal.id
+                     ORDER BY p.owner OR p.password IS NOT NULL DESC, o.id LIMIT 1)
+         FROM goal WHERE joint_id = id AND person_id = ?",
+    )?;
+    let shared = read.query_map([person], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(Id, Id)>>>()?;
+    for (joint, next) in shared {
+        db.execute("UPDATE goal SET joint_id = ? WHERE joint_id = ?", [next, joint])?;
+    }
+    db.execute("DELETE FROM goal WHERE person_id = ?", [person])?;
+    settle(db)
+}
+
+/// Leaves somebody only in these common goals, a list in JSON.
+pub fn keep_only(db: &Connection, handle: &[u8], joint: &str) -> Result {
+    let mut read = db.prepare(
+        "SELECT id FROM goal WHERE person_id = (SELECT id FROM person WHERE handle = ?) AND joint_id <> id AND joint_id NOT IN (SELECT value FROM json_each(?))",
+    )?;
+    for part in read.query_map(params![handle, joint], |r| r.get(0))?.collect::<rusqlite::Result<Vec<Id>>>()? {
+        detach(db, part)?;
+    }
+    settle(db)
 }
 
 /// Ends what an account that is about to go has added to the goals of others, who
 /// would find its bookings named there.
 pub fn forget_feeds(db: &Connection, account: Id) -> Result {
-    let theirs = "goal_id IN (SELECT g.id FROM goal g JOIN account a ON a.id = g.account_id WHERE a.holder <> (SELECT holder FROM account WHERE id = ?1))
+    let theirs = "goal_id IN (SELECT g.id FROM goal g JOIN account a ON a.id = g.account_id WHERE coalesce(g.person_id, a.holder) <> (SELECT holder FROM account WHERE id = ?1))
                   AND (key LIKE '%|' || ?1 OR key LIKE '%|' || ?1 || '>%' OR key LIKE '%>' || ?1)";
     db.execute(
         &format!("UPDATE goal SET monthly = max(0, monthly - f.sum) FROM (SELECT goal_id, sum(amount) AS sum FROM feed WHERE {theirs} GROUP BY goal_id) f WHERE f.goal_id = goal.id"),
@@ -169,7 +404,10 @@ pub fn feed(db: &Connection, booking: Id, newest: Id) -> Result {
     let mut feed = db.prepare(&sql)?;
     let fed = feed.query_map([booking, newest], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(i64, Id)>>>()?;
     for (amount, goal) in fed {
-        db.execute("UPDATE goal SET saved = saved + ? WHERE id = ?", params![amount, goal])?;
+        db.execute(
+            "UPDATE goal SET saved = saved + ?1, paid = max(coalesce(paid, ''), b.day) FROM booking b WHERE goal.id = ?2 AND b.id = ?3",
+            params![amount, goal, booking],
+        )?;
     }
     Ok(())
 }
