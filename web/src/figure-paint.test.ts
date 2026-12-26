@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
-import raw from "./figure-parts.json";
-import { figures, type FigureData, type Skin } from "./figure.ts";
+import { figure, heads } from "./figure-heads.ts";
+import type { Skin } from "./figure.ts";
 import { painter, tan, viewOf } from "./figure-paint.ts";
 
-const data = raw as unknown as FigureData;
+const { data } = heads.adult;
 /** How far down each picture was put last. */
 const down = new Map<string, number>();
 /** How strongly each picture was put last. */
@@ -29,11 +29,10 @@ beforeAll(() => vi.stubGlobal("OffscreenCanvas", Surface));
 afterAll(() => vi.unstubAllGlobals());
 
 const load = async (name: string, _small: boolean, box: number[]) => Object.assign(new Surface(box[2], box[3]), { drawn: [name] }) as unknown as ImageBitmap;
-const figure = figures(data);
 const wearing = (change: Record<string, string>) => figure.order(Object.entries(change).reduce((l, [k, v]) => figure.change(l, k, v), figure.start()));
 const whole = viewOf([0, 0, 1], 64);
 type Brush = ReturnType<typeof painter>;
-const drawnBy = async (change: Record<string, string>, brush: Brush = painter(data, load)) => ((await brush.paint(wearing(change), whole)) as unknown as Surface).drawn;
+const drawnBy = async (change: Record<string, string>, brush: Brush = painter(heads, load)) => ((await brush.paint(wearing(change), whole)) as unknown as Surface).drawn;
 const inOrder = (drawn: string[], ...names: string[]) => {
   const at = names.map((n) => drawn.lastIndexOf(n));
   expect(at[0], names[0]).toBeGreaterThanOrEqual(0);
@@ -52,7 +51,7 @@ test("eyes drawn in the chosen colour already get no iris", async () => {
 });
 
 test("the skin of a brow lies on the body, also for the brow that comes with the eyes", async () => {
-  const brush = painter(data, load);
+  const brush = painter(heads, load);
   expect(await drawnBy({}, brush)).toContain("source-atop:brows-soft-skin");
   const bushy = await drawnBy({ brows: "bushy" }, brush);
   expect(bushy).toContain("source-atop:brows-bushy-skin");
@@ -92,7 +91,7 @@ test("headphones press only hair that lies close", async () => {
 
 test("a kippah sits higher on an afro", async () => {
   const placed = async (hair: string) => {
-    await painter(data, load).paint(wearing({ hair, hat: "kippah" }), viewOf([0, 0, 1], 768));
+    await painter(heads, load).paint(wearing({ hair, hat: "kippah" }), viewOf([0, 0, 1], 768));
     return down.get("hat-kippah")!;
   };
   expect(await placed("afro") - (await placed("short"))).toBe(data.parts.hat.kippah.shift!.afro[1]);
@@ -124,7 +123,7 @@ test("skin gets lighter below the one that is drawn and darker above it", () => 
 
 test("a small view asks for the small pictures", async () => {
   const asked: boolean[] = [];
-  const brush = painter(data, (name, small, box) => { asked.push(small); return load(name, small, box); });
+  const brush = painter(heads, (name, small, box) => { asked.push(small); return load(name, small, box); });
   await brush.paint(figure.order(figure.start()), viewOf([0, 0, 1], 448));
   expect(asked).toContain(true);
   asked.length = 0;
@@ -134,7 +133,7 @@ test("a small view asks for the small pictures", async () => {
 
 test("pictures drawn side by side fetch what they share only once", async () => {
   const asked: string[] = [];
-  const { paint } = painter(data, (name, small, box) => { asked.push(name); return load(name, small, box); });
+  const { paint } = painter(heads, (name, small, box) => { asked.push(name); return load(name, small, box); });
   const look = figure.start();
   await Promise.all(["short", "bob", "bun"].map((hair) => paint(figure.order(figure.change(look, "hair", hair)), viewOf([0, 0, 1], 64))));
   expect(asked).toEqual([...new Set(asked)]);
@@ -143,9 +142,28 @@ test("pictures drawn side by side fetch what they share only once", async () => 
 
 test("a part that could not be fetched is asked for again", async () => {
   let away = true;
-  const { paint } = painter(data, async (...what) => { if (away) throw new TypeError("no network"); return load(...what); });
+  const { paint } = painter(heads, async (...what) => { if (away) throw new TypeError("no network"); return load(...what); });
   const order = figure.order(figure.start());
   await expect(paint(order, whole)).rejects.toThrow();
   away = false;
   expect(((await paint(order, whole)) as unknown as Surface).drawn).toContain(data.body);
+});
+
+test("one brush draws every head from its own pictures", async () => {
+  const brush = painter(heads, load), child = heads.child.data;
+  const own = (drawn: string[]) => drawn.map((name) => name.split(":").at(-1)!).filter((name) => name in child.layers);
+  const grownUp = await drawnBy({}, brush);
+  expect(own(grownUp)).toEqual([]);
+  const small = await drawnBy({ head: "child" }, brush);
+  expect(small).toContain(child.body);
+  expect(own(small)).toHaveLength(small.length);
+  expect(await drawnBy({}, brush)).toEqual(grownUp);
+});
+
+test("only the pictures of the head that is drawn are fetched", async () => {
+  const asked: string[] = [];
+  const { paint } = painter(heads, (name, small, box) => { asked.push(name); return load(name, small, box); });
+  await paint(wearing({ head: "child", hat: "propeller-cap" }), whole);
+  expect(asked).toContain(heads.child.data.parts.hat["propeller-cap"].image);
+  expect(asked.filter((name) => !(name in heads.child.data.layers))).toEqual([]);
 });

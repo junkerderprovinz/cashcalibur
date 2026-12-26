@@ -31,6 +31,7 @@
 .swatch svg { grid-area: 1 / 1; z-index: 1; color: var(--on-dye); }
 .shelf { flex: 1; min-height: 0; position: relative; padding: 4px 12px 12px; overflow: hidden auto; overscroll-behavior-y: contain; }
 .partgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.partgrid + .partgrid { margin-top: 20px; }
 /* Contained, because a layout that reaches the strip makes the browser snap again and stops a swipe on its way. */
 .app .part { position: relative; contain: strict; aspect-ratio: 1; border-radius: var(--radius-control); background: var(--stone-surface2); transition: transform 120ms; }
 .part:active { transform: scale(0.97); }

@@ -1,4 +1,4 @@
-import type { Cut, FigureData, Order, Part, Press, Skin } from "./figure.ts";
+import { SIZE, SMALL, type Cut, type FigureData, type Head, type Order, type Part, type Press, type Skin } from "./figure.ts";
 
 /** A square cut out of the figure. The figure is `n` pixels wide, the cut starts at `x` and `y` and is `w` wide. */
 export interface View { x: number; y: number; n: number; w: number; key: string }
@@ -99,22 +99,22 @@ function squeeze(pen: Pen, { image, x, y }: Layer, press: Press, view: View) {
 /** Every field of a part that names a picture. */
 const PICTURES = ["image", "back", "back2", "second", "shadow", "front", "skin", "temples", "iris", "shine", "hairMask", "hairShadow", "hairWindow", "closeMask", "overMask", "bandHair", "bandShadow", "bodyMask"] as const;
 
-export function painter({ size, small, body, parts, layers, skinCurves }: FigureData, load: Load) {
+export function painter(heads: Record<string, Head>, load: Load) {
+  const layers: FigureData["layers"] = Object.assign({}, ...Object.values(heads).map((head) => head.data.layers));
   const sources = stock<Source>(10e6), made = stock<Layer>(16e6);
   /** Pictures are drawn side by side, since most of the time goes into waiting for files. These are the ones not finished, by the number they began with. */
   const under = new Set<number>();
   let count = 0;
-  const partOf = (group: string, id: string | undefined): Part | undefined => (id ? parts[group][id] : undefined);
 
   function source(name: string, little: boolean) {
     const [x, y, w, h, own] = layers[name];
-    if (own || !little) return sources.get(name, count, async () => ({ image: await load(name, false, [x, y, w, h]), x, y, n: own ?? size }));
-    const f = small / size, l = Math.max(0, Math.floor(x * f) - 2), t = Math.max(0, Math.floor(y * f) - 2);
-    const box: [number, number, number, number] = [l, t, Math.min(small, Math.ceil((x + w) * f) + 2) - l, Math.min(small, Math.ceil((y + h) * f) + 2) - t];
-    return sources.get(`small/${name}`, count, async () => ({ image: await load(name, true, box), x: l, y: t, n: small }));
+    if (own || !little) return sources.get(name, count, async () => ({ image: await load(name, false, [x, y, w, h]), x, y, n: own ?? SIZE }));
+    const f = SMALL / SIZE, l = Math.max(0, Math.floor(x * f) - 2), t = Math.max(0, Math.floor(y * f) - 2);
+    const box: [number, number, number, number] = [l, t, Math.min(SMALL, Math.ceil((x + w) * f) + 2) - l, Math.min(SMALL, Math.ceil((y + h) * f) + 2) - t];
+    return sources.get(`small/${name}`, count, async () => ({ image: await load(name, true, box), x: l, y: t, n: SMALL }));
   }
   const plain = (name: string, view: View) => made.get(`${name}|${view.key}`, count, async () => {
-    const from = (await source(name, view.n <= small))!, f = view.n / from.n;
+    const from = (await source(name, view.n <= SMALL))!, f = view.n / from.n;
     const x = from.x * f - view.x, y = from.y * f - view.y, w = from.image.width * f, h = from.image.height * f;
     const l = Math.max(0, Math.floor(x)), t = Math.max(0, Math.floor(y)), r = Math.min(view.w, Math.ceil(x + w)), b = Math.min(view.w, Math.ceil(y + h));
     if (r <= l || b <= t) return null;
@@ -147,10 +147,10 @@ export function painter({ size, small, body, parts, layers, skinCurves }: Figure
     return { image: pen.canvas, x: 0, y: 0 };
   }));
 
-  const bodyOf = (eyes: Part, brows: Part, mouth: Part, face: Part | undefined, skin: Skin, view: View) => {
+  const bodyOf = ({ body, skinCurves }: FigureData, eyes: Part, brows: Part, mouth: Part, face: Part | undefined, skin: Skin, view: View) => {
     const skins = [eyes.skin, mouth.skin, brows.skin].filter((name) => name !== undefined), fronts = [eyes.front, mouth.front].filter((name) => name !== undefined);
     const mark = face?.palette || face?.fixedColour ? undefined : face?.image;
-    return made.get(["body", ...skins, ...fronts, mark, skin.depth, skin.tone, view.key].join("|"), count, async () => {
+    return made.get([body, ...skins, ...fronts, mark, skin.depth, skin.tone, view.key].join("|"), count, async () => {
       const pen = surface(view.w);
       put(pen, await plain(body, view));
       for (const name of skins) put(pen, await plain(name, view), "source-atop");
@@ -165,24 +165,25 @@ export function painter({ size, small, body, parts, layers, skinCurves }: Figure
   };
 
   /** The hair that is really seen: none below a hijab, a cut that fits below any other hat, and the hair itself below things that lie on it. */
-  function hairOf(id: string, hat: Part | undefined) {
+  function hairOf(cuts: Record<string, Part>, id: string, hat: Part | undefined): Part | undefined {
     if (hat?.hidesHair) return;
-    const hair = partOf("hair", id);
-    return hair && hat && !hat.open ? partOf("hair", hat.hairSwap?.[id] ?? hair.underHat ?? id) : hair;
+    const hair = cuts[id];
+    return hair && hat && !hat.open ? cuts[hat.hairSwap?.[id] ?? hair.underHat ?? id] : hair;
   }
   /** A few hats sit a little higher or further back on certain hair. */
   function wornOn(hair: string, hat: Part | undefined, view: View): View {
-    const [x, y] = (hat?.shift?.[hair] ?? [0, 0]).map((by) => Math.round((by * view.n) / size));
+    const [x, y] = (hat?.shift?.[hair] ?? [0, 0]).map((by) => Math.round((by * view.n) / SIZE));
     return x || y ? { ...view, x: view.x - x, y: view.y - y, key: [view.key, x, y].join() } : view;
   }
 
   async function draw({ parts: chosen, colours, skin }: Order, view: View) {
-    const one = (group: string) => partOf(group, chosen[group]), colour = (group: string, part: Part) => part.fixedColour ?? (part.palette && colours[group]);
+    const { data } = heads[chosen.head], { parts } = data;
+    const one = (group: string): Part | undefined => parts[group]?.[chosen[group]], colour = (group: string, part: Part) => part.fixedColour ?? (part.palette && colours[group]);
     const hat = one("hat"), top = one("top")!, eyes = one("eyes")!, mouth = one("mouth")!, face = one("face"), jewellery = one("jewellery"), glasses = one("glasses"), beard = one("beard");
-    const hair = hairOf(chosen.hair, hat), brows = partOf("brows", chosen.brows || eyes.brows || "soft")!;
+    const hair = hairOf(parts.hair, chosen.hair, hat), brows = parts.brows[chosen.brows || eyes.brows || "soft"];
     const worn = wornOn(chosen.hair, hat, view), hairLayer = (name: string, hex?: string) => underHat(name, hex, hat, hair!.close, worn, view);
     const named = [hat, top, eyes, mouth, face, jewellery, glasses, beard, hair, brows].flatMap((part) => PICTURES.map((field) => part?.[field])).filter((name) => name !== undefined);
-    await Promise.all([body, ...named].map((name) => source(name, view.n <= small)));
+    await Promise.all([data.body, ...named].map((name) => source(name, view.n <= SMALL)));
 
     const all = surface(view.w), front = surface(view.w);
     const behind = async (group: string, part: Part | undefined) => {
@@ -194,7 +195,7 @@ export function painter({ size, small, body, parts, layers, skinCurves }: Figure
     await behind("top", top);
 
     // The body and everything on it are one group, so shadows never fall on the hair behind it.
-    put(front, await bodyOf(eyes, brows, mouth, face, skin, view));
+    put(front, await bodyOf(data, eyes, brows, mouth, face, skin, view));
     if (eyes.iris && colours.eyes) {
       put(front, await tinted(eyes.iris, colours.eyes, view));
       put(front, await plain(eyes.shine!, view));

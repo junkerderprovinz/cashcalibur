@@ -1,4 +1,4 @@
-import type { Cut, FigureData, Order } from "./figure.ts";
+import type { Cut, Head, Order } from "./figure.ts";
 import { painter, viewOf } from "./figure-paint.ts";
 
 /** One picture to draw. One that is `kept` comes back as a file, every other one ready to be shown. */
@@ -22,8 +22,8 @@ async function draw({ id, order, cut, width, kept }: Job) {
     postMessage({ id });
   }
 }
-/** The parts come first, then the jobs. */
-onmessage = ({ data }: MessageEvent<FigureData | Job>) => {
-  if ("parts" in data) brush = painter(data, load);
-  else void draw(data);
+/** The heads come first, then the jobs. */
+onmessage = ({ data }: MessageEvent<Record<string, Head> | Job>) => {
+  if ("order" in data) void draw(data as Job);
+  else brush = painter(data, load);
 };

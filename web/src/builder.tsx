@@ -1,10 +1,10 @@
-import { For, Show, createEffect, createSignal, onCleanup, onMount, type JSX } from "solid-js";
+import { For, Index, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
 import "./builder.css";
 import { useBusy } from "./busy.ts";
-import { figures, type Cut, type FigureData, type Group, type Look, type Recipe } from "./figure.ts";
+import { SIZE, SMALL, type Cut, type Group, type Look, type Recipe } from "./figure.ts";
 import glyphs from "./figure-glyphs.json";
+import { figure } from "./figure-heads.ts";
 import lines from "./figure-lines.json";
-import parts from "./figure-parts.json";
 import { studio } from "./figure-studio.ts";
 import { Glyph, addGlyphs } from "./glyph.tsx";
 import { lookHistory } from "./look-history.ts";
@@ -14,15 +14,13 @@ import { say } from "./store.ts";
 import { Action } from "./ui.tsx";
 
 addGlyphs(glyphs, lines);
-const data = parts as unknown as FigureData;
-const figure = figures(data);
 const GLYPHS: Record<string, string> = { skin: "FigureSkin", hair: "FigureHair", eyes: "IconEye", brows: "FigureBrows", mouth: "FigureMouth", face: "FigureFace", beard: "FigureBeard", glasses: "FigureGlasses", hat: "FigureHat", jewellery: "FigureJewellery", top: "FigureTop" };
 const WHOLE: Cut = [0, 0, 1];
 /** The side of the picture that is kept. */
 const KEPT = 512;
 
 interface Easel { canvas: HTMLCanvasElement; painted: string }
-interface TileEasel extends Easel { group: Group; value: string; page: number }
+interface TileEasel extends Easel { group: string; value: string; page: () => number }
 
 const smooth = (): ScrollBehavior => (still() ? "instant" : "smooth");
 const isLight = (hex: string) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)); return 0.299 * r + 0.587 * g + 0.114 * b > 140; };
@@ -64,33 +62,37 @@ function Choice(props: { label: string; class: string; values: string[]; value: 
 export function Builder(props: { recipe?: Recipe; onTake: (recipe: Recipe, picture: string) => void }) {
   const { look, set, roll, undo, canUndo } = lookHistory(figure, props.recipe);
   const { busy, run } = useBusy();
-  const [at, setAt] = createSignal(0);
+  const kinds = createMemo(() => figure.kinds(look()));
+  const [open, setOpen] = createSignal(kinds()[0].id);
+  /** Where the open kind stands. Not every head has every kind, so it may have gone. */
+  const at = createMemo(() => Math.max(0, kinds().findIndex((k) => k.id === open())));
   const [said, setSaid] = createSignal("");
+  // Listed by name, so switching the head keeps every tab and tile that both heads have.
+  const ids = createMemo(() => kinds().map((k) => k.id)), kindOf = (id: string) => kinds().find((k) => k.id === id)!;
   let root!: HTMLDivElement, row!: HTMLDivElement, strip!: HTMLDivElement, dice!: HTMLButtonElement;
   const stage = { painted: "" } as Easel;
-  const tiles: TileEasel[] = [];
-  const shelves: HTMLElement[] = [];
+  const tiles = new Set<TileEasel>();
   /** What could not be drawn, to be tried again once there is a connection. */
   const missed = new Set<Easel>();
 
   const mark = (l: Look, width: number) => `${figure.appearance(l)}|${width}`;
-  const maker = studio(data, figure.order, (busy) => {
-    const density = Math.min(devicePixelRatio, 3), width = Math.min(data.size, Math.round(stage.canvas.clientWidth * density));
+  const maker = studio((busy) => {
+    const density = Math.min(devicePixelRatio, 3), width = Math.min(SIZE, Math.round(stage.canvas.clientWidth * density));
     if (width && stage.painted !== mark(look(), width) && !busy(stage)) {
       // A new figure comes from the small pictures first and turns sharp a moment later.
-      const coarse = Math.min(width, data.small);
+      const coarse = Math.min(width, SMALL);
       return { for: stage, look: look(), cut: WHOLE, width: stage.painted === mark(look(), coarse) ? width : coarse };
     }
     let best, rank = 3;
     for (const tile of tiles) {
-      const away = Math.abs(tile.page - at());
+      const away = Math.abs(tile.page() - at());
       if (away > 1 || busy(tile)) continue;
-      const shelf = shelves[tile.page], button = tile.canvas.parentElement!, room = shelf.clientHeight, y = button.offsetTop - shelf.scrollTop;
+      const button = tile.canvas.parentElement!, shelf = button.closest(".shelf")!, room = shelf.clientHeight, y = button.offsetTop - shelf.scrollTop;
       const hidden = y + button.offsetHeight < 0 || y > room, r = away ? 2 : hidden ? 1 : 0;
       if (r >= rank || (hidden && (away || y > 2 * room || y < -room))) continue;
-      const side = Math.round(button.clientWidth * density), shown = figure.change(look(), tile.group.id, tile.value);
+      const side = Math.round(button.clientWidth * density), shown = figure.change(look(), tile.group, tile.value);
       if (!side || tile.painted === mark(shown, side)) continue;
-      best = { for: tile, look: shown, cut: figure.cutOf(tile.group.id, tile.value), width: side };
+      best = { for: tile, look: shown, cut: figure.cutOf(shown, tile.group), width: side };
       rank = r;
       if (!r) break;
     }
@@ -113,7 +115,7 @@ export function Builder(props: { recipe?: Recipe; onTake: (recipe: Recipe, pictu
   let heading = -1;
   const place = (i: number) => i * strip.getBoundingClientRect().width;
   const arrive = (i: number) => {
-    setAt(i);
+    setOpen(kinds()[i].id);
     const tab = row.children[i] as HTMLElement;
     row.scrollTo({ left: tab.offsetLeft - row.offsetLeft - (row.clientWidth - tab.offsetWidth) / 2, behavior: smooth() });
   };
@@ -126,18 +128,26 @@ export function Builder(props: { recipe?: Recipe; onTake: (recipe: Recipe, pictu
   const scrolled = () => {
     const i = Math.round(strip.scrollLeft / strip.clientWidth);
     if (heading >= 0) { if (i !== heading) return; heading = -1; }
-    if (i !== at() && i in figure.groups) arrive(i);
+    if (i !== at() && i in kinds()) arrive(i);
   };
   const settled = () => { if (heading >= 0) { heading = -1; strip.scrollTo({ left: place(at()), behavior: "instant" }); } };
   const turn = (e: KeyboardEvent) => {
-    const to = { ArrowRight: at() + 1, ArrowLeft: at() - 1, Home: 0, End: figure.groups.length - 1 }[e.key];
-    if (to === undefined || !(to in figure.groups)) return;
+    const to = { ArrowRight: at() + 1, ArrowLeft: at() - 1, Home: 0, End: kinds().length - 1 }[e.key];
+    if (to === undefined || !(to in kinds())) return;
     e.preventDefault();
     go(to);
     (row.children[to] as HTMLElement).focus({ preventScroll: true });
   };
 
-  const revealAll = (behavior?: ScrollBehavior) => root.querySelectorAll("[role=radio][aria-checked=true]").forEach((b) => reveal(b, behavior));
+  const revealAll = (behavior?: ScrollBehavior, within = "") => root.querySelectorAll(`${within}[role=radio][aria-checked=true]`).forEach((b) => reveal(b, behavior));
+  /** For the shelves out of sight. The open one stays put, so the heads at its top are not pushed away. */
+  const revealHidden = () => revealAll("instant", ".kind[inert] ");
+  createEffect(on(kinds, () => {
+    heading = -1;
+    strip.scrollTo({ left: place(at()), behavior: "instant" });
+    arrive(at());
+    revealHidden();
+  }, { defer: true }));
   const step = (change: () => void) => { change(); revealAll(); setSaid(figure.describe(look())); };
   const back = () => { step(undo); if (!canUndo()) dice.focus({ preventScroll: true }); };
   const throwDice = () => {
@@ -153,7 +163,7 @@ export function Builder(props: { recipe?: Recipe; onTake: (recipe: Recipe, pictu
     let first = true;
     const sized = new ResizeObserver(() => {
       strip.scrollTo({ left: place(at()), behavior: "instant" });
-      if (first) revealAll("instant");
+      if (first) revealHidden();
       first = false;
       maker.plan();
     });
@@ -165,26 +175,30 @@ export function Builder(props: { recipe?: Recipe; onTake: (recipe: Recipe, pictu
   return (
     <div ref={root} class="builder">
       <section class="stage" aria-label="Deine Figur">
-        <canvas ref={stage.canvas} width={data.size} height={data.size} role="img" aria-label="Deine Figur" />
+        <canvas ref={stage.canvas} width={SIZE} height={SIZE} role="img" aria-label="Deine Figur" />
         <button type="button" class="round" disabled={!canUndo()} aria-label="Zurück zum vorigen Aussehen" onClick={back}><Glyph name="IconUndo" size={20} /><span>Zurück</span></button>
         <button ref={dice} type="button" class="round" onClick={throwDice}><Glyph name="FigureDice" size={20} /><span>Würfeln</span></button>
       </section>
       <section class="wardrobe" aria-label="Teile">
         <div ref={row} class="kinds" role="tablist" aria-label="Kategorien" tabIndex={-1} onKeyDown={turn} onWheel={(e) => { if (!e.deltaX) row.scrollLeft += e.deltaY; }}>
-          <For each={figure.groups}>
-            {(g, i) => <button type="button" role="tab" id={`kind-${g.id}`} aria-controls={`page-${g.id}`} aria-selected={i() === at()} tabIndex={i() === at() ? 0 : -1} onClick={() => go(i())}><Glyph name={GLYPHS[g.id]} size={20} /><span>{g.word}</span></button>}
+          <For each={ids()}>
+            {(id, i) => <button type="button" role="tab" id={`kind-${id}`} aria-controls={`page-${id}`} aria-selected={i() === at()} tabIndex={i() === at() ? 0 : -1} onClick={() => go(i())}><Glyph name={GLYPHS[id]} size={20} /><span>{kindOf(id).word}</span></button>}
           </For>
         </div>
         {/* Firefox puts everything that scrolls into the tab order. The buttons inside are there already. */}
         <div ref={strip} class="strip" tabIndex={-1} onScroll={scrolled} on:scrollend={settled} onPointerDown={() => { heading = -1; }}>
-          <For each={figure.groups}>
-            {(g, i) => (
-              <div class="kind" role="tabpanel" id={`page-${g.id}`} aria-labelledby={`kind-${g.id}`} inert={i() !== at()}>
-                <Show when={g.colour}>{(c) => <Swatches group={g} colour={c()} look={look()} onPick={(v) => set(c().key, v)} />}</Show>
-                <div ref={(el) => shelves.push(el)} class="shelf" tabIndex={-1} onScroll={maker.plan}>
-                  <Choice label={g.title} class="partgrid" item="part" values={g.values} value={look().parts[g.id]} name={(v) => figure.nameOf(g, v)} onPick={(v) => set(g.id, v)}>
-                    {(value) => <canvas ref={(canvas) => tiles.push({ canvas, group: g, value, page: i(), painted: "" })} width={1} height={1} />}
-                  </Choice>
+          <For each={ids()}>
+            {(id, i) => (
+              <div class="kind" role="tabpanel" id={`page-${id}`} aria-labelledby={`kind-${id}`} inert={i() !== at()}>
+                <Index each={kindOf(id).groups}>{(g) => <Show when={g().colour}>{(c) => <Swatches group={g()} colour={c()} look={look()} onPick={(v) => set(c().key, v)} />}</Show>}</Index>
+                <div class="shelf" tabIndex={-1} onScroll={maker.plan}>
+                  <Index each={kindOf(id).groups}>
+                    {(g) => (
+                      <Choice label={g().title} class="partgrid" item="part" values={g().values} value={look().parts[g().id]} name={(v) => figure.nameOf(look(), g(), v)} onPick={(v) => set(g().id, v)}>
+                        {(value) => <canvas ref={(canvas) => { const tile = { canvas, group: g().id, value, page: i, painted: "" }; tiles.add(tile); onCleanup(() => tiles.delete(tile)); }} width={1} height={1} />}
+                      </Choice>
+                    )}
+                  </Index>
                 </div>
               </div>
             )}
@@ -199,9 +213,9 @@ export function Builder(props: { recipe?: Recipe; onTake: (recipe: Recipe, pictu
 
 /** The colours of a part. A beard may take the one of the hair. */
 function Swatches(props: { group: Group; colour: NonNullable<Group["colour"]>; look: Look; onPick: (value: string) => void }) {
-  const hexOf = (value: string) => (value ? figure.swatch(props.group, value) : figure.hairOf(props.look)).hex;
+  const hexOf = (value: string) => (value ? figure.swatch(props.look, props.group, value) : figure.hairOf(props.look)).hex;
   return (
-    <Choice label={`Farbe: ${props.group.title}`} class="swatches" item="swatch" values={props.colour.values} value={figure.colourOf(props.look, props.colour.key)} name={(v) => (v ? figure.swatch(props.group, v).name : "Wie die Haare")} style={(v) => ({ "--dye": hexOf(v), "--on-dye": isLight(hexOf(v)) ? "#1b1a18" : "#fff" })} onPick={props.onPick}>
+    <Choice label={`Farbe: ${props.group.title}`} class="swatches" item="swatch" values={props.colour.values} value={figure.colourOf(props.look, props.colour.key)} name={(v) => (v ? figure.swatch(props.look, props.group, v).name : "Wie die Haare")} style={(v) => ({ "--dye": hexOf(v), "--on-dye": isLight(hexOf(v)) ? "#1b1a18" : "#fff" })} onPick={props.onPick}>
       {(value) => <Show when={!value}><Glyph name="IconLink" size={16} /></Show>}
     </Choice>
   );

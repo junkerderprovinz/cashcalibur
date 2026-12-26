@@ -1,20 +1,23 @@
 import { expect, test } from "vitest";
-import raw from "./figure-parts.json";
-import { figures, type FigureData, type Recipe } from "./figure.ts";
+import { figure, heads } from "./figure-heads.ts";
+import type { Look, Recipe } from "./figure.ts";
 import { lookHistory } from "./look-history.ts";
 
-const data = raw as unknown as FigureData;
-const figure = figures(data);
+const { data } = heads.adult;
+const names = Object.keys(heads);
+const looks = (...changes: [key: string, value: string][]) => changes.reduce<Look>((look, [key, value]) => figure.change(look, key, value), figure.start());
 const meets = (parts: Recipe, rule: Record<string, string[]>) => Object.entries(rule).every(([key, values]) => values.includes(parts[key]));
 /** The same numbers every time, spread like chance. */
 const chance = (seed: number) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 
-test("the dice keep every rule and never throw what is there already", () => {
-  const random = chance(7);
-  let look = figure.start();
+test.each(names)("the dice keep the head, every rule and never throw what is there already: %s", (head) => {
+  const random = chance(7), { dice, clashes } = heads[head].data;
+  let look = figure.start({ head });
   for (let i = 0; i < 1500; i++) {
     const next = figure.roll(look, random);
-    expect([...data.dice.rules, ...data.clashes].filter((rule) => meets(next.parts, rule))).toEqual([]);
+    expect(next.parts.head).toBe(head);
+    expect([...dice.rules, ...clashes].filter((rule) => meets(next.parts, rule))).toEqual([]);
+    expect(Object.entries(next.parts).filter(([key, value]) => dice.weights[key]?.[value] === 0)).toEqual([]);
     expect(figure.appearance(next)).not.toBe(figure.appearance(look));
     look = next;
   }
@@ -66,10 +69,10 @@ test("the colour of a part that is missing makes no difference", () => {
   expect(figure.appearance(figure.change(capped, "hatColour", "pink"))).not.toBe(figure.appearance(capped));
 });
 
-test("a recipe comes back as the figure it was made from", () => {
+test.each(names)("a recipe comes back as the figure it was made from: %s", (head) => {
   const random = chance(3);
   for (let i = 0; i < 200; i++) {
-    const look = figure.roll(figure.start(), random);
+    const look = figure.roll(figure.start({ head }), random);
     const recipe = figure.recipe(look), again = figure.start(JSON.parse(JSON.stringify(recipe)));
     expect(figure.recipe(again)).toEqual(recipe);
     expect(figure.appearance(again)).toBe(figure.appearance(look));
@@ -84,24 +87,92 @@ test("what a recipe names but nobody knows any more falls back to the start", ()
   expect(figure.recipe(figure.start({ ...start, hair: "" })).hair).toBe("");
 });
 
-test("the server takes every value a recipe can hold", () => {
-  const keys = Object.keys(figure.recipe(figure.start()));
+test("a figure from before there was a choice of heads is a grown-up and looks the same", () => {
+  const random = chance(5);
+  for (let i = 0; i < 200; i++) {
+    const look = figure.roll(figure.start(), random), { head, ...old } = figure.recipe(look);
+    expect(head).toBe("adult");
+    expect(figure.order(figure.start(old))).toEqual(figure.order(look));
+  }
+  expect(figure.start({ head: "robot", hair: "bob" }).parts).toMatchObject({ head: "adult", hair: "bob" });
+});
+
+test("another head keeps what fits it and replaces the rest", () => {
+  const old = looks(["hair", "receding"], ["hairColour", "grey"], ["beard", "full"], ["mouth", "red-lips"], ["top", "suit"], ["glasses", "reading"], ["skin", "honey"]);
+  const child = figure.change(old, "head", "child");
+  expect(child.parts).toMatchObject({ head: "child", hair: "buzz", hairColour: "dark-blond", mouth: "smile", top: "shirt", glasses: "round", skin: "honey" });
+  expect(Object.keys(figure.recipe(child)).filter((key) => key.startsWith("beard"))).toEqual([]);
+  expect(figure.appearance(child)).not.toBe(figure.appearance(old));
+});
+
+test("the way back brings everything back except what was chosen anew", () => {
+  const old = looks(["hair", "receding"], ["hairColour", "grey"], ["beard", "full"], ["top", "suit"], ["topColour", "coral"]);
+  const child = figure.change(old, "head", "child");
+  expect(figure.recipe(figure.change(child, "head", "adult"))).toEqual(figure.recipe(old));
+  const spiky = figure.change(figure.change(child, "hair", "spiky"), "hat", "propeller-cap");
+  const back = figure.change(spiky, "head", "adult");
+  expect(back.parts).toMatchObject({ hair: "tousled", hat: "cap", hairColour: "grey", beard: "full", top: "suit" });
+  expect(figure.change(back, "head", "child").parts).toMatchObject({ hair: "spiky", hat: "propeller-cap" });
+});
+
+test("a colour given to a part stays with the one that takes its place, both ways", () => {
+  const child = figure.change(looks(["hat", "bobble-hat"], ["hatColour", "violet"]), "head", "child");
+  const propeller = figure.change(figure.change(child, "hat", "propeller-cap"), "hatColour", "coral");
+  const cap = figure.change(propeller, "head", "adult");
+  expect(figure.colourOf(cap, "hatColour")).toBe("coral");
+  expect(figure.colourOf(figure.change(cap, "head", "child"), "hatColour")).toBe("coral");
+  const shirt = figure.change(figure.change(looks(["top", "suit"]), "head", "child"), "topColour", "pink");
+  expect(figure.colourOf(figure.change(shirt, "head", "adult"), "topColour")).toBe("pink");
+});
+
+test("no head wears what it does not have or what is in each other's way", () => {
+  const random = chance(13);
+  for (const from of names) for (const to of names) for (let i = 0; i < 300; i++) {
+    const { parts } = figure.change(figure.roll(figure.start({ head: from }), random), "head", to), { groups, clashes } = heads[to].data;
+    expect(groups.flatMap((g) => [[g.id, g.values], ...(g.colour ? [[g.colour.key, g.colour.values]] : [])] as [string, string[]][]).filter(([key, known]) => !known.includes(parts[key]))).toEqual([]);
+    expect(clashes.filter((rule) => meets(parts, rule))).toEqual([]);
+  }
+});
+
+test("everything one head has and another does not has something in its place there", () => {
+  for (const to of names) for (const from of names) for (const g of heads[from].data.groups) {
+    const same = heads[to].data.groups.find((other) => other.id === g.id), swaps = heads[to].data.swaps[g.id] ?? {};
+    if (same) expect(g.values.filter((v) => !same.values.includes(v) && !same.values.includes(swaps[v])), `${from} to ${to}, ${g.id}`).toEqual([]);
+  }
+});
+
+test("the head stands above the skin, and a child has no beards", () => {
+  const [adult, child] = names.map((head) => figure.kinds(figure.start({ head })));
+  expect(adult[0].word).toBe("Figur");
+  expect(adult[0].groups.map((g) => g.id)).toEqual(["head", "skin"]);
+  expect(adult[0].groups[0].values).toEqual(names);
+  expect(adult.map((k) => k.id).filter((id) => !child.some((k) => k.id === id))).toEqual(["beard"]);
+  expect(figure.describe(figure.start({ head: "child" }))).toMatch(/^Alter: Kind, Haut: /);
+});
+
+test.each(names)("the server takes every value a recipe can hold: %s", (head) => {
+  const keys = Object.keys(figure.recipe(figure.start({ head })));
   expect(keys.length).toBeLessThanOrEqual(32);
-  const values = data.groups.flatMap((g) => [...g.values, ...(g.colour?.values ?? [])]);
+  const values = heads[head].data.groups.flatMap((g) => [...g.values, ...(g.colour?.values ?? [])]).concat(names);
   expect([...keys, ...values].filter((v) => !/^[A-Za-z0-9_#-]{0,40}$/.test(v))).toEqual([]);
 });
 
 test("every picture a part names is there and nothing else", () => {
-  const layers = Object.keys(data.layers);
   const text = (v: unknown): string[] => (typeof v === "string" ? [v] : []);
-  const named = new Set([data.body, ...Object.values(data.parts).flatMap((g) => Object.values(g)).flatMap((p) => [p.image, p.back, p.back2, p.second, p.shadow, p.hairMask, p.hairShadow, p.hairWindow, p.closeMask, p.overMask, p.bandHair, p.bandShadow, p.bodyMask, p.front, p.skin, p.temples, p.iris, p.shine]).flatMap(text)]);
-  expect([...named].sort()).toEqual([...layers].sort());
+  const wanted = new Set<string>();
+  for (const { data } of Object.values(heads)) {
+    const layers = Object.keys(data.layers);
+    const named = new Set([data.body, ...Object.values(data.parts).flatMap((g) => Object.values(g)).flatMap((p) => [p.image, p.back, p.back2, p.second, p.shadow, p.hairMask, p.hairShadow, p.hairWindow, p.closeMask, p.overMask, p.bandHair, p.bandShadow, p.bodyMask, p.front, p.skin, p.temples, p.iris, p.shine]).flatMap(text)]);
+    expect([...named].sort()).toEqual([...layers].sort());
+    for (const l of layers) for (const file of data.layers[l].length === 4 ? [l, `small/${l}`] : [l]) wanted.add(file);
+  }
   const files = Object.keys(import.meta.glob("../public/figure/**/*.webp")).map((path) => path.slice("../public/figure/".length, -".webp".length));
-  expect(files.sort()).toEqual(layers.flatMap((l) => (data.layers[l].length === 4 ? [l, `small/${l}`] : [l])).sort());
+  expect(files.sort()).toEqual([...wanted].sort());
 });
 
-test("every group shows parts that exist", () => {
-  for (const g of data.groups) if (g.id !== "skin") for (const v of g.values) if (v) expect(data.parts[g.id][v]?.name, `${g.id} ${v}`).toBeTruthy();
+test.each(names)("every group shows parts that exist: %s", (head) => {
+  const { groups, parts } = heads[head].data;
+  for (const g of groups) if (g.id !== "skin") for (const v of g.values) if (v) expect(parts[g.id][v]?.name, `${g.id} ${v}`).toBeTruthy();
 });
 
 test("eyes that are drawn dark already need no iris in that colour", () => {
@@ -145,13 +216,26 @@ test("undo walks back to the start and counts only what changed", () => {
   expect(history.look()).toEqual(start);
 });
 
-test("a happy figure cheers with closed eyes and keeps everything else", () => {
+test.each(names)("a happy figure cheers with closed eyes and keeps everything else: %s", (head) => {
   const random = chance(11);
   for (let i = 0; i < 200; i++) {
-    const look = figure.roll(figure.start(), random), { eyes, mouth, ...others } = figure.happy(look).parts;
+    const look = figure.roll(figure.start({ head }), random), { eyes, mouth, ...others } = figure.happy(look).parts;
     expect(others).toEqual(Object.fromEntries(Object.entries(look.parts).filter(([key]) => key !== "eyes" && key !== "mouth")));
-    expect(data.parts.eyes[eyes].name).toBe("Fröhlich zu");
+    expect(heads[head].data.parts.eyes[eyes].name).toBe("Fröhlich zu");
     expect(mouth).toBe(["laugh", "gap", "tongue", "red-lips"].includes(look.parts.mouth) ? look.parts.mouth : "cheer");
     expect(figure.recipe(figure.happy(look)).hatColour).toBe(figure.recipe(look).hatColour);
   }
+});
+
+test("undo takes back the change of the head", () => {
+  const history = lookHistory(figure, { hair: "receding", beard: "full" });
+  const start = history.look();
+  history.set("head", "adult");
+  expect(history.canUndo()).toBe(false);
+  history.set("head", "child");
+  history.roll();
+  expect(history.look().parts.head).toBe("child");
+  history.undo();
+  history.undo();
+  expect(history.look()).toEqual(start);
 });
