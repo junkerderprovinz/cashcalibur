@@ -8,6 +8,7 @@ import { goesTo } from "./at-home.ts";
 import { Face } from "./face.tsx";
 import { Field } from "./fields.tsx";
 import { toClipboard } from "./files.ts";
+import { savers } from "./goal-end.ts";
 import { canShare, invitationFor, linkOf, mailTo, type Message } from "./invitation.ts";
 import { nameOf, others, portraitOf, seers } from "./persons.ts";
 import { portraitFrom } from "./photo.ts";
@@ -32,15 +33,15 @@ function Sees(props: { among: Account[]; value: string[]; onTurn: (id: string) =
   );
 }
 
-/** The step in which somebody says who else sees an account. */
-export const Seers = (props: { value: string[]; onTurn: (id: string) => void }) => (
+/** The step in which somebody says who else sees an account, or saves for a goal. */
+export const Seers = (props: { value: string[]; note?: string; onTurn: (id: string) => void }) => (
   <>
     <div class="rows"><For each={others()}>{(p) => <Switch label={nameOf(p)} sub={p.joined ? undefined : INVITED} tile={<Face p={p} name={nameOf(p)} />} checked={props.value.includes(p.id)} onChange={() => props.onTurn(p.id)} />}</For></div>
-    <p class="from">Wer ein Konto sieht, kann darauf auch Buchungen ändern. Umbenennen oder löschen kannst nur du es.</p>
+    <p class="from">{props.note ?? "Wer ein Konto sieht, kann darauf auch Buchungen ändern. Umbenennen oder löschen kannst nur du es."}</p>
   </>
 );
 /** Leads to that step. It is only there once somebody else is. */
-export const ShareRow = (props: { value: string[]; onClick: () => void }) => <Show when={others().length}><div class="rows"><Row name="Freigeben" sub={seers(props.value)} tile={<Tile glyph="IconAccounts" />} onClick={() => props.onClick()} /></div></Show>;
+export const ShareRow = (props: { value: string[]; sub?: string; onClick: () => void }) => <Show when={others().length}><div class="rows"><Row name="Freigeben" sub={props.sub ?? seers(props.value)} tile={<Tile glyph="IconAccounts" />} onClick={() => props.onClick()} /></div></Show>;
 /** Shows accounts to somebody, or hides them again once every one is shown. */
 export const turnFor = (ids: string[], person: string) => inTurn(async () => {
   const list = state.accounts.filter((a) => ids.includes(a.id));
@@ -169,7 +170,7 @@ function Other(props: { p: Person }) {
     if (at === "drop") return {
       title: `${name} entfernen?`, at,
       back: start,
-      body: <div class="stack"><OpenSums id={props.p.id} /><p class="said">Alle Konten, die {name} selbst angelegt hat, werden mit ihren Buchungen und Verträgen gelöscht. Auch wer sie mitbenutzt hat, sieht sie dann nicht mehr.</p><p class="said">Konten, die andere für {name} freigegeben haben, bleiben.</p></div>,
+      body: <div class="stack"><OpenSums id={props.p.id} /><p class="said">Alle Konten, die {name} selbst angelegt hat, werden mit ihren Buchungen und Verträgen gelöscht. Auch wer sie mitbenutzt hat, sieht sie dann nicht mehr.</p><p class="said">Konten, die andere für {name} freigegeben haben, bleiben.</p><Show when={state.goals.some((g) => savers(g).includes(props.p.id))}><p class="said">Was {name} für eure Sparziele zurückgelegt hat, zählt dort nicht mehr mit.</p></Show></div>,
       foot: <><Action label="Abbrechen" glyph="IconClose" onClick={close} /><Action label="Entfernen" ask="Wirklich entfernen?" glyph="IconTrash" disabled={busy()} onClick={() => void drop()} /></>,
     };
     return {

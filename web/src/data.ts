@@ -60,8 +60,9 @@ export type AccountKind = "giro" | "sparen" | "depot" | "krypto" | "bar";
 export type Sort = "giro" | "gemeinschaft" | "geschaeft" | "kinder" | "kreditkarte" | "guthabenkarte" | "online" | "bargeld" | "tagesgeld" | "festgeld" | "sparkonto" | "sparbuch" | "bausparen" | "vl" | "depot" | "rente" | "leben" | "kaution" | "verliehen" | "sonstiges";
 /** An account without a bank is kept by hand. */
 /** `bank` keeps its name where the bank has stopped bringing the account, with `connected` off. `rates` says what one unit of the other currencies in it is worth. */
+/** `meant` is what others have put aside on it for goals of their own. */
 /** `holder` is the person it belongs to. Only they are told in `shared` who else sees it. */
-export interface Account { id: string; holder: string; shared?: string[]; name: string; bank: string | null; connected: boolean; balance: number; rates?: Record<string, number>; kind: AccountKind; sort?: Sort; coins?: [sign: string, amount: number][]; address?: string; art?: Art; archived?: boolean }
+export interface Account { id: string; holder: string; shared?: string[]; name: string; bank: string | null; connected: boolean; balance: number; meant?: number; rates?: Record<string, number>; kind: AccountKind; sort?: Sort; coins?: [sign: string, amount: number][]; address?: string; art?: Art; archived?: boolean }
 /** `via` is a way or the exchange it comes from, `until` the day the user has to allow the access again. While `loading`, older bookings are still on their way.
  *  A bank that is `givenUp` has refused so often that the server waits for the user. */
 export interface Bank { name: string; via: string; until: string | null; synced: string | null; trouble: string | null; loading?: boolean; givenUp?: boolean }
@@ -73,7 +74,10 @@ export interface Coin { name: string; price: number; at: string }
 /** `pays` lists the months of a payout and what one piece brings each time. */
 export interface Position { id: string; account: string; name: string; isin: string; pieces: number; price: number; paid: number | null; pays: { months: number[]; each: number } }
 /** Money put aside for something, as a part of what lies on an account. `feeds` are the recurring bookings that add to it by themselves. */
-export interface Goal { id: string; name: string; art: Art; target: number; saved: number; monthly: number; account: string; feeds?: Feed[] }
+/** In a common goal, `saved`, `monthly`, `account` and `feeds` are about the user's own part, which can lie on no account. */
+export interface Goal { id: string; name: string; art: Art; target: number; saved: number; monthly: number; account: string | null; feeds?: Feed[]; joint?: Joint }
+/** What everybody who saves for a common goal knows of the others. `owner` shares it, and it is reached in the month `end`. */
+export interface Joint { owner: string; people: { person: string; saved: number; day?: string }[]; end: string | null }
 export interface Feed { key: string; amount: number }
 /** What a letter to the other side of a contract needs. */
 export interface Papers { customer?: string; number?: string; company?: string; street?: string; town?: string }

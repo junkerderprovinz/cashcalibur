@@ -6,6 +6,7 @@ import { toCategory } from "./charts.tsx";
 import { ordinary, spentAll } from "./flows.ts";
 import { daysBetween, euros, farDay, farMonth, money, monthName, relativeDay } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
+import { inside, ownTarget } from "./goal-end.ts";
 import { LoanRow } from "./loan-pages.tsx";
 import { debts } from "./loans.ts";
 import { bestDepot, nextPayout, paid } from "./payouts.ts";
@@ -85,12 +86,12 @@ function DeadlineCard() {
 
 function GoalsCard() {
   const saved = () => state.goals.reduce((s, g) => s + g.saved, 0);
-  const target = () => state.goals.reduce((s, g) => s + g.target, 0);
+  const target = () => state.goals.reduce((s, g) => s + ownTarget(g), 0);
   return (
     <Card title="Sparziele" hueIndex={3}>
       <Show when={state.goals.length} fallback={<EmptyState nested art="empty-storage" title="Worauf sparst du gerade?" action={<Action label="Sparziel anlegen" glyph="IconAdd" onClick={() => open({ kind: "goal" })} />} />}>
         <Lead name="Sparziele" value={saved()} to="ziele" sub={`von ${euros(target())} zurückgelegt`} />
-        <div class="goaltiles"><For each={state.goals.slice(0, 3)}>{(g) => <button type="button" class="goaltile" onClick={() => open({ kind: "goal", id: g.id })}><PicRing share={g.saved / g.target} art={g.art} name={g.name} /><span class="nm">{g.name}</span><b class="glim-num">{euros(g.saved)}</b><span class="sb">von {euros(g.target)}</span></button>}</For></div>
+        <div class="goaltiles"><For each={state.goals.slice(0, 3)}>{(g) => <button type="button" class="goaltile" onClick={() => open({ kind: "goal", id: g.id })}><PicRing share={inside(g) / g.target} art={g.art} name={g.name} /><span class="nm">{g.name}</span><b class="glim-num">{euros(inside(g))}</b><span class="sb">von {euros(g.target)}</span></button>}</For></div>
       </Show>
     </Card>
   );

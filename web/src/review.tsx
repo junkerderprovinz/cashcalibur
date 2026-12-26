@@ -5,6 +5,7 @@ import { drag } from "./drag.ts";
 import { euros, monthName } from "./format.ts";
 import { savedIn } from "./flows.ts";
 import { Glyph } from "./glyph.tsx";
+import { done, inside } from "./goal-end.ts";
 import { still } from "./motion.ts";
 import { monthCount, type Range } from "./periods.ts";
 import { costOf } from "./projects.tsx";
@@ -34,7 +35,7 @@ export function slides(year: string): Slide[] {
   const trips = state.projects.filter((p) => p.from.startsWith(year)).map((p) => ({ p, sum: costOf(p.id) })).sort((a, b) => b.sum - a.sum);
   const saved = Math.max(0, savedIn(list));
   const income = total(list.filter((b) => b.category === INCOME));
-  const goal = state.goals.filter((g) => g.saved < g.target).sort((a, b) => b.saved / b.target - a.saved / a.target)[0];
+  const goal = state.goals.filter((g) => !done(g)).sort((a, b) => inside(b) / b.target - inside(a) / a.target)[0];
   const [top, ...rest] = cats;
   // One visit does not make a regular.
   const shop = shops[0]?.[1].length > 1 ? shops[0] : undefined;
@@ -48,7 +49,7 @@ export function slides(year: string): Slide[] {
     ...(months.length > 1 ? [{ id: "monate", art: "z-kalender", tint: 5, over: "Dein teuerster Monat war der", big: monthName(most.m), text: `${euros(most.sum)} gingen weg. Am sparsamsten warst du im ${monthName(least!.m)}, da waren es ${euros(least!.sum)}.` }] : []),
     ...(trip?.sum > 0 ? [{ id: "reise", art: trip.p.art, tint: 4, over: "Schön war bestimmt auch", big: trip.p.name, text: `Alles zusammen hat das ${euros(trip.sum)} gekostet.` }] : []),
     { id: "sparen", art: "sparen", tint: 0, over: "Zurückgelegt hast du", big: euros(saved), text: grown(year) },
-    { id: "neu", art: "p-sekt", tint: 2, over: "Auf ein gutes", big: String(Number(year) + 1), text: goal ? `Für ${goal.name} fehlen dir nur noch ${euros(goal.target - goal.saved)}.` : "Vielleicht mit einem ersten Sparziel?" },
+    { id: "neu", art: "p-sekt", tint: 2, over: "Auf ein gutes", big: String(Number(year) + 1), text: goal ? `Für ${goal.name} fehlen ${goal.joint ? "euch" : "dir"} nur noch ${euros(goal.target - inside(goal))}.` : "Vielleicht mit einem ersten Sparziel?" },
   ];
 }
 

@@ -15,7 +15,7 @@ export function onlyHere(a: Account) {
 /** Says what is deleted with an account and what stays behind without it. `along` takes the contracts with it. */
 export function whatGoes(a: Account, cut: string | null, along = false) {
   const mine = state.bookings.filter((b) => b.account === a.id);
-  const goals = state.goals.filter((g) => g.account === a.id).length;
+  const goals = state.goals.filter((g) => g.account === a.id && !g.joint).length;
   const { free, loans } = onlyHere(a);
   const gone = along ? free : 0;
   const left = along ? 0 : free + loans;
