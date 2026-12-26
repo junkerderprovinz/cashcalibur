@@ -16,7 +16,7 @@ import { forwardFoot, walk } from "./way.tsx";
 import { ask } from "./wire.ts";
 
 const source = (id: keyof typeof APP_MARKS, name: string): Choice => ({ id, name, group: "Aus einer App", mark: APP_MARKS[id] });
-const APPS = [source("finanzguru", "Finanzguru"), source("wallet", "Wallet"), source("ynab", "YNAB"), source("moneymoney", "MoneyMoney"), source("outbank", "Outbank"), source("monarch", "Monarch"), source("securo", "Securo"), source("firefly", "Firefly III"), source("finanzblick", "finanzblick"), source("lexware", "FinanzManager"), source("moneymanager", "Money Manager"), source("monefy", "Monefy"), source("actual", "Actual Budget"), source("quicken", "Quicken")];
+const APPS = [source("finanzguru", "Finanzguru"), source("wallet", "Wallet"), source("ynab", "YNAB"), source("moneymoney", "MoneyMoney"), source("outbank", "Outbank"), source("monarch", "Monarch"), source("securo", "Securo"), source("firefly", "Firefly III"), source("finanzblick", "finanzblick"), source("lexware", "FinanzManager"), source("moneymanager", "Money Manager"), source("monefy", "Monefy"), source("actual", "Actual Budget"), source("quicken", "Quicken"), source("banking4", "Banking4"), source("gnucash", "GnuCash"), source("onemoney", "1Money"), source("moneytracker", "Money Tracker"), source("cashew", "Cashew"), source("sure", "Sure"), source("ezbookkeeping", "ezBookkeeping")];
 const FROM: Choice[] = [...APPS, { id: "tabelle", name: "Tabelle", group: "Aus einer Datei", mark: "IconFileSheet" }];
 
 /** How to get the file out of an app that does not simply save a CSV under its own name. */
@@ -26,7 +26,16 @@ const SAVE: Record<string, string> = {
   moneymanager: "Speicher deine Buchungen in Money Manager als Excel-Datei",
   actual: "Exportier deine Daten in den Einstellungen von Actual Budget als ZIP-Datei",
   quicken: "Speicher deine Buchungen in Quicken über „File“, „File Export“ und „QIF File“ als Datei",
+  banking4: "Exportier die Buchungen eines Kontos in Banking4 über „Werkzeuge“ und „Datenexport“ als SUPA-Datei",
+  gnucash: "Such die Datei, in der GnuCash deine Buchungen speichert,",
+  onemoney: "Exportier deine Buchungen in 1Money als CSV-Datei",
+  moneytracker: "Exportier deine Buchungen in Money Tracker als Excel-Datei",
+  cashew: "Speicher in den Einstellungen von Cashew über „Datendatei exportieren“ eine Datei",
+  sure: "Erstell in den Einstellungen von Sure unter „Exporte“ eine ZIP-Datei",
+  ezbookkeeping: "Exportier deine Daten in ezBookkeeping als CSV-Datei",
 };
+/** Phones gray out files whose ending they do not know, and those of GnuCash may have none. */
+const ANY_FILE = new Set(["banking4", "gnucash", "cashew"]);
 const NEW = "Ein neues Konto";
 /** What a file holds and where the server would put it. Without a booking there is no first and last day. */
 interface Look { count: number; known: number; from: string | null; to: string | null; undated: number; trades: number; accounts: Arriving[]; categories: { group: string; name: string; count: number; place: Place | null }[] }
@@ -65,7 +74,7 @@ export function MoveInWindow() {
     }
   });
   const choose = async () => {
-    const picked = await pickFile(".csv,.txt,.xlsx,.xls,.zip,.qif");
+    const picked = await pickFile(ANY_FILE.has(from()!) ? "" : ".csv,.tsv,.txt,.xlsx,.xls,.zip,.qif");
     if (!picked) return;
     setFile(picked);
     setColumns();
