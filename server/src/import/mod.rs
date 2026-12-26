@@ -3,7 +3,7 @@
 mod camt;
 pub mod dates;
 mod mt940;
-mod node;
+pub mod node;
 mod ofx;
 pub mod qif;
 mod table;

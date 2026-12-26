@@ -1,15 +1,19 @@
 //! The files other finance apps write.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use jiff::civil::Date;
+use jiff::civil::{Date, date};
 
-use super::sheet::{First, Line, Names, Opened, Sheet, Unclear};
-use super::{actual, qif};
+use super::sheet::{First, Line, Names, Opened, Sheet, Unclear, sheets, tables};
+use super::{actual, cashew, gnucash, qif, supa, sure};
+use crate::calendar::days_later;
 use crate::error::{Error, Result};
-use crate::import::iban;
+use crate::import::{day, decimal, decode, iban};
 use crate::intake::Entry;
 use crate::rates;
+
+/// More than anybody books in a life.
+pub const MOST_ROWS: usize = 200_000;
 
 /// A category as the other app calls it, with the one above it if there is.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -76,6 +80,13 @@ pub fn read(from: &str, bytes: &[u8], columns: Option<&HashMap<String, usize>>, 
         "monefy" => |bytes: &[u8], _| monefy(bytes),
         "actual" => |bytes: &[u8], _| actual::read(bytes),
         "lexware" | "quicken" => |bytes: &[u8], _| qif::read(bytes),
+        "banking4" => |bytes: &[u8], _| supa::read(bytes),
+        "gnucash" => |bytes: &[u8], _| gnucash::read(bytes),
+        "onemoney" => |bytes: &[u8], today| one_money(bytes, today),
+        "moneytracker" => |bytes: &[u8], _| money_tracker(bytes),
+        "sure" => |bytes: &[u8], today| sure::read(bytes, today),
+        "cashew" => |bytes: &[u8], _| cashew::read(bytes),
+        "ezbookkeeping" => |bytes: &[u8], _| ezbookkeeping(bytes),
         _ => return Err(Error::Invalid("app_unknown")),
     };
     read(bytes, today).map(Read::Found)
@@ -100,6 +111,60 @@ pub fn first_named<'a>(names: impl IntoIterator<Item = &'a str>) -> &'a str {
 /// Refuses what no account can hold, before anything is added to it.
 pub fn payable(amount: i64) -> Result<i64> {
     if amount.unsigned_abs() > 10_000_000_000_000 { Err(Error::Invalid("amount_too_large")) } else { Ok(amount) }
+}
+
+/// The name, with a number behind it where an account before has the same one.
+/// `taken` holds the last number of each name.
+pub fn numbered(taken: &mut HashMap<String, usize>, name: &str) -> String {
+    let mut number = taken.get(name).copied().unwrap_or(1);
+    let mut free = name.to_owned();
+    while taken.contains_key(&free) {
+        number += 1;
+        free = format!("{name} {number}");
+    }
+    taken.insert(name.to_owned(), number);
+    taken.entry(free.clone()).or_insert(1);
+    free
+}
+
+/// The currencies under each name, as some apps let accounts share one.
+pub struct Purses(HashMap<String, BTreeSet<String>>);
+
+impl Purses {
+    pub fn of(accounts: impl Iterator<Item = (String, String)>) -> Purses {
+        let mut purses: HashMap<String, BTreeSet<String>> = HashMap::new();
+        for (name, currency) in accounts {
+            purses.entry(name).or_default().insert(currency);
+        }
+        Purses(purses)
+    }
+
+    /// The name, with the currency behind it where only that tells the accounts apart.
+    pub fn name(&self, account: &str, currency: &str) -> String {
+        let several = self.0.get(account).is_some_and(|c| c.len() > 1);
+        if several { format!("{account} {currency}").trim_end().to_owned() } else { account.to_owned() }
+    }
+}
+
+/// The day for which a file without dates on its balances states them.
+pub fn stated(rows: &[Row], today: Date) -> Date {
+    rows.iter().map(|r| r.entry.day).filter(|day| *day <= today).max().unwrap_or(today)
+}
+
+/// One side of a move, as the account, its currency and what the move does to it.
+type Side = (String, Option<String>, i64);
+
+/// Both sides of a move that the file has in one line.
+fn both_sides(day: Date, out: Side, back: Side, purpose: &str) -> [Row; 2] {
+    let side = |(account, currency, amount): &Side, other: &Side| Row {
+        account: account.clone(),
+        currency: currency.clone(),
+        entry: Entry { day, payee: other.0.clone(), purpose: purpose.to_owned(), amount: *amount, ..Entry::default() },
+        moved: true,
+        other: Some(other.0.clone()),
+        ..Row::default()
+    };
+    [side(&out, &back), side(&back, &out)]
 }
 
 fn finanzguru(bytes: &[u8], today: Date) -> Result<Found> {
@@ -486,6 +551,264 @@ fn monefy(bytes: &[u8]) -> Result<Found> {
         });
     }
     Ok(found)
+}
+
+fn ezbookkeeping(bytes: &[u8]) -> Result<Found> {
+    const FIRST: (Names, Names) = (&["account"], &["account currency"]);
+    const SECOND: (Names, Names) = (&["account2"], &["account2 currency"]);
+    let unknown = || Error::Invalid("file_unknown");
+    let text = decode(bytes);
+    // No cell is quoted. A mark within a text has become a space instead.
+    let mark = if text.lines().next().is_some_and(|head| head.contains('\t')) { '\t' } else { ',' };
+    let table: Vec<Vec<String>> = text.lines().map(|line| line.split(mark).map(|cell| cell.trim().to_owned()).collect()).collect();
+    let needed: [Names; 6] = [&["time"], &["type"], &["account"], &["account currency"], &["amount"], &["account2 amount"]];
+    let sheet = Sheet::headed(&table, &needed).ok_or_else(unknown)?;
+    let lines: Vec<Line> = sheet.rows().filter(|line| !line.is_blank()).collect();
+    let named = lines.iter().flat_map(|line| [FIRST, SECOND].map(|(name, currency)| (line.get(name).to_owned(), line.get(currency).to_owned())));
+    let purses = Purses::of(named.filter(|(name, _)| !name.is_empty()));
+    let mut found = Found::default();
+    for line in &lines {
+        let amount = |names: Names| payable(decimal(line.get(names)).ok_or_else(unknown)?);
+        let side = |(name, currency): (Names, Names), amount| (purses.name(line.get(name), line.get(currency)), line.some(currency), amount);
+        let (kind, first) = (line.get(&["type"]), amount(&["amount"])?);
+        let (account, currency, _) = side(FIRST, 0);
+        if kind == "Balance Modification" {
+            let opening = found.openings.entry(account).or_default();
+            opening.amount += first;
+            opening.currency = currency;
+            continue;
+        }
+        let Some(day) = day(line.get(&["time"])) else {
+            found.undated += 1;
+            continue;
+        };
+        let (category, sub, text) = (line.get(&["category"]), line.get(&["sub category"]), line.get(&["description"]));
+        let amount = match kind {
+            "Income" => first,
+            // One below zero is money that came back.
+            "Expense" => -first,
+            "Transfer" => {
+                found.rows.extend(both_sides(day, side(FIRST, -first), side(SECOND, amount(&["account2 amount"])?), text));
+                continue;
+            }
+            _ => return Err(unknown()),
+        };
+        found.rows.push(Row {
+            account,
+            currency,
+            entry: Entry { day, payee: first_named([text, sub, category]).to_owned(), amount, ..Entry::default() },
+            label: label(category, if sub == category { "" } else { sub }),
+            ..Row::default()
+        });
+    }
+    Ok(found)
+}
+
+/// Every phone writes the heads and the kinds in its own language, so the
+/// columns go by their place. The balances follow in a table of their own.
+fn one_money(bytes: &[u8], today: Date) -> Result<Found> {
+    const COLUMNS: [&str; 10] = ["day", "kind", "from", "to", "amount", "currency", "amount 2", "currency 2", "tags", "note"];
+    const DAY: Names = &["day"];
+    const AMOUNTS: [Names; 2] = [&["amount"], &["amount 2"]];
+    let unknown = || Error::Invalid("file_unknown");
+    let table = tables(bytes)?.into_iter().find(|t| t.first().is_some_and(|head| head.len() == COLUMNS.len())).ok_or_else(unknown)?;
+    let mut rows: Vec<_> = table.into_iter().skip(1).filter(|row| row.iter().any(|cell| !cell.is_empty())).collect();
+    let mut held = rows.split_off(rows.iter().position(|row| row.len() == 3).unwrap_or(rows.len()));
+    if rows.iter().any(|row| row.len() != COLUMNS.len()) || held.iter().any(|row| row.len() != 3) || (rows.is_empty() && held.is_empty()) {
+        return Err(unknown());
+    }
+    held.drain(..held.len().min(1));
+    let (sheet, held) = (Sheet::placed(&COLUMNS, rows), Sheet::placed(&["name", "amount", "currency"], held));
+
+    // Most files have a dot and up to twenty decimals, in which three digits
+    // are no thousands.
+    let written = || sheet.rows().flat_map(|line| AMOUNTS.map(|names| line.get(names))).chain(held.rows().map(|line| line.get(&["amount"])));
+    let exact = written().all(|cell| cell.is_empty() || decimal(cell).is_some());
+    let cents = |line: &Line, names: Names| payable(if exact { decimal(line.get(names)) } else { line.cents(names) }.ok_or_else(unknown)?);
+
+    let lines: Vec<(Kind, Line)> = sheet.rows().map(|line| Some((Kind::of(line.get(&["kind"]))?, line))).collect::<Option<_>>().ok_or_else(unknown)?;
+    let mut accounts: Vec<(&str, &str)> = held.rows().map(|line| (line.get(&["name"]), line.get(&["currency"]))).collect();
+    for (kind, line) in &lines {
+        if *kind != Kind::Income {
+            accounts.push((line.get(&["from"]), line.get(&["currency"])));
+        }
+        if *kind == Kind::Transfer {
+            accounts.push((line.get(&["to"]), line.get(&["currency 2"])));
+        }
+    }
+    let known: HashSet<&str> = accounts.iter().map(|(name, _)| *name).collect();
+    // An income has its account first in the files known so far. Where only the
+    // second name is an account, the two stand the other way round.
+    let turned = |kind: &Kind, line: &Line| *kind == Kind::Income && known.contains(line.get(&["to"])) && !known.contains(line.get(&["from"]));
+    let sides = |turned: bool| {
+        let (from, to): ([Names; 3], [Names; 3]) = ([&["from"], &["currency"], &["amount"]], [&["to"], &["currency 2"], &["amount 2"]]);
+        if turned { (to, from) } else { (from, to) }
+    };
+    let incomes = lines.iter().filter(|(kind, _)| *kind == Kind::Income).map(|(kind, line)| {
+        let ([name, currency, _], _) = sides(turned(kind, line));
+        (line.get(name), line.get(currency))
+    });
+    let purses = Purses::of(accounts.iter().copied().chain(incomes).map(|(name, currency)| (name.to_owned(), currency.to_owned())));
+
+    let days = sheet.days(DAY, First::Day);
+    let mut found = Found::default();
+    for (kind, line) in &lines {
+        let (own, other) = sides(turned(kind, line));
+        let side = |[name, currency, amount]: [Names; 3], sign: i64| -> Result<Side> {
+            Ok((purses.name(line.get(name), line.get(currency)), line.some(currency), sign * cents(line, amount)?))
+        };
+        let (account, currency, amount) = side(own, if *kind == Kind::Income { 1 } else { -1 })?;
+        let Some(day) = days.of(line) else {
+            found.undated += 1;
+            continue;
+        };
+        let note = line.get(&["note"]);
+        if *kind == Kind::Transfer {
+            found.rows.extend(both_sides(day, (account, currency, amount), side(other, 1)?, note));
+            continue;
+        }
+        let (group, name) = nested(line.get(other[0]));
+        found.rows.push(Row {
+            account,
+            currency,
+            entry: Entry { day, payee: first_named([note, name]).to_owned(), amount, ..Entry::default() },
+            label: label(group, name),
+            ..Row::default()
+        });
+    }
+
+    let day = stated(&found.rows, today);
+    let used: HashSet<String> = found.rows.iter().map(|r| r.account.clone()).collect();
+    for line in held.rows() {
+        let (currency, amount) = (line.get(&["currency"]), cents(&line, &["amount"])?);
+        let name = purses.name(line.get(&["name"]), currency);
+        // Two accounts of one name cannot be told apart in the bookings either.
+        if used.contains(&name) {
+            found.balances.entry(name).or_insert((day, 0)).1 += amount;
+        } else {
+            let opening = found.openings.entry(name).or_default();
+            opening.amount += amount;
+            opening.currency = line.some(&["currency"]);
+        }
+    }
+    Ok(found)
+}
+
+#[derive(PartialEq)]
+enum Kind {
+    Expense,
+    Income,
+    Transfer,
+}
+
+impl Kind {
+    fn of(word: &str) -> Option<Kind> {
+        match word.to_lowercase().as_str() {
+            "expense" | "ausgabe" | "ausgaben" | "расход" | "wydatek" => Some(Kind::Expense),
+            "income" | "einnahme" | "einnahmen" | "einkommen" | "доход" | "dochód" | "przychód" => Some(Kind::Income),
+            "transfer" | "überweisung" | "umbuchung" | "перевод" | "przelew" => Some(Kind::Transfer),
+            _ => None,
+        }
+    }
+}
+
+/// `Kleidung (Schuhe)` is a category within another one. Both names may have
+/// brackets of their own.
+fn nested(category: &str) -> (&str, &str) {
+    let mut depth = 0;
+    for (at, c) in category.char_indices().rev() {
+        match c {
+            ')' => depth += 1,
+            '(' => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 {
+            let group = category[..at].trim_end();
+            return if c == '(' && !group.is_empty() { (group, &category[at + 1..category.len() - 1]) } else { ("", category) };
+        }
+    }
+    ("", category)
+}
+
+/// The names of its sheets and columns are in the language of the phone, so
+/// both go by their place.
+fn money_tracker(bytes: &[u8]) -> Result<Found> {
+    const BOOKED: [&str; 11] =
+        ["day", "category", "account", "main amount", "main currency", "amount", "currency", "paid amount", "paid currency", "tags", "note"];
+    const MOVED: [&str; 8] = ["day", "from", "to", "amount", "currency", "amount 2", "currency 2", "note"];
+    const DAY: Names = &["day"];
+    let unknown = || Error::Invalid("file_unknown");
+    if !bytes.starts_with(b"PK\x03\x04") {
+        return Err(unknown());
+    }
+    let sheets: [_; 3] = sheets(bytes, 4)?.try_into().map_err(|_| unknown())?;
+    let placed = |(rows, columns): (Vec<Vec<String>>, &[&str])| {
+        // A title comes first, then the names of the columns.
+        let head = rows.get(1).filter(|head| head.iter().filter(|cell| !cell.is_empty()).count() >= columns.len());
+        head.is_some().then(|| Sheet::placed(columns, rows[2..].to_vec())).ok_or_else(unknown)
+    };
+    let [spent, earned, moved] = sheets;
+    let (spent, earned, moved) = (placed((spent, &BOOKED))?, placed((earned, &BOOKED))?, placed((moved, &MOVED))?);
+    let is_booked = |line: &Line| !line.is_blank();
+
+    // What an account holds in its own currency is left out where that is the main one.
+    let own = |line: &Line| -> (Names, Names) {
+        if line.get(&["amount"]).is_empty() { (&["main amount"], &["main currency"]) } else { (&["amount"], &["currency"]) }
+    };
+    let back =
+        |line: &Line| -> (Names, Names) { if line.get(&["amount 2"]).is_empty() { (&["amount"], &["currency"]) } else { (&["amount 2"], &["currency 2"]) } };
+    let mut named: Vec<(&str, &str)> = spent.rows().chain(earned.rows()).map(|line| (line.get(&["account"]), line.get(own(&line).1))).collect();
+    named.extend(moved.rows().flat_map(|line| [(line.get(&["from"]), line.get(&["currency"])), (line.get(&["to"]), line.get(back(&line).1))]));
+    // The group of an account stands behind its name.
+    let mut groups: HashMap<&str, HashSet<&str>> = HashMap::new();
+    for (account, _) in &named {
+        groups.entry(account.split(" | ").next().unwrap_or_default()).or_default().insert(*account);
+    }
+    let short = |account: &str| {
+        let name = account.split(" | ").next().unwrap_or_default();
+        if groups.get(name).is_some_and(|g| g.len() > 1) { account.to_owned() } else { name.to_owned() }
+    };
+    let purses = Purses::of(named.iter().map(|(account, currency)| (short(account), (*currency).to_owned())));
+    let side = |line: &Line, account: &str, (amount, currency): (Names, Names), sign: i64| -> Result<Side> {
+        Ok((purses.name(&short(account), line.get(currency)), line.some(currency), sign * payable(line.cents(amount).ok_or_else(unknown)?)?))
+    };
+
+    let mut found = Found::default();
+    for (sheet, sign) in [(&spent, -1), (&earned, 1)] {
+        let days = sheet.days(DAY, First::Day);
+        for line in sheet.rows().filter(is_booked) {
+            let Some(day) = days.of(&line).or_else(|| counted(line.get(DAY))) else {
+                found.undated += 1;
+                continue;
+            };
+            let (account, currency, amount) = side(&line, line.get(&["account"]), own(&line), sign)?;
+            let category = line.get(&["category"]);
+            found.rows.push(Row {
+                account,
+                currency,
+                entry: Entry { day, payee: first_named([line.get(&["note"]), category]).to_owned(), amount, ..Entry::default() },
+                label: label("", category),
+                ..Row::default()
+            });
+        }
+    }
+    let days = moved.days(DAY, First::Day);
+    for line in moved.rows().filter(is_booked) {
+        let Some(day) = days.of(&line).or_else(|| counted(line.get(DAY))) else {
+            found.undated += 1;
+            continue;
+        };
+        let out = side(&line, line.get(&["from"]), (&["amount"], &["currency"]), -1)?;
+        found.rows.extend(both_sides(day, out, side(&line, line.get(&["to"]), back(&line), 1)?, line.get(&["note"])));
+    }
+    Ok(found)
+}
+
+/// A day the way Excel counts them, where the cell is not marked as one. The
+/// time may stand behind it as a fraction.
+fn counted(cell: &str) -> Option<Date> {
+    let days = cell.split([',', '.']).next()?.parse().ok().filter(|days| (1..100_000).contains(days))?;
+    Some(days_later(date(1899, 12, 30), days))
 }
 
 const DAY: Names = &["day", "tag", "datum", "buchungstag", "buchungsdatum", "date", "booking date"];

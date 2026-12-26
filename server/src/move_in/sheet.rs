@@ -18,7 +18,7 @@ use crate::payee::without_umlauts;
 const MOST_CELLS: usize = 2_000_000;
 
 /// What that many cells take when they are unpacked, with room to spare.
-const MOST_UNPACKED: u64 = 200 << 20;
+pub const MOST_UNPACKED: u64 = 200 << 20;
 
 /// More than any booking may have, and little enough to add up.
 const MOST_WRITTEN: f64 = 1e12;
@@ -50,13 +50,8 @@ impl Sheet {
     /// Looks for the first line that has all the needed columns.
     pub fn open(bytes: &[u8], needed: &[Names]) -> Result<Opened> {
         let tables = tables(bytes)?;
-        for table in &tables {
-            for (i, row) in table.iter().enumerate().take(30) {
-                let columns: HashMap<String, usize> = row.iter().enumerate().rev().map(|(i, name)| (plain(name), i)).collect();
-                if needed.iter().all(|names| names.iter().any(|n| columns.contains_key(*n))) {
-                    return Ok(Opened::Sheet(Sheet::of(columns, table[i + 1..].to_vec())));
-                }
-            }
+        if let Some(sheet) = tables.iter().find_map(|table| Sheet::headed(table, needed)) {
+            return Ok(Opened::Sheet(sheet));
         }
         let width = |t: &Vec<Vec<String>>| t.iter().map(Vec::len).max().unwrap_or(0);
         let widest = tables.into_iter().max_by_key(width).unwrap_or_default();
@@ -66,6 +61,20 @@ impl Sheet {
             Some(columns) if all > 2 => Ok(Opened::Unclear(Unclear { columns, sample: full.take(3).collect() })),
             _ => Err(Error::Invalid("file_unknown")),
         }
+    }
+
+    /// What stands below the first line that has all the needed columns.
+    pub fn headed(table: &[Vec<String>], needed: &[Names]) -> Option<Sheet> {
+        table.iter().enumerate().take(30).find_map(|(i, row)| {
+            let columns: HashMap<String, usize> = row.iter().enumerate().rev().map(|(i, name)| (plain(name), i)).collect();
+            let all = needed.iter().all(|names| names.iter().any(|n| columns.contains_key(*n)));
+            all.then(|| Sheet::of(columns, table[i + 1..].to_vec()))
+        })
+    }
+
+    /// Rows whose columns are only known by where they stand.
+    pub fn placed(columns: &[&str], rows: Vec<Vec<String>>) -> Sheet {
+        Sheet::of(columns.iter().enumerate().map(|(i, name)| ((*name).to_owned(), i)).collect(), rows)
     }
 
     /// The widest table with the columns the user has picked.
@@ -152,6 +161,10 @@ impl<'a> Line<'a> {
         Some(self.get(names)).filter(|c| !c.is_empty()).map(str::to_owned)
     }
 
+    pub fn is_blank(&self) -> bool {
+        self.cells.iter().all(String::is_empty)
+    }
+
     pub fn cents(&self, names: Names) -> Option<i64> {
         let (column, cell) = self.at(names)?;
         amount(cell, &self.sheet.marks[column])
@@ -207,10 +220,11 @@ fn amount(text: &str, marks: &str) -> Option<i64> {
     cents(text)
 }
 
-fn tables(bytes: &[u8]) -> Result<Vec<Vec<Vec<String>>>> {
+/// The first sheet of a workbook, or a text cut in each way there is.
+pub fn tables(bytes: &[u8]) -> Result<Vec<Vec<Vec<String>>>> {
     // Both kinds of Excel files are containers with a fixed beginning.
     if bytes.starts_with(b"PK\x03\x04") {
-        return Ok(vec![first_sheet(bytes)?]);
+        return sheets(bytes, 1);
     }
     if bytes.starts_with(&[0xd0, 0xcf, 0x11, 0xe0]) {
         let unknown = || Error::Invalid("file_unknown");
@@ -226,32 +240,37 @@ fn tables(bytes: &[u8]) -> Result<Vec<Vec<Vec<String>>>> {
     Ok(b";,\t".map(read).into())
 }
 
-/// Reads cell by cell, since a single one far out would make the table fill all
-/// the memory.
-fn first_sheet(bytes: &[u8]) -> Result<Vec<Vec<String>>> {
+/// Reads up to as many sheets as asked for, cell by cell, since a single one far
+/// out would make the table fill all the memory.
+pub fn sheets(bytes: &[u8], most: usize) -> Result<Vec<Vec<Vec<String>>>> {
     let unknown = || Error::Invalid("file_unknown");
     must_fit(bytes)?;
     let mut book: Xlsx<_> = open_workbook_from_rs(Cursor::new(bytes)).map_err(|_| unknown())?;
-    let name = book.sheet_names().first().cloned().ok_or_else(unknown)?;
-    let mut cells = book.worksheet_cells_reader(&name).map_err(|_| unknown())?;
-    let mut rows: Vec<Vec<String>> = vec![];
-    let mut width = 0;
-    while let Some(cell) = cells.next_cell().map_err(|_| unknown())? {
-        let (row, column) = cell.get_position();
-        let (row, column) = (row as usize, column as usize);
-        let height = rows.len().max(row + 1);
-        width = width.max(column + 1);
-        if height * width > MOST_CELLS {
-            return Err(Error::Invalid("file_too_large"));
+    let mut sheets = vec![];
+    let mut room = MOST_CELLS;
+    for name in book.sheet_names().into_iter().take(most) {
+        let mut cells = book.worksheet_cells_reader(&name).map_err(|_| unknown())?;
+        let mut rows: Vec<Vec<String>> = vec![];
+        let mut width = 0;
+        while let Some(cell) = cells.next_cell().map_err(|_| unknown())? {
+            let (row, column) = cell.get_position();
+            let (row, column) = (row as usize, column as usize);
+            let height = rows.len().max(row + 1);
+            width = width.max(column + 1);
+            if height * width > room {
+                return Err(Error::Invalid("file_too_large"));
+            }
+            rows.resize(height, vec![]);
+            rows[row].resize(width, String::new());
+            rows[row][column] = text(&cell.get_value().clone().into());
         }
-        rows.resize(height, vec![]);
-        rows[row].resize(width, String::new());
-        rows[row][column] = text(&cell.get_value().clone().into());
+        room -= rows.len() * width;
+        for row in &mut rows {
+            row.resize(width, String::new());
+        }
+        sheets.push(rows);
     }
-    for row in &mut rows {
-        row.resize(width, String::new());
-    }
-    Ok(rows)
+    if sheets.is_empty() { Err(unknown()) } else { Ok(sheets) }
 }
 
 /// Counts what the packed files hold before any of it is kept.

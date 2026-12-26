@@ -37,6 +37,28 @@ async fn lines(client: &Client) -> Vec<String> {
     client.bookings().await.iter().map(line).collect()
 }
 
+/// The bookings in an order that does not hang on that of the file.
+async fn sorted(client: &Client) -> Vec<String> {
+    let mut lines = lines(client).await;
+    lines.sort();
+    lines
+}
+
+/// What the accounts hold, apart from the one that was here before.
+async fn balances(client: &Client) -> Vec<String> {
+    let state = client.state().await;
+    let accounts = state["accounts"].as_array().unwrap().iter().filter(|a| a["name"] != "Giro");
+    accounts.map(|a| format!("{} {}", a["name"].as_str().unwrap(), a["balance"])).collect()
+}
+
+/// A server where a euro is worth 1.25 dollars.
+async fn with_dollars() -> (Fake, Client) {
+    let fake = Fake::start().await;
+    fake.answer_text("GET /stats/eurofxref/eurofxref-daily.xml", "<Cube><Cube currency='USD' rate='1.25'/></Cube>");
+    let client = Client::with(&fake).begun().await;
+    (fake, client)
+}
+
 const WALLET: &str = "account;category;currency;amount;ref_currency_amount;type;payment_type;note;date;transfer;payee;labels\n\
     Haushalt;Groceries;EUR;42.5;42.5;Expense;Cash;;2026-11-03 10:15:00;false;Markthalle;\n\
     Haushalt;Bar, cafe;EUR;3.2;3.2;Expense;Cash;Kuchen;2026-11-04 10:15:00;false;;\n\
@@ -1085,7 +1107,22 @@ async fn a_qif_with_german_days_and_marks_is_read_the_german_way() {
 async fn the_file_of_another_app_is_turned_down_under_each_tile() {
     let client = Client::new().await;
     let shares = "!Type:Invst\nD11.6.26\nNKauf\nT5.00\n^\n";
-    for from in ["finanzblick", "moneymanager", "monefy", "actual", "lexware", "quicken"] {
+    let all = [
+        "finanzblick",
+        "moneymanager",
+        "monefy",
+        "actual",
+        "lexware",
+        "quicken",
+        "banking4",
+        "gnucash",
+        "onemoney",
+        "moneytracker",
+        "sure",
+        "cashew",
+        "ezbookkeeping",
+    ];
+    for from in all {
         for file in [WALLET.as_bytes(), b"PK\x03\x04nothing", b"", b"SQLite format 3\0"] {
             assert_eq!(refused(&client, from, file).await, "file_unknown", "{from}");
         }
@@ -1093,4 +1130,738 @@ async fn the_file_of_another_app_is_turned_down_under_each_tile() {
     assert_eq!(refused(&client, "monefy", FINANZBLICK.as_bytes()).await, "file_unknown");
     assert_eq!(refused(&client, "finanzblick", FINANZBLICK.as_bytes()).await, "file_empty");
     assert_eq!(refused(&client, "lexware", shares.as_bytes()).await, "file_empty");
+}
+
+const EZBOOKKEEPING: &str = "Time,Timezone,Type,Category,Sub Category,Account,Account Currency,Amount,Account2,Account2 Currency,Account2 Amount,Geographic Location,Tags,Description\n";
+
+fn ezbookkeeping(rows: &[&str]) -> String {
+    EZBOOKKEEPING.to_owned() + &rows.join("\n") + "\n"
+}
+
+#[tokio::test]
+async fn ezbookkeeping_writes_without_quotes_and_a_transfer_in_one_line() {
+    let file = ezbookkeeping(&[
+        "2026-11-01 08:00:00,+01:00,Balance Modification,,,Girokonto,EUR,1500.00,,,,,,",
+        "2026-11-02 23:50:00,-08:00,Expense,Essen,Supermarkt,Girokonto,EUR,42.50,,,,,,\"Markthalle\" am Ring",
+        "2026-11-03 09:00:00,+01:00,Expense,Essen,Essen,Girokonto,EUR,-0.10,,,,,Pfand,",
+        "2026-11-04 09:00:00,+01:00,Income,Beruf,Gehalt,Girokonto,EUR,1.23,,,,,,",
+        "2026-11-05 09:00:00,+01:00,Transfer,Umbuchung,Sparen,Girokonto,EUR,100.00,Tagesgeld,EUR,100.00,,,Rücklage",
+    ]);
+    for file in [file.clone(), file.replace(',', "\t")] {
+        let client = Client::new().await;
+        take(&client, "ezbookkeeping", json!({}), file.as_bytes()).await;
+        assert_eq!(
+            sorted(&client).await,
+            [
+                "2026-11-02 \"Markthalle\" am Ring -4250 Lebensmittel/Supermarkt",
+                "2026-11-03 Essen 10 Einkommen",
+                "2026-11-04 Gehalt 123 Einkommen/Gehalt",
+                "2026-11-05 Girokonto 10000 Umbuchung",
+                "2026-11-05 Tagesgeld -10000 Umbuchung",
+            ]
+        );
+        assert_eq!(balances(&client).await, ["Girokonto 135883", "Tagesgeld 10000"]);
+        assert_eq!(client.booking("Tagesgeld").await["purpose"], "Rücklage");
+        assert_eq!(take(&client, "ezbookkeeping", json!({}), file.as_bytes()).await["known"], 5);
+        assert_eq!(balances(&client).await, ["Girokonto 135883", "Tagesgeld 10000"]);
+    }
+}
+
+#[tokio::test]
+async fn accounts_of_one_name_are_told_apart_by_their_currency() {
+    let (_fake, client) = with_dollars().await;
+    let file = ezbookkeeping(&[
+        "2026-11-01 08:00:00,+01:00,Balance Modification,,,Reise,USD,100.00,,,,,,",
+        "2026-11-02 08:00:00,+01:00,Expense,Essen,,Reise,EUR,3.00,,,,,,Kiosk",
+        "2026-11-05 09:00:00,+01:00,Transfer,,,Reise,EUR,80.00,Reise,USD,100.00,,,",
+    ]);
+    take(&client, "ezbookkeeping", json!({}), file.as_bytes()).await;
+    let mut held = balances(&client).await;
+    held.sort();
+    assert_eq!(held, ["Reise EUR -8300", "Reise USD 16000"]);
+    assert_eq!(client.booking("Reise EUR").await["amount"], 8000);
+}
+
+#[tokio::test]
+async fn ezbookkeeping_with_an_unknown_kind_of_booking_is_turned_down() {
+    let client = Client::new().await;
+    let file = ezbookkeeping(&["2026-11-02 08:00:00,+01:00,Loan,Essen,,Karte,EUR,3.00,,,,,,Kiosk"]);
+    assert_eq!(refused(&client, "ezbookkeeping", file.as_bytes()).await, "file_unknown");
+    assert_eq!(refused(&client, "ezbookkeeping", EZBOOKKEEPING.as_bytes()).await, "file_empty");
+}
+
+const ONE_MONEY: &str = r#""DATE","TYPE","FROM ACCOUNT","TO ACCOUNT / TO CATEGORY","AMOUNT","CURRENCY","AMOUNT 2","CURRENCY 2","TAGS","NOTES""#;
+
+#[tokio::test]
+async fn one_money_keeps_the_balances_in_a_second_table() {
+    let file = format!(
+        "{ONE_MONEY}\n{}",
+        r#""05.12.2026","Expense","Karte","Essen (Supermarkt)","42.5","EUR","42.5","EUR","","Wocheneinkauf, ""groß""
+am Markt"
+"04.12.2026","Transfer","Karte","Dose","100","EUR","100","EUR","",""
+"03.12.2026","Income","Karte","Gehalt","2100.004999","EUR","2100","EUR","",""
+"02.12.2026","Expense","Karte","Kleidung (Schuhe (Kinder))","1.234","EUR","1.234","EUR","",""
+,
+,
+"NAME","BALANCE","CURRENCY"
+"Karte","2500.50","EUR"
+"Dose","100","EUR"
+"Reserve","70","EUR"
+"Schulden","-12.30","EUR"
+,
+"#
+    );
+    let client = Client::new().await;
+    let seen = look(&client, "onemoney", json!({}), file.as_bytes()).await;
+    assert_eq!(named(&seen["categories"], "Schuhe (Kinder)")["group"], "Kleidung");
+    take(&client, "onemoney", json!({}), file.as_bytes()).await;
+    assert_eq!(
+        sorted(&client).await,
+        [
+            "2026-12-02 Schuhe (Kinder) -123",
+            "2026-12-03 Gehalt 210000 Einkommen/Gehalt",
+            "2026-12-04 Dose -10000 Umbuchung",
+            "2026-12-04 Karte 10000 Umbuchung",
+            "2026-12-05 Wocheneinkauf, \"groß\" am Markt -4250 Lebensmittel/Supermarkt",
+        ]
+    );
+    let held = ["Dose 10000", "Karte 250050", "Reserve 7000", "Schulden -1230"];
+    let mut seen = balances(&client).await;
+    seen.sort();
+    assert_eq!(seen, held);
+    assert_eq!(take(&client, "onemoney", json!({}), file.as_bytes()).await["known"], 5);
+}
+
+#[tokio::test]
+async fn one_money_writes_its_words_in_the_language_of_the_phone() {
+    let (_fake, client) = with_dollars().await;
+    let file = r#""ДАТА","ТИП","СО СЧЁТА","НА СЧЁТ / В КАТЕГОРИЮ","СУММА","ВАЛЮТА","СУММА 2","ВАЛЮТА 2","МЕТКИ","ЗАМЕТКИ"
+"14.12.2026","Перевод","Tasche","Karte","5","USD","4","EUR","",""
+"13.12.2026","Доход","Tasche","Kleidung","5","USD","4","EUR","",""
+"12.12.2026","Расход","Karte","Freizeit (Kino)","10,50","EUR","12.3456789012345678901","USD","",""
+,
+"ИМЯ","БАЛАНС","ВАЛЮТА"
+"Karte","-20,50","EUR"
+"Tasche","0","USD"
+"#;
+    take(&client, "onemoney", json!({}), file.as_bytes()).await;
+    assert_eq!(
+        sorted(&client).await,
+        ["2026-12-12 Kino -1050 Freizeit/Kino", "2026-12-13 Kleidung 400 Einkommen", "2026-12-14 Karte -400 Umbuchung", "2026-12-14 Tasche 400 Umbuchung"]
+    );
+    assert_eq!(balances(&client).await, ["Tasche 0", "Karte -2050"]);
+}
+
+#[tokio::test]
+async fn one_money_with_words_nobody_knows_is_turned_down() {
+    let client = Client::new().await;
+    let row = |kind: &str| format!("{ONE_MONEY}\n\"05.12.2026\",\"{kind}\",\"Karte\",\"Essen\",\"3\",\"EUR\",\"3\",\"EUR\",\"\",\"\"\n");
+    assert_eq!(refused(&client, "onemoney", row("Kulu").as_bytes()).await, "file_unknown");
+    assert_eq!(refused(&client, "onemoney", ONE_MONEY.as_bytes()).await, "file_unknown");
+    assert_eq!(take(&client, "onemoney", json!({}), row("Ausgabe").as_bytes()).await["added"], 1);
+    assert_eq!(balances(&client).await, ["Karte -300"]);
+}
+
+/// The three sheets of Money Tracker. A cell that is a number is written as one.
+fn money_tracker(sheets: [&[&[&str]]; 3]) -> Vec<u8> {
+    const BOOKED: [&str; 11] = [
+        "Datum und Uhrzeit",
+        "Kategorie",
+        "Konto",
+        "Betrag in Standardwährung",
+        "Standardwährung",
+        "Betrag in Kontowährung",
+        "Kontowährung",
+        "Betrag der Transaktion",
+        "Währung der Transaktion",
+        "Tags",
+        "Kommentar",
+    ];
+    const MOVED: [&str; 8] =
+        ["Datum und Uhrzeit", "Ausgehend", "Eingehend", "Betrag ausgehend", "Währung ausgehend", "Betrag eingehend", "Währung eingehend", "Kommentar"];
+    let mut book = Workbook::new();
+    for ((name, head), rows) in [("Ausgaben", &BOOKED[..]), ("Einnahmen", &BOOKED), ("Überweisungen", &MOVED)].into_iter().zip(sheets) {
+        let sheet = book.add_worksheet().set_name(name).unwrap();
+        sheet.write_string(0, 0, format!("Liste: {name}")).unwrap();
+        sheet.write_row(1, 0, head.iter().copied()).unwrap();
+        for (r, cells) in rows.iter().enumerate() {
+            for (c, cell) in cells.iter().enumerate().filter(|(_, cell)| !cell.is_empty()) {
+                match cell.parse::<f64>() {
+                    Ok(number) => sheet.write_number(r as u32 + 2, c as u16, number).unwrap(),
+                    Err(_) => sheet.write_string(r as u32 + 2, c as u16, *cell).unwrap(),
+                };
+            }
+        }
+    }
+    book.save_to_buffer().unwrap()
+}
+
+#[tokio::test]
+async fn money_tracker_has_a_sheet_each_for_expenses_income_and_transfers() {
+    let file = money_tracker([
+        &[
+            &["46360", "Lebensmittel", "Karte | Alltag", "42.5", "EUR", "42.5", "EUR", "", "", "", "Wocheneinkauf"],
+            &["46361.75", "Freizeit", "Reise | Alltag", "8", "EUR", "10", "USD", "1200", "JPY", "", ""],
+        ],
+        &[&["46362", "Gehalt", "Karte | Alltag", "2100", "EUR", "", "", "", "", "", ""]],
+        &[
+            &["46363", "Karte | Alltag", "Sparschwein | Rücklage", "100", "EUR", "", "", "monatlich"],
+            &["46364", "Karte | Alltag", "Reise | Alltag", "40", "EUR", "50", "USD", ""],
+        ],
+    ]);
+    let (_fake, client) = with_dollars().await;
+    take(&client, "moneytracker", json!({}), &file).await;
+    assert_eq!(
+        sorted(&client).await,
+        [
+            "2026-12-04 Wocheneinkauf -4250 Lebensmittel",
+            "2026-12-05 Freizeit -800 Freizeit",
+            "2026-12-06 Gehalt 210000 Einkommen/Gehalt",
+            "2026-12-07 Karte 10000 Umbuchung",
+            "2026-12-07 Sparschwein -10000 Umbuchung",
+            "2026-12-08 Karte 4000 Umbuchung",
+            "2026-12-08 Reise -4000 Umbuchung",
+        ]
+    );
+    assert_eq!(balances(&client).await, ["Karte 191750", "Reise 3200", "Sparschwein 10000"]);
+    assert_eq!(client.booking("Sparschwein").await["purpose"], "monatlich");
+    assert_eq!(take(&client, "moneytracker", json!({}), &file).await["known"], 7);
+}
+
+#[tokio::test]
+async fn accounts_of_one_name_in_two_groups_of_money_tracker_stay_apart() {
+    let row = |account: &'static str| ["46360", "Kleidung", account, "5", "EUR", "5", "EUR", "", "", "", ""];
+    let (one, two, other) = (row("Karte | Alltag"), row("Karte | Haus"), row("Dose"));
+    let client = Client::new().await;
+    take(&client, "moneytracker", json!({}), &money_tracker([&[&one, &two, &other], &[], &[]])).await;
+    assert_eq!(balances(&client).await, ["Karte | Alltag -500", "Karte | Haus -500", "Dose -500"]);
+}
+
+#[tokio::test]
+async fn a_workbook_that_is_not_from_money_tracker_is_turned_down() {
+    let client = Client::new().await;
+    let other = excel(&MONEY_MANAGER, &[(20, &["Karte", "Essen", "", "Kiosk", "3.2", "Expense", "", "", "3.2", "EUR", "3.2"])]);
+    assert_eq!(refused(&client, "moneytracker", &other).await, "file_unknown");
+    assert_eq!(refused(&client, "moneytracker", &money_tracker([&[], &[], &[]])).await, "file_empty");
+    let lost = ["irgendwann", "Kleidung", "Karte", "5", "EUR", "5", "EUR", "", "", "", ""];
+    assert_eq!(refused(&client, "moneytracker", &money_tracker([&[&lost], &[], &[]])).await, "days_unclear");
+}
+
+/// A line of the archive of Sure as `kind {data}`.
+fn sure(lines: &[(&str, Value)]) -> Vec<u8> {
+    let text: String = lines.iter().map(|(kind, data)| format!("{}\n", json!({ "type": kind, "data": data }))).collect();
+    zipped(&[("version.txt", b"1"), ("transactions.csv", b"date,name\n"), ("all.ndjson", text.as_bytes())])
+}
+
+fn sure_account(id: &str, name: &str, kind: &str, balance: &str, currency: &str, status: &str) -> (&'static str, Value) {
+    let cash = if kind == "Investment" { "25.0" } else { balance };
+    ("Account", json!({ "id": id, "name": name, "accountable_type": kind, "balance": balance, "cash_balance": cash, "currency": currency, "status": status }))
+}
+
+fn sure_booking(id: &str, account: &str, day: &str, amount: &str, name: &str, more: Value) -> (&'static str, Value) {
+    let mut data =
+        json!({ "id": id, "account_id": account, "date": day, "amount": amount, "currency": "EUR", "name": name, "notes": null, "kind": "standard" });
+    data.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    ("Transaction", data)
+}
+
+#[tokio::test]
+async fn sure_brings_its_whole_archive() {
+    let file = sure(&[
+        sure_account("a1", "Girokonto", "Depository", "1500.25", "EUR", "active"),
+        sure_account("a2", "Kreditkarte", "CreditCard", "80.0", "EUR", "active"),
+        sure_account("a3", "Altes Konto", "Depository", "0.0", "EUR", "disabled"),
+        sure_account("a4", "Weg", "Depository", "9.0", "EUR", "pending_deletion"),
+        sure_account("a5", "Depot", "Investment", "9000.0", "EUR", "active"),
+        sure_account("a6", "Haus", "Property", "300000.0", "EUR", "active"),
+        ("Category", json!({ "id": "c1", "name": "Alltag", "parent_id": null })),
+        ("Category", json!({ "id": "c2", "name": "Supermarkt", "parent_id": "c1" })),
+        ("Merchant", json!({ "id": "m1", "name": "Markthalle" })),
+        sure_booking("t1", "a1", "2026-11-02", "42.5", "MARKTHALLE 12", json!({ "category_id": "c2", "merchant_id": "m1", "notes": "Wocheneinkauf" })),
+        sure_booking("t2", "a1", "2026-11-03", "-2100.0", "Muster GmbH", json!({})),
+        sure_booking(
+            "t3",
+            "a1",
+            "2026-11-04",
+            "30.0",
+            "Kaufhaus",
+            json!({ "excluded": true, "split_lines": [
+                { "id": "t3a", "amount": "10.0", "currency": "EUR", "name": "Brot", "category_id": "c2" },
+                { "id": "t3b", "amount": "20.0", "currency": "EUR", "name": "Schal", "category_id": null },
+            ] }),
+        ),
+        sure_booking("t4", "a1", "2026-11-05", "100.0", "An Karte", json!({ "kind": "cc_payment" })),
+        sure_booking("t5", "a2", "2026-11-06", "-100.0", "Zahlung", json!({ "kind": "funds_movement" })),
+        ("Transfer", json!({ "id": "x1", "inflow_transaction_id": "t5", "outflow_transaction_id": "t4", "status": "confirmed" })),
+        sure_booking("t6", "a4", "2026-11-05", "7.0", "Weg", json!({})),
+        sure_booking("t7", "a5", "2026-11-07", "-50.0", "Einzahlung", json!({ "kind": "funds_movement" })),
+        ("Trade", json!({ "id": "h1", "account_id": "a5", "date": "2026-11-08", "amount": "25.0", "currency": "EUR" })),
+        ("Balance", json!({ "id": "b1", "account_id": "a1", "balance": "1.0" })),
+    ]);
+    let client = Client::new().await;
+    assert_eq!(look(&client, "sure", json!({}), &file).await["trades"], 1);
+    take(&client, "sure", json!({}), &file).await;
+    assert_eq!(
+        sorted(&client).await,
+        [
+            "2026-11-02 Markthalle -4250 Lebensmittel/Supermarkt",
+            "2026-11-03 Muster GmbH 210000 Einkommen",
+            "2026-11-04 Brot -1000 Lebensmittel/Supermarkt",
+            "2026-11-04 Schal -2000",
+            "2026-11-05 Kreditkarte -10000 Umbuchung",
+            "2026-11-06 Girokonto 10000 Umbuchung",
+            "2026-11-07 Einzahlung 5000 Umbuchung",
+        ]
+    );
+    let mut held = balances(&client).await;
+    held.sort();
+    assert_eq!(held, ["Altes Konto 0", "Depot 2500", "Girokonto 150025", "Kreditkarte -8000"]);
+    let (giro, card) = (client.account("Girokonto").await, client.account("Kreditkarte").await);
+    assert_eq!(client.booking("Kreditkarte").await["route"], json!([giro["id"], card["id"]]));
+    assert_eq!(client.booking("Markthalle").await["note"], "Wocheneinkauf");
+    assert_eq!(client.account("Altes Konto").await["archived"], true);
+    assert_eq!(take(&client, "sure", json!({}), &file).await["known"], 7);
+}
+
+#[tokio::test]
+async fn what_a_split_in_sure_leaves_open_is_kept() {
+    let parts = json!({ "split_lines": [{ "id": "t1a", "amount": "10.0", "currency": "EUR", "name": "Brot" }] });
+    let file = sure(&[
+        sure_account("a1", "Karte", "Depository", "-30.0", "EUR", "active"),
+        sure_account("a2", "Karte", "Depository", "5.0", "EUR", "active"),
+        sure_booking("t1", "a1", "2026-11-04", "30.0", "Kaufhaus", parts),
+    ]);
+    let client = Client::new().await;
+    take(&client, "sure", json!({}), &file).await;
+    assert_eq!(sorted(&client).await, ["2026-11-04 Brot -1000", "2026-11-04 Kaufhaus -2000"]);
+    assert_eq!(balances(&client).await, ["Karte -3000", "Karte 2 500"]);
+}
+
+#[tokio::test]
+async fn foreign_money_in_an_account_of_sure_goes_by_the_rate_in_the_file() {
+    let foreign = |more: Value| {
+        let mut data = json!({ "currency": "USD" });
+        data.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        sure(&[sure_account("a1", "Karte", "Depository", "0.0", "EUR", "active"), sure_booking("t1", "a1", "2026-11-04", "30.0", "Diner", data)])
+    };
+    let (_fake, client) = with_dollars().await;
+    assert_eq!(refused(&client, "sure", &foreign(json!({}))).await, "currency_mixed");
+    take(&client, "sure", json!({}), &foreign(json!({ "exchange_rate": 0.9 }))).await;
+    assert_eq!(client.booking("Diner").await["amount"], -2700);
+}
+
+#[tokio::test]
+async fn an_archive_that_is_not_from_sure_is_turned_down() {
+    let client = Client::new().await;
+    let account = sure_account("a1", "Karte", "Depository", "0.0", "EUR", "active");
+    for file in [
+        zipped(&[("all.ndjson", b"nothing")]),
+        zipped(&[("all.ndjson", b"")]),
+        zipped(&[("transactions.csv", b"date,name\n")]),
+        zipped(&[("all.ndjson", b"{\"type\":\"Account\",\"data\":[]}")]),
+        zipped(&[("all.ndjson", b"{\"type\":\"Tag\",\"data\":{}}")]),
+        sure(&[account.clone(), sure_booking("t1", "a1", "2026-11-04", "viel", "Kiosk", json!({}))]),
+        actual(&[ACTUAL, ACTUAL_BOOKINGS]),
+    ] {
+        assert_eq!(refused(&client, "sure", &file).await, "file_unknown");
+    }
+    let huge = sure(&[account, sure_booking("t1", "a1", "2026-11-04", "1e300", "Kiosk", json!({}))]);
+    assert_eq!(refused(&client, "sure", &huge).await, "amount_too_large");
+}
+
+const CASHEW: &str = "
+    CREATE TABLE wallets (wallet_pk TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, colour TEXT, date_created INTEGER NOT NULL, \"order\" INTEGER NOT NULL, currency TEXT);
+    CREATE TABLE categories (category_pk TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, income INTEGER NOT NULL DEFAULT 0, main_category_pk TEXT);
+    CREATE TABLE transactions (transaction_pk TEXT NOT NULL PRIMARY KEY, paired_transaction_fk TEXT, name TEXT NOT NULL, amount REAL NOT NULL, note TEXT NOT NULL,
+        category_fk TEXT NOT NULL, sub_category_fk TEXT, wallet_fk TEXT NOT NULL DEFAULT '0', date_created INTEGER NOT NULL, income INTEGER NOT NULL DEFAULT 0,
+        type INTEGER, paid INTEGER NOT NULL DEFAULT 0);
+    INSERT INTO wallets VALUES ('0', 'Karte', NULL, 0, 0, 'eur'), ('1', 'Reise', NULL, 0, 1, 'usd'), ('2', 'Karte', NULL, 0, 2, NULL);
+    INSERT INTO categories VALUES ('0', 'Balance Correction', 0, NULL), ('1', 'Essen', 0, NULL), ('1a', 'Supermarkt', 0, '1'), ('2', 'Gehalt', 1, NULL);";
+
+const CASHEW_BOOKINGS: &str = "
+    INSERT INTO transactions (transaction_pk, paired_transaction_fk, name, amount, note, category_fk, sub_category_fk, wallet_fk, date_created, paid) VALUES
+        ('t1', NULL, 'Markthalle', -42.5, 'Wocheneinkauf', '1', '1a', '0', 1793620800, 1),
+        ('t2', NULL, '', 2100.0, '', '2', NULL, '0', 1793707200, 1),
+        ('t3', 't4', 'Transferred Balance', -100.0, '', '0', NULL, '0', 1793793600, 1),
+        ('t4', NULL, 'Transferred Balance', 125.0, '', '0', NULL, '1', 1793793600, 1),
+        ('t5', NULL, 'Updated Total Balance', 7.0, '', '0', NULL, '2', 1793880000, 1),
+        ('t6', NULL, 'Miete', -900.0, '', '1', NULL, '0', 1793880000, 0);";
+
+#[tokio::test]
+async fn cashew_brings_its_database() {
+    let file = database(&[CASHEW, CASHEW_BOOKINGS]);
+    let (_fake, client) = with_dollars().await;
+    let seen = look(&client, "cashew", json!({}), &file).await;
+    assert_eq!(named(&seen["categories"], "Supermarkt")["group"], "Essen");
+    take(&client, "cashew", json!({}), &file).await;
+    assert_eq!(
+        sorted(&client).await,
+        [
+            "2026-11-02 Markthalle -4250 Lebensmittel/Supermarkt",
+            "2026-11-03 Gehalt 210000 Einkommen/Gehalt",
+            "2026-11-04 Karte 10000 Umbuchung",
+            "2026-11-04 Reise -10000 Umbuchung",
+            "2026-11-05 Updated Total Balance 700 Umbuchung",
+        ]
+    );
+    assert_eq!(balances(&client).await, ["Karte 195750", "Reise 10000", "Karte 2 700"]);
+    let (card, trip) = (client.account("Karte").await, client.account("Reise").await);
+    assert_eq!(
+        (&client.booking("Reise").await["route"], &client.booking("Karte").await["route"]),
+        (&json!([card["id"], trip["id"]]), &json!([card["id"], trip["id"]]))
+    );
+    assert_eq!(take(&client, "cashew", json!({}), &file).await["known"], 5);
+}
+
+#[tokio::test]
+async fn an_older_cashew_does_not_pair_its_transfers() {
+    let older = CASHEW.replace("paired_transaction_fk TEXT, ", "");
+    let bookings = "INSERT INTO transactions (transaction_pk, name, amount, note, category_fk, wallet_fk, date_created, paid) VALUES
+        ('t1', 'Transferred Balance', -100.0, '', '0', '0', 1793793600, 1), ('t2', 'Transferred Balance', 100.0, '', '0', '2', 1793793600, 1);";
+    let client = Client::new().await;
+    take(&client, "cashew", json!({}), &database(&[&older, bookings])).await;
+    let (one, two) = (client.account("Karte").await, client.account("Karte 2").await);
+    assert_eq!(client.booking("Transferred Balance").await["route"], json!([one["id"], two["id"]]));
+}
+
+#[tokio::test]
+async fn a_database_that_is_not_from_cashew_is_turned_down() {
+    let client = Client::new().await;
+    let whole = database(&[CASHEW, CASHEW_BOOKINGS]);
+    let as_view = CASHEW.replace("CREATE TABLE wallets", "CREATE TABLE other").replace("INSERT INTO wallets", "INSERT INTO other")
+        + "CREATE VIEW wallets AS SELECT * FROM other;";
+    for file in [whole[..whole.len() / 2].to_vec(), database(&[&as_view]), database(&["CREATE TABLE notes (id TEXT);"]), zipped(&[("db.sqlite", &whole)])] {
+        assert_eq!(refused(&client, "cashew", &file).await, "file_unknown");
+    }
+    assert_eq!(refused(&client, "cashew", &database(&[CASHEW])).await, "file_empty");
+    let absurd =
+        "INSERT INTO transactions (transaction_pk, name, amount, note, category_fk, date_created, paid) VALUES ('t1', '', -9e300, '', '1', 1793620800, 1);";
+    assert_eq!(refused(&client, "cashew", &database(&[CASHEW, absurd])).await, "amount_too_large");
+}
+
+const SUPA: &str =
+    "Id,OwnrAcctCcy,OwnrAcctIBAN,BookgDt,ValDt,Amt,AmtCcy,CdtDbtInd,RmtInf,BookgTxt,RmtdNm,RmtdAcctIBAN,BookgSts,BtchBookg,BtchId,Category,Notes\r\n";
+
+fn supa(rows: &[&str]) -> String {
+    SUPA.to_owned() + &rows.join("\r\n") + "\r\n"
+}
+
+#[tokio::test]
+async fn banking4_brings_a_split_booking_once() {
+    let file = supa(&[
+        "1,EUR,DE02120300000000202051,2026-11-02,2026-11-02,42.50,EUR,DBIT,Karte 12,Lastschrift,Markthalle,DE89370400440532013000,BOOK,,,Leben:Supermarkt,\"Brot, Käse\"",
+        "2,EUR,DE02120300000000202051,2026-11-03,2026-11-03,30.00,EUR,DBIT,Rechnung,Lastschrift,Kaufhaus,,BOOK,true,,Shopping,",
+        "3,EUR,DE02120300000000202051,2026-11-03,2026-11-03,10.00,EUR,DBIT,,,Kaufhaus,,BOOK,false,2,Leben:Supermarkt,",
+        "4,EUR,DE02120300000000202051,2026-11-03,2026-11-03,20.00,EUR,DBIT,,,Kaufhaus,,BOOK,false,2,Shopping:Kleidung,",
+        "5,EUR,DE02120300000000202051,2026-11-04,2026-11-04,1234.00,EUR,CRDT,Lohn,Gutschrift,Muster GmbH,,,,,,",
+        "6,EUR,DE02120300000000202051,,2026-12-30,9.00,EUR,DBIT,Vormerkung,,Kino,,PDNG,,,,",
+        "7,EUR,DE02120300000000202051,2026-11-05,2026-11-05,1.00,EUR,DBIT,Hinweis,,Kino,,INFO,,,,",
+    ]);
+    let client = Client::new().await;
+    let seen = look(&client, "banking4", json!({}), file.as_bytes()).await;
+    assert_eq!(seen["accounts"], json!([{ "name": "DE02120300000000202051", "account": null, "count": 4 }]));
+    take(&client, "banking4", json!({}), file.as_bytes()).await;
+    assert_eq!(
+        sorted(&client).await,
+        [
+            "2026-11-02 Markthalle -4250 Lebensmittel/Supermarkt",
+            "2026-11-03 Kaufhaus -1000 Lebensmittel/Supermarkt",
+            "2026-11-03 Kaufhaus -2000",
+            "2026-11-04 Muster GmbH 123400 Einkommen",
+        ]
+    );
+    let booking = client.booking("Markthalle").await;
+    assert_eq!((&booking["purpose"], &booking["note"]), (&json!("Karte 12"), &json!("Brot, Käse")));
+    assert_eq!(take(&client, "banking4", json!({}), file.as_bytes()).await["known"], 4);
+}
+
+#[tokio::test]
+async fn parts_of_a_booking_in_banking4_may_come_alone_or_leave_something_open() {
+    let part =
+        |id: &str, amount: &str, of: &str| format!("{id},EUR,DE02120300000000202051,2026-11-03,2026-11-03,{amount},EUR,DBIT,,,Kaufhaus,,BOOK,false,{of},,");
+    let open = "w,EUR,DE02120300000000202051,2026-11-03,2026-11-03,30.00,EUR,DBIT,,,Ganzes,,BOOK,true,,,";
+    let client = Client::new().await;
+    take(&client, "banking4", json!({}), supa(&[open, &part("a", "10.00", "w"), &part("b", "5.00", "")]).as_bytes()).await;
+    assert_eq!(client.account("DE02120300000000202051").await["balance"], -3500);
+}
+
+#[tokio::test]
+async fn transfers_between_accounts_in_banking4_are_tied_by_their_ibans() {
+    let row =
+        |id: &str, own: &str, other: &str, way: &str| format!("{id},EUR,{own},2026-11-03,2026-11-03,50.00,EUR,{way},Sparen,,Alex Beispiel,{other},BOOK,,,,");
+    let (giro, save) = ("DE02120300000000202051", "DE89370400440532013000");
+    let file = supa(&[&row("1", giro, save, "DBIT"), &row("2", save, giro, "CRDT")]);
+    let client = Client::new().await;
+    take(&client, "banking4", json!({}), file.as_bytes()).await;
+    let (giro, save) = (client.account(giro).await, client.account(save).await);
+    for booking in client.bookings().await {
+        assert_eq!(booking["route"], json!([giro["id"], save["id"]]));
+    }
+}
+
+#[tokio::test]
+async fn banking4_also_writes_tabs_and_json() {
+    let tabs = "OwnrAcctNo\tBookgDt\tAmt\tAmtCcy\tCdtDbtInd\tRmtdNm\tRmtInf\n4711\t2026-11-02\t42.5\tEUR\tDBIT\t\"Markt\\thalle\tBrot\\nK\\u00e4se \\\\ \\x\n";
+    let client = Client::new().await;
+    take(&client, "banking4", json!({}), tabs.as_bytes()).await;
+    assert_eq!(client.booking("\"Markt halle").await["purpose"], "Brot\nKäse \\ x");
+    assert_eq!(balances(&client).await, ["4711 -4250"]);
+
+    let entries = json!([
+        { "BookgDt": "2026-11-02", "Amt": "42.50", "AmtCcy": "EUR", "CdtDbtInd": "DBIT", "RmtdNm": "Markthalle" },
+        { "BookgDt": "2026-11-05", "Amt": 7, "AmtCcy": "EUR", "CdtDbtInd": "CRDT", "RmtdNm": "Kino", "BtchBookg": null },
+    ]);
+    let statement = json!({
+        "Acct": { "AcctIBAN": "DE02120300000000202051", "AcctCcy": "EUR" },
+        "Bals": [
+            { "BalTpCd": "OPBD", "BalAmt": "1.00", "BalCdtDbtInd": "CRDT", "BalDt": "2026-11-01" },
+            { "BalTpCd": "CLBD", "BalAmt": "250.00", "BalCdtDbtInd": "DBIT", "BalDt": "2026-11-05" },
+        ],
+        "Ntrys": entries,
+    });
+    for (file, held) in [(statement, "DE02120300000000202051 -25000"), (entries, "Banking4 -3550")] {
+        let client = Client::new().await;
+        take(&client, "banking4", json!({}), file.to_string().as_bytes()).await;
+        assert_eq!(sorted(&client).await, ["2026-11-02 Markthalle -4250 Lebensmittel/Supermarkt", "2026-11-05 Kino 700 Einkommen"]);
+        assert_eq!(balances(&client).await, [held]);
+    }
+}
+
+#[tokio::test]
+async fn a_file_that_is_not_from_banking4_is_turned_down() {
+    let client = Client::new().await;
+    let row = |amount: &str, way: &str| supa(&[&format!("1,EUR,,2026-11-02,2026-11-02,{amount},EUR,{way},,,Kiosk,,BOOK,,,,")]);
+    let payees = "RmtdNm,RmtdAcctIBAN\r\nMuster GmbH,DE89370400440532013000\r\n";
+    for file in
+        [row("viel", "DBIT"), row("5.00", "MAL"), payees.to_owned(), "[1, 2]".into(), "{}".into(), "[".repeat(100_000), json!([{ "Amt": "1" }]).to_string()]
+    {
+        assert_eq!(refused(&client, "banking4", file.as_bytes()).await, "file_unknown", "{}", &file[..file.len().min(300)]);
+    }
+    assert_eq!(refused(&client, "banking4", SUPA.as_bytes()).await, "file_empty");
+    assert_eq!(refused(&client, "banking4", "{\"a\":".repeat(1_000_000).as_bytes()).await, "file_too_large");
+}
+
+/// The accounts of a book as `id name kind parent`, with what else belongs in them.
+const GNUCASH_ACCOUNTS: &[(&str, &str, &str, &str)] = &[
+    ("root", "Root Account", "ROOT", ""),
+    ("aktiva", "Aktiva", "ASSET", "root"),
+    ("giro", "Girokonto", "BANK", "aktiva"),
+    ("save", "Tagesgeld", "BANK", "aktiva"),
+    ("old", "Alte Karte", "CREDIT", "aktiva"),
+    ("trip", "Reise", "CASH", "aktiva"),
+    ("depot", "Fonds", "STOCK", "aktiva"),
+    ("eigen", "Anfangsbestand", "EQUITY", "root"),
+    ("ertrag", "Erträge", "INCOME", "root"),
+    ("lohn", "Gehalt", "INCOME", "ertrag"),
+    ("aufwand", "Aufwendungen", "EXPENSE", "root"),
+    ("essen", "Essen", "EXPENSE", "aufwand"),
+    ("markt", "Supermarkt", "EXPENSE", "essen"),
+    ("kleid", "Kleidung", "EXPENSE", "aufwand"),
+    ("tausch", "Trading", "TRADING", "root"),
+];
+
+/// Splits as `account value quantity`, in cents.
+type Splits<'a> = &'a [(&'a str, i64, i64)];
+
+const GNUCASH_BOOKINGS: &[(&str, &str, &str, Splits)] = &[
+    ("t1", "2026-11-01", "Anfangsbestand", &[("giro", 50000, 50000), ("eigen", -50000, -50000)]),
+    ("t2", "2026-11-02", "Markthalle", &[("markt", 4250, 4250), ("giro", -4250, -4250)]),
+    ("t3", "2026-11-03", "Kaufhaus", &[("markt", 1000, 1000), ("kleid", 2000, 2000), ("giro", -3000, -3000)]),
+    ("t4", "2026-11-04", "Muster GmbH", &[("giro", 200000, 200000), ("save", 10000, 10000), ("lohn", -210000, -210000)]),
+    ("t5", "2026-11-05", "Wechselstube", &[("giro", -8000, -8000), ("trip", 8000, 10000), ("tausch", -8000, -10000), ("tausch", 8000, 8000)]),
+    ("t6", "2026-11-06", "Fondskauf", &[("giro", -10100, -10100), ("depot", 10000, 500), ("kleid", 100, 100)]),
+    ("t7", "2026-11-07", "Umgliederung", &[("markt", 500, 500), ("kleid", -500, -500)]),
+    ("t8", "2026-11-08", "Kiosk", &[("old", -700, -700), ("markt", 700, 700)]),
+];
+
+fn gnucash_commodity(account: &str) -> Option<(&'static str, &'static str)> {
+    match account {
+        "root" => None,
+        "trip" => Some(("CURRENCY", "USD")),
+        "depot" => Some(("FUND", "WELT")),
+        _ => Some(("CURRENCY", "EUR")),
+    }
+}
+
+fn gnucash_xml(accounts: &[(&str, &str, &str, &str)], bookings: &[(&str, &str, &str, Splits)]) -> String {
+    let slot = |key: &str, value: &str| format!("<slot><slot:key>{key}</slot:key><slot:value type=\"string\">{value}</slot:value></slot>");
+    let account = |&(id, name, kind, parent): &(&str, &str, &str, &str)| {
+        let commodity =
+            gnucash_commodity(id).map(|(space, code)| format!("<act:commodity><cmdty:space>{space}</cmdty:space><cmdty:id>{code}</cmdty:id></act:commodity>"));
+        let slots = match id {
+            "old" => slot("hidden", "true"),
+            "eigen" => slot("equity-type", "opening-balance"),
+            _ => String::new(),
+        };
+        let parent = if parent.is_empty() { String::new() } else { format!("<act:parent type=\"guid\">{parent}</act:parent>") };
+        format!(
+            "<gnc:account version=\"2.0.0\"><act:name>{name}</act:name><act:id type=\"guid\">{id}</act:id><act:type>{kind}</act:type>{}<act:slots>{slots}</act:slots>{parent}</gnc:account>\n",
+            commodity.unwrap_or_default()
+        )
+    };
+    let booking = |(id, day, name, splits): &(&str, &str, &str, Splits)| {
+        let splits: String = splits
+            .iter()
+            .enumerate()
+            .map(|(i, (account, value, quantity))| {
+                format!(
+                    "<trn:split><split:id type=\"guid\">{id}s{i}</split:id><split:value>{value}/100</split:value><split:quantity>{}/1000</split:quantity><split:account type=\"guid\">{account}</split:account></trn:split>",
+                    quantity * 10
+                )
+            })
+            .collect();
+        format!(
+            "<gnc:transaction version=\"2.0.0\"><trn:id type=\"guid\">{id}</trn:id><trn:currency><cmdty:space>CURRENCY</cmdty:space><cmdty:id>EUR</cmdty:id></trn:currency>
+             <trn:date-posted><ts:date>{day} 10:59:00 +0000</ts:date></trn:date-posted><trn:date-entered><ts:date>2026-12-01 09:00:00 +0000</ts:date></trn:date-entered>
+             <trn:description>{name}</trn:description><trn:slots>{}</trn:slots><trn:splits>{splits}</trn:splits></gnc:transaction>\n",
+            slot("notes", &format!("Beleg &amp; {id}"))
+        )
+    };
+    let (accounts, bookings): (String, String) = (accounts.iter().map(account).collect(), bookings.iter().map(booking).collect());
+    let template = "<gnc:template-transactions><gnc:account version=\"2.0.0\"><act:name>Template Root</act:name><act:id type=\"guid\">x</act:id><act:type>ROOT</act:type></gnc:account>
+        <gnc:transaction version=\"2.0.0\"><trn:id type=\"guid\">y</trn:id><trn:date-posted><ts:date>2026-11-09 10:59:00 +0000</ts:date></trn:date-posted><trn:description>Vorlage</trn:description>
+        <trn:splits><trn:split><split:id type=\"guid\">z</split:id><split:value>-100/100</split:value><split:quantity>-100/100</split:quantity><split:account type=\"guid\">giro</split:account></trn:split></trn:splits></gnc:transaction></gnc:template-transactions>";
+    format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\" ?>\n<gnc-v2 xmlns:gnc=\"http://www.gnucash.org/XML/gnc\" xmlns:act=\"http://www.gnucash.org/XML/act\">\n<gnc:count-data cd:type=\"book\">1</gnc:count-data>\n
+         <gnc:book version=\"2.0.0\">\n{accounts}{bookings}{template}</gnc:book>\n</gnc-v2>\n"
+    )
+}
+
+fn gnucash_database(accounts: &[(&str, &str, &str, &str)], bookings: &[(&str, &str, &str, Splits)]) -> Vec<u8> {
+    let mut sql = "CREATE TABLE books (guid TEXT PRIMARY KEY, root_account_guid TEXT, root_template_guid TEXT);
+        CREATE TABLE commodities (guid TEXT PRIMARY KEY, namespace TEXT, mnemonic TEXT);
+        CREATE TABLE accounts (guid TEXT PRIMARY KEY, name TEXT, account_type TEXT, commodity_guid TEXT, parent_guid TEXT, hidden INTEGER, placeholder INTEGER);
+        CREATE TABLE transactions (guid TEXT PRIMARY KEY, currency_guid TEXT, num TEXT, post_date TEXT, enter_date TEXT, description TEXT);
+        CREATE TABLE splits (guid TEXT PRIMARY KEY, tx_guid TEXT, account_guid TEXT, memo TEXT, value_num BIGINT, value_denom BIGINT, quantity_num BIGINT, quantity_denom BIGINT);
+        CREATE TABLE slots (id INTEGER PRIMARY KEY, obj_guid TEXT, name TEXT, slot_type INTEGER, string_val TEXT, gdate_val TEXT);
+        INSERT INTO books VALUES ('b', 'root', 'x');
+        INSERT INTO accounts VALUES ('x', 'Template Root', 'ROOT', NULL, NULL, 0, 0), ('xa', 'giro', 'BANK', 'EUR', 'x', 0, 0);
+        INSERT INTO commodities VALUES ('EUR', 'CURRENCY', 'EUR'), ('USD', 'CURRENCY', 'USD'), ('WELT', 'FUND', 'WELT');
+        INSERT INTO transactions VALUES ('y', 'EUR', '', '2026-11-09 10:59:00', '', 'Vorlage');
+        INSERT INTO splits VALUES ('z', 'y', 'xa', '', -100, 100, -100, 100);
+        INSERT INTO slots (obj_guid, name, slot_type, string_val) VALUES ('eigen', 'equity-type', 4, 'opening-balance');"
+        .to_owned();
+    let quoted = |text: &str| if text.is_empty() { "NULL".to_owned() } else { format!("'{text}'") };
+    for (id, name, kind, parent) in accounts {
+        let commodity = quoted(gnucash_commodity(id).map_or("", |c| c.1));
+        sql += &format!("INSERT INTO accounts VALUES ('{id}', '{name}', '{kind}', {commodity}, {}, {}, 0);", quoted(parent), i32::from(*id == "old"));
+    }
+    for (id, day, name, splits) in bookings {
+        // The day in the slot counts, as the time may be that of another zone.
+        sql += &format!("INSERT INTO transactions VALUES ('{id}', 'EUR', '', '20261231105900', '2026-12-01 09:00:00', '{name}');");
+        sql += &format!("INSERT INTO slots (obj_guid, name, slot_type, gdate_val) VALUES ('{id}', 'date-posted', 10, '{}');", day.replace('-', ""));
+        sql += &format!("INSERT INTO slots (obj_guid, name, slot_type, string_val) VALUES ('{id}', 'notes', 4, 'Beleg & {id}');");
+        for (i, (account, value, quantity)) in splits.iter().enumerate() {
+            sql += &format!("INSERT INTO splits VALUES ('{id}s{i}', '{id}', '{account}', '', {value}, 100, {}, 1000);", quantity * 10);
+        }
+    }
+    database(&[&sql])
+}
+
+fn gzipped(bytes: &[u8]) -> Vec<u8> {
+    let mut packed = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
+    packed.write_all(bytes).unwrap();
+    packed.finish().unwrap()
+}
+
+#[tokio::test]
+async fn gnucash_is_read_from_all_the_files_it_saves() {
+    let xml = gnucash_xml(GNUCASH_ACCOUNTS, GNUCASH_BOOKINGS);
+    for file in [xml.clone().into_bytes(), gzipped(xml.as_bytes()), gnucash_database(GNUCASH_ACCOUNTS, GNUCASH_BOOKINGS)] {
+        let (_fake, client) = with_dollars().await;
+        let seen = look(&client, "gnucash", json!({}), &file).await;
+        assert_eq!(seen["trades"], 1);
+        assert_eq!((&named(&seen["categories"], "Supermarkt")["group"], &named(&seen["categories"], "Kleidung")["group"]), (&json!("Essen"), &json!("")));
+        let done = take(&client, "gnucash", json!({}), &file).await;
+        assert_eq!(
+            sorted(&client).await,
+            [
+                "2026-11-02 Markthalle -4250 Lebensmittel/Supermarkt",
+                "2026-11-03 Kaufhaus -1000 Lebensmittel/Supermarkt",
+                "2026-11-03 Kaufhaus -2000",
+                "2026-11-04 Girokonto 10000 Umbuchung",
+                "2026-11-04 Muster GmbH 210000 Einkommen/Gehalt",
+                "2026-11-04 Tagesgeld -10000 Umbuchung",
+                "2026-11-05 Girokonto 8000 Umbuchung",
+                "2026-11-05 Reise -8000 Umbuchung",
+                "2026-11-06 Fondskauf -100",
+                "2026-11-06 Fondskauf -10000 Umbuchung",
+                "2026-11-08 Kiosk -700 Lebensmittel/Supermarkt",
+            ]
+        );
+        let mut held = balances(&client).await;
+        held.sort();
+        assert_eq!(held, ["Alte Karte -700", "Girokonto 224650", "Reise 8000", "Tagesgeld 10000"]);
+        assert_eq!(client.account("Alte Karte").await["archived"], true);
+        let markt = client.booking("Markthalle").await;
+        assert_eq!(markt["note"], "Beleg & t2");
+        let again = take(&client, "gnucash", json!({}), &file).await;
+        assert_eq!((&again["added"], &again["known"]), (&json!(0), &done["added"]));
+    }
+}
+
+#[tokio::test]
+async fn one_opening_booking_in_gnucash_may_fill_several_accounts() {
+    let bookings: &[(&str, &str, &str, Splits)] = &[
+        ("t1", "2026-11-01", "Eröffnung", &[("giro", 50000, 50000), ("save", 70000, 70000), ("eigen", -120000, -120000)]),
+        ("t2", "2026-11-02", "Kiosk", &[("giro", -500, -500), ("markt", 500, 500)]),
+    ];
+    let client = Client::new().await;
+    take(&client, "gnucash", json!({}), gnucash_xml(GNUCASH_ACCOUNTS, bookings).as_bytes()).await;
+    assert_eq!(sorted(&client).await, ["2026-11-02 Kiosk -500 Lebensmittel/Supermarkt"]);
+    let mut held = balances(&client).await;
+    held.sort();
+    assert_eq!(held, ["Girokonto 49500", "Tagesgeld 70000"]);
+}
+
+#[tokio::test]
+async fn accounts_of_one_name_in_gnucash_carry_the_one_above_them() {
+    let mut accounts = GNUCASH_ACCOUNTS.to_vec();
+    accounts.extend([("haus", "Haus", "ASSET", "aktiva"), ("giro2", "Girokonto", "BANK", "haus"), ("giro3", "Girokonto", "BANK", "haus")]);
+    let paid = |id, account| (id, "2026-11-02", "Kiosk", [(account, -500_i64, -500_i64), ("markt", 500, 500)]);
+    let paid = [paid("t1", "giro"), paid("t2", "giro2"), paid("t3", "giro3")];
+    let bookings: Vec<(&str, &str, &str, Splits)> = paid.iter().map(|(id, day, name, splits)| (*id, *day, *name, &splits[..])).collect();
+    let client = Client::new().await;
+    take(&client, "gnucash", json!({}), gnucash_xml(&accounts, &bookings).as_bytes()).await;
+    assert_eq!(balances(&client).await, ["Aktiva:Girokonto -500", "Haus:Girokonto -500", "Haus:Girokonto 2 -500"]);
+}
+
+#[tokio::test]
+async fn a_gnucash_booking_that_does_not_add_up_keeps_what_the_account_says() {
+    let bookings: &[(&str, &str, &str, Splits)] = &[
+        ("t1", "2026-11-02", "Kiosk", &[("giro", -500, -500), ("markt", 300, 300)]),
+        ("t2", "2026-11-03", "Kursgewinn", &[("trip", 0, 250), ("lohn", 0, -250)]),
+    ];
+    let (_fake, client) = with_dollars().await;
+    take(&client, "gnucash", json!({}), gnucash_xml(GNUCASH_ACCOUNTS, bookings).as_bytes()).await;
+    assert_eq!(sorted(&client).await, ["2026-11-02 Kiosk -200", "2026-11-02 Kiosk -300 Lebensmittel/Supermarkt", "2026-11-03 Kursgewinn 200 Einkommen"]);
+    assert_eq!(balances(&client).await, ["Girokonto -500", "Reise 200"]);
+}
+
+#[tokio::test]
+async fn a_file_that_is_not_from_gnucash_is_turned_down() {
+    let client = Client::new().await;
+    let xml = gnucash_xml(GNUCASH_ACCOUNTS, GNUCASH_BOOKINGS);
+    let mut circle = GNUCASH_ACCOUNTS.to_vec();
+    circle.extend([("rund", "Rund", "EXPENSE", "rund2"), ("rund2", "Rund", "EXPENSE", "rund")]);
+    let deep = format!("<gnc-v2><gnc:book><gnc:transaction>{}", "<a>".repeat(100_000));
+    for file in [
+        xml.as_bytes()[..xml.len() / 2].to_vec(),
+        gzipped(xml.as_bytes())[..400].to_vec(),
+        gzipped(b"nothing"),
+        b"<html><body></body></html>".to_vec(),
+        b"<gnc-v2></gnc-v2>".to_vec(),
+        deep.into_bytes(),
+        xml.replace("-4250/100", "-4250/0").into_bytes(),
+        database(&[CASHEW, CASHEW_BOOKINGS]),
+    ] {
+        assert_eq!(refused(&client, "gnucash", &file).await, "file_unknown", "{}", String::from_utf8_lossy(&file[..file.len().min(80)]));
+    }
+    let round: &[(&str, &str, &str, Splits)] = &[("t1", "2026-11-02", "Kiosk", &[("giro", -500, -500), ("rund", 500, 500)])];
+    assert_eq!(refused(&client, "gnucash", gnucash_xml(&circle, round).as_bytes()).await, "file_unknown");
+    assert_eq!(refused(&client, "gnucash", gnucash_xml(GNUCASH_ACCOUNTS, &[]).as_bytes()).await, "file_empty");
+    assert_eq!(refused(&client, "gnucash", &gzipped(&vec![b' '; 201 << 20])).await, "file_too_large");
+    let absurd: &[(&str, &str, &str, Splits)] =
+        &[("t1", "2026-11-02", "Kiosk", &[("giro", i64::MIN / 10, i64::MIN / 10), ("markt", i64::MAX / 10, i64::MAX / 10)])];
+    assert_eq!(refused(&client, "gnucash", gnucash_xml(GNUCASH_ACCOUNTS, absurd).as_bytes()).await, "amount_too_large");
 }

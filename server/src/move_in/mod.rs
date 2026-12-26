@@ -2,8 +2,14 @@
 
 mod actual;
 mod apps;
+mod cashew;
+mod database;
+mod gnucash;
+mod json;
 mod qif;
 mod sheet;
+mod supa;
+mod sure;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -414,6 +420,13 @@ fn create(db: &Connection, from: &str, name: &str, iban: Option<&str>, currency:
         "actual" => "Actual Budget",
         "lexware" => "Lexware FinanzManager",
         "quicken" => "Quicken",
+        "banking4" => "Banking4",
+        "gnucash" => "GnuCash",
+        "onemoney" => "1Money",
+        "moneytracker" => "Money Tracker",
+        "sure" => "Sure",
+        "cashew" => "Cashew",
+        "ezbookkeeping" => "ezBookkeeping",
         _ => "Konto",
     };
     rates::settle(db, [currency].into_iter())?;

@@ -5,21 +5,19 @@ use std::collections::{HashMap, HashSet};
 use std::io::{Cursor, Read};
 
 use jiff::civil::Date;
-use rusqlite::config::DbConfig;
-use rusqlite::{Connection, OptionalExtension, Row as Record};
+use rusqlite::{Connection, OptionalExtension};
 use zip::ZipArchive;
 
-use super::apps::{Found, Label, Row, first_named, payable};
+use super::apps::{Found, Label, MOST_ROWS, Row, first_named, numbered, payable};
+use super::database::{self, all, is_plain};
 use super::sheet::must_fit;
 use crate::error::{Error, Result};
 use crate::intake::Entry;
 
-const MOST_ROWS: usize = 200_000;
-
 const TABLES: [&str; 7] = ["accounts", "payees", "payee_mapping", "categories", "category_groups", "category_mapping", "transactions"];
 
 pub fn read(bytes: &[u8]) -> Result<Found> {
-    let db = open(&unpacked(bytes)?).map_err(|_| Error::Invalid("file_unknown"))?;
+    let db = database::open(&unpacked(bytes)?, &TABLES).map_err(|_| Error::Invalid("file_unknown"))?;
     let budget = Budget::of(&db).map_err(|_| Error::Invalid("file_unknown"))?;
     if budget.bookings.len() > MOST_ROWS { Err(Error::Invalid("file_too_large")) } else { budget.found() }
 }
@@ -31,36 +29,7 @@ fn unpacked(bytes: &[u8]) -> Result<Vec<u8>> {
     let name = zip.file_names().filter_map(|n| n.ok()).find(|n| n.rsplit('/').next() == Some("db.sqlite")).ok_or_else(unknown)?.into_owned();
     let mut database = vec![];
     zip.by_name(&name).map_err(|_| unknown())?.read_to_end(&mut database).map_err(|_| unknown())?;
-    if database.starts_with(b"SQLite format 3\0") { Ok(database) } else { Err(unknown()) }
-}
-
-/// Opens a database that anybody may have made up. Only tables with nothing to
-/// run in them are read.
-fn open(bytes: &[u8]) -> anyhow::Result<Connection> {
-    let mut db = Connection::open_in_memory()?;
-    for (config, on) in [
-        (DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true),
-        (DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false),
-        (DbConfig::SQLITE_DBCONFIG_ENABLE_VIEW, false),
-        (DbConfig::SQLITE_DBCONFIG_ENABLE_TRIGGER, false),
-    ] {
-        db.set_db_config(config, on)?;
-    }
-    db.deserialize_read_exact("main", bytes, bytes.len(), true)?;
-    // A constraint may hold an expression that takes forever.
-    db.pragma_update(None, "ignore_check_constraints", true)?;
-    for table in TABLES {
-        anyhow::ensure!(is_plain(&db, table)?, "{table} is no plain table");
-        let state: String = db.query_row(&format!("PRAGMA quick_check({table})"), [], |r| r.get(0))?;
-        anyhow::ensure!(state == "ok", "{table} is damaged");
-    }
-    Ok(db)
-}
-
-fn is_plain(db: &Connection, table: &str) -> rusqlite::Result<bool> {
-    let sql = "SELECT EXISTS (SELECT 1 FROM pragma_table_list WHERE schema = 'main' AND name = ?1 AND type = 'table')
-                  AND NOT EXISTS (SELECT 1 FROM pragma_table_xinfo(?1) WHERE hidden)";
-    db.query_row(sql, [table], |r| r.get(0))
+    if database.starts_with(database::BEGINNING) { Ok(database) } else { Err(unknown()) }
 }
 
 #[derive(Clone)]
@@ -103,14 +72,9 @@ impl Budget {
         }
 
         let sql = "SELECT id, substr(ifnull(name, ''), 1, 200), ifnull(closed, 0) FROM accounts WHERE ifnull(tombstone, 0) = 0 ORDER BY closed, rowid";
-        let mut taken = HashSet::new();
+        let mut taken = HashMap::new();
         for (id, name, closed) in all(db, sql, |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?)))? {
-            let mut free = name.clone();
-            let mut number = 1;
-            while !taken.insert(free.clone()) {
-                number += 1;
-                free = format!("{name} {number}");
-            }
+            let free = numbered(&mut taken, &name);
             if closed {
                 budget.closed.insert(free.clone());
             }
@@ -220,10 +184,6 @@ impl Budget {
         }
         Ok(found)
     }
-}
-
-fn all<T>(db: &Connection, sql: &str, read: impl FnMut(&Record) -> rusqlite::Result<T>) -> rusqlite::Result<Vec<T>> {
-    db.prepare(sql)?.query_map([], read)?.collect()
 }
 
 /// Lets what was merged into another go by the other's name.
