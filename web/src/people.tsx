@@ -52,7 +52,7 @@ export const turnFor = (ids: string[], person: string) => inTurn(async () => {
 
 const seenBy = (person: string) => state.accounts.filter((a) => a.shared?.includes(person));
 function standing(p: Person) {
-  if (p.id === state.person.id) return "Das bist du";
+  if (p.id === state.person.id) return p.name ? "Das bist du" : "Name und Bild";
   if (!p.joined) return INVITED;
   const [first, ...more] = seenBy(p.id);
   return first ? `Sieht ${first.name}${more.length ? ` und ${more.length} mehr` : ""}` : "Sieht nichts von dir";
@@ -63,9 +63,10 @@ export function People() {
   return (
     <div class="stack gap">
       <Card title="Personen" hint={alone() ? undefined : "Jede Person hat ihre eigenen Konten. Die anderen sehen davon nur, was sie freigibt."} hueIndex={0}>
-        <Show when={!alone()} fallback={<div class="stack"><Portrait art="p-herz" /><p class="said center">Wer soll CoinRealm noch nutzen? Jede Person bekommt ihre eigenen Konten, und ihr teilt nur, was ihr teilen wollt.</p></div>}>
+        <div class="stack">
           <div class="rows"><For each={state.people}>{(p) => <Row name={nameOf(p)} sub={standing(p)} tile={<Face p={p} name={nameOf(p)} />} onClick={() => open({ kind: "person", id: p.id })} />}</For></div>
-        </Show>
+          <Show when={alone()}><Portrait art="p-herz" /><p class="said center">Wer soll CoinRealm noch nutzen? Jede Person bekommt ihre eigenen Konten, und ihr teilt nur, was ihr teilen wollt.</p></Show>
+        </div>
       </Card>
       <Show when={state.person.owner}><Action label="Jemanden einladen" glyph="IconAdd" main wide onClick={() => open({ kind: "invite" })} /></Show>
     </div>
