@@ -1,7 +1,9 @@
 use serde::Serialize;
 
 use super::dates::{Written, day_first};
+use super::room::{Room, first, tables};
 use super::{Read, cents, day, iban};
+use crate::accounts;
 use crate::error::{Error, Result};
 use crate::intake::{Entry, Statement};
 use crate::payee::words;
@@ -23,6 +25,9 @@ const OWN_IBAN: &[&str] = &["iban auftragskonto", "iban auftraggeberkonto", "iba
 const BALANCE: &[&str] = &["saldo", "balance"];
 const STATE: &[&str] = &["status", "info"];
 const CURRENCY: &[&str] = &["währung", "waehrung", "currency"];
+
+/// A title becomes the name of an account.
+const LONGEST_TITLE: usize = 200;
 
 #[derive(Serialize)]
 pub struct Unclear {
@@ -116,20 +121,20 @@ impl Columns {
     }
 }
 
-pub fn read(text: &str, picked: Option<Columns>) -> Result<Read> {
-    let tables = b";,\t".map(|d| rows(text, d));
+pub fn read(text: &str, picked: Option<Columns>, room: &mut Room) -> Result<Read> {
+    let tables = tables(text)?;
     let mut list = vec![];
     let mut skipped = 0;
     if picked.is_none() {
         for rows in &tables {
-            let heads: Vec<(usize, Columns)> = rows.iter().enumerate().filter_map(|(i, r)| Some((i, Columns::of(r)?))).collect();
-            if heads.is_empty() {
+            let mut heads = rows.iter().enumerate().filter_map(|(i, r)| Some((i, Columns::of(r)?))).peekable();
+            if heads.peek().is_none() {
                 continue;
             }
-            let ends: Vec<usize> = heads.iter().skip(1).map(|h| h.0).chain([rows.len()]).collect();
             let mut done = 0;
-            for ((head, columns), end) in heads.iter().zip(ends) {
-                skipped += table(&rows[done..*head], &rows[head + 1..end], columns, &mut list)?;
+            while let Some((head, columns)) = heads.next() {
+                let end = heads.peek().map_or(rows.len(), |next| next.0);
+                skipped += table(&rows[done..head], &rows[head + 1..end], &columns, room, &mut list)?;
                 // What stands behind the last booking is about the next table.
                 let last = rows[head + 1..end].iter().rposition(|r| columns.written(r).is_some());
                 done = head + 1 + last.map_or(0, |i| i + 1);
@@ -141,21 +146,16 @@ pub fn read(text: &str, picked: Option<Columns>) -> Result<Read> {
     let width = widest.iter().map(Vec::len).max().unwrap_or(0);
     let Some(head) = widest.iter().position(|r| r.len() == width).filter(|_| width > 2) else { return Err(Error::Invalid("file_unknown")) };
     if let Some(columns) = picked {
-        skipped = table(&widest[..head], &widest[head..], &columns.completed(&widest[head]), &mut list)?;
+        skipped = table(&widest[..head], &widest[head..], &columns.completed(&widest[head]), room, &mut list)?;
         return Ok(Read::Statements { list, skipped });
     }
     let mut full = widest.into_iter().filter(|r| r.len() == width);
     Ok(Read::Unclear(Unclear { columns: full.next().unwrap_or_default(), sample: full.take(3).collect() }))
 }
 
-fn rows(text: &str, delimiter: u8) -> Vec<Vec<String>> {
-    let mut reader = csv::ReaderBuilder::new().delimiter(delimiter).has_headers(false).flexible(true).from_reader(text.as_bytes());
-    reader.records().filter_map(|r| r.ok()).map(|r| r.iter().map(|c| c.trim().to_owned()).collect()).collect()
-}
-
 /// Reads the lines under one header, which may belong to several accounts.
 /// Returns how many of them were no use.
-fn table(above: &[Vec<String>], rows: &[Vec<String>], columns: &Columns, list: &mut Vec<Statement>) -> Result<usize> {
+fn table(above: &[Vec<String>], rows: &[Vec<String>], columns: &Columns, room: &mut Room, list: &mut Vec<Statement>) -> Result<usize> {
     let number = above.iter().flatten().find_map(|c| iban(c));
     let title = above.iter().rev().find_map(|r| r.first()?.strip_prefix("Umsätze "));
     let days: Vec<Option<Written>> = rows.iter().map(|r| columns.written(r)).collect();
@@ -179,8 +179,11 @@ fn table(above: &[Vec<String>], rows: &[Vec<String>], columns: &Columns, list: &
         }
         let own = cell(columns.own_iban);
         let number = own.and_then(iban).or_else(|| number.clone());
-        let title = own.filter(|_| number.is_none()).or(title);
+        let title = own.filter(|_| number.is_none()).or(title).map(|t| first(t, LONGEST_TITLE));
         let at = found.iter().position(|(s, _)| s.iban == number && s.title.as_deref() == title).unwrap_or(found.len());
+        if at == accounts::TOO_MANY {
+            return Err(Error::Invalid("accounts_too_many"));
+        }
         if at == found.len() {
             found.push((Statement { iban: number, title: title.map(str::to_owned), ..Statement::default() }, vec![]));
         }
@@ -196,7 +199,9 @@ fn table(above: &[Vec<String>], rows: &[Vec<String>], columns: &Columns, list: &
         let (payee, purpose, inside) = named(name, cell(columns.purpose));
         let nameless = name.is_none() && cell(columns.purpose).unwrap_or_default() == payee;
         let iban = cell(columns.iban).and_then(iban).or(inside);
-        statement.entries.push(Entry { day, payee, purpose, iban, amount, nameless, ..Entry::default() });
+        let entry = Entry { day, payee, purpose, iban, amount, nameless, ..Entry::default() };
+        room.entry(&entry)?;
+        statement.entries.push(entry);
         balances.push(cell(columns.balance).and_then(cents));
     }
     let alone = found.len() == 1;
@@ -272,6 +277,10 @@ mod tests {
     use jiff::civil::date;
 
     use super::*;
+
+    fn read(text: &str, picked: Option<Columns>) -> Result<Read> {
+        super::read(text, picked, &mut Room::default())
+    }
 
     fn one(text: &str) -> Statement {
         match read(text, None).unwrap() {
@@ -397,5 +406,21 @@ mod tests {
     fn two_currencies_are_turned_down() {
         let text = "Datum;Name;Betrag;Währung\n01.12.2026;A;-1,00;EUR\n02.12.2026;B;-1,00;CHF\n";
         assert!(matches!(read(text, None), Err(Error::Invalid("currency_mixed"))));
+    }
+
+    #[test]
+    fn a_long_title_above_many_accounts_is_cut() {
+        let numbers = ["DE02120300000000202051", "DE89370400440532013000"];
+        let rows = numbers.map(|n| format!("{n};01.12.2026;Miete;-890,00\n")).concat();
+        let text = format!("Umsätze {}\nAuftragskonto;Buchungstag;Verwendungszweck;Betrag\n{rows}", "G".repeat(1000));
+        let Ok(Read::Statements { list, .. }) = read(&text, None) else { panic!("not read") };
+        assert_eq!(list.iter().map(|s| s.title.as_ref().unwrap().len()).collect::<Vec<_>>(), [200, 200]);
+    }
+
+    #[test]
+    fn a_table_with_an_account_in_every_line_is_turned_down() {
+        let rows: String = (0..=accounts::TOO_MANY).map(|n| format!("{n};01.12.2026;Miete;-890,00\n")).collect();
+        let text = format!("Auftragskonto;Buchungstag;Verwendungszweck;Betrag\n{rows}");
+        assert!(matches!(read(&text, None), Err(Error::Invalid("accounts_too_many"))));
     }
 }

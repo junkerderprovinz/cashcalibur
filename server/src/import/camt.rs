@@ -1,7 +1,8 @@
 use quick_xml::Reader;
 use quick_xml::events::Event;
 
-use super::node::{DEEPEST, Node};
+use super::node::{self, DEEPEST, Node};
+use super::room::Room;
 use super::{account, day, decimal};
 use crate::error::{Error, Result};
 use crate::intake::{Entry, Statement};
@@ -21,16 +22,17 @@ impl Node {
     }
 }
 
-pub fn read(text: &str) -> Result<Vec<Statement>> {
+pub fn read(text: &str, room: &mut Room) -> Result<Vec<Statement>> {
+    node::must_fit(text)?;
     let root = tree(text).ok_or(Error::Invalid("file_unknown"))?;
     let document = root.at("Document").ok_or(Error::Invalid("file_unknown"))?;
     let statements = document.children.iter().flat_map(|kind| kind.children.iter()).filter(|n| matches!(n.name.as_str(), "Stmt" | "Rpt"));
-    let mut list = statements.map(statement).collect::<Result<Vec<_>>>()?;
+    let mut list = statements.map(|s| statement(s, room)).collect::<Result<Vec<_>>>()?;
     list.retain(|s| !s.entries.is_empty());
     if list.is_empty() { Err(Error::Invalid("file_empty")) } else { Ok(list) }
 }
 
-fn statement(node: &Node) -> Result<Statement> {
+fn statement(node: &Node, room: &mut Room) -> Result<Statement> {
     let closing = node.all("Bal").filter(|b| b.text("Tp/CdOrPrtry/Cd") == Some("CLBD"));
     let balances = closing.filter_map(|b| Some((b.at("Dt")?.day()?, b.signed()?)));
     let mut currencies = node.all("Ntry").filter_map(|e| e.text(CURRENCY));
@@ -38,33 +40,43 @@ fn statement(node: &Node) -> Result<Statement> {
     if currencies.any(|c| Some(c) != currency) {
         return Err(Error::Invalid("currency_mixed"));
     }
+    let mut entries = vec![];
+    for entry in node.all("Ntry") {
+        book(entry, room, &mut entries)?;
+    }
     Ok(Statement {
         iban: node.text("Acct/Id/IBAN").or(node.text("Acct/Id/Othr/Id")).map(account),
         currency: currency.map(str::to_owned),
-        entries: node.all("Ntry").flat_map(booked).collect(),
+        entries,
         balance: balances.max_by_key(|b| b.0),
         ..Statement::default()
     })
 }
 
 /// A collective order becomes as many bookings as it has parts.
-fn booked(node: &Node) -> Vec<Entry> {
+fn book(node: &Node, room: &mut Room, entries: &mut Vec<Entry>) -> Result {
     if node.text("Sts/Cd").or(node.text("Sts")) == Some("PDNG") {
-        return vec![];
+        return Ok(());
     }
-    let Some(amount) = node.signed() else { return vec![] };
+    let Some(amount) = node.signed() else { return Ok(()) };
+    let Some(whole) = Whole::of(node) else { return Ok(()) };
     let parts: Vec<&Node> = node.all("NtryDtls").flat_map(|d| d.all("TxDtls")).collect();
+    let mut add = |entry: Entry| {
+        room.entry(&entry)?;
+        entries.push(entry);
+        Ok(())
+    };
     if parts.len() < 2 {
-        return entry(node, parts.first().copied(), amount).into_iter().collect();
+        return add(whole.entry(parts.first().copied(), amount));
     }
     let amounts: Option<Vec<i64>> = parts.iter().map(|p| part_of(p, amount)).collect();
     match amounts.filter(|a| a.iter().sum::<i64>() == amount) {
-        Some(amounts) => {
-            let entries = parts.iter().zip(amounts).filter_map(|(part, amount)| entry(node, Some(part), amount));
-            entries.zip(1..).map(|(e, n)| Entry { reference: e.reference.map(|r| format!("{r} {n}")), ..e }).collect()
-        }
+        Some(amounts) => parts.iter().zip(amounts).zip(1..).try_for_each(|((part, amount), n)| {
+            let entry = whole.entry(Some(part), amount);
+            add(Entry { reference: entry.reference.map(|r| format!("{r} {n}")), ..entry })
+        }),
         // Naming one of the recipients would give it the money of all.
-        None => entry(node, None, amount).into_iter().collect(),
+        None => add(whole.entry(None, amount)),
     }
 }
 
@@ -76,23 +88,39 @@ fn part_of(details: &Node, whole: i64) -> Option<i64> {
     decimal(amount).map(|a| if out { -a } else { a })
 }
 
-fn entry(node: &Node, details: Option<&Node>, amount: i64) -> Option<Entry> {
-    let find = |path: &str| details.and_then(|d| d.text(path));
-    let other = if amount < 0 { "Cdtr" } else { "Dbtr" };
-    let purpose = details.and_then(|d| d.at("RmtInf")).map(|r| r.all("Ustrd").map(|u| u.text.as_str()).collect::<String>()).unwrap_or_default();
-    let purpose = purpose.trim().to_owned();
-    let name = find(&format!("RltdPties/{other}/Pty/Nm")).or(find(&format!("RltdPties/{other}/Nm")));
-    let payee = name.or(Some(purpose.as_str()).filter(|p| !p.is_empty())).or(node.text("AddtlNtryInf")).unwrap_or_default().to_owned();
-    Some(Entry {
-        day: node.at("BookgDt").or(node.at("ValDt"))?.day()?,
-        payee,
-        iban: find(&format!("RltdPties/{other}Acct/Id/IBAN")).map(str::to_owned),
-        amount,
-        reference: node.text("AcctSvcrRef").filter(|r| *r != "NONREF").map(str::to_owned),
-        purpose,
-        nameless: name.is_none(),
-        ..Entry::default()
-    })
+/// What the parts of an order have in common.
+struct Whole<'a> {
+    day: jiff::civil::Date,
+    text: Option<&'a str>,
+    reference: Option<&'a str>,
+}
+
+impl Whole<'_> {
+    fn of(node: &Node) -> Option<Whole<'_>> {
+        Some(Whole {
+            day: node.at("BookgDt").or(node.at("ValDt"))?.day()?,
+            text: node.text("AddtlNtryInf"),
+            reference: node.text("AcctSvcrRef").filter(|r| *r != "NONREF"),
+        })
+    }
+
+    fn entry(&self, details: Option<&Node>, amount: i64) -> Entry {
+        let find = |path: &str| details.and_then(|d| d.text(path));
+        let other = if amount < 0 { "Cdtr" } else { "Dbtr" };
+        let purpose = details.and_then(|d| d.at("RmtInf")).map(|r| r.all("Ustrd").map(|u| u.text.as_str()).collect::<String>()).unwrap_or_default();
+        let purpose = purpose.trim().to_owned();
+        let name = find(&format!("RltdPties/{other}/Pty/Nm")).or(find(&format!("RltdPties/{other}/Nm")));
+        Entry {
+            day: self.day,
+            payee: name.or(Some(purpose.as_str()).filter(|p| !p.is_empty())).or(self.text).unwrap_or_default().to_owned(),
+            iban: find(&format!("RltdPties/{other}Acct/Id/IBAN")).map(str::to_owned),
+            amount,
+            reference: self.reference.map(str::to_owned),
+            purpose,
+            nameless: name.is_none(),
+            ..Entry::default()
+        }
+    }
 }
 
 fn tree(text: &str) -> Option<Node> {
@@ -125,6 +153,10 @@ mod tests {
     use jiff::civil::date;
 
     use super::*;
+
+    fn read(text: &str) -> Result<Vec<Statement>> {
+        super::read(text, &mut Room::default())
+    }
 
     const FILE: &str = r#"<?xml version="1.0"?><Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08"><BkToCstmrStmt><Stmt>
         <Acct><Id><IBAN>DE02120300000000202051</IBAN></Id></Acct>
@@ -163,5 +195,18 @@ mod tests {
     #[test]
     fn other_xml_is_turned_down() {
         assert!(matches!(read("<html><body/></html>"), Err(Error::Invalid("file_unknown"))));
+    }
+
+    #[test]
+    fn a_text_repeated_in_every_part_of_an_order_counts_each_time() {
+        let part = "<TxDtls><Amt>0</Amt></TxDtls>".repeat(20);
+        let file = format!(
+            "<Document><Kind><Stmt><Ntry><Amt>0</Amt><CdtDbtInd>DBIT</CdtDbtInd><BookgDt><Dt>2026-12-21</Dt></BookgDt><NtryDtls>{part}</NtryDtls><AddtlNtryInf>{}</AddtlNtryInf></Ntry></Stmt></Kind></Document>",
+            "a".repeat(100)
+        );
+        assert_eq!(super::read(&file, &mut Room::of(20, 2000)).unwrap()[0].entries.len(), 20);
+        for mut room in [Room::of(20, 1999), Room::of(19, 2000)] {
+            assert!(matches!(super::read(&file, &mut room), Err(Error::Invalid("file_too_large"))));
+        }
     }
 }

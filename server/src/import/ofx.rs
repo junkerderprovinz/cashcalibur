@@ -5,26 +5,31 @@ use std::collections::HashSet;
 
 use jiff::civil::Date;
 
-use super::node::{DEEPEST, Node};
+use super::node::{self, DEEPEST, Node};
+use super::room::Room;
 use super::{account, cents, decimal, safe_reference};
 use crate::error::{Error, Result};
 use crate::intake::{Entry, Statement};
 
-pub fn read(text: &str) -> Result<Vec<Statement>> {
+pub fn read(text: &str, room: &mut Room) -> Result<Vec<Statement>> {
+    node::must_fit(text)?;
     let root = tree(text).ok_or(Error::Invalid("file_unknown"))?;
     let mut found = vec![];
     root.within(&["STMTRS", "CCSTMTRS", "INVSTMTRS"], &mut found);
-    let list: Vec<Statement> = found.into_iter().map(statement).filter(|s| !s.entries.is_empty()).collect();
+    let mut list = found.into_iter().map(|s| statement(s, room)).collect::<Result<Vec<_>>>()?;
+    list.retain(|s| !s.entries.is_empty());
     if list.is_empty() { Err(Error::Invalid("file_empty")) } else { Ok(list) }
 }
 
-fn statement(node: &Node) -> Statement {
+fn statement(node: &Node, room: &mut Room) -> Result<Statement> {
     let number = ["BANKACCTFROM/ACCTID", "CCACCTFROM/ACCTID", "INVACCTFROM/ACCTID"].iter().find_map(|path| node.text(path));
     let mut booked = vec![];
     node.within(&["STMTTRN"], &mut booked);
+    let entries: Vec<Entry> = booked.into_iter().filter_map(entry).collect();
+    entries.iter().try_for_each(|e| room.entry(e))?;
     let balance = node.at("LEDGERBAL").and_then(|b| Some((day(b.text("DTASOF")?)?, amount(b.text("BALAMT")?)?)));
     let currency = node.text("CURDEF").map(str::to_owned);
-    Statement { iban: number.map(account), currency, entries: booked.into_iter().filter_map(entry).collect(), balance, ..Statement::default() }
+    Ok(Statement { iban: number.map(account), currency, entries, balance, ..Statement::default() })
 }
 
 fn entry(node: &Node) -> Option<Entry> {
@@ -101,6 +106,10 @@ mod tests {
     use jiff::civil::date;
 
     use super::*;
+
+    fn read(text: &str) -> Result<Vec<Statement>> {
+        super::read(text, &mut Room::default())
+    }
 
     const OLD: &str = "OFXHEADER:100\r\nDATA:OFXSGML\r\nVERSION:102\r\n\r\n<OFX><SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><LANGUAGE>ENG</SONRS></SIGNONMSGSRSV1>
 <BANKMSGSRSV1><STMTTRNRS><TRNUID>1<STMTRS><CURDEF>USD

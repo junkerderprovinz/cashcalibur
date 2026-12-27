@@ -410,3 +410,22 @@ async fn whoever_deletes_everything_begins_in_euros_again() {
     c.act(json!({ "do": "addAccount", "name": "Bargeld", "balance": 5000 })).await;
     assert_eq!(c.state().await["currency"], "EUR");
 }
+
+#[tokio::test]
+async fn a_currency_that_is_none_is_turned_down_in_the_first_file_too() {
+    let c = Client::stranger();
+    let file = ofx(&[("4711", KIOSK)]).replace("<CURDEF>EUR", "<CURDEF>Quatsch");
+    let (_, answer) = c.raw("POST", "/import?name=Giro", file.into_bytes()).await;
+    assert_eq!(serde_json::from_slice::<Value>(&answer).unwrap(), json!({ "error": "currency_unknown" }));
+    c.file("name=Schweiz", include_bytes!("statements/swiss.xml")).await;
+    assert_eq!(c.state().await["currency"], "CHF");
+}
+
+#[tokio::test]
+async fn statements_whose_days_overlap_count_a_booking_once() {
+    let c = Client::stranger();
+    let (kiosk, baker) = (KIOSK.replace("<FITID>1", ""), BAKER.replace("<FITID>1", ""));
+    let both = format!("{kiosk}{baker}");
+    c.file("name=Giro", ofx(&[("4711", &kiosk), ("4711", &baker), ("4711", &both)]).as_bytes()).await;
+    assert_eq!(lines(&c).await, ["2026-12-04 Baker -300", "2026-12-03 Kiosk -500"]);
+}

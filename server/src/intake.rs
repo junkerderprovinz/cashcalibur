@@ -1,13 +1,14 @@
 //! Takes over what a bank or a statement file delivers.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::hash::Hash;
 
 use jiff::civil::Date;
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
 use crate::accounts::set_balance;
-use crate::calendar::{days_between, days_later};
+use crate::calendar::days_later;
 use crate::error::Result;
 use crate::ids::Id;
 use crate::payee::Payee;
@@ -81,13 +82,19 @@ pub struct Fresh {
 pub fn take(db: &Connection, account: Id, statement: &Statement, origin: &Origin) -> Result<Taken> {
     let before = goals::Before::of(db)?;
     let taken = enter(db, account, statement, origin)?;
-    before.grow(db, &taken.feeding)?;
-    bookings::follow_purchases(db)?;
+    finish(db, &before, &taken)?;
     Ok(taken)
 }
 
-/// The same for one of several accounts that belong together. Its transfers
-/// only know their way after the last one, and until then feed no goal.
+/// What is left to do after the last of several statements.
+pub fn finish(db: &Connection, before: &goals::Before, taken: &Taken) -> Result {
+    connect(db, &taken.fresh)?;
+    before.grow(db, &taken.feeding)?;
+    bookings::follow_purchases(db)
+}
+
+/// The same for one of several statements that belong together. Its bookings
+/// are connected after the last one, and until then feed no goal.
 pub fn enter(db: &Connection, account: Id, statement: &Statement, origin: &Origin) -> Result<Taken> {
     let sorter = Sorter::new(db)?;
     let standing = Standing::of(db, account)?;
@@ -172,18 +179,6 @@ pub fn enter(db: &Connection, account: Id, statement: &Statement, origin: &Origi
             params![key, booking, source],
         )?;
     }
-    tie_transfers(db)?;
-    contracts::link(db)?;
-    loans::meet_debits(db)?;
-    shares::tie(db)?;
-    for fresh in &taken.fresh {
-        if !fresh.sorted {
-            let sql = "UPDATE booking SET category_id = c.category_id FROM contract c
-                       WHERE booking.id = ? AND c.id = booking.contract_id AND c.category_id IS NOT NULL AND booking.route_from IS NULL";
-            db.execute(sql, [fresh.booking])?;
-        }
-        projects::gather(db, fresh.booking)?;
-    }
     let explained = explain(db, account, &added)?;
     match statement.balance {
         Some((day, balance)) if matches!(origin, Origin::Bank) || standing.closed.is_none_or(|closed| day >= closed) => set_balance(db, account, balance, day)?,
@@ -193,6 +188,24 @@ pub fn enter(db: &Connection, account: Id, statement: &Statement, origin: &Origi
         }
     }
     Ok(taken)
+}
+
+/// Ties the new bookings to the other accounts and to what they were paid for.
+/// This goes through everything that is there, so it runs once for all of them.
+pub fn connect<'a>(db: &Connection, fresh: impl IntoIterator<Item = &'a Fresh>) -> Result {
+    tie_transfers(db)?;
+    contracts::link(db)?;
+    loans::meet_debits(db)?;
+    shares::tie(db)?;
+    for fresh in fresh {
+        if !fresh.sorted {
+            let sql = "UPDATE booking SET category_id = c.category_id FROM contract c
+                       WHERE booking.id = ? AND c.id = booking.contract_id AND c.category_id IS NOT NULL AND booking.route_from IS NULL";
+            db.execute(sql, [fresh.booking])?;
+        }
+        projects::gather(db, fresh.booking)?;
+    }
+    Ok(())
 }
 
 /// Gives the bookings a category that came before there was one.
@@ -282,10 +295,37 @@ struct Here {
     day: Date,
     amount: i64,
     key: String,
+    reference: Option<String>,
     nameless: bool,
     own: bool,
     from_app: bool,
     sorted: bool,
+}
+
+/// Bookings that no entry has met yet, in the order of their days, found by
+/// something they have in common with an entry.
+struct Waiting<K>(HashMap<K, VecDeque<usize>>);
+
+impl<K: Hash + Eq> Waiting<K> {
+    fn by(list: &[Option<Here>], key: impl Fn(&Here) -> Option<K>) -> Waiting<K> {
+        let mut waiting: HashMap<K, VecDeque<usize>> = HashMap::new();
+        for (at, here) in list.iter().enumerate() {
+            if let Some(key) = here.as_ref().and_then(&key) {
+                waiting.entry(key).or_default().push_back(at);
+            }
+        }
+        Waiting(waiting)
+    }
+
+    fn next(&mut self, list: &mut [Option<Here>], key: &K) -> Option<Here> {
+        let waiting = self.0.get_mut(key)?;
+        while let Some(at) = waiting.pop_front() {
+            if let Some(here) = list[at].take() {
+                return Some(here);
+            }
+        }
+        None
+    }
 }
 
 /// Finds the booking behind every entry. A reference tells bookings apart, but
@@ -294,57 +334,59 @@ struct Here {
 /// The nearest pairs come first, whatever the order of the statement is.
 fn meet(db: &Connection, account: Id, entries: &[Entry], payees: &[Payee], app: bool) -> Result<Vec<Met>> {
     let mut met: Vec<Met> = entries.iter().map(|_| Met::Nobody).collect();
-    let mut own = vec![];
-    let mut alike: HashMap<(Date, i64), Vec<Here>> = HashMap::new();
-    for here in around(db, account, entries)? {
-        if here.own { own.push(Some(here)) } else { alike.entry((here.day, here.amount)).or_default().push(here) }
-    }
+    let (own, alike): (Vec<Here>, Vec<Here>) = around(db, account, entries)?.into_iter().partition(|h| h.own);
+    let (mut own, mut alike): (Vec<_>, Vec<_>) = (own.into_iter().map(Some).collect(), alike.into_iter().map(Some).collect());
     let spot = |entry: &Entry| (entry.day, entry.raw.unwrap_or(entry.amount));
 
-    let mut referenced = db.prepare("SELECT id FROM booking WHERE account_id = ? AND bank_ref = ?")?;
+    let mut read = db.prepare("SELECT EXISTS (SELECT 1 FROM booking WHERE account_id = ? AND bank_ref = ?)")?;
+    let mut referenced = Waiting::by(&alike, |h| Some((h.day, h.amount, h.reference.clone()?)));
+    let mut known: HashMap<&str, bool> = HashMap::new();
     for (entry, met) in entries.iter().zip(&mut met) {
         let Some(reference) = &entry.reference else { continue };
-        let ids = referenced.query_map(params![account, reference], |r| r.get(0))?.collect::<rusqlite::Result<Vec<Id>>>()?;
-        if ids.is_empty() {
-            continue;
-        }
-        *met = Met::Known;
-        if let Some(list) = alike.get_mut(&spot(entry))
-            && let Some(at) = list.iter().position(|h| ids.contains(&h.id))
-        {
-            list.remove(at);
-        }
-    }
-    for same_payee in [true, false] {
-        for (i, entry) in entries.iter().enumerate() {
-            let (Met::Nobody, Some(list)) = (&met[i], alike.get_mut(&spot(entry))) else { continue };
-            // Every format puts the bank's own text together in its own way, so
-            // no key of a payee stands for it.
-            let same = |h: &Here| if entry.nameless { h.nameless } else { h.key == payees[i].key };
-            let fits = |h: &Here| same(h) || !same_payee && (app || h.from_app);
-            if let Some(at) = list.iter().position(fits) {
-                let here = list.remove(at);
-                met[i] = if here.from_app && !app { Met::Takes(here) } else { Met::Known };
+        let is_known = match known.get(reference.as_str()) {
+            Some(is_known) => *is_known,
+            None => {
+                let is_known = read.query_row(params![account, reference], |r| r.get(0))?;
+                known.insert(reference, is_known);
+                is_known
             }
+        };
+        if is_known {
+            *met = Met::Known;
+            let (day, amount) = spot(entry);
+            referenced.next(&mut alike, &(day, amount, reference.clone()));
         }
     }
 
-    let mut pairs = vec![];
-    for (i, entry) in entries.iter().enumerate().filter(|(i, _)| matches!(met[*i], Met::Nobody)) {
-        for (at, here) in own.iter().enumerate() {
-            let Some(here) = here.as_ref().filter(|h| h.amount == entry.amount) else { continue };
-            let apart = days_between(here.day, entry.day).abs();
-            if apart <= LATE {
-                pairs.push((here.key != payees[i].key, apart, i, at));
-            }
+    let meets = |here: Here| if here.from_app && !app { Met::Takes(here) } else { Met::Known };
+    // Every format puts the bank's own text together in its own way, so no key
+    // of a payee stands for it.
+    let mut nameless = Waiting::by(&alike, |h| h.nameless.then_some((h.day, h.amount)));
+    let mut same_payee = Waiting::by(&alike, |h| Some((h.day, h.amount, h.key.clone())));
+    for ((entry, payee), met) in entries.iter().zip(payees).zip(&mut met).filter(|(_, met)| matches!(met, Met::Nobody)) {
+        let (day, amount) = spot(entry);
+        let here = if entry.nameless { nameless.next(&mut alike, &(day, amount)) } else { same_payee.next(&mut alike, &(day, amount, payee.key.clone())) };
+        if let Some(here) = here {
+            *met = meets(here);
         }
     }
-    pairs.sort_unstable();
-    for (.., i, at) in pairs {
-        if matches!(met[i], Met::Nobody)
-            && let Some(here) = own[at].take()
-        {
-            met[i] = Met::Takes(here);
+    let mut from_apps = Waiting::by(&alike, |h| (app || h.from_app).then_some((h.day, h.amount)));
+    for (entry, met) in entries.iter().zip(&mut met).filter(|(_, met)| matches!(met, Met::Nobody)) {
+        if let Some(here) = from_apps.next(&mut alike, &spot(entry)) {
+            *met = meets(here);
+        }
+    }
+
+    for same_payee in [true, false] {
+        let named = |key: &str| if same_payee { key.to_owned() } else { String::new() };
+        let mut waiting = Waiting::by(&own, |h| Some((h.day, h.amount, named(&h.key))));
+        for apart in 0..=LATE {
+            for ((entry, payee), met) in entries.iter().zip(payees).zip(&mut met).filter(|(_, met)| matches!(met, Met::Nobody)) {
+                let mut on = |days| waiting.next(&mut own, &(days_later(entry.day, days), entry.amount, named(&payee.key)));
+                if let Some(here) = on(-apart).or_else(|| on(apart)) {
+                    *met = Met::Takes(here);
+                }
+            }
         }
     }
     Ok(met)
@@ -356,7 +398,7 @@ fn around(db: &Connection, account: Id, entries: &[Entry]) -> Result<Vec<Here>> 
     let days = || entries.iter().map(|e| e.day);
     let (Some(first), Some(last)) = (days().min(), days().max()) else { return Ok(vec![]) };
     let mut read = db.prepare(
-        "SELECT id, day, coalesce(raw, split_sum, amount), payee_key, nameless, own, source IS NOT NULL, category_id IS NOT NULL FROM booking
+        "SELECT id, day, coalesce(raw, split_sum, amount), payee_key, bank_ref, nameless, own, source IS NOT NULL, category_id IS NOT NULL FROM booking
          WHERE account_id = ? AND day BETWEEN ? AND ? AND NOT fix AND (split_of IS NULL OR split_of = id) ORDER BY day, id",
     )?;
     let list = read.query_map(params![account, days_later(first, -LATE), days_later(last, LATE)], |r| {
@@ -365,10 +407,11 @@ fn around(db: &Connection, account: Id, entries: &[Entry]) -> Result<Vec<Here>> 
             day: r.get(1)?,
             amount: r.get(2)?,
             key: r.get(3)?,
-            nameless: r.get(4)?,
-            own: r.get(5)?,
-            from_app: r.get(6)?,
-            sorted: r.get(7)?,
+            reference: r.get(4)?,
+            nameless: r.get(5)?,
+            own: r.get(6)?,
+            from_app: r.get(7)?,
+            sorted: r.get(8)?,
         })
     })?;
     Ok(list.collect::<rusqlite::Result<_>>()?)

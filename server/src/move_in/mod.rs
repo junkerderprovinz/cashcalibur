@@ -11,7 +11,7 @@ mod sheet;
 mod supa;
 mod sure;
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use axum::Json;
 use axum::extract::{Extension, Multipart, Query, State};
@@ -22,9 +22,11 @@ use serde_json::json;
 
 use crate::app::App;
 use crate::auth::Who;
+use crate::calendar::days_later;
 use crate::commands::Answer;
 use crate::error::{Error, Result};
 use crate::ids::Id;
+use crate::import::room::too_large;
 use crate::intake::{self, Entry, Fresh, Origin, Statement};
 use crate::payee::Payee;
 use crate::places::{self, Place};
@@ -38,7 +40,7 @@ use apps::{Found, Label, Read, Row};
 pub const LARGEST: usize = 50 << 20;
 
 /// Days between the two sides of a move, when the file does not tie them.
-const APART: i64 = 3;
+const APART: i32 = 3;
 
 #[derive(Deserialize)]
 pub struct From {
@@ -111,7 +113,7 @@ async fn form(mut form: Multipart) -> Result<(Choices, Vec<u8>)> {
     while let Some(field) = form.next_field().await.map_err(broken)? {
         match field.name() {
             Some("choices") => choices = serde_json::from_slice(&field.bytes().await.map_err(broken)?).map_err(|_| Error::Invalid("form_unclear"))?,
-            Some("file") => return Ok((choices, field.bytes().await.map_err(|_| Error::Invalid("file_too_large"))?.to_vec())),
+            Some("file") => return Ok((choices, field.bytes().await.map_err(|_| too_large())?.to_vec())),
             _ => {}
         }
     }
@@ -297,19 +299,19 @@ fn suggest(db: &Connection, found: &Found, choices: &Choices) -> Result<Vec<Look
     }
     sums.sort_by_key(|(_, count, _)| std::cmp::Reverse(*count));
     let sorter = Sorter::new(db)?;
+    let mut chosen: HashMap<(&str, &str), &Option<Place>> = HashMap::new();
+    for choice in &choices.places {
+        chosen.entry((&choice.group, &choice.name)).or_insert(&choice.place);
+    }
     let mut list = vec![];
     for (label, count, sum) in sums {
-        let place = match chosen(choices, label) {
-            Some(place) => place.clone(),
+        let place = match chosen.get(&(label.group.as_str(), label.name.as_str())) {
+            Some(place) => (*place).clone(),
             None => guess(db, &sorter, label, sum)?.map(|id| Place::of(db, id)).transpose()?,
         };
         list.push(LookCategory { group: label.group.clone(), name: label.name.clone(), count, place });
     }
     Ok(list)
-}
-
-fn chosen<'a>(choices: &'a Choices, label: &Label) -> Option<&'a Option<Place>> {
-    choices.places.iter().find(|c| c.group == label.group && c.name == label.name).map(|c| &c.place)
 }
 
 /// The same name wins, then income for what brings money, then what the name
@@ -377,6 +379,7 @@ fn run(db: &Connection, from: &str, found: &Found, choices: &Choices) -> Result<
         ours.insert(account.name, id);
         done.accounts.push(id);
     }
+    intake::connect(db, added.iter().map(|(_, fresh, _)| fresh))?;
 
     let moves = places::fixed(db, "move")?;
     let mut open = HashSet::new();
@@ -467,24 +470,37 @@ fn route(db: &Connection, booking: Id, amount: i64, account: Id, other: Id) -> R
     Ok(())
 }
 
-/// Finds the two sides of a move that the file only marks as one.
+/// Finds the two sides of a move that the file only marks as one. The nearest
+/// days go first.
 fn tie(db: &Connection, open: &HashSet<Id>) -> Result {
+    type Side = (Id, Date, i64, Id);
     let ids = serde_json::to_string(&open.iter().map(|id| id.0).collect::<Vec<_>>())?;
-    let mut read = db.prepare(
-        "SELECT a.id, a.amount, a.account_id, b.id, b.account_id FROM booking a JOIN booking b ON b.amount = -a.amount AND b.account_id <> a.account_id
-         WHERE a.amount < 0 AND a.id IN (SELECT value FROM json_each(?1)) AND b.id IN (SELECT value FROM json_each(?1))
-           AND a.route_from IS NULL AND b.route_from IS NULL AND abs(julianday(a.day) - julianday(b.day)) <= ?2
-         ORDER BY abs(julianday(a.day) - julianday(b.day)), a.id, b.id",
-    )?;
-    let pairs = read.query_map(params![ids, APART], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
-    let mut tied = HashSet::new();
-    for pair in pairs.collect::<rusqlite::Result<Vec<(Id, i64, Id, Id, Id)>>>()? {
-        let (out, amount, account, back, other) = pair;
-        if !tied.contains(&out) && !tied.contains(&back) {
-            route(db, out, amount, account, other)?;
-            route(db, back, -amount, other, account)?;
-            tied.extend([out, back]);
+    let mut read =
+        db.prepare("SELECT id, day, amount, account_id FROM booking WHERE id IN (SELECT value FROM json_each(?)) AND route_from IS NULL ORDER BY id")?;
+    let sides = read.query_map([ids], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<Vec<Side>>>()?;
+    let (mut gone, came): (Vec<Side>, Vec<Side>) = sides.into_iter().partition(|(_, _, amount, _)| *amount < 0);
+    let mut waiting: HashMap<(Date, i64), BTreeMap<Id, VecDeque<Id>>> = HashMap::new();
+    for (id, day, amount, account) in came {
+        waiting.entry((day, amount)).or_default().entry(account).or_default().push_back(id);
+    }
+    for apart in 0..=APART {
+        let mut left = vec![];
+        for (out, day, amount, account) in gone {
+            let days = [days_later(day, -apart), days_later(day, apart)];
+            let there = days.into_iter().filter_map(|day| Some((day, waiting.get(&(day, -amount))?)));
+            let others = there.flat_map(|(day, accounts)| accounts.iter().map(move |(other, list)| (list.front(), *other, day)));
+            let first = others.filter(|(back, other, _)| back.is_some() && *other != account).min();
+            let Some((_, other, on)) = first else {
+                left.push((out, day, amount, account));
+                continue;
+            };
+            let list = waiting.get_mut(&(on, -amount)).and_then(|accounts| accounts.get_mut(&other));
+            if let Some(back) = list.and_then(VecDeque::pop_front) {
+                route(db, out, amount, account, other)?;
+                route(db, back, -amount, other, account)?;
+            }
         }
+        gone = left;
     }
     Ok(())
 }
