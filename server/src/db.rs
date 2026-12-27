@@ -6,6 +6,7 @@ use rusqlite::functions::FunctionFlags;
 
 use crate::sorting::holds;
 use crate::sorts::guessed_kind;
+use crate::sums::Sum;
 use crate::undo;
 
 type Key = [u8; 32];
@@ -21,6 +22,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0008.sql"),
     include_str!("../migrations/0009.sql"),
     include_str!("../migrations/0010.sql"),
+    include_str!("../migrations/0012.sql"),
 ];
 
 /// Who is asking and what they may see, filled anew for every request. People
@@ -134,6 +136,8 @@ fn prepare(mut db: Connection) -> anyhow::Result<Connection> {
     db.create_scalar_function("fold", 1, flags, |c| Ok(c.get::<Option<String>>(0)?.map(|t| t.to_lowercase())))?;
     db.create_scalar_function("holds", 2, flags, |c| Ok(holds(&c.get::<String>(0)?, &c.get::<String>(1)?)))?;
     db.create_scalar_function("guessed_kind", 1, flags, |c| Ok(guessed_kind(&c.get::<String>(0)?)))?;
+    // The schema has views with sums, also where nothing in it is trusted.
+    db.create_aggregate_function("sum", 1, flags | FunctionFlags::SQLITE_INNOCUOUS, Sum)?;
     let done: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
     if done > newest() {
         bail!("the database was written by a newer version of CoinRealm");
@@ -330,7 +334,7 @@ mod tests {
         assert_eq!(read("SELECT group_concat(name || made_by) FROM contract"), "Strom1,Rad2");
         assert_eq!(read("SELECT group_concat(assisted) FROM person"), "1,0");
         assert_eq!(read("SELECT word FROM rule_word WHERE rule_id = 3"), "Kino");
-        assert_eq!(read("SELECT group_concat(name) FROM booking"), "Kino,Bar");
+        assert_eq!(read("SELECT group_concat(name ORDER BY id) FROM booking"), "Kino,Bar");
         assert_eq!(db.query_row("PRAGMA foreign_key_check", [], |_| Ok(())).optional().unwrap(), None);
 
         db.execute_batch("DELETE FROM bank; DELETE FROM person WHERE id = 1").unwrap();

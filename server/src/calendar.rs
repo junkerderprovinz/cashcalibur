@@ -71,11 +71,15 @@ fn after(last: Date, day: i8, every: i32) -> Date {
 /// The regular day on which something that comes every few months is due next.
 /// It lies in the past while the payment is late.
 pub fn next_due(last: Date, day: i8, every: i32, today: Date) -> Date {
-    let mut next = after(last, day, every);
-    while next < days_later(today, -GRACE) {
-        next = on(months_later(next.first_of_month(), every), day);
-    }
-    next
+    not_before(days_later(today, -GRACE), after(last, day, every), day, every)
+}
+
+/// The first day from `start` on of something that comes every few months.
+fn not_before(start: Date, first: Date, day: i8, every: i32) -> Date {
+    // At most one is left to add, however long ago the first was.
+    let rounds = (months_between(first, start) / every).max(0);
+    let next = on(months_later(first.first_of_month(), rounds * every), day);
+    if next < start { on(months_later(next.first_of_month(), every), day) } else { next }
 }
 
 /// Whether the payment after the last one never came.
@@ -93,11 +97,7 @@ pub fn month_due(paid: Date, day: i8) -> String {
 
 /// The next date of something that began in a month and has not come yet.
 pub fn first_due(first: Date, day: i8, every: i32, today: Date) -> Date {
-    let mut next = on(first, day);
-    while next < today {
-        next = on(months_later(next.first_of_month(), every), day);
-    }
-    next
+    not_before(today, first, day, every)
 }
 
 #[cfg(test)]
@@ -142,6 +142,17 @@ mod tests {
         assert_eq!(month_due(date(2026, 12, 1), 31), "2026-11");
         assert_eq!(month_due(date(2026, 11, 1), 1), "2026-11");
         assert_eq!(month_due(date(2026, 11, 3), 5), "2026-11");
+    }
+
+    #[test]
+    fn the_next_date_is_the_first_one_of_its_rhythm_however_long_it_is_ago() {
+        let today = date(2026, 12, 22);
+        for (first, every) in [(date(-9999, 1, 1), 1), (date(-9999, 1, 1), 7), (date(1900, 5, 31), 12), (date(2025, 12, 1), 12), (date(2027, 6, 30), 3)] {
+            for day in [1, 21, 22, 31] {
+                let mut rhythm = (0..).map(|n| on(months_later(first.first_of_month(), n * every), day));
+                assert_eq!(first_due(first, day, every, today), rhythm.find(|next| *next >= today).unwrap(), "{first} {every} {day}");
+            }
+        }
     }
 
     #[test]
