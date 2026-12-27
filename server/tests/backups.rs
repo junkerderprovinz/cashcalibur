@@ -34,7 +34,7 @@ async fn household() -> Client {
 }
 
 async fn copy(client: &Client) -> Vec<u8> {
-    let (status, bytes) = client.raw("GET", "/backup", vec![]).await;
+    let (status, bytes) = client.raw("POST", "/backup", vec![]).await;
     assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&bytes));
     bytes
 }
@@ -81,6 +81,15 @@ async fn a_backup_brings_everything_back() {
     let folder = client.folder.clone().unwrap();
     drop(client);
     assert_eq!(Client::in_folder(folder).account("Danach").await["name"], "Danach");
+}
+
+#[tokio::test]
+async fn another_website_cannot_have_a_backup_made() {
+    let client = household().await;
+    let elsewhere = [("host", "192.168.1.5:4480"), ("origin", "http://elsewhere.example")];
+    assert_eq!(client.asking("POST", "/backup", &elsewhere, vec![]).await.0, StatusCode::UNAUTHORIZED);
+    // A picture on its page could ask this way without saying where it stands.
+    assert_eq!(client.raw("GET", "/backup", vec![]).await.0, StatusCode::METHOD_NOT_ALLOWED);
 }
 
 #[tokio::test]
@@ -212,7 +221,7 @@ async fn restoring_signs_the_others_out() {
     let phone = client.sign_in(WORD).await;
     let code = client.act(json!({ "do": "invite", "name": "Kim", "sees": [] })).await["code"].clone();
     let kim = client.accept(&code, "ein anderes Wort").await;
-    for (method, path) in [("GET", "/backup"), ("GET", "/backups"), ("POST", "/backups")] {
+    for (method, path) in [("POST", "/backup"), ("GET", "/backups"), ("POST", "/backups")] {
         assert_eq!(kim.raw(method, path, vec![]).await.0, StatusCode::FORBIDDEN);
     }
     let file = copy(&client).await;

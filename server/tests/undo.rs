@@ -280,7 +280,7 @@ async fn a_restored_backup_leaves_nothing_to_take_back() {
     let id = c.act(json!({ "do": "addBooking", "account": giro, "name": "Eis", "amount": -300 })).await;
     let note = |text: &str| json!({ "do": "patchBooking", "id": id, "note": text });
     let first = did(&c, note("eins")).await;
-    let (_, file) = c.raw("GET", "/backup", vec![]).await;
+    let (_, file) = c.raw("POST", "/backup", vec![]).await;
     assert_eq!(c.upload("/backups/restore", &[], &file).await.0, StatusCode::OK);
     assert_eq!(c.refused(undo(&first)).await, "undo_over");
     there_and_back(&c, note("zwei")).await;

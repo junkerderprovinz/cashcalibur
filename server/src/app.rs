@@ -214,7 +214,7 @@ impl App {
             .route("/push", get(push::key).put(push::subscribe).delete(push::unsubscribe))
             .route("/move-in/look", post(move_in::look).layer(DefaultBodyLimit::max(move_in::LARGEST)))
             .route("/move-in", post(move_in::take).layer(DefaultBodyLimit::max(move_in::LARGEST)))
-            .route("/backup", get(backups::fresh))
+            .route("/backup", post(backups::fresh))
             .route("/backups", get(backups::list).post(backups::keep))
             .route("/backups/restore", post(backups::restore_upload).layer(DefaultBodyLimit::disable()))
             .route("/backups/{name}", get(backups::fetch).delete(backups::remove))

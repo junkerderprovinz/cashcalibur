@@ -25,8 +25,8 @@ const FOLDER = ["folder_unusable", "folder_unmapped"];
 /** How long somebody pauses who has finished typing. */
 const PAUSE = 600;
 
-export async function download(path: string, what: string) {
-  const got = await attempt(load(path));
+export async function download(path: string, what: string, method?: "POST") {
+  const got = await attempt(load(path, method));
   if (!got) return;
   saveAs(got.name, got.file);
   say(`${what} liegt in deinen Downloads.`);
@@ -85,7 +85,7 @@ function BackupCard(props: { settings: Settings; hueIndex: number }) {
       credentials={props.settings.carry} onCredentials={(carry) => void tell({ do: "backups", patch: { carry } })} latest={latest()} stored={kept.latest?.list.length} failures={failures()} folderError={folderError()}
       text={text()} app="CoinRealm" lang="de" folderPlaceholder="/config/backups" hueIndex={props.hueIndex}
     >
-      <Action label="Exportieren" glyph="IconExport" disabled={busy()} onClick={() => void run(() => download("backup", "Die Sicherung")).then(() => refetch())} />
+      <Action label="Exportieren" glyph="IconExport" disabled={busy()} onClick={() => void run(() => download("backup", "Die Sicherung", "POST")).then(() => refetch())} />
       <Action label="Importieren" glyph="IconImport" disabled={busy()} onClick={() => open({ kind: "backups" })} />
       <Action label="Als Tabelle speichern" glyph="IconFileSheet" disabled={busy()} onClick={() => void run(() => download("export.csv", "Die Tabelle"))} />
     </AutoBackupCard>

@@ -97,6 +97,14 @@ test("a file comes under the name the server gives it", async () => {
   expect([name, await file.text()]).toEqual(["coinrealm-2026-12-22.csv", "a;b"]);
 });
 
+test("a file that is made first is asked for with a POST", async () => {
+  const asked: unknown[] = [];
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit) => { asked.push([init.method, path]); return new Response(""); });
+  await load("backup", "POST");
+  await load("export.csv");
+  expect(asked).toEqual([["POST", "/api/backup"], ["GET", "/api/export.csv"]]);
+});
+
 test("a file the server cannot make is refused and not saved", async () => {
   vi.stubGlobal("fetch", async () => Response.json({ error: "internal" }, { status: 500 }));
   await expect(load("backup")).rejects.toMatchObject({ code: "internal" });
