@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
 import "./builder.css";
 import { useBusy } from "./busy.ts";
+import { drag } from "./drag.ts";
 import { SIZE, SMALL, type Cut, type Group, type Look, type Recipe } from "./figure.ts";
 import glyphs from "./figure-glyphs.json";
 import { figure } from "./figure-heads.ts";
@@ -33,8 +34,9 @@ function reveal(button: Element, behavior = smooth()) {
 }
 
 /** A choice of which the arrow keys pick the neighbour, in every direction there is one. */
-function Choice(props: { label: string; class: string; values: string[]; value: string; name: (value: string) => string; item: string; style?: (value: string) => JSX.CSSProperties | undefined; onPick: (value: string) => void; children: (value: string) => JSX.Element }) {
+function Choice(props: { label: string; class: string; values: string[]; value: string; name: (value: string) => string; item: string; pulled?: boolean; style?: (value: string) => JSX.CSSProperties | undefined; onPick: (value: string) => void; children: (value: string) => JSX.Element }) {
   let box!: HTMLDivElement;
+  if (props.pulled) drag(() => box, "x");
   const key = (e: KeyboardEvent) => {
     const columns = getComputedStyle(box).gridTemplateColumns.split(" ").length, i = props.values.indexOf(props.value);
     const to = { ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + columns, ArrowUp: i - columns, Home: 0, End: props.values.length - 1 }[e.key];
@@ -70,6 +72,7 @@ export function Builder(props: { recipe?: Recipe; onTake: (recipe: Recipe, pictu
   // Listed by name, so switching the head keeps every tab and tile that both heads have.
   const ids = createMemo(() => kinds().map((k) => k.id)), kindOf = (id: string) => kinds().find((k) => k.id === id)!;
   let root!: HTMLDivElement, row!: HTMLDivElement, strip!: HTMLDivElement, dice!: HTMLButtonElement;
+  drag(() => row, "x");
   const stage = { painted: "" } as Easel;
   const tiles = new Set<TileEasel>();
   /** What could not be drawn, to be tried again once there is a connection. */
@@ -215,7 +218,7 @@ export function Builder(props: { recipe?: Recipe; onTake: (recipe: Recipe, pictu
 function Swatches(props: { group: Group; colour: NonNullable<Group["colour"]>; look: Look; onPick: (value: string) => void }) {
   const hexOf = (value: string) => (value ? figure.swatch(props.look, props.group, value) : figure.hairOf(props.look)).hex;
   return (
-    <Choice label={`Farbe: ${props.group.title}`} class="swatches" item="swatch" values={props.colour.values} value={figure.colourOf(props.look, props.colour.key)} name={(v) => (v ? figure.swatch(props.look, props.group, v).name : "Wie die Haare")} style={(v) => ({ "--dye": hexOf(v), "--on-dye": isLight(hexOf(v)) ? "#1b1a18" : "#fff" })} onPick={props.onPick}>
+    <Choice label={`Farbe: ${props.group.title}`} class="swatches" item="swatch" pulled values={props.colour.values} value={figure.colourOf(props.look, props.colour.key)} name={(v) => (v ? figure.swatch(props.look, props.group, v).name : "Wie die Haare")} style={(v) => ({ "--dye": hexOf(v), "--on-dye": isLight(hexOf(v)) ? "#1b1a18" : "#fff" })} onPick={props.onPick}>
       {(value) => <Show when={!value}><Glyph name="IconLink" size={16} /></Show>}
     </Choice>
   );
