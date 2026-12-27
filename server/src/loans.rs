@@ -3,12 +3,11 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use crate::calendar::{days_later, month, months_later};
-use crate::contracts;
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::payee::Payee;
 use crate::places::Place;
-use crate::recurring;
+use crate::{contracts, limits, recurring};
 
 /// `rate` is the interest of a year in percent, `pay` the first monthly
 /// payment, `from` its month. What is left follows from these.
@@ -72,6 +71,10 @@ pub struct Pick {
 
 const SEEN: &str = "SELECT l.* FROM loan l, temp.me WHERE l.made_by = me.person_id OR l.contract_id IN (SELECT id FROM temp.seen_contract)";
 
+/// The contract of a loan, unless it is on an account this person does not see
+/// any more.
+const CONTRACT: &str = "(SELECT id FROM temp.seen_contract WHERE id = contract_id)";
+
 pub fn list(db: &Connection) -> Result<Vec<Loan>> {
     let mut read = db.prepare(&format!(
         "SELECT l.id, iif(k.alias IS NULL, l.name, k.shown), l.art, l.sum, l.rate, l.pay, l.since, l.extras
@@ -102,10 +105,10 @@ fn must_see(db: &Connection, id: Id) -> Result {
 
 /// Saves a loan and keeps the contract that pays it in step.
 pub fn put(db: &Connection, loan: Loan, now: Option<Now>, debit: Option<Pick>) -> Result<Id> {
-    let name = loan.name.trim();
-    if name.is_empty() {
-        return Err(Error::Invalid("name_missing"));
-    }
+    let name = limits::name(&loan.name)?;
+    limits::month(&loan.from)?;
+    now.as_ref().map_or(Ok(()), |now| limits::end(&now.end))?;
+    loan.extras.iter().try_for_each(|extra| limits::written_day(&extra.day))?;
     let id = match loan.id {
         Some(id) => {
             must_see(db, id)?;
@@ -120,7 +123,7 @@ pub fn put(db: &Connection, loan: Loan, now: Option<Now>, debit: Option<Pick>) -
         Some(d) => Some(offers(db, id)?.into_iter().flatten().find(|o| o.name == d.name && o.amount == d.amount).ok_or(Error::NotFound)?),
         None => None,
     };
-    let contract: Option<i64> = db.query_row("SELECT contract_id FROM loan WHERE id = ?", [id], |r| r.get(0))?;
+    let contract: Option<i64> = db.query_row(&format!("SELECT {CONTRACT} FROM loan WHERE id = ?"), [id], |r| r.get(0))?;
     let contract = match now {
         Some(now) => Some(pays(db, contract, name, &loan.from, &now)?),
         None => {
@@ -304,6 +307,7 @@ fn drop_contract(db: &Connection, contract: Option<i64>) -> Result {
 
 pub fn remove(db: &Connection, id: Id) -> Result {
     must_see(db, id)?;
-    let contract = db.query_row("DELETE FROM loan WHERE id = ? RETURNING contract_id", [id], |r| r.get(0))?;
+    let contract = db.query_row(&format!("SELECT {CONTRACT} FROM loan WHERE id = ?"), [id], |r| r.get(0))?;
+    db.execute("DELETE FROM loan WHERE id = ?", [id])?;
     drop_contract(db, contract)
 }

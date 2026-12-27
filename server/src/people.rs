@@ -15,7 +15,7 @@ use crate::auth::{self, Who};
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::ki::{look, receipt};
-use crate::{accounts, goals, pot, rates, secrets, settings, web};
+use crate::{accounts, goals, limits, pot, rates, secrets, settings, web};
 
 /// The secret that holds the key of the assistant's service.
 pub const KI_KEY: &str = "ki_key";
@@ -120,7 +120,7 @@ pub struct Invited {
 /// Invites somebody, who sees these accounts of the owner from the start.
 pub fn invite(db: &Connection, who: &Who, name: &str, sees: &[Id], today: Date) -> Result<Invited> {
     who.must_own()?;
-    db.execute("INSERT INTO person (name) VALUES (?)", [given(name)?])?;
+    db.execute("INSERT INTO person (name) VALUES (?)", [limits::name(name)?])?;
     let id = Id(db.last_insert_rowid());
     let code = auth::invite(db, id.0, today)?;
     for account in sees {
@@ -128,11 +128,6 @@ pub fn invite(db: &Connection, who: &Who, name: &str, sees: &[Id], today: Date) 
         db.execute("INSERT OR IGNORE INTO sees VALUES (?, ?)", params![id, account])?;
     }
     Ok(Invited { id, code })
-}
-
-fn given(name: &str) -> Result<&str> {
-    let name = name.trim();
-    if name.is_empty() { Err(Error::Invalid("name_missing")) } else { Ok(name) }
 }
 
 /// What stands for a person where they are shown.
@@ -155,7 +150,7 @@ pub fn put(db: &Connection, who: &Who, person: Id, name: &str, picture: Option<&
     if person.0 != who.person {
         who.must_own()?;
     }
-    if db.execute("UPDATE person SET name = ? WHERE id = ?", params![given(name)?, person])? == 0 {
+    if db.execute("UPDATE person SET name = ? WHERE id = ?", params![limits::name(name)?, person])? == 0 {
         return Err(Error::NotFound);
     }
     let Some(picture) = picture else { return Ok(()) };
@@ -242,6 +237,8 @@ pub fn share(db: &Connection, account: Id, with: &[Id]) -> Result {
          WHERE (id IN (SELECT value FROM json_each(?1))) <> (id IN (SELECT person_id FROM sees WHERE account_id = ?2))",
         params![with, account],
     )?;
+    let gone = "SELECT json_group_array(person_id) FROM sees WHERE account_id = ?2 AND person_id NOT IN (SELECT value FROM json_each(?1))";
+    goals::forget_feeds_of(db, account, &db.query_row(gone, params![with, account], |r| r.get::<_, String>(0))?)?;
     db.execute("DELETE FROM sees WHERE account_id = ?", [account])?;
     db.execute("INSERT OR IGNORE INTO sees SELECT value, ?2 FROM json_each(?1)", params![with, account])?;
     goals::untie_unseen(db)
