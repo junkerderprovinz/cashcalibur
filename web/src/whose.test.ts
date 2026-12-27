@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Account } from "./data.ts";
-import { brought, byHand, candidates, fresh, joining, left, newest } from "./whose.ts";
+import { brought, byHand, candidates, fresh, joining, left, named, newest } from "./whose.ts";
 
 const { shared } = vi.hoisted(() => ({ shared: { person: { id: "1" }, today: "2026-12-24", bookings: [], positions: [], accounts: [] as Account[], widget: { shows: "free", small: true } } }));
 vi.mock("./state.ts", () => ({ state: shared }));
@@ -56,4 +56,9 @@ test("what has just come can be shared, whichever way it came", () => {
   const before = newest();
   shared.accounts = [...shared.accounts, ofBank("7", "Neu"), own("8", "Kasse"), ofBank("9", "Giro", { holder: "2" })];
   expect(names(fresh(before))).toEqual(["Neu", "Kasse"]);
+});
+test("a name means my own account, even where somebody shares one that is called the same", () => {
+  shared.accounts = [own("1", "Girokonto", { holder: "2" }), own("2", "Girokonto"), own("3", "Haushalt", { holder: "2" })];
+  expect(named("Girokonto")?.id).toBe("2");
+  expect(named("Haushalt")).toBeUndefined();
 });

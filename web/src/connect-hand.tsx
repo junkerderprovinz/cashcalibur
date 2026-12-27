@@ -17,6 +17,7 @@ import { contents, type Contents } from "./statement.ts";
 import { attempt, say } from "./store.ts";
 import { Action, steps } from "./ui.tsx";
 import { forwardFoot, walk, type Way } from "./way.tsx";
+import { named } from "./whose.ts";
 import { ask } from "./wire.ts";
 
 const CHOICE = RUNS.map(([heading, sorts]) => ({ heading, entries: sorts.map((value) => ({ value, label: SORTS[value].name })) }));
@@ -88,7 +89,7 @@ export function byFile(way: Way, bank = "") {
   };
   const go = () => run(async () => {
     const called = name().trim();
-    const known = state.accounts.find((a) => a.name === called);
+    const known = named(called);
     const query = new URLSearchParams({ ...(known ? { account: known.id } : { name: called }), ...(columns && { columns }) });
     const done = await attempt(ask<{ account: string }>("POST", `import?${query}`, file()));
     if (!done) return;

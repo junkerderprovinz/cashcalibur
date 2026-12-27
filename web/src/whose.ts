@@ -19,6 +19,8 @@ export function joining(a: Account, own: Account) {
   const { widget } = state;
   return [{ do: "joinAccount", id: a.id, with: own.id }, ...(widget.shows === a.id ? [{ do: "prefs", patch: { widget: { ...widget, shows: own.id } } }] : [])];
 }
+/** My account of this name. Somebody else can share one with me that is called the same. */
+export const named = (name: string) => state.accounts.find((a) => isMine(a) && a.name === name);
 /** Accounts are numbered in the order they come, so everything new lies above this. */
 export const newest = () => Math.max(0, ...state.accounts.map((a) => Number(a.id)));
 /** My accounts that have come since then. */
