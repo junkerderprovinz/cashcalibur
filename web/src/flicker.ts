@@ -18,7 +18,10 @@ function partsOf(code: string, head: number, size: number): Part[] | undefined {
   };
   const first = parseInt(cut(2), 16);
   let control = "";
-  for (let more = (first & CONTROL) > 0; more; more = (parseInt(control.slice(-2), 16) & CONTROL) > 0) control += cut(2);
+  for (let more = (first & CONTROL) > 0; more; more = (parseInt(control.slice(-2), 16) & CONTROL) > 0) {
+    if (!rest) return;
+    control += cut(2);
+  }
   const parts: Part[] = [];
   for (let length = first & LENGTH; parts.length < 4; length = Number(cut(size)) & LENGTH) {
     if (rest.length < length) return;

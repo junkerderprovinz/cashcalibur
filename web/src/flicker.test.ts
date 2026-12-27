@@ -6,6 +6,7 @@ test("letters are sent as their codes", () => expect(flickerCode("0128401123402A
 test("something else is no code", () => {
   expect(flickerCode("Bitte bestätigen")).toBeUndefined();
   expect(flickerCode("0248A01204520199808123")).toBeUndefined();
+  expect(flickerCode("0048080")).toBeUndefined();
 });
 test("the clock blinks while the bits stand still", () => {
   const all = frames("0D");
