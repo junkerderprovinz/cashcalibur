@@ -1,9 +1,9 @@
 import { Card } from "@glimstone/solid";
 import { For, Match, Show, Switch, createSignal, untrack, type JSX } from "solid-js";
 import { useBusy } from "./busy.ts";
-import { cameBack } from "./came-back.ts";
+import { allowed, cameBack, landed } from "./came-back.ts";
 import { OPTIONAL } from "./catalog.ts";
-import { ConnectSteps, landed } from "./connect.tsx";
+import { ConnectSteps } from "./connect.tsx";
 import { INCOME, firstWith } from "./data.ts";
 import { Glyph } from "./glyph.tsx";
 import { state } from "./state.ts";
@@ -22,9 +22,9 @@ const leave = (to: string) => { nav.replaced = true; location.replace(`#/${to}`)
 
 /** What an empty server asks before there is anything to show. */
 export function Start() {
-  const [step, setStep] = createSignal<"hello" | "bank" | "found" | "life" | "ki">(untrack(() => (state.categories.length ? "ki" : landed() ? "bank" : cameBack.bank ? "found" : cameBack.trouble ? "bank" : "hello")));
+  const [step, setStep] = createSignal<"hello" | "bank" | "found" | "life" | "ki">(untrack(() => (state.categories.length ? "ki" : landed() ? "bank" : allowed() ? "found" : cameBack.trouble ? "bank" : "hello")));
   const [life, setLife] = createSignal<string[]>([]);
-  const [bank, setBank] = createSignal(cameBack.bank ?? "");
+  const [bank, setBank] = createSignal(untrack(allowed) ?? "");
   const { busy, run } = useBusy();
 
   const connected = (name: string) => { setBank(name); setStep(state.banks.some((b) => b.name === name) ? "found" : "life"); };

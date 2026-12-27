@@ -4,7 +4,7 @@ import { Show, createEffect, createRoot, createSignal, onCleanup, untrack, type 
 import { bankTile } from "./bank-tile.tsx";
 import { fetched, isCut, soon } from "./bank-times.ts";
 import { useBusy } from "./busy.ts";
-import { cameBack } from "./came-back.ts";
+import { allowed, cameBack, landed } from "./came-back.ts";
 import { EXCHANGES, exchangeMark } from "./coins.tsx";
 import { byEnable, renewEnable } from "./connect-enable.tsx";
 import { byFints } from "./connect-fints.tsx";
@@ -91,20 +91,18 @@ export function ConnectSteps(props: { done: (name: string) => void; frame: (p: A
 }
 export const connected = (name: string) => { close(); say(`${name} ist dabei.`); go("vermoegen"); };
 
-/** Where the bank has just sent the user back with an account there is something to ask about. */
-export const landed = (): Landed | undefined => (cameBack.bank && cameBack.known !== null && (keptByHand().length || others().length) ? { bank: cameBack.bank, known: Number(cameBack.known) } : undefined);
 /** Tells how it went at the bank. The first start does that in its own steps. */
 if (cameBack.bank || cameBack.trouble)
   createRoot((dispose) => createEffect(() => {
     if (state.stage !== "ready") return;
     if (cameBack.trouble) say(sentence(cameBack.trouble));
-    else if (state.categories.length) {
+    else if (state.categories.length && allowed()) {
       const asks = landed();
       if (asks) {
         nav.replaced = true;
         location.replace("#/vermoegen");
         open({ kind: "connect", landed: asks });
-      } else connected(cameBack.bank!);
+      } else connected(allowed()!);
     }
     dispose();
   }));
