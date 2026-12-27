@@ -4,6 +4,7 @@ import { finished, isPartial, today } from "./calendar.ts";
 import type { Tint } from "./data.ts";
 import { currencySign, euros, longDay, money, monthName, monthShort, shortDay } from "./format.ts";
 import { byDay, changes, course, flowOf, ordinary, spentAll } from "./flows.ts";
+import { tap } from "./hints.ts";
 import { DayLine, MonthLine, WEEK, leadOf, monthSteps, useDay } from "./monthline.tsx";
 import { isLong, monthCount, monthOf, monthsOf, nameOf, running, when, within, type Range } from "./periods.ts";
 import { state } from "./state.ts";
@@ -178,7 +179,7 @@ function Months(props: { range: Range }) {
   const low = () => Math.min(...list().map((x) => x.sum));
   const shade = (sum: number) => 1 + Math.min(3, Math.floor(((sum - low()) / Math.max(1, top() - low())) * 3.999));
   return (
-    <Card title="Deine Monate" hint="Je kräftiger die Farbe, desto mehr hast du ausgegeben. Tipp einen Monat an, dann siehst du seine Tage." hueIndex={3}>
+    <Card title="Deine Monate" hint={`Je kräftiger die Farbe, desto mehr hast du ausgegeben. ${tap()} einen Monat an, dann siehst du seine Tage.`} hueIndex={3}>
       <For each={[...new Set(list().map((x) => x.m.slice(0, 4)))]}>
         {(y) => (
           <section class="labelled years">

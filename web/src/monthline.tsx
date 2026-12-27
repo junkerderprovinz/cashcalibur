@@ -5,6 +5,7 @@ import type { Booking, Tint } from "./data.ts";
 import { euros, monthName, monthShort, shortDay, tinyDay } from "./format.ts";
 import { course } from "./flows.ts";
 import { Glyph } from "./glyph.tsx";
+import { tap } from "./hints.ts";
 import { NAMES, daysOfRange, lastMonths, monthOf, monthsOf, nameOf, ownRange, within, type Range } from "./periods.ts";
 import { state } from "./state.ts";
 import { close, open, range, setFocus, setMonth, setRange } from "./store.ts";
@@ -87,7 +88,7 @@ export function MonthLine(props: { series: Series[]; tint?: Tint; limit?: number
         <div class="ticks" aria-hidden="true"><For each={months()}>{(m, i) => <Show when={tick(m, i())}><span class={i() === at() ? "on" : undefined} style={{ "inset-inline-start": `${x(i())}%` }}>{n() > 12 && m.endsWith("-01") && i() !== at() ? m.slice(0, 4) : monthShort(m)}</span></Show>}</For></div>
       </div>
       <Show when={lines().length > 1}><p class="key glim-hue" aria-hidden="true"><Index each={lines()}>{(l) => <span><i class={l().quiet ? "in" : undefined} />{l().name}</span>}</Index></p></Show>
-      <Show when={at() >= 0} fallback={<p class="from center">Tipp in die Linie, um einen Monat anzusehen.</p>}><Action label="Ganzer Zeitraum" glyph="IconUndo" wide onClick={() => setFocus(null)} /></Show>
+      <Show when={at() >= 0} fallback={<p class="from center">{tap()} in die Linie, um einen Monat anzusehen.</p>}><Action label="Ganzer Zeitraum" glyph="IconUndo" wide onClick={() => setFocus(null)} /></Show>
     </div>
   );
 }

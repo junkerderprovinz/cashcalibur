@@ -7,6 +7,7 @@ import { OPTIONAL } from "./catalog.ts";
 import { fromEntry, type Debit, type Extra, type Loan } from "./data.ts";
 import { AmountInput, Field, MonthPick, Options, SymbolButton, amountOnly, type Option } from "./fields.tsx";
 import { currencySign, euros, farMonth, money, plainAmount, shortDay, toNumber, toRate } from "./format.ts";
+import { tap } from "./hints.ts";
 import { covers, debts, loanNow, putLoan, withExtra, type LoanNow } from "./loans.ts";
 import { onlyChanges } from "./merge.ts";
 import { nextDebit } from "./rhythm.ts";
@@ -192,7 +193,7 @@ function debitStep(loan: Accessor<Loan>, back: () => void): FrameParts {
     body: (
       <Show when={loan().debits?.length} fallback={<p class="nothing">Gerade passt keine regelmäßige Buchung. Dafür muss die Rate schon dreimal abgebucht worden sein.</p>}>
         <div class="stack">
-          <p class="said">Tipp die Buchung an, mit der du {loan().name} abzahlst. So zählt die Rate nur einmal.</p>
+          <p class="said">{tap()} die Buchung an, mit der du {loan().name} abzahlst. So zählt die Rate nur einmal.</p>
           <Limited items={loan().debits!} all="Alle anzeigen" render={(d) => <Row name={d.name} sub={`Jeden Monat, zuletzt am ${shortDay(d.day)}`} tile={<CategoryTile name={d.category ?? null} sub={d.sub} />} value={money(d.amount)} onClick={() => { if (!busy()) void tie(d); }} />} />
         </div>
       </Show>

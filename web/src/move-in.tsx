@@ -6,6 +6,7 @@ import { useBusy } from "./busy.ts";
 import { CategoryPick } from "./categories.tsx";
 import { AMOUNT, CATEGORY, DAY, NAME, askColumns, type Columns, type Table } from "./columns.tsx";
 import { count, farMonth, money } from "./format.ts";
+import { tap } from "./hints.ts";
 import { heldBy } from "./persons.ts";
 import { pickFile } from "./pick-file.ts";
 import { send, state, type Place } from "./state.ts";
@@ -111,7 +112,7 @@ export function MoveInWindow() {
         <div class="stack">
           <Facts list={[["Buchungen", `${all.toLocaleString("de-DE")}${known ? `, ${known.toLocaleString("de-DE")} schon da` : ""}`], ["Konten", accounts.length], ...(nameless ? [["Konto", chosen ? accountName(chosen) : NEW, () => setStep("account")] as [string, string, () => void]] : []), ...(first && to ? [["Zeitraum", period(first.slice(0, 7), to.slice(0, 7))] as [string, string]] : [])]} />
           <Show when={hints(found()!, state.accounts)}>{(said) => <p class="from">{said()}</p>}</Show>
-          <Show when={categories.length}><p class="from">Links steht der Name aus der Datei. Tipp eine Zeile an, wenn sie woanders hingehört.</p></Show>
+          <Show when={categories.length}><p class="from">Links steht der Name aus der Datei. {tap()} eine Zeile an, wenn sie woanders hingehört.</p></Show>
           <div class="rows">
             <For each={categories}>{({ name, count: n, place }, i) => <Row name={name} sub={place ? `zu ${place.sub ?? place.category}` : "bleibt ohne Kategorie"} ask={!place} tile={<CategoryTile name={place?.category ?? null} sub={place?.sub} />} under={count(n)} onClick={() => setStep(i())} />}</For>
           </div>

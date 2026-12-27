@@ -4,6 +4,7 @@ import { toCategory } from "./charts.tsx";
 import { coinWorth, drawCoin, stepCoins, type Coin, type Jar } from "./coin-jar.ts";
 import type { Art, Expected, Tint } from "./data.ts";
 import { currencySign, daysBetween, euros, money, monthShort, shortDay, tinyDay } from "./format.ts";
+import { tap } from "./hints.ts";
 import { span, still } from "./motion.ts";
 import { monthRange, nextDayOf } from "./periods.ts";
 import { freeLabel, freeLine, isShort, leftLabel, paid } from "./shortfall.ts";
@@ -156,7 +157,7 @@ function Road() {
           onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setHeld(true); }} onPointerMove={move} onPointerUp={back} onPointerCancel={back} onKeyDown={key} onBlur={() => { if (day() > 0) back(); }}
         ><i aria-hidden="true" /></div>
       </div>
-      <p class="from center">{away() ? "Tipp die Münze an, dann rollt sie zurück zu heute." : "Tipp auf die Straße oder zieh die Münze, dann siehst du, was an dem Tag noch da ist."}</p>
+      <p class="from center">{away() ? `${tap()} die Münze an, dann rollt sie zurück zu heute.` : `${tap()} auf die Straße oder zieh die Münze, dann siehst du, was an dem Tag noch da ist.`}</p>
     </section>
   );
 }
@@ -253,7 +254,7 @@ function JarHead() {
         <i class="jar-glass" /><i class="jar-shine" /><i class="jar-rim" />
       </div>
       <p class="key" aria-hidden="true"><span><i class="gold" />frei</span><span><i class="silver" />wird noch abgebucht</span></p>
-      <p class="from center">Jede Münze steht für {euros(each())}. Tipp ins Glas, dann purzeln sie.</p>
+      <p class="from center">Jede Münze steht für {euros(each())}. {tap()} ins Glas, dann purzeln sie.</p>
     </section>
   );
 }
@@ -313,7 +314,7 @@ function CircleHead() {
         </button>
       </div>
       <p class="hero-line center"><Show when={!isShort(f().left)}>Bis zum {paid() ? "Gehalt" : "Monatsende"} sind es {euros(f().perDay)} am Tag. </Show>{euros(f().owed)} werden noch abgebucht, die sind schon abgezogen.</p>
-      <p class="from center">Tipp einen Teil an, dann siehst du, was dahintersteckt.</p>
+      <p class="from center">{tap()} einen Teil an, dann siehst du, was dahintersteckt.</p>
     </section>
   );
 }
