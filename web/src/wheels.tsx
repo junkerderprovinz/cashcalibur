@@ -8,7 +8,7 @@ import { daysIn, firstDay } from "./periods.ts";
 
 const TALL = 44;
 /** One column that rolls. The entry in the middle is the chosen one. */
-function Wheel(props: { label: string; items: string[]; at: number; onPick: (i: number) => void }) {
+function Wheel(props: { label: string; items: string[]; words?: string[]; at: number; onPick: (i: number) => void }) {
   let box!: HTMLDivElement;
   let late = 0;
   let first = true;
@@ -32,17 +32,18 @@ function Wheel(props: { label: string; items: string[]; at: number; onPick: (i: 
     if (by) { e.preventDefault(); pick(props.at + by); }
   };
   return (
-    <div ref={box} class="wheel" role="spinbutton" tabIndex={0} aria-label={props.label} aria-valuemin={1} aria-valuemax={props.items.length} aria-valuenow={props.at + 1} aria-valuetext={props.items[props.at]} onScroll={settle} onKeyDown={key}>
+    <div ref={box} class="wheel" role="spinbutton" tabIndex={0} aria-label={props.label} aria-valuemin={1} aria-valuemax={props.items.length} aria-valuenow={props.at + 1} aria-valuetext={(props.words ?? props.items)[props.at]} onScroll={settle} onKeyDown={key}>
       <For each={props.items}>{(x, i) => <span aria-hidden="true" class={i() === props.at ? "on" : undefined} onClick={() => pick(i())}>{x}</span>}</For>
     </div>
   );
 }
 
 const MONTH_NAMES = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+const SHORT_NAMES = MONTH_NAMES.map((x) => x.slice(0, 3));
 const pad = (n: number) => String(n).padStart(2, "0");
 
-/** Day, month and year side by side. Without a `first` day they begin with the first month that has bookings. */
-export function DateWheels(props: { name: string; value: string; onPick: (iso: string) => void; first?: string; last: string }) {
+/** Day, month and year side by side. Without a `first` day they begin with the first month that has bookings. A `slim` one leaves room for another beside it. */
+export function DateWheels(props: { name: string; slim?: boolean; value: string; onPick: (iso: string) => void; first?: string; last: string }) {
   const first = () => props.first ?? firstDay();
   const at = () => props.value.split("-");
   const years = () => {
@@ -55,10 +56,10 @@ export function DateWheels(props: { name: string; value: string; onPick: (iso: s
   };
   return (
     <section class="labelled">
-      <h3 class="cap wheel-cap"><span>{props.name}</span><span role="status">{longDay(props.value)}</span></h3>
+      <h3 class="cap wheel-cap"><span>{props.name}</span><span role="status" class={props.slim ? "glim-sr-only" : undefined}>{longDay(props.value)}</span></h3>
       <div class="wheels">
         <Wheel label={`${props.name}, Tag`} items={Array.from({ length: daysIn(props.value.slice(0, 7)) }, (_, i) => `${i + 1}.`)} at={Number(at()[2]) - 1} onPick={(i) => put(at()[0], Number(at()[1]), i + 1)} />
-        <Wheel label={`${props.name}, Monat`} items={MONTH_NAMES} at={Number(at()[1]) - 1} onPick={(i) => put(at()[0], i + 1, Number(at()[2]))} />
+        <Wheel label={`${props.name}, Monat`} items={props.slim ? SHORT_NAMES : MONTH_NAMES} words={MONTH_NAMES} at={Number(at()[1]) - 1} onPick={(i) => put(at()[0], i + 1, Number(at()[2]))} />
         <Wheel label={`${props.name}, Jahr`} items={years()} at={years().indexOf(at()[0])} onPick={(i) => put(years()[i], Number(at()[1]), Number(at()[2]))} />
       </div>
     </section>
@@ -84,9 +85,9 @@ export function YearDayWheels(props: { name: string; value: string; onPick: (day
 export function RangeWheels(props: { from: string; to: string; onPick: (from: string, to: string) => void; first?: string; last?: string }) {
   const last = () => props.last ?? today();
   return (
-    <div class="stack rangewheels">
-      <DateWheels name="Beginn" first={props.first} last={last()} value={props.from} onPick={(d) => props.onPick(d, d > props.to ? d : props.to)} />
-      <DateWheels name="Ende" first={props.first} last={last()} value={props.to} onPick={(d) => props.onPick(d < props.from ? d : props.from, d)} />
+    <div class="rangewheels">
+      <DateWheels slim name="Beginn" first={props.first} last={last()} value={props.from} onPick={(d) => props.onPick(d, d > props.to ? d : props.to)} />
+      <DateWheels slim name="Ende" first={props.first} last={last()} value={props.to} onPick={(d) => props.onPick(d < props.from ? d : props.from, d)} />
     </div>
   );
 }
