@@ -7,12 +7,14 @@ use axum::Json;
 use axum::extract::{Extension, State};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
+use futures_util::future::join_all;
 use jiff::Timestamp;
-use jiff::civil::DateTime;
+use jiff::civil::{Date, DateTime};
 use reqwest::{StatusCode, Url};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tokio::time::{Duration, Instant};
 
 use crate::app::App;
 use crate::auth::{Caller, Who, password_set};
@@ -30,6 +32,11 @@ const AWAKE: std::ops::Range<i8> = 8..21;
 /// Long enough that no event comes up again after it was forgotten.
 const REMEMBER: i32 = 800;
 const KEEP_FOR: &str = "86400";
+/// Devices of one person. A browser that subscribes anew leaves its old address
+/// behind.
+const MOST_DEVICES: usize = 20;
+/// How long the news of one person may take before the next one has their turn.
+const LONGEST: Duration = Duration::from_secs(60);
 
 fn identity(app: &App) -> Result<Identity> {
     let db = app.db();
@@ -61,7 +68,8 @@ struct Keys {
 pub async fn subscribe(State(app): State<App>, Extension(who): Extension<Who>, caller: Caller, Json(new): Json<Subscription>) -> Result<Json<Value>> {
     let part = |text: &str| BASE64.decode(text.trim_end_matches('=')).map_err(|_| Error::Invalid("subscription_unclear"));
     let (browser, secret) = (part(&new.keys.p256dh)?, part(&new.keys.auth)?);
-    if browser.len() != 65 || browser[0] != 4 || secret.len() != 16 || public(&new.endpoint).is_err() {
+    let shaped = browser.len() == 65 && browser[0] == 4 && secret.len() == 16;
+    if !shaped || seal::encrypt(b"", &browser, &secret).is_err() || public(&new.endpoint).is_err() {
         return Err(Error::Invalid("subscription_unclear"));
     }
     let db = app.db();
@@ -71,6 +79,8 @@ pub async fn subscribe(State(app): State<App>, Extension(who): Extension<Who>, c
     }
     let sql = "INSERT OR REPLACE INTO push (endpoint, person_id, session, browser, secret) VALUES (?, ?, ?, ?, ?)";
     db.execute(sql, params![new.endpoint, who.person, session, browser, secret])?;
+    let newest = "SELECT rowid FROM push WHERE person_id = ?1 ORDER BY rowid DESC LIMIT ?2";
+    db.execute(&format!("DELETE FROM push WHERE person_id = ?1 AND rowid NOT IN ({newest})"), params![who.person, MOST_DEVICES as i64])?;
     Ok(Json(json!({})))
 }
 
@@ -111,11 +121,23 @@ pub async fn tell(app: &App, now: DateTime) -> Result {
         read.query_map([], |r| Ok(Who { person: r.get(0)?, name: r.get(1)?, owner: r.get(2)? }))?.collect::<rusqlite::Result<Vec<_>>>()?
     };
     for who in people {
-        let list = news::of(&*app.read(&who)?, &who, now.date())?;
-        for news in list {
-            if deliver(app, &who, &news).await? {
-                app.db().execute("INSERT OR IGNORE INTO told SELECT id, ?, ? FROM person WHERE id = ?", params![news.key, now.date(), who.person])?;
-            }
+        if let Err(e) = tell_one(app, &who, now.date()).await {
+            tracing::warn!("tell person {} the news: {}", who.person, e.code());
+        }
+    }
+    Ok(())
+}
+
+/// What does not fit into the time comes up again in the next round.
+async fn tell_one(app: &App, who: &Who, today: Date) -> Result {
+    let list = news::of(&*app.read(who)?, who, today)?;
+    let start = Instant::now();
+    for news in list {
+        if start.elapsed() > LONGEST {
+            break;
+        }
+        if deliver(app, who, &news).await? {
+            app.db().execute("INSERT OR IGNORE INTO told SELECT id, ?, ? FROM person WHERE id = ?", params![news.key, today, who.person])?;
         }
     }
     Ok(())
@@ -125,22 +147,30 @@ pub async fn tell(app: &App, now: DateTime) -> Result {
 async fn deliver(app: &App, who: &Who, news: &News) -> Result<bool> {
     let identity = identity(app)?;
     let message = serde_json::to_vec(&Message { code: news.code, tag: &news.key, values: &news.values })?;
-    let mut arrived = false;
     let devices = devices(&app.db(), who)?;
-    for device in devices {
-        let service = Url::parse(&device.endpoint)?.origin().ascii_serialization();
-        let request = app.outside.push(&device.endpoint).header("content-encoding", "aes128gcm").header("content-type", "application/octet-stream");
-        let request = request.header("ttl", KEEP_FOR).header("authorization", identity.sign(&service, Timestamp::now())?);
-        match request.body(seal::encrypt(&message, &device.browser, &device.secret)?).send().await.map(|r| r.status()) {
-            Ok(status) if status.is_success() => arrived = true,
-            Ok(StatusCode::NOT_FOUND | StatusCode::GONE) => {
-                app.db().execute("DELETE FROM push WHERE endpoint = ?", [&device.endpoint])?;
-            }
-            Ok(status) => tracing::warn!("{service} answered {status}"),
-            Err(e) => tracing::warn!("{}", e.without_url()),
+    let sent = join_all(devices.iter().map(|device| send(app, &identity, &message, device))).await;
+    let arrived = |sent: Result<bool>| {
+        sent.unwrap_or_else(|e| {
+            tracing::warn!("send to a device of person {}: {}", who.person, e.code());
+            false
+        })
+    };
+    Ok(sent.into_iter().map(arrived).filter(|took| *took).count() > 0)
+}
+
+async fn send(app: &App, identity: &Identity, message: &[u8], device: &Device) -> Result<bool> {
+    let service = Url::parse(&device.endpoint)?.origin().ascii_serialization();
+    let request = app.outside.push(&device.endpoint).header("content-encoding", "aes128gcm").header("content-type", "application/octet-stream");
+    let request = request.header("ttl", KEEP_FOR).header("authorization", identity.sign(&service, Timestamp::now())?);
+    match request.body(seal::encrypt(message, &device.browser, &device.secret)?).send().await.map(|r| r.status()) {
+        Ok(status) if status.is_success() => return Ok(true),
+        Ok(StatusCode::NOT_FOUND | StatusCode::GONE) => {
+            app.db().execute("DELETE FROM push WHERE endpoint = ?", [&device.endpoint])?;
         }
+        Ok(status) => tracing::warn!("{service} answered {status}"),
+        Err(e) => tracing::warn!("{}", e.without_url()),
     }
-    Ok(arrived)
+    Ok(false)
 }
 
 fn devices(db: &Connection, who: &Who) -> Result<Vec<Device>> {
