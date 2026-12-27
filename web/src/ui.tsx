@@ -5,7 +5,7 @@ import { type Art, type Booking, type Tint } from "./data.ts";
 import { currencySign, money, signed } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { look } from "./look.ts";
-import { pictureOf } from "./pictures.ts";
+import { addressOf, pictureOf } from "./pictures.ts";
 import { useInStrip } from "./swipe.tsx";
 import { set, state } from "./state.ts";
 import { backFor, close, kindOf, nameOfBooking, noteOf, open, routeOf } from "./store.ts";
@@ -40,8 +40,8 @@ export function BookingTile(props: { b: Booking }) {
 /** A category's picture, or its first letter while it has none. */
 export function Picture(props: { art: Art | null; letter?: string; tint?: Tint }) {
   return (
-    <Show when={props.art} fallback={<span class={props.tint === undefined ? "letter" : "letter glim-hue-own"} style={hue(props.tint)}>{props.letter?.trim().charAt(0).toUpperCase() || "?"}</span>}>
-      <img src={`/kat/weich-${props.art}.webp`} alt="" draggable={false} loading="lazy" />
+    <Show when={addressOf(props.art)} fallback={<span class={props.tint === undefined ? "letter" : "letter glim-hue-own"} style={hue(props.tint)}>{props.letter?.trim().charAt(0).toUpperCase() || "?"}</span>}>
+      {(src) => <img src={src()} alt="" draggable={false} loading="lazy" />}
     </Show>
   );
 }

@@ -3,6 +3,9 @@ import { RESERVE } from "./reserve-list.ts";
 import { state } from "./state.ts";
 import { noteOf } from "./store.ts";
 
+/** Where a picture lies. A name can come from somebody else, so nothing but a plain one gets into the address. */
+export const addressOf = (art: Art | null) => (art && /^[a-z0-9-]+$/.test(art) ? `/kat/weich-${art}.webp` : undefined);
+
 const wordsIn = (s: string) => s.toLowerCase().split(/[^\p{L}]+/u).filter(Boolean);
 const NAMED = [...PICTURES, ...RESERVE.flatMap(([, list]) => list)].map(([art, name]) => ({ art, words: wordsIn(name) }));
 const COUNTRIES = NAMED.filter((p) => p.art.startsWith("i-"));
