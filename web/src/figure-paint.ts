@@ -83,21 +83,21 @@ function put(on: Pen, layer: Layer | null, how: GlobalCompositeOperation = "sour
   on.globalCompositeOperation = "source-over";
 }
 
-/** Beside the hat, hair starts at the brim with no width and swells to its full width further down. */
+/** Beside the hat, hair starts at the brim with no width and swells to its full width further down. Above a ring it swells upwards too. */
 function squeeze(pen: Pen, { image, x, y }: Layer, press: Press, view: View) {
   const { n } = view, left = Math.round(press.left * n), right = Math.round(press.right * n), height = press.height * n;
-  const width = (at: number, edge: number) => { const q = Math.min(1, Math.max(0, (at - edge * n) / height)); return Math.sqrt(1 - (1 - q) ** 2); };
+  const width = (at: number, edge: number, top = 0) => { const q = Math.min(1, Math.max(0, at - edge * n, top * n - at) / height); return Math.sqrt(1 - (1 - q) ** 2); };
   const pull = (sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number) => pen.drawImage(image, sx - x, sy - y, sw, sh, dx - 2 * view.x, dy - 2 * view.y, dw, dh);
   pull(left, 0, right - left, n, 2 * left, 0, 2 * (right - left), 2 * n);
   for (let row = 2 * view.y; row < 2 * (view.y + view.w); row++) {
-    const at = row / 2, a = width(at, press.leftEdge), b = width(at, press.rightEdge);
+    const at = row / 2, a = width(at, press.leftEdge, press.leftTop), b = width(at, press.rightEdge, press.rightTop);
     if (a) pull(0, at, left, 0.5, 2 * (left - left * a), row, 2 * left * a, 1);
     if (b) pull(right, at, n - right, 0.5, 2 * right, row, 2 * (n - right) * b, 1);
   }
 }
 
 /** Every field of a part that names a picture. */
-const PICTURES = ["image", "back", "back2", "second", "shadow", "front", "skin", "temples", "iris", "shine", "hairMask", "hairShadow", "hairWindow", "closeMask", "overMask", "bandHair", "bandShadow", "bodyMask"] as const;
+const PICTURES = ["image", "back", "back2", "second", "shadow", "front", "skin", "temples", "iris", "shine", "hairMask", "hairShadow", "hairWindow", "closeMask", "overMask", "bodyMask"] as const;
 
 export function painter(heads: Record<string, Head>, load: Load) {
   const layers: FigureData["layers"] = Object.assign({}, ...Object.values(heads).map((head) => head.data.layers));
@@ -135,12 +135,12 @@ export function painter(heads: Record<string, Head>, load: Load) {
   /** Hair as it lies below a hat. `worn` is the view of the hat, which may sit a little off its place. */
   const underHat = (name: string, hex: string | undefined, hat: Part | undefined, close: boolean | undefined, worn: View, view: View) => (!hat?.hairShadow ? tinted(name, hex, view) : made.get([name, hex, hat.hairMask, hat.hairShadow, close && hat.closeMask, worn.key, view.key].join("|"), count, async () => {
     const pen = surface(view.w);
-    if (hat.hairMask) {
+    if (hat.press) {
       // Drawn at double size, because the pulled in rows would show steps along the rounded edge.
       const wide = surface(2 * view.w), hair = await tinted(name, hex, viewOf([0, 0, 1], view.n));
-      if (hair) squeeze(wide, hair, hat.press!, view);
+      if (hair) squeeze(wide, hair, hat.press, view);
       pen.drawImage(wide.canvas, 0, 0, view.w, view.w);
-      put(pen, await plain(hat.hairMask, view), "destination-in");
+      if (hat.hairMask) put(pen, await plain(hat.hairMask, view), "destination-in");
     } else put(pen, await tinted(name, hex, view));
     if (close && hat.closeMask) put(pen, await plain(hat.closeMask, view), "destination-in");
     put(pen, await plain(hat.hairShadow!, worn), "source-atop");
@@ -168,7 +168,7 @@ export function painter(heads: Record<string, Head>, load: Load) {
   function hairOf(cuts: Record<string, Part>, id: string, hat: Part | undefined): Part | undefined {
     if (hat?.hidesHair) return;
     const hair = cuts[id];
-    return hair && hat && !hat.open ? cuts[hat.hairSwap?.[id] ?? hair.underHat ?? id] : hair;
+    return hair && hat ? cuts[hat.hairSwap?.[id] ?? (hat.open ? id : hair.underHat ?? id)] : hair;
   }
   /** A few hats sit a little higher or further back on certain hair. */
   function wornOn(hair: string, hat: Part | undefined, view: View): View {
@@ -236,13 +236,6 @@ export function painter(heads: Record<string, Head>, load: Load) {
     }
     if (hair && !hair.bald && hat?.hairWindow) put(front, await tinted(hat.hairWindow, colours.hair, view));
     await lay("hat", hat, worn);
-    if (hat?.band && hair?.bandHair) {
-      const shade = surface(view.w);
-      put(shade, await plain(hair.bandShadow!, view));
-      put(shade, await plain(hat.image!, view), "destination-in");
-      put(front, { image: shade.canvas, x: 0, y: 0 });
-      put(front, await tinted(hair.bandHair, colours.hair, view));
-    }
     if (hair?.full && hat?.overMask) {
       const over = surface(view.w);
       put(over, await tinted(hair.image!, colours.hair, view));

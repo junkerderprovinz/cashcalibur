@@ -232,7 +232,7 @@ test("every picture a part names is there and nothing else", () => {
   const wanted = new Set<string>();
   for (const { data } of Object.values(heads)) {
     const layers = Object.keys(data.layers);
-    const named = new Set([data.body, ...Object.values(data.parts).flatMap((g) => Object.values(g)).flatMap((p) => [p.image, p.back, p.back2, p.second, p.shadow, p.hairMask, p.hairShadow, p.hairWindow, p.closeMask, p.overMask, p.bandHair, p.bandShadow, p.bodyMask, p.front, p.skin, p.temples, p.iris, p.shine]).flatMap(text)]);
+    const named = new Set([data.body, ...Object.values(data.parts).flatMap((g) => Object.values(g)).flatMap((p) => [p.image, p.back, p.back2, p.second, p.shadow, p.hairMask, p.hairShadow, p.hairWindow, p.closeMask, p.overMask, p.bodyMask, p.front, p.skin, p.temples, p.iris, p.shine]).flatMap(text)]);
     expect([...named].sort()).toEqual([...layers].sort());
     for (const l of layers) for (const file of data.layers[l].length === 4 ? [l, `small/${l}`] : [l]) wanted.add(file);
   }

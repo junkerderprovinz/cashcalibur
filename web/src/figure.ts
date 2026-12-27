@@ -10,8 +10,6 @@ export interface Part {
   hairMask?: string; hairShadow?: string; bodyMask?: string;
   /** On a hat: hair seen through a gap in it, the mask for hair that lies close, and the one for full hair that falls over it. */
   hairWindow?: string; closeMask?: string; overMask?: string;
-  /** On dense hair: the strands that fall over the ends of a headband, and their shadow on it. */
-  bandHair?: string; bandShadow?: string;
   brows?: string; underHat?: string; hairSwap?: Record<string, string>; press?: Press; place?: "neck" | "ear" | "earTop" | "face";
   /** The eye colour these eyes are drawn in already. */
   irisDrawn?: string;
@@ -19,14 +17,14 @@ export interface Part {
   colourSwap?: Record<string, string>;
   /** How far a hat moves on certain hair, in pixels of the full picture. */
   shift?: Record<string, [x: number, y: number]>;
-  close?: boolean; full?: boolean; bald?: boolean; open?: boolean; band?: boolean;
+  close?: boolean; full?: boolean; bald?: boolean; open?: boolean;
   /** How much of its strength a thin beard has on light skin, where it stands out more. */
   thin?: number;
   /** Whether the left and the right ear can be seen. */
   earsFree?: [boolean, boolean];
   hidesHair?: boolean; neckFree?: boolean; overBeard?: boolean; beforeSkin?: boolean; hidden?: boolean;
 }
-export interface Press { left: number; right: number; leftEdge: number; rightEdge: number; height: number }
+export interface Press { left: number; right: number; leftEdge: number; rightEdge: number; leftTop?: number; rightTop?: number; height: number }
 export interface Group { id: string; title: string; word: string; values: string[]; none?: string; colour?: { key: string; palette: string; values: string[] } }
 /** `depth` leads from the skin as it is drawn, 0, to the darkest, 1. Below 0 it gets lighter. `tone` is the undertone, a factor for red, green and blue. */
 export interface Skin { depth: number; tone?: [red: number, green: number, blue: number] }

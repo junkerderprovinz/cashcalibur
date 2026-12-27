@@ -8,6 +8,8 @@ const { data } = heads.adult;
 const down = new Map<string, number>();
 /** How strongly each picture was put last. */
 const strength = new Map<string, number>();
+/** How wide each row left of the head was drawn last, by its place in the double sized drawing. */
+const beside = new Map<number, number>();
 /** A surface that keeps what was drawn on it, by the names of the pictures. */
 class Surface {
   drawn: string[] = [];
@@ -17,7 +19,7 @@ class Surface {
     return new Proxy({ canvas: surface, globalCompositeOperation: "source-over", globalAlpha: 1 } as Record<string, unknown>, {
       get: (pen, key) => {
         if (key in pen) return pen[key as string];
-        if (key === "drawImage") return (from: Surface, _x: number, y: number) => { if (from.drawn.length === 1) { down.set(from.drawn[0], y); strength.set(from.drawn[0], pen.globalAlpha as number); } const how = pen.globalCompositeOperation === "source-over" ? "" : `${pen.globalCompositeOperation}:`; surface.drawn.push(...from.drawn.map((n) => how + n)); };
+        if (key === "drawImage") return (from: Surface, _x: number, y: number, ...row: number[]) => { if (row[1] < 1 && row[2] < surface.width / 2) beside.set(row[3], row[4]); if (from.drawn.length === 1) { down.set(from.drawn[0], y); strength.set(from.drawn[0], pen.globalAlpha as number); } const how = pen.globalCompositeOperation === "source-over" ? "" : `${pen.globalCompositeOperation}:`; surface.drawn.push(...from.drawn.map((n) => how + n)); };
         if (key === "getImageData") return (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4), drawn: [...surface.drawn] });
         if (key === "putImageData") return (from: { drawn: string[] }) => { surface.drawn = from.drawn; };
         return () => {};
@@ -64,10 +66,25 @@ test("below a hat hair takes the cut that fits, below something open it stays", 
   expect(await drawnBy({ hair: "curtains", hat: "crown" })).toContain("hair-curtains");
 });
 
-test("dense hair drops its strands over a headband and shades it", async () => {
-  inOrder(await drawnBy({ hair: "bob", hat: "headband" }), "hat-headband", "hair-bob-band-shadow", "hair-bob-band-hair");
-  expect(await drawnBy({ hair: "bob", hat: "bow" })).not.toContain("hair-bob-band-hair");
-  expect((await drawnBy({ hair: "buzz", hat: "headband" })).filter((name) => name.endsWith("-band-hair"))).toEqual([]);
+test("beside a crown hair has no width, above and below it swells", async () => {
+  const press = data.parts.hat.crown.press!, at = (y: number) => beside.get(Math.round(2 * 768 * y)) ?? 0;
+  beside.clear();
+  await painter(heads, load).paint(wearing({ hair: "afro", hat: "crown" }), viewOf([0, 0, 1], 768));
+  expect(at((press.leftTop! + press.leftEdge) / 2)).toBe(0);
+  for (const [near, far] of [[press.leftTop! - 0.02, press.leftTop! - 0.1], [press.leftEdge + 0.02, press.leftEdge + 0.1]]) {
+    expect(at(near)).toBeGreaterThan(0);
+    expect(at(far)).toBeGreaterThan(at(near));
+  }
+});
+
+test("a hat may ask for its own cut, also one that is open", async () => {
+  expect(await drawnBy({ hair: "short-locs", hat: "headband" })).toContain("hair-band-short-locs");
+  expect(await drawnBy({ head: "child", hair: "high-pigtails", hat: "crown" })).toContain(heads.child.data.parts.hair.pigtails.image);
+});
+
+test("no ear looks out from below cloth around the head", async () => {
+  for (const [head, { data }] of Object.entries(heads)) for (const hat of ["hijab", "headscarf", "turban", "trapper"].filter((id) => id in data.parts.hat))
+    expect(await drawnBy({ head, hat }), `${head} ${hat}`).toContain(`destination-in:${data.parts.hat[hat].bodyMask}`);
 });
 
 test("full hair comes over a hair band with a bow again", async () => {
