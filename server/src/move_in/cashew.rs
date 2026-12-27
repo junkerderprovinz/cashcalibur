@@ -7,7 +7,7 @@ use jiff::Timestamp;
 use rusqlite::Connection;
 
 use super::apps::{Found, Label, Row, first_named, label, numbered, payable};
-use super::database::{self, all};
+use super::database::{self, all, has_column};
 use crate::calendar::day_of;
 use crate::error::{Error, Result};
 use crate::import::in_cents;
@@ -55,15 +55,13 @@ impl Book {
         let wallets = all(db, sql, |r| Ok((r.get(0)?, Wallet { name: numbered(&mut taken, &r.get::<_, String>(1)?), currency: r.get(2)? })))?;
         let categories = all(db, "SELECT CAST(category_pk AS TEXT), substr(name, 1, 200) FROM categories", |r| Ok((r.get(0)?, r.get(1)?)))?;
 
-        let paired = "SELECT EXISTS (SELECT 1 FROM pragma_table_info('transactions') WHERE name = 'paired_transaction_fk')";
-        let paired: bool = db.query_row(paired, [], |r| r.get(0)).map_err(database::unknown)?;
         // Older versions leave the two sides of a transfer on their own, and
         // what is not paid yet has not changed any balance.
         let sql = format!(
             "SELECT CAST(transaction_pk AS TEXT), CAST({} AS TEXT), substr(name, 1, 500), CAST(amount AS REAL), substr(note, 1, 5000),
                     CAST(category_fk AS TEXT), CAST(sub_category_fk AS TEXT), CAST(wallet_fk AS TEXT), CAST(date_created AS INTEGER)
              FROM transactions WHERE paid = 1 ORDER BY date_created, rowid",
-            if paired { "paired_transaction_fk" } else { "NULL" }
+            if has_column(db, "transactions", "paired_transaction_fk")? { "paired_transaction_fk" } else { "NULL" }
         );
         let bookings = all(db, &sql, |r| {
             Ok(Booking {
