@@ -57,6 +57,8 @@ const PLUS: Record<string, { label: string; sheet: Sheet }> = {
   kredite: { label: "Kredit eintragen", sheet: { kind: "loan" } },
   projekte: { label: "Sammlung anlegen", sheet: { kind: "project" } },
 };
+/** What a wide window keeps at the foot of the rail. On a phone these open from the head of each page. */
+const ASIDE = ["suche", "fragen", "einstellungen"];
 if (!location.hash) history.replaceState(null, "", "#/uebersicht");
 /** The message about a finished month leads to the overview with the review of that month, which is then no part of the address. */
 function askedReview() {
@@ -120,8 +122,10 @@ function App(props: { width: Width }) {
 
   const homeOf = () => (top() === "suche" ? asker() : HOME_OF[top()]);
   const tab = () => homeOf() ?? top();
+  const aside = () => wide() && ASIDE.includes(top());
+  const here = () => (aside() ? top() : tab());
   // How far the light of the bar has to slide, counted from the tab before.
-  const lit = createMemo<{ now: number; from: number }>((was) => { const now = tabAt(tab()); return now === was.now ? was : { now, from: was.now - now }; }, { now: untrack(() => tabAt(tab())), from: 0 });
+  const lit = createMemo<{ now: number; from: number }>((was) => { const now = tabAt(here()); return now === was.now ? was : { now, from: now < 0 || was.now < 0 ? 0 : was.now - now }; }, { now: untrack(() => tabAt(here())), from: 0 });
   const isHome = () => top() === "startbildschirm";
   const isStart = () => top() === "start" || isHome();
   const deep = () => !!sub() && !(wide() && top() === "einstellungen");
@@ -134,9 +138,13 @@ function App(props: { width: Width }) {
     return sub() ?? BELOW[top()]?.() ?? NAV[tabAt(tab())]?.[1] ?? "";
   };
   const up = () => (deep() ? (top() === "konto" ? "vermoegen" : top()) : (homeOf() ?? "uebersicht"));
+  const above = () => BELOW[up()]?.() ?? NAV[tabAt(up())]?.[1];
+  const climb = () => (top() === "konto" ? shrink(() => go(up())) : go(up()));
   const leave = () => (stack.length ? history.back() : go(up()));
   const back = () => (top() === "konto" ? shrink(leave) : leave());
   const plus = () => (deep() && top() === "projekte" ? undefined : PLUS[top()]);
+  const search = () => { set({ seek: "" }); go("suche"); };
+  const asks = () => state.ki.on && state.ki.ask;
 
   const press = (id: string) => {
     if (id === "buchungen") set({ find: "", ...(Object.values(state.filter).some(Boolean) && { filter: {} }) });
@@ -145,11 +153,14 @@ function App(props: { width: Width }) {
   const links = () => (
     <For each={NAV}>
       {([id, name, glyph], i) => (
-        <a href={`#/${id}`} aria-label={name} title={wide() ? undefined : name} aria-current={tab() === id ? "page" : undefined} class="glim-hue" data-slides={tab() === id && lit().from ? "" : undefined} style={{ ...hueVars(i()), "--from": lit().from, "--row": wide() ? 0 : 1 }} onClick={() => press(id)}>
+        <a href={`#/${id}`} aria-label={name} title={wide() ? undefined : name} aria-current={here() === id ? "page" : undefined} class="glim-hue" data-slides={here() === id && lit().from ? "" : undefined} style={{ ...hueVars(i()), "--from": lit().from, "--row": wide() ? 0 : 1 }} onClick={() => press(id)}>
           <Glyph name={glyph} size={22} /><span>{name}</span>
         </a>
       )}
     </For>
+  );
+  const beside = (id: string, name: string, glyph: string, i: number, onClick = () => go(id)) => (
+    <button type="button" class="glim-hue" aria-current={here() === id ? "page" : undefined} style={hueVars(NAV.length + i)} onClick={onClick}><Glyph name={glyph} size={22} /><span>{name}</span></button>
   );
   // Read once for each page, so one that is about to go never sees the address of the next.
   const page = () => untrack(() => {
@@ -178,23 +189,36 @@ function App(props: { width: Width }) {
     <WidthOf.Provider value={() => props.width}>
       <div class="app" data-w={props.width} style={hueVars(Math.max(0, tabAt(tab())))}>
         <Show when={wide() && !isStart()}><nav class="rail" aria-label="Bereiche">
+          <a class="brand" href="#/uebersicht" aria-label="CoinRealm, zur Übersicht" onClick={() => press("uebersicht")}><img src="/icons/logo.svg" alt="" /><b>CoinRealm</b></a>
+          <Show when={plus() ?? PLUS.uebersicht} keyed>{(p) => <button type="button" class="btn main glim-hue" title={props.width === "tablet" ? p.label : undefined} onClick={() => open(p.sheet)}><Glyph name="IconAdd" size={16} /><span class="lb">{p.label}</span></button>}</Show>
           {links()}
-          <Show when={state.locked}><button type="button" class="leave" onClick={() => void signOut()}><Glyph name="IconSignOut" size={22} /><span>Abmelden</span></button></Show>
+          <div class="rail-foot">
+            {beside("suche", "Suchen", "IconSearch", 0, search)}
+            <Show when={asks()}>{beside("fragen", "KI fragen", "IconKi", 1)}</Show>
+            {beside("einstellungen", "Einstellungen", "IconGear", 2)}
+            <Show when={state.locked}><button type="button" onClick={() => void signOut()}><Glyph name="IconSignOut" size={22} /><span>Abmelden</span></button></Show>
+          </div>
         </nav></Show>
         <div class="body" inert={!!state.sheet}>
-          <Show when={!isStart()}>
-            <header class="top">
-              <Show when={nested()}><button type="button" class="icon" aria-label="Zurück" title="Zurück" onClick={back}><Glyph name="IconBack" size={20} /></button></Show>
+          <Switch>
+            <Match when={isStart()}>{null}</Match>
+            <Match when={wide() && top() === "suche"}><header class="top"><SearchHead /></header></Match>
+            <Match when={wide() && nested() && !aside()}>
+              <header class="top trail"><button type="button" onClick={climb}>{above()}</button><Glyph name="IconForward" size={14} /><h1>{title()}</h1></header>
+            </Match>
+            <Match when={wide()}><h1 class="glim-sr-only">{title()}</h1></Match>
+            <Match when={true}><header class="top">
+              <Show when={nested()} fallback={<img class="top-mark" src="/icons/logo.svg" alt="" />}><button type="button" class="icon" aria-label="Zurück" title="Zurück" onClick={back}><Glyph name="IconBack" size={20} /></button></Show>
               <Show when={top() === "suche"} fallback={<h1>{title()}</h1>}><SearchHead /></Show>
-              <Show when={!nested()}><button type="button" class="icon" aria-label="Suchen" title="Suchen" onClick={() => { set({ seek: "" }); go("suche"); }}><Glyph name="IconSearch" size={22} /></button></Show>
-              <Show when={state.ki.on && state.ki.ask && !nested()}><button type="button" class="icon" aria-label="KI fragen" title="KI fragen" onClick={() => go("fragen")}><Glyph name="IconKi" size={22} /></button></Show>
+              <Show when={!nested()}><button type="button" class="icon" aria-label="Suchen" title="Suchen" onClick={search}><Glyph name="IconSearch" size={22} /></button></Show>
+              <Show when={asks() && !nested()}><button type="button" class="icon" aria-label="KI fragen" title="KI fragen" onClick={() => go("fragen")}><Glyph name="IconKi" size={22} /></button></Show>
               <Show when={!nested()}><button type="button" class="icon" aria-label="Einstellungen" title="Einstellungen" onClick={() => go("einstellungen")}><Glyph name="IconGear" size={22} /></button></Show>
-            </header>
-          </Show>
-          <main ref={view} class={isHome() ? "view flush" : full() ? "view fill" : plus() ? "view room" : "view"}>
+            </header></Match>
+          </Switch>
+          <main ref={view} class={isHome() ? "view flush" : full() ? "view fill" : !wide() && plus() ? "view room" : "view"}>
             <Show when={wide() && top() === "einstellungen" ? top() : place()} keyed>{(_) => <div class="page" data-way={way}>{page()}</div>}</Show>
           </main>
-          <Show when={!state.picked.length && plus()}>{(p) => <button type="button" class="fab glim-hue" aria-label={p().label} title={p().label} onClick={() => open(p().sheet)}><Glyph name="IconAdd" size={24} /></button>}</Show>
+          <Show when={!wide() && !state.picked.length && plus()}>{(p) => <button type="button" class="fab glim-hue" aria-label={p().label} title={p().label} onClick={() => open(p().sheet)}><Glyph name="IconAdd" size={24} /></button>}</Show>
           <Show when={state.picked.length > 0} fallback={<Show when={!wide() && !isStart() && !full()}><nav class="bottom" aria-label="Bereiche">{links()}</nav></Show>}>
             <div class="bottom picking glim-hue">
               <span class="count">{state.picked.length} markiert</span>
@@ -205,7 +229,7 @@ function App(props: { width: Width }) {
           </Show>
         </div>
         <Sheets />
-        <Toast width={props.width} up={!!plus()} />
+        <Toast width={props.width} up={!wide() && !!plus()} />
       </div>
     </WidthOf.Provider>
   );

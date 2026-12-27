@@ -10,9 +10,9 @@ import { state } from "./state.ts";
 import { open, setKi, tell } from "./store.ts";
 import { Action, Facts, Picture, nav } from "./ui.tsx";
 
-const Screen = (props: { title: string; glyph?: string; foot: JSX.Element; children: JSX.Element }) => (
+const Screen = (props: { title: string; glyph?: string; logo?: boolean; foot: JSX.Element; children: JSX.Element }) => (
   <div class="start glim-hue">
-    <div class="start-body"><Show when={props.glyph}>{(glyph) => <span class="mark"><Glyph name={glyph()} size={36} /></span>}</Show><h1>{props.title}</h1>{props.children}</div>
+    <div class="start-body"><Show when={props.logo}><img src="/icons/logo.svg" alt="CoinRealm" width="104" height="104" /></Show><Show when={props.glyph}>{(glyph) => <span class="mark"><Glyph name={glyph()} size={36} /></span>}</Show><h1>{props.title}</h1>{props.children}</div>
     <div class="start-foot">{props.foot}</div>
   </div>
 );
@@ -46,7 +46,7 @@ export function Start() {
   return (
     <Switch>
       <Match when={step() === "hello"}>
-        <Screen title="Sieh auf einen Blick, was du noch ausgeben kannst." glyph="IconWallet" foot={<><Action label="Bank verbinden" glyph="IconLink" main wide onClick={() => setStep("bank")} /><Action label="Ohne Bank starten" glyph="IconForward" wide onClick={() => setStep("life")} /></>}>
+        <Screen title="Sieh auf einen Blick, was du noch ausgeben kannst." logo foot={<><Action label="Bank verbinden" glyph="IconLink" main wide onClick={() => setStep("bank")} /><Action label="Ohne Bank starten" glyph="IconForward" wide onClick={() => setStep("life")} /></>}>
           <p class="said">Verbinde deine Bank, den Rest macht die App. Sie liest nur mit und überweist nichts.</p>
         </Screen>
       </Match>

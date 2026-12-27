@@ -71,6 +71,7 @@
 
     /* The lit ground slides over from the tab that had it. The tab itself is lit again as soon as it is there. */
     :is(.bottom, .rail) a { position: relative; isolation: isolate; }
+    .rail-foot > [aria-current] > svg { animation: pop var(--ct-pop-dur) var(--motion-spring); }
     :is(.bottom, .rail) a[aria-current][data-slides] { animation: unlit var(--ct-page-dur) step-end; }
     :is(.bottom, .rail) a[aria-current][data-slides]::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--accent); animation: slide var(--ct-page-dur) var(--motion-spring); }
     :is(.bottom, .rail) a[aria-current] > svg { animation: pop var(--ct-pop-dur) var(--motion-spring); }

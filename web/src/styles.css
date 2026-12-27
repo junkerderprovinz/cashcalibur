@@ -15,6 +15,7 @@ p, h1, h2, h3, dl, dd { margin: 0; }
 .body { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
 .top { flex: none; display: flex; align-items: center; gap: 4px; min-height: 48px; padding: 12px 12px 8px 20px; }
 .top:has(> .icon:first-child) { padding-inline-start: 8px; }
+.top-mark { flex: none; width: 32px; height: 32px; margin-inline-end: 6px; }
 .top h1 { flex: 1; min-width: 0; font-size: 1.5rem; line-height: 1.75rem; font-weight: 600; letter-spacing: -0.015em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .view { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding: 8px 12px 20px; }
 .view.room { padding-bottom: 92px; }
@@ -31,26 +32,48 @@ p, h1, h2, h3, dl, dd { margin: 0; }
 .bottom a { flex: 1; min-width: 0; height: 52px; display: grid; place-items: center; border-radius: var(--radius-nested); color: var(--stone-text-muted); transition: background-color 120ms, transform 120ms; }
 .bottom a:active { transform: scale(0.97); }
 .bottom a > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-:is(.bottom, .rail) a[aria-current] { background: var(--accent); color: var(--accent-contrast); }
+.bottom a[aria-current] { background: var(--accent); color: var(--accent-contrast); }
 .picking { align-items: center; gap: 6px; padding: 5px 5px 5px 14px; }
 .picking .count { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; }
 .picking .btn { padding-inline: 12px; }
 
-.rail { flex: none; width: 88px; display: flex; flex-direction: column; justify-content: center; gap: 4px; margin: 12px 0 12px 12px; padding: 6px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--stone-surface); box-shadow: var(--elevation-raised); }
-.rail :is(a, .leave) { display: grid; justify-items: center; align-content: center; gap: 4px; height: 64px; border-radius: var(--radius-nested); color: var(--stone-text-muted); font-size: 0.75rem; line-height: 1rem; font-weight: 500; text-decoration: none; }
-[data-w="desk"] .rail { width: 200px; justify-content: flex-start; }
-.rail :is(a:first-child, .leave) { margin-top: auto; }
-.rail .leave { flex: none; width: 100%; border: 0; background: none; font-family: inherit; cursor: pointer; }
-[data-w="desk"] .rail a:first-child { margin-top: 0; }
-[data-w="desk"] .rail :is(a, .leave) { display: flex; align-items: center; justify-content: flex-start; gap: 12px; height: 48px; padding: 0 14px; font-size: 0.875rem; }
-.app:not([data-w="phone"]) .top { padding: 20px 20px 8px 24px; }
-.app:not([data-w="phone"]) .top:has(> .icon:first-child) { padding-inline-start: 12px; }
-.app:not([data-w="phone"]) .view { padding-inline: 24px; }
+.rail { flex: none; width: 100px; display: flex; flex-direction: column; gap: 4px; margin: 12px 0 12px 12px; padding: 6px; box-sizing: border-box; overflow-y: auto; scrollbar-width: none; border-radius: var(--radius-card); background: var(--stone-surface); box-shadow: var(--elevation-raised); }
+.rail > * { flex: none; }
+.rail :is(a, button):not(.brand, .btn) { display: grid; justify-items: center; align-content: center; gap: 4px; width: 100%; height: 56px; padding: 0; border: 0; border-radius: var(--radius-nested); background: none; color: var(--stone-text-muted); font: inherit; font-size: 0.75rem; line-height: 1rem; font-weight: 500; text-decoration: none; cursor: pointer; }
+.rail :is(a, button):not(.brand, .btn):hover { background: var(--hover); color: var(--stone-text); }
+.rail :is(a, button)[aria-current]:not(.brand, .btn) { background: var(--accent); color: var(--accent-contrast); }
+.rail-foot { display: grid; gap: 4px; margin-top: auto; padding-top: 12px; }
+.rail .brand { display: grid; justify-items: center; gap: 8px; padding: 16px 8px; border-radius: var(--radius-nested); color: var(--stone-text); text-decoration: none; }
+.brand img { width: 44px; height: 44px; }
+.brand b { display: none; font-size: 1.25rem; line-height: 1.5rem; font-weight: 600; letter-spacing: -0.02em; }
+.rail > .btn { width: 48px; height: 48px; margin: 0 auto 8px; padding: 0; }
+[data-w="tablet"] .rail > .btn > .lb { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+[data-w="desk"] .rail { width: 212px; }
+[data-w="desk"] .rail :is(a, button):not(.brand, .btn) { display: flex; align-items: center; justify-content: flex-start; gap: 12px; height: 48px; padding: 0 14px; font-size: 0.875rem; }
+[data-w="desk"] .brand { padding-block: 20px; }
+[data-w="desk"] .brand img { width: 104px; height: 104px; }
+[data-w="desk"] .brand b { display: block; }
+[data-w="desk"] .rail > .btn { width: 100%; height: 44px; }
+@media (max-height: 800px) {
+  .rail .brand { padding-block: 8px; }
+  .rail :is(a, button):not(.brand, .btn) { height: 50px; }
+  [data-w="desk"] .brand { padding-block: 10px; gap: 4px; }
+  [data-w="desk"] .brand img { width: 64px; height: 64px; }
+  [data-w="desk"] .rail :is(a, button):not(.brand, .btn) { height: 42px; }
+}
+.app:not([data-w="phone"]) .top { padding: 12px 24px 8px; }
+.trail { gap: 8px; }
+.trail > svg { flex: none; color: var(--stone-text-muted); }
+.trail > button { flex: none; min-height: 40px; margin-inline: -8px; padding: 0 8px; border-radius: var(--radius-control); color: var(--stone-text-sub); font-size: 1.125rem; font-weight: 500; }
+.trail > button:hover { background: var(--hover); color: var(--stone-text); }
+.app .trail h1 { font-size: 1.125rem; }
+/* Without a head above it, a page starts level with the edge of the rail. */
+.app:not([data-w="phone"]) .view { padding: 12px 24px 24px; }
+.app:not([data-w="phone"]) .trail + .view { padding-top: 8px; }
 
 .fab { position: absolute; inset-inline-end: 20px; bottom: 82px; z-index: 5; width: 56px; height: 56px; display: grid; place-items: center; border-radius: var(--radius-card); box-shadow: var(--elevation-float); }
 .app .fab { background: var(--accent); color: var(--accent-contrast); }
 .fab:active { transform: scale(0.97); }
-.app:not([data-w="phone"]) .fab { inset-inline-end: 24px; bottom: 24px; }
 
 /* Page layouts */
 .grid, .gap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 26px; align-content: start; }
@@ -62,10 +85,12 @@ p, h1, h2, h3, dl, dd { margin: 0; }
 .panes > .stack > .glim-panel:first-child { margin-top: 12px; }
 .app:not([data-w="phone"]) .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; align-items: start; }
 .app:not([data-w="phone"]) .home > .hero { grid-column: 1 / -1; }
-.app:not([data-w="phone"]) .two > .glim-panel, .app:not([data-w="phone"]) .two > .stack:last-child { margin-top: 12px; }
+.app:not([data-w="phone"]) .page > :is(.stack.gap, .settings), .app:not([data-w="phone"]) .settings .glim-settings-page > .stack.gap, .app:not([data-w="phone"]) .two > .stack.gap { padding-top: 0; }
+.app:not([data-w="phone"]) :is(.page, .panes > .stack) > .glim-panel:first-child { margin-top: 0; }
+.trail + .view .two > :is(.glim-panel, .stack:last-child) { margin-top: 4px; }
 .panes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
-/* As high as the window from below the head of the page to above the round button, so its last buttons are never out of reach. */
-.pane { position: sticky; top: 12px; max-height: calc(100dvh - 188px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; margin-top: 12px; padding: 24px 20px; border-radius: var(--radius-card); background: var(--stone-surface); box-shadow: var(--elevation-raised); }
+/* As high as the rail, so its last buttons are never out of reach. */
+.pane { position: sticky; top: 0; box-sizing: border-box; max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding: 24px 20px; border-radius: var(--radius-card); background: var(--stone-surface); box-shadow: var(--elevation-raised); }
 
 /* The heading sits on the edge, out of flow, so a gap after it would only push the content down. */
 .app .glim-panel { gap: 0; padding: 18px 20px 16px; }
