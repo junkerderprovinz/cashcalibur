@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use jiff::Timestamp;
 use rusqlite::Connection;
 
-use super::apps::{Found, Label, MOST_ROWS, Row, first_named, label, numbered, payable};
+use super::apps::{Found, Label, Row, first_named, label, numbered, payable};
 use super::database::{self, all};
 use crate::calendar::day_of;
 use crate::error::{Error, Result};
@@ -19,12 +19,10 @@ const TABLES: [&str; 3] = ["wallets", "categories", "transactions"];
 const CORRECTION: &str = "0";
 
 pub fn read(bytes: &[u8]) -> Result<Found> {
-    let unknown = |_| Error::Invalid("file_unknown");
     if !bytes.starts_with(database::BEGINNING) {
         return Err(Error::Invalid("file_unknown"));
     }
-    let book = Book::of(&database::open(bytes, &TABLES).map_err(unknown)?).map_err(|_| Error::Invalid("file_unknown"))?;
-    if book.bookings.len() > MOST_ROWS { Err(Error::Invalid("file_too_large")) } else { book.found() }
+    Book::of(&database::open(bytes, &TABLES)?)?.found()
 }
 
 struct Wallet {
@@ -51,22 +49,21 @@ struct Book {
 }
 
 impl Book {
-    fn of(db: &Connection) -> rusqlite::Result<Book> {
+    fn of(db: &Connection) -> Result<Book> {
         let mut taken = HashMap::new();
-        let sql = "SELECT CAST(wallet_pk AS TEXT), substr(name, 1, 200), nullif(currency, '') FROM wallets ORDER BY \"order\", rowid";
+        let sql = "SELECT CAST(wallet_pk AS TEXT), substr(name, 1, 200), nullif(substr(currency, 1, 20), '') FROM wallets ORDER BY \"order\", rowid";
         let wallets = all(db, sql, |r| Ok((r.get(0)?, Wallet { name: numbered(&mut taken, &r.get::<_, String>(1)?), currency: r.get(2)? })))?;
         let categories = all(db, "SELECT CAST(category_pk AS TEXT), substr(name, 1, 200) FROM categories", |r| Ok((r.get(0)?, r.get(1)?)))?;
 
-        // Older versions leave the two sides of a transfer on their own.
-        let paired: bool =
-            db.query_row("SELECT EXISTS (SELECT 1 FROM pragma_table_info('transactions') WHERE name = 'paired_transaction_fk')", [], |r| r.get(0))?;
-        // What is not paid yet has not changed any balance.
+        let paired = "SELECT EXISTS (SELECT 1 FROM pragma_table_info('transactions') WHERE name = 'paired_transaction_fk')";
+        let paired: bool = db.query_row(paired, [], |r| r.get(0)).map_err(database::unknown)?;
+        // Older versions leave the two sides of a transfer on their own, and
+        // what is not paid yet has not changed any balance.
         let sql = format!(
             "SELECT CAST(transaction_pk AS TEXT), CAST({} AS TEXT), substr(name, 1, 500), CAST(amount AS REAL), substr(note, 1, 5000),
                     CAST(category_fk AS TEXT), CAST(sub_category_fk AS TEXT), CAST(wallet_fk AS TEXT), CAST(date_created AS INTEGER)
-             FROM transactions WHERE paid = 1 ORDER BY date_created, rowid LIMIT {}",
-            if paired { "paired_transaction_fk" } else { "NULL" },
-            MOST_ROWS + 1
+             FROM transactions WHERE paid = 1 ORDER BY date_created, rowid",
+            if paired { "paired_transaction_fk" } else { "NULL" }
         );
         let bookings = all(db, &sql, |r| {
             Ok(Booking {
@@ -113,7 +110,7 @@ impl Book {
             let label = self.label(booking);
             let named = [other.as_deref().unwrap_or_default(), &booking.name, &booking.note];
             let payee = first_named(named.into_iter().chain(label.as_ref().map(|l| l.name.as_str()))).to_owned();
-            found.rows.push(Row {
+            found.add(Row {
                 account: wallet.name.clone(),
                 currency: wallet.currency.clone(),
                 note: Some(booking.note.clone()).filter(|n| !n.is_empty() && *n != payee),
@@ -122,7 +119,7 @@ impl Book {
                 moved,
                 other,
                 ..Row::default()
-            });
+            })?;
         }
         Ok(found)
     }

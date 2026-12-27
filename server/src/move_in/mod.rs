@@ -10,6 +10,7 @@ mod qif;
 mod sheet;
 mod supa;
 mod sure;
+mod xls;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 

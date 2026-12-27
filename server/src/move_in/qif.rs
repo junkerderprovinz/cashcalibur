@@ -7,11 +7,15 @@ use std::collections::HashSet;
 use super::apps::{Found, Row, first_named, label, payable};
 use crate::error::{Error, Result};
 use crate::import::dates::{self, Written};
+use crate::import::room::{MOST_ROWS, first, too_large};
 use crate::import::{cents, decode, qif};
 use crate::intake::Entry;
 
 /// Lists that hold no bookings.
 const LISTS: [&str; 6] = ["memorized", "security", "prices", "tag", "budget", "template"];
+
+/// Long enough for a path of categories. Each slash in one is looked at.
+const LONGEST_CATEGORY: usize = 500;
 
 const OPENINGS: [&str; 3] = ["opening balance", "eröffnungssaldo", "anfangssaldo"];
 
@@ -68,6 +72,7 @@ struct File<'a> {
 impl<'a> File<'a> {
     fn of(text: &'a str) -> Result<File<'a>> {
         let (mut part, mut account) = (Part::Other, "");
+        let mut left = MOST_ROWS;
         let mut file = File::default();
         let mut record = Record::default();
         for line in text.lines() {
@@ -97,8 +102,11 @@ impl<'a> File<'a> {
                 (Part::Bookings, 'T' | 'U') => record.amount = payable(cents(value).unwrap_or(0))?,
                 (Part::Bookings, 'P') => record.payee = value,
                 (Part::Bookings, 'M') => record.memo = value,
-                (Part::Bookings, 'L') => record.category = value,
-                (Part::Bookings, 'S') => record.parts.push(Split { category: value, ..Split::default() }),
+                (Part::Bookings, 'L') => record.category = first(value, LONGEST_CATEGORY),
+                (Part::Bookings, 'S') => {
+                    left = left.checked_sub(1).ok_or_else(too_large)?;
+                    record.parts.push(Split { category: first(value, LONGEST_CATEGORY), ..Split::default() });
+                }
                 (Part::Bookings, 'E' | '$') => {
                     if let Some(split) = record.parts.last_mut() {
                         match field {
@@ -108,6 +116,7 @@ impl<'a> File<'a> {
                     }
                 }
                 (Part::Bookings, '^') => {
+                    left = left.checked_sub(1).ok_or_else(too_large)?;
                     if let Some(section) = file.sections.last_mut() {
                         section.records.push(std::mem::take(&mut record));
                     }
@@ -154,7 +163,7 @@ impl<'a> File<'a> {
                     let (group, name) = category.rsplit_once(':').unwrap_or(("", category));
                     let nameless = record.payee.is_empty();
                     let payee = first_named([record.payee, other.unwrap_or_default(), record.memo]);
-                    found.rows.push(Row {
+                    found.add(Row {
                         account: account.to_owned(),
                         entry: Entry {
                             day,
@@ -169,7 +178,7 @@ impl<'a> File<'a> {
                         moved: other.is_some(),
                         other: other.map(str::to_owned),
                         ..Row::default()
-                    });
+                    })?;
                 }
             }
         }

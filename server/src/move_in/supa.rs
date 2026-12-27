@@ -10,8 +10,9 @@ use serde::de::{Deserializer, IgnoredAny, MapAccess, Visitor};
 
 use super::apps::{Found, Opening, Purses, Row, first_named, label, payable};
 use super::json::{self, Cell};
-use super::sheet::{Line, Names, Opened, Sheet};
+use super::sheet::{Line, Names, Opened, Sheet, cut};
 use crate::error::{Error, Result};
+use crate::import::room::MOST_CELLS;
 use crate::import::{day, decimal, decode, iban};
 use crate::intake::Entry;
 
@@ -50,16 +51,15 @@ pub fn read(bytes: &[u8]) -> Result<Found> {
     let text = decode(bytes);
     match text.trim_start().chars().next() {
         Some('[') => {
-            json::must_fit(bytes)?;
+            json::must_fit(bytes, MOST_CELLS / FIELDS.len())?;
             found(&sheet_of(serde_json::from_str(&text).map_err(|_| unknown())?)?)
         }
         Some('{') => {
-            json::must_fit(bytes)?;
+            json::must_fit(bytes, MOST_CELLS / FIELDS.len())?;
             serde_json::from_str::<Statement>(&text).map_err(|_| unknown())?.found()
         }
         _ if text.lines().next().is_some_and(|head| head.contains('\t')) => {
-            let table: Vec<_> = text.lines().map(|line| line.split('\t').map(unescaped).collect()).collect();
-            found(&Sheet::headed(&table, &NEEDED).ok_or_else(unknown)?)
+            found(&Sheet::headed(&mut cut(&text, '\t', unescaped)?, &NEEDED).ok_or_else(unknown)?)
         }
         _ => match Sheet::open(bytes, &NEEDED)? {
             Opened::Sheet(sheet) => found(&sheet),
@@ -170,6 +170,7 @@ impl Statement {
             row.account.clone_from(&name);
             row.iban = iban(&name);
             row.currency = row.currency.take().or_else(|| currency.clone());
+            found.room.take(0, 2 * name.len() + row.currency.as_ref().map_or(0, String::len))?;
         }
         let closing = self.bals.iter().filter(|b| b.kind == "CLBD").max_by_key(|b| b.day);
         if let Some(balance) = closing {
@@ -212,7 +213,7 @@ fn found(sheet: &Sheet) -> Result<Found> {
         let (named, purpose) = (first_named([line.get(&["rmtdnm"]), line.get(&["rmtdultmtnm"])]), line.get(&["rmtinf"]));
         let category = line.get(&["category"]);
         let (group, leaf) = category.rsplit_once(':').unwrap_or(("", category));
-        found.rows.push(Row {
+        found.add(Row {
             account: purses.name(&name(line), &currency(line)),
             iban: iban(line.get(ACCOUNT)),
             currency: Some(currency(line)).filter(|c| !c.is_empty()),
@@ -229,7 +230,7 @@ fn found(sheet: &Sheet) -> Result<Found> {
             label: label(group, leaf),
             note: line.some(&["notes"]),
             ..Row::default()
-        });
+        })?;
     }
     Ok(found)
 }

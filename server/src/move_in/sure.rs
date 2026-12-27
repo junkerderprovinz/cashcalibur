@@ -9,10 +9,11 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use zip::ZipArchive;
 
-use super::apps::{Found, Label, MOST_ROWS, Opening, Row, first_named, label, numbered, payable, stated};
+use super::apps::{Found, Label, Opening, Row, first_named, label, numbered, payable, stated};
 use super::json::{self, Cell};
 use super::sheet;
 use crate::error::{Error, Result};
+use crate::import::room::MOST_ROWS;
 use crate::import::{day, decimal};
 use crate::intake::Entry;
 
@@ -29,12 +30,12 @@ const MOVES: [&str; 4] = ["funds_movement", "cc_payment", "loan_payment", "inves
 
 pub fn read(bytes: &[u8], today: Date) -> Result<Found> {
     let lines = unpacked(bytes)?;
-    json::must_fit(lines.as_bytes())?;
+    json::must_fit(lines.as_bytes(), MOST_ROWS * 4)?;
     let family = Family::of(&lines).map_err(|_| Error::Invalid("file_unknown"))?;
     if family.accounts.is_empty() {
         return Err(Error::Invalid("file_unknown"));
     }
-    if family.bookings.len() > MOST_ROWS { Err(Error::Invalid("file_too_large")) } else { family.found(today) }
+    family.found(today)
 }
 
 fn unpacked(bytes: &[u8]) -> Result<String> {
@@ -206,7 +207,7 @@ impl Family {
                 let other = other_side(&part.id).filter(|other| other != name);
                 let merchant = part.merchant_id.as_ref().or(whole.merchant_id.as_ref()).and_then(|id| self.merchants.get(id));
                 let payee = first_named([other.as_deref().unwrap_or_default(), merchant.map_or("", String::as_str), &part.name.0, &whole.name.0]);
-                found.rows.push(Row {
+                found.add(Row {
                     account: name.clone(),
                     currency: Some(account.currency.clone()),
                     entry: Entry {
@@ -222,7 +223,7 @@ impl Family {
                     moved: other.is_some() || MOVES.contains(&part.kind.0.as_str()),
                     other,
                     ..Row::default()
-                });
+                })?;
             }
         }
 

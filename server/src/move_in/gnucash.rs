@@ -14,12 +14,13 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 use rusqlite::{Connection, Row as Record};
 
-use super::apps::{Found, Label, MOST_ROWS, Row, first_named, label, numbered, payable};
-use super::database::{self, all, is_plain};
+use super::apps::{Found, Label, Row, first_named, label, numbered, payable};
+use super::database::{self, all, has};
 use super::sheet::MOST_UNPACKED;
 use crate::error::{Error, Result};
 use crate::import::decode;
 use crate::import::node::{DEEPEST, Node};
+use crate::import::room::{MOST_ROWS, first, too_large};
 use crate::intake::Entry;
 
 const TABLES: [&str; 5] = ["books", "commodities", "accounts", "transactions", "splits"];
@@ -27,17 +28,19 @@ const TABLES: [&str; 5] = ["books", "commodities", "accounts", "transactions", "
 /// The elements a booking may have, enough for thousands of splits.
 const MOST_NODES: usize = 100_000;
 
+/// More than any chart of accounts has.
+const MOST_ACCOUNTS: usize = 20_000;
+
 pub fn read(bytes: &[u8]) -> Result<Found> {
     let unknown = || Error::Invalid("file_unknown");
     if bytes.starts_with(database::BEGINNING) {
-        let db = database::open(bytes, &TABLES).map_err(|_| unknown())?;
-        return Book::of_database(&db).map_err(|_| unknown())?.found();
+        return Book::of_database(&database::open(bytes, &TABLES)?)?.found();
     }
     if bytes.starts_with(&[0x1f, 0x8b]) {
         let mut unpacked = vec![];
         GzDecoder::new(bytes).take(MOST_UNPACKED + 1).read_to_end(&mut unpacked).map_err(|_| unknown())?;
         if unpacked.len() as u64 > MOST_UNPACKED {
-            return Err(Error::Invalid("file_too_large"));
+            return Err(too_large());
         }
         return Book::of_xml(&decode(&unpacked))?.found();
     }
@@ -152,7 +155,7 @@ impl Book {
                     }
                     nodes += 1;
                     if nodes > MOST_NODES {
-                        return Err(Error::Invalid("file_too_large"));
+                        return Err(too_large());
                     }
                     if open.len() > 3 {
                         open.last_mut().ok_or_else(unknown)?.children.push(done);
@@ -160,12 +163,12 @@ impl Book {
                     }
                     nodes = 0;
                     if done.name == "account" {
-                        book.add_account(done.text("id").ok_or_else(unknown)?.to_owned(), account(&done));
+                        book.add_account(done.text("id").ok_or_else(unknown)?.to_owned(), account(&done))?;
                     } else {
                         let booking = booking(&done).ok_or_else(unknown)?;
                         splits += booking.splits.len();
                         if splits > MOST_ROWS {
-                            return Err(Error::Invalid("file_too_large"));
+                            return Err(too_large());
                         }
                         book.bookings.push(booking);
                     }
@@ -177,24 +180,34 @@ impl Book {
         }
     }
 
-    fn of_database(db: &Connection) -> rusqlite::Result<Book> {
+    fn of_database(db: &Connection) -> Result<Book> {
         let mut book = Book::default();
+        // Before the accounts are looked through again for each of them.
+        if all(db, "SELECT 1 FROM accounts", |_| Ok(()))?.len() > MOST_ACCOUNTS {
+            return Err(too_large());
+        }
+        let currencies: HashMap<String, Option<String>> =
+            all(db, "SELECT guid, namespace, substr(mnemonic, 1, 20) FROM commodities WHERE namespace IN ('CURRENCY', 'ISO4217')", |r| {
+                Ok((r.get(0)?, currency(&r.get::<_, String>(1)?, &r.get::<_, String>(2)?)))
+            })?
+            .into_iter()
+            .collect();
         let sql = "WITH RECURSIVE within (guid) AS (
                        SELECT root_account_guid FROM books UNION SELECT a.guid FROM accounts a JOIN within w ON a.parent_guid = w.guid
                    )
-                   SELECT a.guid, substr(a.name, 1, 200), a.account_type, a.parent_guid, ifnull(a.hidden, 0), ifnull(c.namespace, ''), ifnull(c.mnemonic, '')
-                   FROM accounts a LEFT JOIN commodities c ON c.guid = a.commodity_guid WHERE a.guid IN (SELECT guid FROM within) ORDER BY a.rowid";
+                   SELECT a.guid, substr(a.name, 1, 200), a.account_type, a.parent_guid, ifnull(a.hidden, 0), ifnull(a.commodity_guid, '')
+                   FROM accounts a WHERE a.guid IN (SELECT guid FROM within) ORDER BY a.rowid";
         let accounts = all(db, sql, |r| {
-            let currency = currency(&r.get::<_, String>(5)?, &r.get::<_, String>(6)?);
+            let currency = currencies.get(&r.get::<_, String>(5)?).cloned().flatten();
             Ok((r.get(0)?, Account { name: r.get(1)?, kind: r.get(2)?, currency, parent: r.get(3)?, hidden: r.get(4)?, opening: false }))
         })?;
         for (id, account) in accounts {
-            book.add_account(id, account);
+            book.add_account(id, account)?;
         }
 
         let mut days = HashMap::new();
         let mut notes = HashMap::new();
-        if is_plain(db, "slots")? {
+        if has(db, "slots")? {
             let sql = "SELECT obj_guid FROM slots WHERE name = 'equity-type' AND string_val = 'opening-balance'";
             for id in all(db, sql, |r| r.get::<_, String>(0))? {
                 if let Some(account) = book.accounts.get_mut(&id) {
@@ -217,11 +230,9 @@ impl Book {
             at.insert(id, book.bookings.len());
             book.bookings.push(Booking { day, name, note, splits: vec![] });
         }
-        let sql = format!(
-            "SELECT tx_guid, guid, account_guid, substr(ifnull(memo, ''), 1, 500), value_num, value_denom, quantity_num, quantity_denom FROM splits ORDER BY rowid LIMIT {}",
-            MOST_ROWS + 1
-        );
-        for (booking, split) in all(db, &sql, |r| {
+        let sql = "SELECT tx_guid, guid, account_guid, substr(ifnull(memo, ''), 1, 500), value_num, value_denom, quantity_num, quantity_denom
+                   FROM splits ORDER BY rowid";
+        for (booking, split) in all(db, sql, |r| {
             let broken = || rusqlite::Error::InvalidQuery;
             let (value, quantity) = (cents(r.get(4)?, r.get(5)?).ok_or_else(broken)?, cents(r.get(6)?, r.get(7)?).ok_or_else(broken)?);
             Ok((r.get::<_, String>(0)?, Split { id: r.get(1)?, account: r.get(2)?, memo: r.get(3)?, value, quantity }))
@@ -233,9 +244,13 @@ impl Book {
         Ok(book)
     }
 
-    fn add_account(&mut self, id: String, account: Account) {
+    fn add_account(&mut self, id: String, account: Account) -> Result {
+        if self.order.len() == MOST_ACCOUNTS {
+            return Err(too_large());
+        }
         self.order.push(id.clone());
         self.accounts.insert(id, account);
+        Ok(())
     }
 
     /// The names from the account up to the one below the root. None if they
@@ -289,7 +304,7 @@ impl Book {
     fn found(mut self) -> Result<Found> {
         let unknown = || Error::Invalid("file_unknown");
         if self.bookings.iter().map(|b| b.splits.len()).sum::<usize>() > MOST_ROWS {
-            return Err(Error::Invalid("file_too_large"));
+            return Err(too_large());
         }
         for split in self.bookings.iter().flat_map(|b| &b.splits) {
             payable(split.value)?;
@@ -297,14 +312,13 @@ impl Book {
         }
         self.bookings.sort_by_key(|b| b.day);
         let names = self.names().ok_or_else(unknown)?;
-        let labels: HashMap<&str, Option<Label>> = self.accounts.keys().map(|id| (id.as_str(), self.label(id))).collect();
         if self.accounts.keys().any(|id| self.path(id).is_none()) {
             return Err(unknown());
         }
         let mut found = Found { closed: names.iter().filter(|(id, _)| self.accounts[**id].hidden).map(|(_, name)| name.clone()).collect(), ..Found::default() };
         let mut begun: HashSet<&str> = HashSet::new();
         for booking in &self.bookings {
-            Draft { book: &self, names: &names, labels: &labels, booking }.write(&mut found, &mut begun);
+            Draft { book: &self, names: &names, booking }.write(&mut found, &mut begun)?;
         }
         Ok(found)
     }
@@ -322,7 +336,6 @@ struct Purse<'a> {
 struct Draft<'a> {
     book: &'a Book,
     names: &'a HashMap<&'a str, String>,
-    labels: &'a HashMap<&'a str, Option<Label>>,
     booking: &'a Booking,
 }
 
@@ -332,7 +345,7 @@ impl<'a> Draft<'a> {
         self.booking.splits.iter().filter(move |s| book.accounts.get(&s.account).is_some_and(|a| a.role() == role))
     }
 
-    fn write(&self, found: &mut Found, begun: &mut HashSet<&'a str>) {
+    fn write(&self, found: &mut Found, begun: &mut HashSet<&'a str>) -> Result {
         found.trades += self.with(Role::Shares).count();
         let mut own: Vec<Purse> = vec![];
         let mut at: HashMap<&str, usize> = HashMap::new();
@@ -345,7 +358,7 @@ impl<'a> Draft<'a> {
             own[at].quantity += split.quantity;
         }
         // Nothing of what the accounts hold has changed.
-        let Some(most) = (0..own.len()).rev().max_by_key(|i| own[*i].value.abs()) else { return };
+        let Some(most) = (0..own.len()).rev().max_by_key(|i| own[*i].value.abs()) else { return Ok(()) };
         let first: HashSet<&str> = own.iter().map(|p| p.id).filter(|id| begun.insert(*id)).collect();
         let only_equity = self.with(Role::Equity).next().is_some() && self.with(Role::Category).chain(self.with(Role::Shares)).next().is_none();
         let one_way = own.iter().all(|p| p.quantity >= 0) || own.iter().all(|p| p.quantity <= 0);
@@ -357,10 +370,10 @@ impl<'a> Draft<'a> {
                     opening.amount += purse.quantity;
                     opening.currency.clone_from(&self.book.accounts[purse.id].currency);
                 } else {
-                    self.push(found, Row { moved: true, ..self.row(purse, purse.split, purse.quantity) });
+                    self.push(found, Row { moved: true, ..self.row(purse, purse.split, purse.quantity) })?;
                 }
             }
-            return;
+            return Ok(());
         }
 
         let payer = own.remove(most);
@@ -368,7 +381,7 @@ impl<'a> Draft<'a> {
         let mut rows = vec![];
         let share = |split: &Split, value: i64| self.row(&payer, split, (-value as f64 * rate).round() as i64);
         for split in self.with(Role::Category) {
-            rows.push(Row { label: self.labels[split.account.as_str()].clone(), ..share(split, split.value) });
+            rows.push(Row { label: self.book.label(&split.account), ..share(split, split.value) });
         }
         for split in self.with(Role::Equity).chain(self.with(Role::Shares)) {
             rows.push(Row { moved: true, ..share(split, split.value) });
@@ -384,7 +397,7 @@ impl<'a> Draft<'a> {
             let mut back = named(self.row(other, other.split, other.quantity), &self.names[payer.id]);
             // Both sides go by the same split.
             back.entry.reference = Some(format!("{}+", other.split.id));
-            self.push(found, back);
+            self.push(found, back)?;
         }
         // Whatever the others leave open, the account has to end up with what
         // the book says. A few cents are only lost by rounding.
@@ -393,9 +406,7 @@ impl<'a> Draft<'a> {
             Some(last) if left.unsigned_abs() <= self.booking.splits.len() as u64 => last.entry.amount += left,
             _ => rows.push(self.row(&payer, payer.split, left)),
         }
-        for row in rows {
-            self.push(found, row);
-        }
+        rows.into_iter().try_for_each(|row| self.push(found, row))
     }
 
     /// A row on the account of `purse` that tells about `split`.
@@ -419,12 +430,12 @@ impl<'a> Draft<'a> {
         }
     }
 
-    fn push(&self, found: &mut Found, row: Row) {
+    fn push(&self, found: &mut Found, row: Row) -> Result {
         if self.booking.day.is_some() {
-            found.rows.push(row);
-        } else {
-            found.undated += usize::from(row.entry.amount != 0);
+            return found.add(row);
         }
+        found.undated += usize::from(row.entry.amount != 0);
+        Ok(())
     }
 }
 
@@ -432,9 +443,9 @@ fn account(node: &Node) -> Account {
     let text = |path| node.text(path).unwrap_or_default().to_owned();
     let slots = slots(node);
     Account {
-        name: text("name"),
+        name: first(node.text("name").unwrap_or_default(), 200).to_owned(),
         kind: text("type"),
-        currency: currency(&text("commodity/space"), &text("commodity/id")),
+        currency: currency(&text("commodity/space"), first(node.text("commodity/id").unwrap_or_default(), 20)),
         parent: node.text("parent").map(str::to_owned),
         hidden: slots.get("hidden") == Some(&"true"),
         opening: slots.get("equity-type") == Some(&"opening-balance"),
@@ -446,12 +457,12 @@ fn booking(node: &Node) -> Option<Booking> {
         let text = |path| node.text(path).unwrap_or_default().to_owned();
         let quantity = fraction(node.text("quantity")?)?;
         let value = node.text("value").map_or(Some(quantity), fraction)?;
-        Some(Split { id: text("id"), account: text("account"), memo: text("memo"), value, quantity })
+        Some(Split { id: text("id"), account: text("account"), memo: first(node.text("memo").unwrap_or_default(), 500).to_owned(), value, quantity })
     };
     Some(Booking {
         day: node.text("date-posted/date").and_then(day_of),
-        name: node.text("description").unwrap_or_default().to_owned(),
-        note: slots(node).get("notes").copied().unwrap_or_default().to_owned(),
+        name: first(node.text("description").unwrap_or_default(), 500).to_owned(),
+        note: first(slots(node).get("notes").copied().unwrap_or_default(), 5000).to_owned(),
         splits: node.at("splits").map_or(Some(vec![]), |splits| splits.all("split").map(split).collect())?,
     })
 }

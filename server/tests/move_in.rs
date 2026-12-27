@@ -1865,3 +1865,114 @@ async fn a_file_that_is_not_from_gnucash_is_turned_down() {
         &[("t1", "2026-11-02", "Kiosk", &[("giro", i64::MIN / 10, i64::MIN / 10), ("markt", i64::MAX / 10, i64::MAX / 10)])];
     assert_eq!(refused(&client, "gnucash", gnucash_xml(GNUCASH_ACCOUNTS, absurd).as_bytes()).await, "amount_too_large");
 }
+
+#[tokio::test]
+async fn a_long_text_that_counts_for_every_booking_is_turned_down() {
+    let long = "a".repeat(2 << 20);
+    let payee = format!("!Type:Bank\nD11/14'26\nT-100.00\nP{long}\n{}^\n", "SEssen\n$-1.00\n".repeat(100));
+    let account = format!("!Account\nN{long}\n^\n!Type:Bank\n{}", "D11/14'26\nT-1.00\nPKiosk\n^\n".repeat(100));
+
+    let mut book = Workbook::new();
+    let sheet = book.add_worksheet();
+    let cell = "a".repeat(32_000);
+    for (row, name) in std::iter::once("Datum").chain(std::iter::repeat_n(cell.as_str(), 7000)).enumerate() {
+        sheet.write(row as u32, 0, name).unwrap();
+    }
+
+    let parts: Vec<Value> = (0..100).map(|i| json!({ "id": format!("p{i}"), "amount": "1.0", "currency": "EUR" })).collect();
+    let archive = sure(&[
+        sure_account("a1", &long, "Depository", "0.0", "EUR", "active"),
+        sure_booking("t1", "a1", "2026-11-04", "100.0", "Kiosk", json!({ "split_lines": parts })),
+    ]);
+
+    let entry = json!({ "BookgDt": "2026-11-02", "Amt": "1.00", "AmtCcy": "EUR", "CdtDbtInd": "DBIT", "RmtdNm": "Kiosk" });
+    let statement = json!({ "Acct": { "AcctNo": long }, "Ntrys": vec![entry; 100] }).to_string();
+
+    let client = Client::new().await;
+    for (from, file) in [
+        ("quicken", payee.into_bytes()),
+        ("quicken", account.into_bytes()),
+        ("tabelle", book.save_to_buffer().unwrap()),
+        ("sure", archive),
+        ("banking4", statement.into_bytes()),
+    ] {
+        assert!(file.len() < 5 << 20);
+        assert_eq!(refused(&client, from, &file).await, "file_too_large", "{from}");
+    }
+}
+
+#[tokio::test]
+async fn texts_of_nothing_but_marks_are_turned_down() {
+    let client = Client::new().await;
+    let splits = format!("!Type:Bank\nD11/14'26\nT-1.00\n{}^\n", "S\n".repeat(200_001));
+    for (from, file) in
+        [("quicken", splits), ("ezbookkeeping", ",".repeat(6_100_000)), ("banking4", "\t".repeat(6_100_000)), ("tabelle", "\t".repeat(6_100_000))]
+    {
+        assert_eq!(refused(&client, from, file.as_bytes()).await, "file_too_large", "{from}");
+    }
+}
+
+#[tokio::test]
+async fn a_category_of_nothing_but_slashes_is_cut() {
+    let file = format!("!Type:Cat\nNEssen\n^\n!Type:Bank\nD11/14'26\nT-1.00\nPKiosk\nL{}\n^\n", "/".repeat(300_000));
+    let seen = look(&Client::new().await, "quicken", json!({}), file.as_bytes()).await;
+    assert_eq!(seen["categories"][0]["name"].as_str().unwrap().len(), 500);
+}
+
+#[tokio::test]
+async fn the_long_texts_of_a_budget_or_a_book_are_cut() {
+    let long = "a".repeat(20_000);
+    let booking = format!(
+        "INSERT INTO transactions (id, acct, description, imported_description, amount, date, notes) VALUES ('u1', 'a1', 'p1', '{long}', -100, 20261201, '{long}');"
+    );
+    let client = Client::new().await;
+    take(&client, "actual", json!({}), &actual(&[ACTUAL, &booking])).await;
+    let seen = client.bookings().await[0].clone();
+    assert_eq!((seen["purpose"].as_str().unwrap().len(), seen["note"].as_str().unwrap().len()), (500, 5000));
+
+    let bookings: &[(&str, &str, &str, Splits)] = &[("t1", "2026-11-02", &long, &[("markt", 500, 500), ("giro", -500, -500)])];
+    let client = Client::new().await;
+    take(&client, "gnucash", json!({}), gnucash_xml(GNUCASH_ACCOUNTS, bookings).replace("Beleg", &long).as_bytes()).await;
+    let seen = client.bookings().await[0].clone();
+    assert_eq!((seen["name"].as_str().unwrap().len(), seen["note"].as_str().unwrap().len()), (500, 5000));
+}
+
+fn changed(file: &[u8], sql: &str) -> Connection {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.deserialize_read_exact("main", file, file.len(), false).unwrap();
+    db.execute_batch(sql).unwrap();
+    db
+}
+
+#[tokio::test]
+async fn a_currency_that_is_there_twice_in_gnucash_doubles_no_account() {
+    let twice = "DROP TABLE commodities; CREATE TABLE commodities (guid TEXT, namespace TEXT, mnemonic TEXT);
+        INSERT INTO commodities VALUES ('EUR', 'CURRENCY', 'EUR'), ('EUR', 'CURRENCY', 'EUR'), ('EUR', 'CURRENCY', 'EUR');";
+    let file = changed(&gnucash_database(GNUCASH_ACCOUNTS, &GNUCASH_BOOKINGS[..3]), twice).serialize("main").unwrap().to_vec();
+    let client = Client::new().await;
+    take(&client, "gnucash", json!({}), &file).await;
+    assert_eq!(balances(&client).await, ["Girokonto 42750"]);
+}
+
+#[tokio::test]
+async fn damaged_notes_in_gnucash_are_turned_down() {
+    let mut db = changed(&gnucash_database(GNUCASH_ACCOUNTS, GNUCASH_BOOKINGS), "VACUUM");
+    let page = |sql| db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap() as usize;
+    let begin = (page("SELECT rootpage FROM sqlite_schema WHERE name = 'slots'") - 1) * page("PRAGMA page_size");
+    let mut file = db.serialize("main").unwrap().to_vec();
+    assert_eq!(file[begin], 13, "a page of rows");
+    // The second row lies where the first one is.
+    file.copy_within(begin + 8..begin + 10, begin + 10);
+    assert_eq!(refused(&Client::new().await, "gnucash", &file).await, "file_unknown");
+}
+
+#[tokio::test]
+async fn many_moves_of_the_same_amount_on_one_day_are_tied_in_pairs() {
+    let (head, _) = WALLET.split_once('\n').unwrap();
+    let side = |account: &str, kind: &str| format!("{account};Transfer, withdraw;EUR;100;100;{kind};Cash;;2026-12-01 10:15:00;true;;\n").repeat(300);
+    let client = Client::new().await;
+    take(&client, "wallet", json!({}), format!("{head}\n{}{}", side("Haushalt", "Expense"), side("Reserve", "Income")).as_bytes()).await;
+    let route = json!([client.account("Haushalt").await["id"], client.account("Reserve").await["id"]]);
+    let bookings = client.bookings().await;
+    assert_eq!((bookings.len(), bookings.iter().filter(|b| b["route"] == route).count()), (600, 600));
+}
