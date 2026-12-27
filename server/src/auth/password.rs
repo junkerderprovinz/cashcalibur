@@ -206,6 +206,9 @@ fn open_up(app: &App, member: &Member) -> Answer {
         // Without a password the owner's view would be open to the other person.
         return refuse(StatusCode::CONFLICT, "passwordNeeded");
     }
+    if !me::asks(&tx)? {
+        member.session.must_be_fresh(&tx)?;
+    }
     let (cookie, _) = member.end_others(app, &tx)?;
     forget_factors(&tx, OWNER)?;
     tx.execute("DELETE FROM push WHERE session IS NULL", [])?;

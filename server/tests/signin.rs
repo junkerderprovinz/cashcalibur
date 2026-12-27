@@ -399,6 +399,21 @@ async fn the_password_stands_in_for_a_sign_in_only_where_the_owner_wants_it() {
 }
 
 #[tokio::test]
+async fn taking_the_password_away_wants_a_new_sign_in_where_the_password_does_not_stand_in_for_one() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    owner.signin("PATCH", "settings", json!({ "askPassword": false })).await;
+    age(&owner, "signed_at", 11);
+    assert_eq!(owner.barred("DELETE", "me/password", json!({ "current": OWNERS })).await, no(403, "signInAgain"));
+    assert!(!owner.guest().is_in().await);
+    owner.sign_in(OWNERS).await.remove_password(OWNERS).await;
+
+    let owner = Client::new().await.locked(OWNERS).await;
+    age(&owner, "signed_at", 11);
+    owner.remove_password(OWNERS).await;
+    assert!(owner.guest().is_in().await);
+}
+
+#[tokio::test]
 async fn confirming_needs_ones_own_password() {
     let (_, mara) = couple().await;
     assert_eq!(mara.barred("POST", "me/confirm", json!({ "password": OWNERS })).await, no(401, "wrongPassword"));

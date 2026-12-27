@@ -221,6 +221,16 @@ async fn a_new_passkey_wants_a_sign_in_from_moments_ago() {
 }
 
 #[tokio::test]
+async fn a_passkey_goes_only_after_a_sign_in_from_moments_ago() {
+    let owner = owner().await;
+    let path = format!("me/passkeys/{}", add(&owner, &mut phone(), "Telefon").await);
+    owner.app.db().execute("UPDATE session SET signed_at = '2026-01-01T00:00:00Z'", []).unwrap();
+    assert_eq!(https(&owner, "DELETE", &path, json!({})).await, (403, json!({ "error": "signInAgain", "askPassword": true })));
+    https(&owner, "POST", "me/confirm", json!({ "password": OWNERS })).await;
+    assert_eq!(https(&owner, "DELETE", &path, json!({})).await, (200, json!({})));
+}
+
+#[tokio::test]
 async fn passkeys_belong_to_one_person() {
     let owner = owner().await;
     let code = act(&owner, json!({ "do": "invite", "name": "Mara", "sees": [] })).await["code"].clone();

@@ -207,7 +207,9 @@ pub async fn rename(State(app): State<App>, member: Member, Path(id): Path<Strin
 }
 
 pub async fn remove(State(app): State<App>, member: Member, Path(id): Path<String>) -> Answer {
-    changed(app.db().execute("DELETE FROM passkey WHERE id = ? AND person_id = ?", params![id, member.who.person])?)
+    let db = app.db();
+    member.session.must_be_fresh(&db)?;
+    changed(db.execute("DELETE FROM passkey WHERE id = ? AND person_id = ?", params![id, member.who.person])?)
 }
 
 fn changed(rows: usize) -> Answer {
