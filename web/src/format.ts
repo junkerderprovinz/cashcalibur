@@ -12,7 +12,8 @@ const sum = (n: number, digits: number, currency?: string) => inCurrency(digits,
 export const currencySign = () => inCurrency(0).formatToParts(0).find((p) => p.type === "currency")!.value;
 export const currencyName = () => new Intl.DisplayNames("de-DE", { type: "currency" }).of(state.currency)!;
 const day = (iso: string) => new Date(`${iso}T12:00:00`);
-const fmt = (iso: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("de-DE", o).format(day(iso));
+/** Another person can have stored a day that no calendar has, and formatting it would throw. */
+const fmt = (iso: string, o: Intl.DateTimeFormatOptions) => (Number.isNaN(day(iso).getTime()) ? "unbekannt" : new Intl.DateTimeFormat("de-DE", o).format(day(iso)));
 /** Past years are named, the running one goes without saying. */
 const past = (iso: string, o: Intl.DateTimeFormatOptions): Intl.DateTimeFormatOptions => (iso < thisMonth().slice(0, 4) ? { ...o, year: "numeric" } : o);
 
