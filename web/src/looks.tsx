@@ -46,7 +46,7 @@ export function Looks() {
           <div class="rows"><Switch label="Beträge verbergen" sub="Gilt nur auf diesem Gerät. Am Handy reicht auch Schütteln." checked={state.hide} onChange={(hide) => { setOnDevice({ hide }); void askForMotion(); }} /></div>
           <h3 class="cap">Grundton</h3>
           <ToneChoice label="Grundton" text={{ ...words.hueChoice, ...words.toneChoice, picker: words.colorPicker }} value={look().tone} onChange={(tone) => setLook({ tone })} />
-          <Seg label="Stärke des Grundtons" items={[["neutral", "Neutral", "IconToneNeutral"], ["soft", "Leise", "IconToneSoft"], ["strong", "Kräftig", "IconToneStrong"]]} value={look().strength} onChange={(strength) => setLook({ strength: strength as Look["strength"] })} />
+          <Seg label="Stärke des Grundtons" items={[["neutral", "Neutral", "IconToneNeutral"], ["soft", "Dezent", "IconToneSoft"], ["strong", "Kräftig", "IconToneStrong"]]} value={look().strength} onChange={(strength) => setLook({ strength: strength as Look["strength"] })} />
           {row("Farben", "colours", () => [["off", "Eine", "IconColourOne"], ["on", "Bunt", "IconColourMany"], ["reactive", "Bei Berührung", "IconLabelReactive"]], (id) => { if (discoTap(taps.disco, id === "on", { now: performance.now() })) reveal("disco", { disco: true }); })}
           <Show
             when={look().colours === "off"}
