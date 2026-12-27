@@ -156,6 +156,8 @@ let told = 0;
 let heard = 0;
 /** Fetches what changed. Several calls at once share one request. */
 export function sync(): Promise<void> {
+  // Signed out in another tab, which may not have reached the server.
+  if (state.person.id && localStorage.getItem(LEAVING)) leave();
   if (asking) return asking;
   const from = era;
   const mine = catchUp(from).catch((e: Refused) => {
@@ -306,7 +308,8 @@ export async function enter() {
   await sync();
 }
 
-/** What hides the figures counts in every tab of the device, so each of them follows a change in another. */
+/** What hides the figures and who has signed out counts in every tab of the device, so each of them follows a change in another. */
 export const followTabs = () => addEventListener("storage", (e) => {
+  if (e.key === LEAVING && e.newValue) void sync();
   for (const key of ["hide", "lock"] as const) if (e.key === `coinrealm-${key}`) set({ [key]: e.newValue === "true" });
 });

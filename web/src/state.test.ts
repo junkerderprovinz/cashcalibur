@@ -146,6 +146,24 @@ test("hiding the figures reaches the other tabs", () => {
   expect([state.hide, state.lock, state.head]).toEqual([true, false, "weg"]);
 });
 
+test("signing out reaches the other tabs, even while the server is out of reach", async () => {
+  followTabs();
+  serve(() => Response.error());
+  localStorage.setItem("coinrealm-leaving", "true");
+  changed({ key: "coinrealm-leaving", newValue: "true" });
+  untouched();
+  expect([names(), state.person.id]).toEqual([[], ""]);
+  await vi.waitFor(() => expect(state.stage).toBe("offline"));
+});
+
+test("a tab that missed a sign-out shows nothing once it asks again", async () => {
+  serve(() => Response.error());
+  localStorage.setItem("coinrealm-leaving", "true");
+  await sync();
+  untouched();
+  expect([names(), state.stage]).toEqual([[], "offline"]);
+});
+
 const bank = (more: object) => ({ name: "Sparhafen", via: "enable", until: null, synced: null, trouble: null, loading: false, ...more });
 test.each([
   [{ trouble: "fetches_used" }, undefined, /erlaubt heute keinen weiteren Abruf/],
