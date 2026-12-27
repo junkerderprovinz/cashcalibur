@@ -13,7 +13,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use tempfile::TempDir;
 
 use super::file::{self, BROKEN, Key};
-use super::{KEY, LAST, OWN, SETTINGS, blocking, key, seal_kept, staging, store};
+use super::{KEY, LAST, OPEN, OWN, SETTINGS, blocking, key, lock_with, seal_kept, staging, store};
 use crate::app::{App, DATABASE, KEY_FILE};
 use crate::auth::{self, Caller};
 use crate::error::{Error, Result};
@@ -22,8 +22,18 @@ use crate::{db, goals, keybox, receipts, settings, undo, ways};
 
 /// Replaces everything with what is in a backup, after a backup of what was here.
 /// The answer names that one, and signs the owner in where a password came along.
-pub async fn run(app: App, file: File, password: Option<String>, caller: &Caller) -> Result<Response> {
-    let _turn = app.sign_in_turn.lock().await;
+/// Goes on to the end even if the caller hangs up, since a password that has
+/// arrived must not leave older backups readable.
+pub async fn run(app: App, file: File, password: Option<String>, caller: Caller) -> Result<Response> {
+    let turn = app.sign_in_turn.clone().lock_owned().await;
+    tokio::spawn(async move {
+        let _turn = turn;
+        replace(app, file, password, &caller).await
+    })
+    .await?
+}
+
+async fn replace(app: App, file: File, password: Option<String>, caller: &Caller) -> Result<Response> {
     let session = caller.session();
     let inner = app.clone();
     let (taken, before) = blocking(move || {
@@ -253,7 +263,7 @@ fn keep_own(app: &App, live: &Connection, new: &Connection, key: Option<&Key>) -
             new.execute("INSERT INTO secret VALUES (?, ?)", params![name, here])?;
         }
     }
-    for name in [SETTINGS, LAST, auth::ASK] {
+    for name in [SETTINGS, LAST, OPEN, auth::ASK] {
         new.execute("DELETE FROM setting WHERE key = ?", [name])?;
         if let Some(here) = setting(live, name)? {
             new.execute("INSERT INTO setting VALUES (?, ?)", params![name, here])?;
@@ -262,7 +272,7 @@ fn keep_own(app: &App, live: &Connection, new: &Connection, key: Option<&Key>) -
     let password: Option<String> = live.query_row("SELECT password FROM person WHERE owner", [], |r| r.get(0))?;
     match key {
         // The backup's own password, which its reader has just proven to know.
-        Some(key) if password.is_none() => app.vault.write(new, KEY, key)?,
+        Some(key) if password.is_none() => lock_with(app, new, Some(key))?,
         _ => {
             new.execute("UPDATE person SET password = ? WHERE owner", [password])?;
             keep_people(live, new)?;

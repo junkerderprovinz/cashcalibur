@@ -7,7 +7,7 @@ use rusqlite::Connection;
 use tar::{Builder, Header};
 
 use super::file::{Head, Key, Writer};
-use super::{LOST, OWN, settings};
+use super::{LOST, OPEN, OWN, settings};
 use crate::app::{App, DATABASE, KEY_FILE};
 use crate::error::Result;
 use crate::ids::Id;
@@ -80,7 +80,7 @@ fn thin_out(copy: &Connection, access: bool) -> Result {
     for key in OWN {
         copy.execute("DELETE FROM secret WHERE key = ?", [key])?;
     }
-    copy.execute("DELETE FROM setting WHERE key = ?", [LOST])?;
+    copy.execute("DELETE FROM setting WHERE key IN (?, ?)", [LOST, OPEN])?;
     if !access {
         copy.execute_batch("DELETE FROM secret; UPDATE bank SET access = NULL;")?;
     }

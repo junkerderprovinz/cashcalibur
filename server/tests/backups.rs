@@ -521,6 +521,96 @@ async fn a_first_password_seals_the_backups_from_before() {
     assert_eq!(kept(&other).await[0]["sealed"], false, "no password came along");
 }
 
+/// Sends the backups to another folder.
+async fn move_to(client: &Client, folder: &std::path::Path) {
+    client.act(json!({ "do": "backups", "patch": { "plan": { "folder": folder } } })).await;
+}
+
+async fn trouble(client: &Client) -> Value {
+    client.ok("GET", "/backups", Value::Null).await["trouble"].clone()
+}
+
+#[tokio::test]
+async fn a_first_password_seals_the_backups_in_every_folder_there_was() {
+    let client = household().await;
+    let [first, second, third] = ["first", "second", "third"].map(|name| folder(&client).join(name));
+    for folder in [&first, &second, &third] {
+        move_to(&client, folder).await;
+        keep(&client).await;
+    }
+    // A share that is not there on the day of the password.
+    let away = folder(&client).join("away");
+    std::fs::rename(&second, &away).unwrap();
+    client.change_password("", WORD).await;
+    assert!(!readable(&first) && !readable(&third));
+    assert_eq!(trouble(&client).await, Value::Null);
+
+    std::fs::rename(&away, &second).unwrap();
+    look(&client, datetime(2026, 12, 1, 12, 0, 0, 0)).await;
+    assert!(!readable(&second));
+}
+
+#[tokio::test]
+async fn backups_that_could_not_be_sealed_are_named_and_tried_again_without_a_plan() {
+    let client = household().await;
+    client.act(json!({ "do": "backups", "patch": { "plan": { "on": false } } })).await;
+    keep(&client).await;
+    let elsewhere = folder(&client).join("elsewhere");
+    move_to(&client, &elsewhere).await;
+    keep(&client).await;
+    let (backups, aside) = (folder(&client).join("backups"), folder(&client).join("aside"));
+    std::fs::rename(&backups, &aside).unwrap();
+    std::fs::write(&backups, "in the way").unwrap();
+    client.change_password("", WORD).await;
+    assert!(!readable(&elsewhere), "one folder does not hold up the other");
+    assert_eq!(trouble(&client).await, "backups_unsealed");
+
+    std::fs::remove_file(&backups).unwrap();
+    std::fs::rename(&aside, &backups).unwrap();
+    look(&client, datetime(2026, 12, 1, 12, 0, 0, 0)).await;
+    assert!(!readable(&backups));
+    assert_eq!(trouble(&client).await, Value::Null);
+}
+
+#[tokio::test]
+async fn readable_backups_beside_a_password_are_sealed_after_an_update() {
+    let client = household().await;
+    client.act(json!({ "do": "backups", "patch": { "plan": { "on": false } } })).await;
+    let file = folder(&client).join("backups").join(keep(&client).await);
+    let open = std::fs::read(&file).unwrap();
+    client.change_password("", WORD).await;
+    std::fs::write(&file, open).unwrap();
+    client.app.db().execute("DELETE FROM setting WHERE key = 'backups_open'", []).unwrap();
+
+    look(&client, datetime(2026, 12, 1, 12, 0, 0, 0)).await;
+    assert!(!readable(&folder(&client).join("backups")));
+    let other = Client::on_disk();
+    assert_eq!(restore(&other, WORD, &std::fs::read(&file).unwrap()).await.0, StatusCode::OK);
+    assert_eq!(other.booking("Kamera").await["receipt"], true);
+}
+
+#[tokio::test]
+async fn a_restore_seals_everything_even_if_nobody_waits_for_it() {
+    let client = household().await;
+    client.change_password("", WORD).await;
+    let file = copy(&client).await;
+
+    let other = household().await;
+    keep(&other).await;
+    let locked = || other.app.db().query_row("SELECT password IS NOT NULL FROM person WHERE owner", [], |r| r.get::<_, bool>(0)).unwrap();
+    let hangs_up = async {
+        while !locked() {
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+    };
+    tokio::select! {
+        _ = restore(&other, WORD, &file) => panic!("the restore was over too soon"),
+        () = hangs_up => {}
+    }
+    let _done = tokio::time::timeout(std::time::Duration::from_secs(30), other.app.sign_in_turn.lock()).await.unwrap();
+    assert!(!readable(&folder(&other).join("backups")));
+}
+
 #[tokio::test]
 async fn a_password_from_a_backup_seals_the_backups_that_are_here() {
     let client = household().await;
