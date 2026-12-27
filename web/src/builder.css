@@ -55,6 +55,8 @@
   .partgrid { gap: 12px; }
   .shelf { padding-inline: 16px; }
 }
+/* The heads fill two rows of three, women above men. */
+#page-head .partgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (hover: hover) {
   .app :is(.kinds button:not([aria-selected="true"]), .part:not([aria-checked="true"])):hover { background: var(--hover); }
 }

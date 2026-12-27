@@ -1,5 +1,6 @@
 {
 "body": "older/body",
+"start": {"skin": "light", "hair": "thinning", "hairColour": "white", "eyes": "open", "eyeColour": "brown", "brows": "gentle", "mouth": "smile", "beard": "moustache", "glasses": "square", "frameColour": "navy", "hatColour": "sky", "jewelleryColour": "gold", "top": "knitted-vest", "topColour": "green"},
 "groups": [
 {"id": "skin", "title": "Haut", "word": "Haut", "values": ["porcelain", "light", "beige", "peach", "honey", "olive", "brown", "dark"]},
 {"id": "hair", "title": "Haare", "word": "Haare", "values": ["", "buzz", "short", "side-parting", "blow-dried", "quiff", "slicked-back", "thinning", "tousled", "short-fringe", "curtains", "receding", "fringe-of-hair", "fringe-of-curls", "short-curls", "perm", "short-afro", "afro", "afro-puff", "cornrows", "short-locs", "twists", "long-locs", "long-braids", "pixie", "bob", "long-bob", "fringe-bob", "wavy-bob", "finger-waves", "shaggy-bob", "chin-length", "mane", "shoulder-curls", "long-straight", "long-fringe", "long-waves", "long", "long-curls", "half-up", "ponytail", "curly-ponytail", "low-ponytail", "braid", "two-braids", "braided-crown", "bun", "updo", "low-bun"], "none": "Ohne", "colour": {"key": "hairColour", "palette": "hair", "values": ["grey", "silver", "white", "dark-grey", "black", "dark-brown", "brown", "dark-blond", "blond", "copper", "turquoise", "pink", "violet"]}},
@@ -754,7 +755,7 @@
 "mouth-cheer-front": [361, 407, 137, 63],
 "mouth-grin-front": [360, 407, 138, 53],
 "mouth-laugh-front": [369, 409, 124, 51],
-"mouth-red-lips-front": [361, 408, 132, 58],
+"mouth-red-lips-front": [363, 409, 130, 57],
 "mouth-tongue-front": [373, 414, 113, 68],
 "mouth-whistle-front": [426, 431, 31, 19],
 "older/beard-imperial": [246, 295, 331, 221],

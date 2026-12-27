@@ -34,6 +34,8 @@ export interface Skin { depth: number; tone?: [red: number, green: number, blue:
 export type Rule = Record<string, string[]>;
 export interface FigureData {
   body: string;
+  /** What a new figure with this head has on. */
+  start: Recipe;
   groups: Group[];
   palettes: Record<string, Record<string, { name: string; hex: string } & Partial<Skin>>>;
   clashes: Rule[];
@@ -49,21 +51,20 @@ export interface FigureData {
 /** One kind of head with everything that fits on it. */
 export interface Head {
   name: string; data: FigureData; woman?: boolean;
-  /** What a new figure with this head has on, where that is not the usual. */
-  start?: Recipe;
   /** What a tile shows of the figure, by group, and by place for parts that have one. */
   cuts: Record<string, Cut>; cutsByPlace: Record<string, Cut>;
   /** What is kept as the picture of a person. */
   portrait: Cut;
 }
 
-interface Chosen { parts: Recipe; given: Recipe; loose: Recipe }
-/** The head and one value for every group and colour it has. `given` names the part a colour was chosen for by hand, `loose` holds the values nobody chose, from the start or the dice, and `wish` holds what was chosen before another head had to replace some of it. */
+interface Chosen { parts: Recipe; given: Recipe; chosen: string[] }
+/** The head and one value for every group and colour it has. `given` names the part a colour belongs to, `chosen` the groups and colours somebody set by hand since the figure was opened or thrown, and `wish` holds the figure on the head it began with. */
 export interface Look extends Chosen { wish?: Chosen }
 /** What the painter needs: the parts and every colour as a hex value. Eyes without one keep the colour they are drawn in. */
 export interface Order { parts: Recipe; colours: Record<string, string>; skin: Skin }
 
-const START: Recipe = { head: "adult", skin: "light", eyes: "open", eyeColour: "dark-brown", mouth: "smile", hair: "short", hairColour: "dark-brown", frameColour: "navy", hatColour: "sky", top: "sweater", topColour: "turquoise" };
+/** The head of a figure that names none. */
+const FIRST = "adult";
 
 /** Mouths a figure keeps when it is happy, because they laugh already or belong to its face. */
 const HAPPY_MOUTHS = ["laugh", "gap", "tongue", "red-lips"];
@@ -71,11 +72,10 @@ const HAPPY_MOUTHS = ["laugh", "gap", "tongue", "red-lips"];
 const breaks = (parts: Recipe, rule: Rule) => Object.entries(rule).every(([key, values]) => values.includes(parts[key]));
 
 /** What the rules need to know about one head. */
-function plan({ data, start }: Head, choice: Group) {
+function plan({ data }: Head, choice: Group) {
   const { groups } = data;
   return {
     ...data,
-    start: { ...START, ...start } as Recipe,
     values: Object.fromEntries([choice, ...groups].flatMap((g) => [[g.id, g.values], ...(g.colour ? [[g.colour.key, g.colour.values]] : [])])) as Record<string, string[]>,
     coloured: Object.fromEntries(groups.flatMap((g) => (g.colour ? [[g.colour.key, g]] : []))),
     kinds: [choice, ...groups],
@@ -118,10 +118,16 @@ export function figures(heads: Record<string, Head>) {
     const { values, swaps, start } = plans[head];
     return Object.fromEntries(Object.entries(values).map(([key, known]) => [key, key === "head" ? head : [wanted[key], swaps[key]?.[wanted[key]], start[key], ""].find((v) => v !== undefined && known.includes(v)) ?? known[0]]));
   }
+  /** The colours a head has on at first belong to the parts it has on at first. */
+  function worn(parts: Recipe): Recipe {
+    const { coloured, start } = plans[parts.head];
+    return Object.fromEntries(Object.entries(coloured).filter(([key, g]) => start[key] === parts[key] && start[g.id] === parts[g.id]).map(([key, g]) => [key, parts[g.id]]));
+  }
   /** The figure of a stored recipe. A value nobody knows any more falls back to the start. */
   function start(from: Recipe = {}): Look {
-    const head = choice.values.includes(from.head) ? from.head : START.head, parts = fitting(head, from), { coloured } = plans[head];
-    return { parts, given: Object.fromEntries(Object.keys(coloured).filter((key) => parts[key] === from[key]).map((key) => [key, parts[coloured[key].id]])), loose: fitting(head, {}) };
+    const head = choice.values.includes(from.head) ? from.head : FIRST, parts = fitting(head, from), { coloured } = plans[head];
+    const named = Object.fromEntries(Object.keys(coloured).filter((key) => parts[key] === from[key]).map((key) => [key, parts[coloured[key].id]]));
+    return { parts, given: { ...worn(parts), ...named }, chosen: [] };
   }
 
   /** Lets go of what is in the way of the part chosen last. Hair changes its cut before it goes. */
@@ -140,21 +146,24 @@ export function figures(heads: Record<string, Head>) {
     const group = Object.values(plans).find((p) => key in p.coloured)!.coloured[key].id;
     return [key, part === parts[group] ? to[group] : part];
   }));
-  /** What a man and a woman have in common: the skin and whatever was chosen by hand, except a beard. */
-  const chosenOf = ({ parts, loose }: Chosen) => Object.fromEntries(Object.entries(parts).filter(([key, value]) => key === "skin" || (value !== loose[key] && !key.startsWith("beard"))));
+  /** Another head shows its own looks, except for the skin and what was chosen by hand. A beard does not go from a man to a woman. */
   function changeHead(look: Look, head: string): Look {
-    const wish = look.wish ?? look, same = !heads[wish.parts.head].woman === !heads[head].woman;
-    const parts = settle(fitting(head, same ? wish.parts : chosenOf(wish)));
-    return { parts, given: handOn(wish, parts), loose: wish.loose, wish };
+    const wish = look.wish ?? look, { parts: wished, chosen } = wish, back = head === wished.head;
+    const shaved = heads[head].woman && !heads[wished.head].woman;
+    const kept = Object.fromEntries(["skin", ...chosen.filter((key) => !shaved || !key.startsWith("beard"))].map((key) => [key, wished[key]]));
+    const parts = settle(fitting(head, back ? wished : kept));
+    return { parts, given: { ...(!back && worn(parts)), ...handOn(wish, parts) }, chosen, wish };
   }
   function change(look: Look, key: string, value: string): Look {
-    if (key === "head") return value === look.parts.head ? look : changeHead(look, value);
-    const { coloured } = planOf(look), next = { ...look.parts, [key]: value };
+    const { coloured } = planOf(look), group = coloured[key]?.id;
+    if (value === look.parts[key] && (!group || look.given[key] === look.parts[group])) return look;
+    if (key === "head") return changeHead(look, value);
+    const next = { ...look.parts, [key]: value };
     if (key === "hair" && partOf(look, "hat")?.hidesHair) next.hat = "";
-    const parts = settle(next, key), given = coloured[key] ? { ...look.given, [key]: look.parts[coloured[key].id] } : look.given, { loose } = look;
-    if (!look.wish) return { parts, given, loose };
+    const parts = settle(next, key), given = group ? { ...look.given, [key]: look.parts[group] } : look.given, chosen = [...new Set([...look.chosen, key])];
+    if (!look.wish) return { parts, given, chosen };
     const wished = { ...look.wish.parts, ...Object.fromEntries(Object.entries(parts).filter(([k, v]) => v !== look.parts[k])) };
-    return { parts, given, loose, wish: { loose, parts: wished, given: { ...look.wish.given, ...handOn({ parts, given }, wished) } } };
+    return { parts, given, chosen, wish: { chosen, parts: wished, given: { ...look.wish.given, ...handOn({ parts, given }, wished) } } };
   }
   /** A figure by chance that looks different from the one there is. It keeps the head. */
   function roll(before: Look, random = Math.random): Look {
@@ -165,7 +174,7 @@ export function figures(heads: Record<string, Head>) {
       return (all.find(([, weight]) => (left -= weight) < 0) ?? all[0])[0];
     };
     for (;;) {
-      const parts: Recipe = Object.fromEntries(Object.keys(values).map((key) => [key, key === "head" ? head : draw(key)])), look: Look = { parts, given: {}, loose: parts };
+      const parts: Recipe = Object.fromEntries(Object.keys(values).map((key) => [key, key === "head" ? head : draw(key)])), look: Look = { parts, given: {}, chosen: [] };
       for (const [key, g] of Object.entries(coloured)) {
         const own = partOf(look, g.id)?.ownColours;
         if (own) look.parts[key] = own[Math.floor(random() * own.length)];

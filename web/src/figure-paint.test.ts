@@ -52,7 +52,7 @@ test("eyes drawn in the chosen colour already get no iris", async () => {
 
 test("the skin of a brow lies on the body, also for the brow that comes with the eyes", async () => {
   const brush = painter(heads, load);
-  expect(await drawnBy({}, brush)).toContain("source-atop:brows-soft-skin");
+  expect(await drawnBy({ brows: "", eyes: "open" }, brush)).toContain("source-atop:brows-soft-skin");
   const bushy = await drawnBy({ brows: "bushy" }, brush);
   expect(bushy).toContain("source-atop:brows-bushy-skin");
   expect(bushy).not.toContain("source-atop:brows-soft-skin");

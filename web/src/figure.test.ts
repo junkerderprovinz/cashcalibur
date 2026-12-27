@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { figure, heads } from "./figure-heads.ts";
-import { figures, type Look, type Recipe } from "./figure.ts";
+import type { Look, Recipe } from "./figure.ts";
 import { lookHistory } from "./look-history.ts";
 
 const { data } = heads.adult;
@@ -156,31 +156,40 @@ test("a choice comes back after any way round the heads", () => {
   expect(figure.recipe(figure.change(figure.change(child, "head", "adult"), "head", "older"))).toEqual(figure.recipe(chosen));
 });
 
-const both = figures({ ...heads, woman: { ...heads.adult, name: "Frau", woman: true, start: { hair: "bob", eyes: "lashes", mouth: "red-lips", top: "blouse" } } });
-const asWoman = (look: Look) => both.change(look, "head", "woman");
+const to = (look: Look, head: string) => figure.change(look, "head", head);
 
-test("a woman brings her own looks, and what somebody chose by hand stays", () => {
-  expect(asWoman(both.start({ skin: "honey" })).parts).toMatchObject({ hair: "bob", eyes: "lashes", mouth: "red-lips", top: "blouse", skin: "honey" });
-  const chosen = both.change(both.change(both.start(), "hair", "afro"), "glasses", "round");
-  expect(asWoman(chosen).parts).toMatchObject({ hair: "afro", glasses: "round", eyes: "lashes", top: "blouse" });
-  expect(both.recipe(both.change(asWoman(chosen), "head", "adult"))).toEqual(both.recipe(chosen));
-});
-
-test("what the dice threw and any beard stay behind with the man", () => {
-  const random = chance(3);
-  for (let i = 0; i < 100; i++) {
-    const thrown = both.roll(both.start(), random);
-    expect(both.recipe(asWoman(thrown))).toEqual(both.recipe(asWoman(both.start({ skin: thrown.parts.skin }))));
+test.each(names)("a head nobody has touched shows its own looks: %s", (head) => {
+  const fresh = figure.recipe(figure.start({ head, skin: "honey" }));
+  for (const from of names.filter((name) => name !== head)) {
+    expect(figure.recipe(to(figure.start({ head: from, skin: "honey" }), head)), from).toEqual(fresh);
+    expect(figure.recipe(to(figure.roll(figure.start({ head: from }), chance(3)), head)).hair, from).toBe(fresh.hair);
   }
-  const bearded = both.change(both.start(), "beard", "full");
-  expect(asWoman(bearded).parts.beard).toBe("");
-  expect(both.change(asWoman(bearded), "beard", "full").parts.beard).toBe("full");
+  expect(fresh).toMatchObject({ ...heads[head].data.start, skin: "honey" });
 });
 
-test("a man who grows older keeps what the dice threw", () => {
-  const thrown = both.roll(both.start(), chance(11));
-  expect(both.change(thrown, "head", "older").parts.skin).toBe(thrown.parts.skin);
-  expect(both.change(both.change(thrown, "head", "older"), "head", "adult").parts).toEqual(thrown.parts);
+test("a saved figure gives way to the looks of another head and comes back", () => {
+  const saved = figure.start({ ...figure.recipe(figure.start()), hair: "afro", hat: "straw-hat", glasses: "round" });
+  expect(figure.recipe(to(saved, "woman"))).toEqual(figure.recipe(figure.start({ head: "woman" })));
+  expect(figure.recipe(to(to(saved, "woman"), "adult"))).toEqual(figure.recipe(saved));
+});
+
+test("what somebody chose by hand goes on every head", () => {
+  const chosen = looks(["hair", "afro"], ["glasses", "round"], ["topColour", "pink"]);
+  const woman = to(chosen, "woman");
+  expect(woman.parts).toMatchObject({ hair: "afro", glasses: "round", topColour: "pink", top: heads.woman.data.start.top, eyes: heads.woman.data.start.eyes });
+  expect(to(woman, "older").parts).toMatchObject({ hair: "afro", glasses: "round", topColour: "pink", top: heads.older.data.start.top });
+  expect(figure.recipe(to(woman, "adult"))).toEqual(figure.recipe(chosen));
+});
+
+test("a choice that is what the first head had anyway still counts", () => {
+  const short = figure.change(to(figure.start(), "woman"), "hair", heads.adult.data.start.hair);
+  expect(to(short, "older-woman").parts.hair).toBe(heads.adult.data.start.hair);
+});
+
+test("a beard stays with the man, and a woman can still get one", () => {
+  const bearded = to(looks(["beard", "bushy"]), "woman");
+  expect(bearded.parts.beard).toBe("");
+  expect(figure.change(bearded, "beard", "full").parts.beard).toBe("full");
 });
 
 test("lines chosen for a grown-up go on the older head, which has its own, and come back", () => {
@@ -192,20 +201,23 @@ test("lines chosen for a grown-up go on the older head, which has its own, and c
 });
 
 test("heads share the pictures that are the same", () => {
-  const { adult, child, older } = Object.fromEntries(names.map((head) => [head, Object.keys(heads[head].data.layers)]));
-  expect(older.filter((name) => adult.includes(name)).length).toBeGreaterThan(older.length / 2);
-  expect(older.filter((name) => name.startsWith("child/") || (!name.startsWith("older/") && !adult.includes(name)))).toEqual([]);
-  expect(child.filter((name) => !name.startsWith("child/"))).toEqual([]);
+  const seen = new Set<string>();
+  for (const head of ["adult", "older", "woman", "older-woman", "child", "girl"]) {
+    const layers = Object.keys(heads[head].data.layers), folder = head === "adult" ? /^[^/]+$/ : new RegExp(`^${head}/`);
+    expect(layers.filter((name) => !folder.test(name) && !seen.has(name)), head).toEqual([]);
+    if (!["adult", "child"].includes(head)) expect(layers.filter((name) => seen.has(name)).length, head).toBeGreaterThan(layers.length / 2);
+    layers.forEach((name) => seen.add(name));
+  }
 });
 
-test("the heads and the skin come first, and only a child has no beards", () => {
-  const [adult, child, older] = names.map((head) => figure.kinds(figure.start({ head })));
-  expect(names.map((head) => figure.nameOf(figure.start(), adult[0], head))).toEqual(["Erwachsen", "Kind", "Älter"]);
-  expect(older.map((k) => k.id)).toEqual(adult.map((k) => k.id));
-  expect(adult.slice(0, 3).map((k) => k.word)).toEqual(["Figur", "Haut", "Haare"]);
-  expect(adult[0].values).toEqual(names);
-  expect(adult.map((k) => k.id).filter((id) => !child.some((k) => k.id === id))).toEqual(["beard"]);
-  expect(figure.describe(figure.start({ head: "child" }))).toMatch(/^Figur: Kind, Haut: /);
+test("the heads and the skin come first, and only children have no beards", () => {
+  const kinds = Object.fromEntries(names.map((head) => [head, figure.kinds(figure.start({ head }))]));
+  expect(names.map((head) => figure.nameOf(figure.start(), kinds.adult[0], head))).toEqual(["Frau", "Mädchen", "Ältere Frau", "Mann", "Junge", "Älterer Mann"]);
+  expect(kinds.adult.slice(0, 3).map((k) => k.word)).toEqual(["Figur", "Haut", "Haare"]);
+  expect(kinds.adult[0].values).toEqual(names);
+  const ids = kinds.adult.map((k) => k.id);
+  for (const head of names) expect(kinds[head].map((k) => k.id), head).toEqual(ids.filter((id) => id !== "beard" || !["girl", "child"].includes(head)));
+  expect(figure.describe(figure.start({ head: "child" }))).toMatch(/^Figur: Junge, Haut: /);
 });
 
 test.each(names)("the server takes every value a recipe can hold: %s", (head) => {
