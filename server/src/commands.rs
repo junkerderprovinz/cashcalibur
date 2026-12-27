@@ -12,7 +12,7 @@ use crate::ids::Id;
 use crate::places::Place;
 use crate::press::Press;
 use crate::state;
-use crate::{accounts, backups, bookings, categories, contracts, goals, keybox, loans, people, pot, projects, receipts, rules, undo, ways};
+use crate::{accounts, backups, bookings, categories, contracts, goals, keybox, limits, loans, people, pot, projects, receipts, rules, undo, ways};
 
 #[derive(Deserialize)]
 pub struct Request {
@@ -278,9 +278,12 @@ pub async fn run(
     Extension(who): Extension<Who>,
     caller: Caller,
     press: Press,
-    request: std::result::Result<Json<Request>, JsonRejection>,
+    request: std::result::Result<Json<Value>, JsonRejection>,
 ) -> Result<Json<Answer>, Refusal> {
-    let Json(request) = request.map_err(|_| Error::Invalid("command_unknown"))?;
+    let unknown = Error::Invalid("command_unknown");
+    let Ok(Json(request)) = request else { return Err(unknown.into()) };
+    limits::check(&request["command"])?;
+    let request: Request = serde_json::from_value(request).map_err(|_| unknown)?;
     if request.command.shares() {
         auth::must_be_fresh(&app, &caller)?;
     }

@@ -115,19 +115,42 @@ fn meet(a: &[String], b: &[String]) -> bool {
     a.iter().any(|x| b.iter().any(|y| x == y && x.chars().count() > 2 || long(x) && long(y) && (x.starts_with(y.as_str()) || y.starts_with(x.as_str()))))
 }
 
-/// Writes a rule down.
-pub fn learn(db: &Connection, words: &[String], category: i64, by: &str) -> Result {
-    db.execute("INSERT INTO rule (category_id, by, made_by) VALUES (?, ?, (SELECT person_id FROM temp.me))", params![category, by])?;
-    teach(db, db.last_insert_rowid(), words)
+/// Writes rules down, each with its words and its category.
+pub fn learn(db: &Connection, rules: &[(Vec<String>, i64)], by: &str) -> Result {
+    forget(db, rules.iter().flat_map(|(words, _)| words))?;
+    for (words, category) in rules {
+        db.execute("INSERT INTO rule (category_id, by, made_by) VALUES (?, ?, (SELECT person_id FROM temp.me))", params![category, by])?;
+        give(db, db.last_insert_rowid(), words)?;
+    }
+    drop_empty(db)
 }
 
 /// Gives words to a rule. They leave the rules this person sees that had them
 /// before, and a rule without words goes.
 pub fn teach(db: &Connection, rule: i64, words: &[String]) -> Result {
+    forget(db, words)?;
+    give(db, rule, words)?;
+    drop_empty(db)
+}
+
+/// All words at once, since finding the rules somebody sees takes a look at
+/// every booking.
+fn forget<'a>(db: &Connection, words: impl IntoIterator<Item = &'a String>) -> Result {
+    let keys: Vec<String> = words.into_iter().map(|w| w.to_lowercase()).collect();
+    let sql = "DELETE FROM rule_word WHERE key IN (SELECT value FROM json_each(?)) AND rule_id IN (SELECT id FROM temp.seen_rule)";
+    db.execute(sql, [serde_json::to_string(&keys)?])?;
+    Ok(())
+}
+
+fn give(db: &Connection, rule: i64, words: &[String]) -> Result {
+    let mut give = db.prepare("INSERT OR REPLACE INTO rule_word (key, word, rule_id, position) VALUES (?, ?, ?, ?)")?;
     for (i, word) in (0i64..).zip(words) {
-        db.execute("DELETE FROM rule_word WHERE key = ? AND rule_id IN (SELECT id FROM temp.seen_rule)", [word.to_lowercase()])?;
-        db.execute("INSERT INTO rule_word (key, word, rule_id, position) VALUES (?1, ?2, ?3, ?4)", params![word.to_lowercase(), word, rule, i])?;
+        give.execute(params![word.to_lowercase(), word, rule, i])?;
     }
+    Ok(())
+}
+
+fn drop_empty(db: &Connection) -> Result {
     db.execute("DELETE FROM rule WHERE id NOT IN (SELECT rule_id FROM rule_word)", [])?;
     Ok(())
 }

@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 use crate::ids::Id;
+use crate::limits;
 
 /// Bookings of any category that belong together, such as those of one
 /// holiday. Those with one of its words come in by themselves, `early` also
@@ -53,9 +54,10 @@ pub struct Saved {
 
 /// Saves a collection and says how many bookings its words brought in.
 pub fn put(db: &Connection, new: Project) -> Result<Saved> {
-    if new.name.trim().is_empty() {
-        return Err(Error::Invalid("name_missing"));
-    }
+    let name = limits::name(&new.name)?;
+    limits::written_day(&new.from)?;
+    limits::written_day(&new.to)?;
+    let words = limits::words(&new.words)?;
     let id = match new.id {
         Some(id) => find(db, &id.to_string())?,
         None => {
@@ -63,10 +65,9 @@ pub fn put(db: &Connection, new: Project) -> Result<Saved> {
             Id(db.last_insert_rowid())
         }
     };
-    let words: Vec<&str> = new.words.iter().map(|w| w.trim()).filter(|w| !w.is_empty()).collect();
     db.execute(
         "UPDATE project SET name = ?, art = ?, first = ?, last = ?, budget = ?, words = ?, early = ? WHERE id = ?",
-        params![new.name.trim(), new.art, new.from, new.to, new.budget, serde_json::to_string(&words)?, new.early, id],
+        params![name, new.art, new.from, new.to, new.budget, serde_json::to_string(&words)?, new.early, id],
     )?;
     Ok(Saved { id, added: fill(db, "p.id = ?", id)? })
 }
@@ -94,6 +95,12 @@ fn fill(db: &Connection, only: &str, id: impl ToSql) -> Result<usize> {
 
 pub fn remove(db: &Connection, id: Id) -> Result {
     let id = find(db, &id.to_string())?;
+    let hides =
+        "SELECT made_by <> (SELECT person_id FROM temp.me) AND EXISTS (SELECT 1 FROM booking WHERE project_id = project.id AND account_id NOT IN temp.visible)
+                 FROM project WHERE id = ?";
+    if db.query_row(hides, [id], |r| r.get(0))? {
+        return Err(Error::Invalid("project_hidden"));
+    }
     db.execute("DELETE FROM project WHERE id = ?", [id])?;
     Ok(())
 }

@@ -8,6 +8,7 @@ use serde_json::Value;
 use crate::calendar::{days_between, first_due, is_missed, month, month_due, months_between, next_due};
 use crate::error::{Error, Result};
 use crate::ids::Id;
+use crate::limits;
 use crate::payee::Payee;
 use crate::places::{self, Place};
 use crate::pot::{self, Portion};
@@ -90,6 +91,8 @@ pub fn list(db: &Connection, today: Date) -> Result<Vec<Contract>> {
         let (category, sub) = place.map_or((None, None), |p| (Some(p.category), p.sub));
         let papers: Option<String> = r.get(13)?;
         let (amount, day, every, from, until): (i64, i8, i32, String, Option<String>) = (r.get(2)?, r.get(3)?, r.get(7)?, r.get(5)?, r.get(6)?);
+        let from = if limits::month(&from).is_ok() { from } else { month(today) };
+        let until = until.filter(|end| limits::end(end).is_ok());
         let reserve: Option<Date> = r.get(8)?;
         let last = last_debit(db, id)?;
         let due = match &last {
@@ -184,9 +187,13 @@ pub fn find(db: &Connection, name: &str) -> Result<i64> {
 
 pub fn put(db: &Connection, was: Option<&str>, new: Contract, today: Date) -> Result {
     let old = was.map(|was| find(db, was)).transpose()?;
-    if new.name.trim().is_empty() {
-        return Err(Error::Invalid("name_missing"));
+    // One that came from the bank can be longer than a typed one.
+    if was != Some(new.name.as_str()) {
+        limits::name(&new.name)?;
     }
+    limits::month(&new.from)?;
+    new.until.as_deref().map_or(Ok(()), limits::end)?;
+    new.start.map(limits::day).transpose()?;
     free(db, &new.name, old)?;
     let category = places::optional(db, new.category, new.sub)?;
     let amount = new.amount.abs();

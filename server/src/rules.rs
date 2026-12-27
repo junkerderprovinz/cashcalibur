@@ -3,6 +3,7 @@ use serde::Serialize;
 
 use crate::error::{Error, Result};
 use crate::ids::Id;
+use crate::limits;
 use crate::places::Place;
 use crate::sorting::{Sorter, holds, learn, teach};
 
@@ -35,7 +36,7 @@ pub fn list(db: &Connection) -> Result<Vec<Rule>> {
 /// Saves a rule and, with `old`, applies it to the bookings there are, except
 /// those that a longer word sends elsewhere. Returns how many of them moved.
 pub fn put(db: &Connection, words: &[String], place: &Place, old: bool, was: Option<&str>) -> Result<usize> {
-    let words: Vec<String> = words.iter().map(|w| w.trim().to_owned()).filter(|w| !w.is_empty()).collect();
+    let words = limits::words(words)?;
     if words.is_empty() {
         return Err(Error::Invalid("name_missing"));
     }
@@ -47,7 +48,7 @@ pub fn put(db: &Connection, words: &[String], place: &Place, old: bool, was: Opt
             db.execute("DELETE FROM rule_word WHERE rule_id = ?", [rule])?;
             teach(db, rule, &words)?;
         }
-        None => learn(db, &words, category, "du")?,
+        None => learn(db, &[(words.clone(), category)], "du")?,
     }
     if !old {
         return Ok(0);

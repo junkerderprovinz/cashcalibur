@@ -8,7 +8,7 @@ use crate::ids::{Id, given};
 use crate::payee::Payee;
 use crate::places::{self, Place};
 use crate::sorting::{Sorter, learn};
-use crate::{contracts, goals, people, pot, projects, tax};
+use crate::{contracts, goals, limits, people, pot, projects, tax};
 
 /// Fields a client reads as absent are left out, which keeps years of
 /// bookings small.
@@ -172,10 +172,8 @@ pub struct New {
 
 pub fn add(db: &Connection, new: New, today: Date) -> Result<Id> {
     accounts::must_see(db, new.account)?;
-    let name = new.name.trim();
-    if name.is_empty() {
-        return Err(Error::Invalid("name_missing"));
-    }
+    let name = limits::name(&new.name)?;
+    let day = limits::day(new.day.unwrap_or(today))?;
     let category = match places::optional(db, new.category, new.sub)? {
         None => Sorter::new(db)?.place(name, "", new.amount),
         known => known,
@@ -183,7 +181,7 @@ pub fn add(db: &Connection, new: New, today: Date) -> Result<Id> {
     let contract = new.contract.map(|c| contracts::find(db, &c)).transpose()?;
     db.execute(
         "INSERT INTO booking (account_id, day, name, payee_key, amount, category_id, contract_id, note, own) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)",
-        params![new.account, new.day.unwrap_or(today), name, Payee::of(name, "").key, new.amount, category, contract, new.note],
+        params![new.account, day, name, Payee::of(name, "").key, new.amount, category, contract, new.note],
     )?;
     let id = Id(db.last_insert_rowid());
     match contract {
@@ -232,11 +230,18 @@ pub fn change(db: &Connection, new: Change) -> Result {
         db.execute("UPDATE booking SET aside = ? WHERE id = ?", params![aside, id])?;
     }
     if let Some(fix) = new.fix {
+        // Only stating a balance makes a correction.
+        if fix {
+            return Err(Error::Invalid("command_unknown"));
+        }
         db.execute("UPDATE booking SET fix = ? WHERE id = ?", params![fix, id])?;
     }
     if let Some(project) = new.project {
         let project = if project.is_empty() { None } else { Some(projects::find(db, &project)?) };
         db.execute("UPDATE booking SET project_id = ?1, no_project = ?1 IS NULL WHERE id = ?2", params![project, id])?;
+    }
+    if let Some(Some(guarantee)) = new.guarantee {
+        limits::day(guarantee)?;
     }
     if let Some(guarantee) = new.guarantee
         && db.execute("UPDATE booking SET guarantee = ? WHERE id = ? AND receipt IS NOT NULL", params![guarantee, id])? == 0
@@ -279,10 +284,8 @@ pub fn edit(db: &Connection, new: Edit) -> Result {
         return Err(Error::Invalid("correction_fixed"));
     }
     accounts::must_see(db, new.account)?;
-    let name = new.name.trim();
-    if name.is_empty() {
-        return Err(Error::Invalid("name_missing"));
-    }
+    let name = limits::name(&new.name)?;
+    limits::day(new.day)?;
     if new.amount <= 0 {
         return Err(Error::Invalid("amount_missing"));
     }
@@ -390,7 +393,7 @@ pub fn sort(db: &Connection, id: Id, place: &Place, always: bool) -> Result {
             db.execute("UPDATE contract SET category_id = ? WHERE id = ?", params![category, contract])?;
             Ok(())
         }
-        None => learn(db, &[name], category, if agreed { "ki" } else { "du" }),
+        None => learn(db, &[(vec![name], category)], if agreed { "ki" } else { "du" }),
     }
 }
 

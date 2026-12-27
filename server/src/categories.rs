@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -8,11 +8,10 @@ use crate::app::as_person;
 use crate::auth::Who;
 use crate::error::{Error, Result};
 use crate::ids::Id;
-use crate::intake;
 use crate::ki::look;
 use crate::places::{self, Place};
 use crate::sorting::{Sorter, learn};
-use crate::tax;
+use crate::{intake, limits, tax};
 
 /// Income, savings and moves always stand behind the others.
 const BEHIND: i64 = 1000;
@@ -104,7 +103,7 @@ fn last(db: &Connection) -> Result<i64> {
 fn insert(db: &Connection, new: Category, position: i64) -> Result<i64> {
     db.execute(
         "INSERT INTO category (name, art, hue, kind, words, position) VALUES (?, ?, ?, ?, ?, ?)",
-        params![new.name.trim(), new.art, shade(&new.hue), new.kind, new.words, position],
+        params![limits::name(&new.name)?, new.art, shade(&new.hue), new.kind, new.words, position],
     )?;
     let id = db.last_insert_rowid();
     set_limit(db, id, new.limit)?;
@@ -117,7 +116,7 @@ fn insert(db: &Connection, new: Category, position: i64) -> Result<i64> {
 
 fn insert_sub(db: &Connection, parent: i64, kind: Option<&str>, sub: &Sub, position: i64) -> Result {
     let sql = "INSERT INTO category (parent_id, kind, name, art, position) VALUES (?, ?, ?, ?, ?)";
-    db.execute(sql, params![parent, kind, sub.name.trim(), sub.art, position])?;
+    db.execute(sql, params![parent, kind, limits::name(&sub.name)?, sub.art, position])?;
     tax::gather(db, db.last_insert_rowid(), sub.tax)
 }
 
@@ -140,13 +139,11 @@ pub struct Hit {
 /// Saves a category and says which bookings fit it since.
 pub fn put(db: &Connection, who: &Who, was: Option<&str>, new: Category, dropped: &[String]) -> Result<Vec<Hit>> {
     let old = was.map(|was| places::top(db, was)?.ok_or(Error::NotFound)).transpose()?;
-    if new.name.trim().is_empty() || new.subs.iter().any(|s| s.name.trim().is_empty()) {
-        return Err(Error::Invalid("name_missing"));
-    }
     if places::top(db, &new.name)?.is_some_and(|id| Some(id) != old) {
         return Err(Error::Invalid("name_taken"));
     }
     let before = Sorter::new(db)?;
+    let said = old.map(|id| says(db, id)).transpose()?;
     let id = match old {
         Some(id) => {
             update(db, who, id, &new, dropped)?;
@@ -161,12 +158,21 @@ pub fn put(db: &Connection, who: &Who, was: Option<&str>, new: Category, dropped
     if db.query_row(twice, [id], |r| r.get(0))? {
         return Err(Error::Invalid("subcategory_twice"));
     }
-    look::open_again(db)?;
+    if said != Some(says(db, id)?) {
+        look::open_again(db)?;
+    }
     fitting(db, id, &before)
 }
 
+/// The names and words of a category and those in it, by which it is chosen.
+fn says(db: &Connection, category: i64) -> Result<Vec<(i64, String, String)>> {
+    let mut read = db.prepare("SELECT id, name, words FROM category WHERE ?1 IN (id, parent_id) ORDER BY id")?;
+    Ok(read.query_map([category], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?)
+}
+
 fn update(db: &Connection, who: &Who, id: i64, new: &Category, dropped: &[String]) -> Result {
-    db.execute("UPDATE category SET name = ?, art = ?, hue = ?, words = ? WHERE id = ?", params![new.name.trim(), new.art, shade(&new.hue), new.words, id])?;
+    let sql = "UPDATE category SET name = ?, art = ?, hue = ?, words = ? WHERE id = ?";
+    db.execute(sql, params![limits::name(&new.name)?, new.art, shade(&new.hue), new.words, id])?;
     set_limit(db, id, new.limit)?;
     tax::gather(db, id, new.tax)?;
     let kind: Option<String> = db.query_row("SELECT kind FROM category WHERE id = ?", [id], |r| r.get(0))?;
@@ -182,7 +188,8 @@ fn update(db: &Connection, who: &Who, id: i64, new: &Category, dropped: &[String
     for (i, (part, known)) in (0i64..).zip(new.subs.iter().zip(known)) {
         match known {
             Some(known) => {
-                db.execute("UPDATE category SET name = ?, art = ?, position = ? WHERE id = ?", params![part.name.trim(), part.art, i, known])?;
+                let sql = "UPDATE category SET name = ?, art = ?, position = ? WHERE id = ?";
+                db.execute(sql, params![limits::name(&part.name)?, part.art, i, known])?;
                 tax::gather(db, known, part.tax)?;
             }
             // Renamed or deleted on another device.
@@ -198,8 +205,8 @@ fn sub(db: &Connection, category: i64, name: &str) -> Result<Option<i64>> {
     Ok(db.query_row(sql, params![category, name], |r| r.get(0)).optional()?)
 }
 
-/// Only the owner may clear away a category that hidden bookings are in, or
-/// nobody could.
+/// Only the owner may clear away a category that hidden bookings are in, or that
+/// others have a limit or a mark for their taxes on, or nobody could.
 fn may_clear(db: &Connection, who: &Who, category: i64) -> Result {
     if who.owner {
         return Ok(());
@@ -207,8 +214,10 @@ fn may_clear(db: &Connection, who: &Who, category: i64) -> Result {
     let sql = "WITH family AS (SELECT id FROM category WHERE id = ?1 OR parent_id = ?1)
                SELECT EXISTS (SELECT 1 FROM booking WHERE category_id IN family AND account_id NOT IN temp.visible)
                    OR EXISTS (SELECT 1 FROM contract WHERE category_id IN family AND id NOT IN (SELECT id FROM temp.seen_contract))
-                   OR EXISTS (SELECT 1 FROM rule WHERE category_id IN family AND id NOT IN (SELECT id FROM temp.seen_rule))";
-    if db.query_row(sql, [category], |r| r.get(0))? { Err(Error::OwnerOnly) } else { Ok(()) }
+                   OR EXISTS (SELECT 1 FROM rule WHERE category_id IN family AND id NOT IN (SELECT id FROM temp.seen_rule))
+                   OR EXISTS (SELECT 1 FROM monthly_limit WHERE category_id IN family AND person_id <> ?2)
+                   OR EXISTS (SELECT 1 FROM tax_category WHERE category_id IN family AND person_id <> ?2)";
+    if db.query_row(sql, params![category, who.person], |r| r.get(0))? { Err(Error::OwnerOnly) } else { Ok(()) }
 }
 
 /// Moves what counts in one category to another.
@@ -249,15 +258,19 @@ fn fitting(db: &Connection, category: i64, before: &Sorter) -> Result<Vec<Hit>> 
 }
 
 pub fn sort_in(db: &Connection, hits: &[Hit]) -> Result {
+    let mut read = db.prepare("SELECT key FROM rule_word WHERE rule_id IN (SELECT id FROM temp.seen_rule)")?;
+    let known = read.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<HashSet<String>>>()?;
+    let mut learned = BTreeMap::new();
     for hit in hits {
         let category = hit.place.id(db)?;
         let all = "UPDATE booking SET category_id = ? WHERE name = ? AND account_id IN temp.visible AND route_from IS NULL AND NOT fix";
         db.execute(all, params![category, hit.name])?;
-        if db.query_row("SELECT EXISTS (SELECT 1 FROM rule_word WHERE key = fold(?))", [&hit.name], |r| r.get(0))? {
-            learn(db, std::slice::from_ref(&hit.name), category, "du")?;
+        let key = hit.name.to_lowercase();
+        if known.contains(&key) {
+            learned.insert(key, (vec![hit.name.clone()], category));
         }
     }
-    Ok(())
+    learn(db, &learned.into_values().collect::<Vec<_>>(), "du")
 }
 
 /// Where the bookings of a deleted category go: to a place, or with a word to

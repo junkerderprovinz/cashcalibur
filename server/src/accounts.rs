@@ -9,7 +9,7 @@ use crate::calendar::{month, months_later};
 use crate::error::{Error, Result};
 use crate::ids::{Id, given};
 use crate::intake::{self, Origin, Statement};
-use crate::{bookings, contracts, goals, people, pot, rates, sorts};
+use crate::{bookings, contracts, goals, limits, people, pot, rates, sorts};
 
 /// More accounts than one file can sensibly hold.
 pub const TOO_MANY: usize = 200;
@@ -116,10 +116,8 @@ pub fn create(db: &Connection, new: New, today: Date) -> Result<Id> {
 }
 
 pub fn add(db: &Connection, name: &str, iban: Option<&str>) -> Result<Id> {
-    if name.trim().is_empty() {
-        return Err(Error::Invalid("name_missing"));
-    }
-    db.execute("INSERT INTO account (name, iban, holder) VALUES (?, ?, (SELECT person_id FROM temp.me))", params![name.trim(), iban])?;
+    let sql = "INSERT INTO account (name, iban, holder) VALUES (?, ?, (SELECT person_id FROM temp.me))";
+    db.execute(sql, params![limits::name(name)?, iban])?;
     let id = Id(db.last_insert_rowid());
     show_accounts(db)?;
     Ok(id)
@@ -140,8 +138,8 @@ pub struct Change {
 
 pub fn change(db: &Connection, new: Change) -> Result {
     must_hold(db, new.id)?;
-    if let Some(name) = new.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
-        db.execute("UPDATE account SET name = ? WHERE id = ?", params![name, new.id])?;
+    if let Some(name) = new.name.filter(|n| !n.trim().is_empty()) {
+        db.execute("UPDATE account SET name = ? WHERE id = ?", params![limits::name(&name)?, new.id])?;
     }
     if let Some(kind) = new.kind {
         db.execute("UPDATE account SET kind = ?, sort = NULL WHERE id = ?", params![kind, new.id])?;
