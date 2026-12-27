@@ -22,7 +22,7 @@ import "./look.ts";
 import { arrive } from "./motion.ts";
 import { PotPage } from "./pot.tsx";
 import { ProjectPage, Projects } from "./projects.tsx";
-import { keepHearing } from "./push.ts";
+import { keepHearing, wasTapped } from "./push.ts";
 import { sentence } from "./refusals.ts";
 import { YearReview } from "./review.tsx";
 import { SearchHead, SearchPage } from "./search-page.tsx";
@@ -94,8 +94,8 @@ function App(props: { width: Width }) {
   let way: string | undefined;
   // The search belongs to the tab it was opened from.
   const [asker, setAsker] = createSignal("uebersicht");
-  const showReview = (month?: string) => { if (month) open({ kind: "ki-month", month }); };
-  const moved = () => { const month = askedReview(); follow(); showReview(month); };
+  const showReview = async (month?: string) => { if (month && await wasTapped(month)) open({ kind: "ki-month", month }); };
+  const moved = () => { const month = askedReview(); follow(); void showReview(month); };
   const follow = () => {
     const next = parse();
     const to = next.join("/");
@@ -113,7 +113,7 @@ function App(props: { width: Width }) {
     set({ picked: [], sheet: null });
     setPath(next);
   };
-  onMount(() => { addEventListener("hashchange", moved); showReview(review); });
+  onMount(() => { addEventListener("hashchange", moved); void showReview(review); });
   onCleanup(() => removeEventListener("hashchange", moved));
   onCleanup(followShakes());
   createEffect(on(place, (at) => { view.scrollTop = places.get(at) ?? 0; }));

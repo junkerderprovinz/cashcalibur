@@ -10,6 +10,7 @@ const PAGE = '<script type="module" src="/assets/index-a1.js"></script><link hre
 type Told = { waitUntil: (work: Promise<unknown>) => void; respondWith: (answer: Promise<Response>) => void } & Record<string, unknown>;
 let heard: Record<string, (event: Told) => void>;
 let shelves: Map<string, Map<string, Response>>;
+const clients = { matchAll: async () => [], openWindow: async (_: string) => {} };
 const registration = { showNotification: (..._: unknown[]) => {} };
 let network: (path: string) => Response;
 
@@ -29,7 +30,7 @@ beforeEach(async () => {
     },
     delete: async (name: string) => shelves.delete(name),
   };
-  const self = { addEventListener: (what: string, f: (typeof heard)[string]) => { heard[what] = f; }, skipWaiting: () => {}, clients: {}, registration };
+  const self = { addEventListener: (what: string, f: (typeof heard)[string]) => { heard[what] = f; }, skipWaiting: () => {}, clients, registration };
   const scope = { self, caches, location: { origin: HOME }, fetch: async (r: Asked | string) => network(pathOf(r)), Request: Asked };
   new Function(...Object.keys(scope), worker)(...Object.values(scope));
   network = (path) => ours(path === "/" ? PAGE : path);
@@ -96,6 +97,17 @@ test("the message about a review leads to its month", async () => {
   registration.showNotification = shown;
   await tell("push", { data: { json: () => ({ code: "review", tag: "review", values: { month: "2026-12" } }) } });
   expect(shown.mock.calls[0][1].data).toBe("/#/uebersicht/2026-12");
+});
+
+test("a tapped message about a review leaves a note for the page", async () => {
+  const opened: string[] = [];
+  clients.openWindow = async (link) => { opened.push(link); };
+  const tapped = (data: string) => tell("notificationclick", { notification: { close: () => {}, data } });
+  await tapped("/#/kasse");
+  expect(shelves.has("tapped")).toBe(false);
+  await tapped("/#/uebersicht/2026-12");
+  expect([...shelves.get("tapped")!.keys()]).toEqual(["/2026-12"]);
+  expect(opened).toEqual(["/#/kasse", "/#/uebersicht/2026-12"]);
 });
 
 test("the message about a common expense names the own share and leads to the pot", async () => {
