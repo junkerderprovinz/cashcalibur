@@ -456,3 +456,33 @@ async fn a_contract_can_be_shared_before_its_first_debit() {
     owner.import("Giro", &["23.11.2026;Strom;-84,00", "23.12.2026;Strom;-84,00"]).await;
     assert_eq!(parts(&mara).await, [("2026-12-23".to_owned(), 4200)]);
 }
+
+#[tokio::test]
+async fn money_back_that_the_payer_does_not_see_lowers_no_debt() {
+    let [owner, mara, _] = flat().await;
+    owner.share("Giro", &[&mara]).await;
+    common(&owner, "Bio-Eck Supermarkt", &[&owner, &mara]).await;
+    let purchase = owner.booking("Bio-Eck Supermarkt").await["id"].clone();
+    let hidden = mara.account("Maras Konto").await["id"].clone();
+    let back = mara.act(json!({ "do": "addBooking", "account": hidden, "name": "Zurück", "amount": 10000 })).await;
+    mara.act(json!({ "do": "linkRefund", "id": back, "to": purchase })).await;
+    assert_eq!(debts(&owner).await, ["2>1 5000"]);
+
+    mara.share("Maras Konto", &[&owner]).await;
+    assert_eq!(debts(&owner).await, Vec::<String>::new());
+    mara.share("Maras Konto", &[]).await;
+    assert_eq!(debts(&owner).await, ["2>1 5000"]);
+}
+
+#[tokio::test]
+async fn a_settlement_that_is_taken_back_leaves_a_later_choice_alone() {
+    let [owner, mara, _] = flat().await;
+    common(&owner, "Bio-Eck Supermarkt", &[&owner, &mara]).await;
+    owner.import("Giro", &["15.12.2026;Mara Muster;50,00"]).await;
+    let came = owner.booking("Mara Muster").await["id"].clone();
+    let id = settle(&owner, "2", "1", 5000, came.clone()).await;
+    owner.act(json!({ "do": "sort", "id": came, "place": { "category": "Freizeit" }, "always": false })).await;
+    mara.act(json!({ "do": "unsettle", "id": id })).await;
+    let again = owner.booking("Mara Muster").await;
+    assert_eq!((&again["aside"], &again["category"]), (&Value::Null, &json!("Freizeit")));
+}

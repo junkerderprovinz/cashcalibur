@@ -17,8 +17,10 @@ use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::places;
 
-/// What a booking `b` comes to once refunds are taken off.
-const LEFT: &str = "max(0, -b.amount - coalesce((SELECT sum(amount) FROM booking WHERE refund_of = b.id), 0))";
+/// What a booking `b` comes to once refunds are taken off, as far as whoever has
+/// paid sees them.
+const LEFT: &str = "max(0, -b.amount - coalesce((SELECT sum(amount) FROM booking WHERE refund_of = b.id AND account_id IN (
+    SELECT account_id FROM temp.reach WHERE person_id = (SELECT holder FROM account WHERE id = b.account_id))), 0))";
 
 /// Whether a booking `b` is money spent.
 const SPENT: &str = "b.amount < 0 AND b.route_from IS NULL AND NOT b.fix
@@ -391,10 +393,16 @@ pub fn settled_with(db: &Connection, who: &Who, id: Id, booking: Id) -> Result {
     Ok(())
 }
 
-/// Takes a settlement back and lets its booking count as it did.
+/// Takes a settlement back and lets its booking count as it did, except for what
+/// somebody has said of it since.
 pub fn unsettle(db: &Connection, who: &Who, id: Id) -> Result {
     db.query_row("SELECT 1 FROM settlement WHERE id = ? AND ? IN (from_id, to_id)", params![id, who.person], |_| Ok(()))?;
-    db.execute("UPDATE booking SET aside = s.was_aside, category_id = s.was_category_id FROM settlement s WHERE s.id = ? AND booking.id = s.booking_id", [id])?;
+    db.execute(
+        "UPDATE booking SET aside = booking.aside AND s.was_aside,
+                category_id = iif(booking.category_id IS coalesce(?2, s.was_category_id), s.was_category_id, booking.category_id)
+         FROM settlement s WHERE s.id = ?1 AND booking.id = s.booking_id",
+        params![id, places::fixed(db, "move")?],
+    )?;
     db.execute("DELETE FROM settlement WHERE id = ?", [id])?;
     Ok(())
 }
