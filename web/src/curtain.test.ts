@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { holdOpen } from "./curtain.ts";
+import { byPassword, holdOpen, mayPass, signedIn } from "./curtain.ts";
 
 class Dialog extends EventTarget {
   open = false;
@@ -16,4 +16,15 @@ test("only the app closes a dialog that is held open", () => {
   expect(box.open).toBe(true);
   letGo();
   expect(box.open).toBe(false);
+});
+
+test("the way by password opens the curtain once, and only after somebody has signed in", () => {
+  signedIn();
+  expect(mayPass()).toBe(false);
+  byPassword();
+  expect(mayPass()).toBe(false);
+  signedIn();
+  expect([mayPass(), mayPass()]).toEqual([true, false]);
+  signedIn();
+  expect(mayPass()).toBe(false);
 });

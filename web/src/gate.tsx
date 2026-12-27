@@ -4,7 +4,7 @@ import { For, Show, createResource, createSignal, onCleanup, onMount, type JSX }
 import { Portal } from "solid-js/web";
 import { CARD, REAUTH, REFUSED, SHORT, USED_LINK, afterReset } from "./access-words.ts";
 import { accept, invitee, question, signIn, unlock } from "./access.ts";
-import { holdOpen, recognise } from "./curtain.ts";
+import { byPassword, holdOpen, mayPass, recognise, signedIn } from "./curtain.ts";
 import { Glyph } from "./glyph.tsx";
 import { AGAIN, enter, setOnDevice, signOut, state, sync } from "./state.ts";
 import { say } from "./store.ts";
@@ -14,11 +14,12 @@ import { Action, go } from "./ui.tsx";
 const [usedLink, setUsedLink] = createSignal(false);
 
 const Mark = () => <img src="/icons/logo.svg" alt="" width="96" height="96" />;
+const comeIn = () => { signedIn(); return enter(); };
 export function SignIn() {
   const [offer] = createResource(async () => { const said = await signIn.options(); return said.ok ? said.value : undefined; });
   const [removed, setRemoved] = createSignal<SignInRemoved>();
   const card = signInCardHandlers(signIn, { words: REFUSED, onSignedIn: () => undefined, onReset: setRemoved });
-  const inside = async (said: SignInAnswer) => { if (said.ok) await enter(); return said; };
+  const inside = async (said: SignInAnswer) => { if (said.ok) await comeIn(); return said; };
   onCleanup(() => setUsedLink(false));
   return (
     <SignInCard
@@ -33,7 +34,7 @@ export function SignIn() {
 const ResetDone = (props: { removed: SignInRemoved }) => (
   <div class="glim-signin-form">
     <p class="glim-signin-note" role="status"><b>Dein neues Passwort ist gesetzt.</b> {afterReset(props.removed)}</p>
-    <Button label="Weiter" labelKey="next" tone="accent" onClick={() => void enter()} />
+    <Button label="Weiter" labelKey="next" tone="accent" onClick={() => void comeIn()} />
   </div>
 );
 /** A server on another machine lacks what kept its key, so it needs the password once before it can show the sign-in. */
@@ -108,7 +109,7 @@ export function Reauth() {
 const AWAY = 60_000;
 /** Lies over the app until the finger or the face was recognised, also after it was away for a while. */
 export function Curtain() {
-  const [shut, setShut] = createSignal(state.lock);
+  const [shut, setShut] = createSignal(state.lock && !mayPass());
   let left = 0;
   const lift = async () => { if (await recognise()) setShut(false); };
   const turned = () => {
@@ -117,16 +118,18 @@ export function Curtain() {
   };
   onMount(() => { document.addEventListener("visibilitychange", turned); if (shut()) void lift(); });
   onCleanup(() => document.removeEventListener("visibilitychange", turned));
-  const byPassword = async () => {
-    // Without the server nobody is signed out, so the lock has to stay.
-    if (await signOut()) setOnDevice({ lock: false });
+  const toSignIn = async () => {
+    byPassword();
+    await signOut();
+    // Where the password was taken away meanwhile, nobody is asked for one and nothing else could open the curtain.
+    if (state.stage === "ready" && !state.locked) setOnDevice({ lock: false });
   };
   return (
     <Show when={shut() && state.lock}>
       <Portal>
         <Shutter>
           <Start glyph="IconTabSecurity" title="CoinRealm ist gesperrt.">
-            <Action label="Entsperren" glyph="IconCheck" main wide onClick={() => void lift()} /><Action label="Mit Passwort anmelden" glyph="IconKey" wide onClick={() => void byPassword()} />
+            <Action label="Entsperren" glyph="IconCheck" main wide onClick={() => void lift()} /><Action label="Mit Passwort anmelden" glyph="IconKey" wide onClick={() => void toSignIn()} />
           </Start>
         </Shutter>
       </Portal>

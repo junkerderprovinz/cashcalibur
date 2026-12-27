@@ -26,6 +26,17 @@ export function holdOpen(box: HTMLDialogElement) {
   again();
   return () => { box.removeEventListener("close", again); box.close(); };
 }
+let chosen = false;
+let proven = false;
+/** Somebody at the curtain wants to sign in with the password. That proves nothing until they have. */
+export const byPassword = () => { chosen = true; };
+export const signedIn = () => { proven = chosen; chosen = false; };
+/** Whether the password has taken the place of the finger. It does so once, and the lock stays on. */
+export function mayPass() {
+  const passes = proven;
+  proven = false;
+  return passes;
+}
 /** Asks for the finger or the face. */
 export async function recognise() {
   const id = localStorage.getItem(KEY);
