@@ -4,7 +4,7 @@ import { For, Show, createResource, createSignal, onCleanup, onMount, type JSX }
 import { Portal } from "solid-js/web";
 import { CARD, REAUTH, REFUSED, SHORT, USED_LINK, afterReset } from "./access-words.ts";
 import { accept, invitee, question, signIn, unlock } from "./access.ts";
-import { recognise } from "./curtain.ts";
+import { holdOpen, recognise } from "./curtain.ts";
 import { Glyph } from "./glyph.tsx";
 import { AGAIN, enter, setOnDevice, signOut, state, sync } from "./state.ts";
 import { say } from "./store.ts";
@@ -136,8 +136,7 @@ export function Curtain() {
 /** A modal dialog of the browser keeps the keyboard and a screen reader away from everything behind it, open windows included. */
 function Shutter(props: { children: JSX.Element }) {
   let box!: HTMLDialogElement;
-  onMount(() => { box.setAttribute("closedby", "none"); box.showModal(); });
-  onCleanup(() => box.close());
+  onMount(() => onCleanup(holdOpen(box)));
   // The windows behind it listen for keys as well.
   const key = (e: KeyboardEvent) => { e.stopPropagation(); if (e.key === "Escape") e.preventDefault(); };
   return <dialog ref={box} class="curtain" aria-label="CoinRealm ist gesperrt." on:keydown={key}>{props.children}</dialog>;

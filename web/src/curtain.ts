@@ -17,6 +17,15 @@ export async function remember(name: string) {
   localStorage.setItem(KEY, pack((made as PublicKeyCredential).rawId));
   return true;
 }
+/** Shows a dialog that nobody but the app can close, and returns what closes it. A browser that does not know `closedby` closes it on the gesture for going back, even against a refused `cancel`. */
+export function holdOpen(box: HTMLDialogElement) {
+  const again = () => box.showModal();
+  box.setAttribute("closedby", "none");
+  box.addEventListener("cancel", (e) => e.preventDefault());
+  box.addEventListener("close", again);
+  again();
+  return () => { box.removeEventListener("close", again); box.close(); };
+}
 /** Asks for the finger or the face. */
 export async function recognise() {
   const id = localStorage.getItem(KEY);
