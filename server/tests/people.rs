@@ -128,11 +128,11 @@ async fn without_a_password_the_app_only_answers_to_names_of_the_home_network() 
         let (status, _, body) = c.asking("GET", "/state", &[("host", host)], vec![]).await;
         (status, serde_json::from_slice::<Value>(&body).unwrap()["error"].clone())
     };
-    for host in ["192.168.1.5:4480", "[fd00::1]:4480", "localhost:4480", "tower:4480", "Tower.local", "nas.fritz.box"] {
+    for host in ["192.168.1.5:4480", "[fd00::1]:4480", "localhost:4480", "tower:4480", "Tower.local", "nas.fritz.box", "nas.home.arpa"] {
         assert_eq!(ask(&c, host).await.0, StatusCode::OK, "{host}");
     }
     let elsewhere = (StatusCode::UNPROCESSABLE_ENTITY, json!("host_unknown"));
-    for host in ["evil.example", "192.168.1.5.evil.example:4480", "local.evil.example"] {
+    for host in ["evil.example", "192.168.1.5.evil.example:4480", "local.evil.example", "evil.8.b.d.0.1.0.0.2.ip6.arpa"] {
         assert_eq!(ask(&c, host).await, elsewhere, "{host}");
     }
 

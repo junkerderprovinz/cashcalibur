@@ -173,7 +173,9 @@ fn at_home(app: &App, caller: &Caller) -> bool {
     let Some(host) = caller.header("host") else { return true };
     let Ok(host) = host.to_lowercase().parse::<Authority>() else { return false };
     let host = host.host().trim_end_matches('.');
-    host.trim_matches(['[', ']']).parse::<IpAddr>().is_ok() || inside(host) || app.hosts.iter().any(|h| h == host)
+    // Providers hand names below .arpa to their customers, all but this one.
+    let given_out = host.ends_with(".arpa") && !host.ends_with(".home.arpa");
+    host.trim_matches(['[', ']']).parse::<IpAddr>().is_ok() || inside(host) && !given_out || app.hosts.iter().any(|h| h == host)
 }
 
 pub fn password_set(db: &Connection) -> Result<bool> {
