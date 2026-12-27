@@ -27,6 +27,8 @@ pub enum Key {
     Reset(IpAddr),
     /// Resets from behind a proxy that nobody has named.
     Resets,
+    /// Secrets tried on a server whose key is locked.
+    Start(IpAddr),
 }
 
 struct Rule {
@@ -45,6 +47,15 @@ impl Key {
         origin.map_or(Key::Resets, |ip| Key::Reset(block(ip)))
     }
 
+    /// Knows no browsers yet, so it takes a whole IPv6 site together, which has
+    /// networks without end.
+    pub fn start(ip: IpAddr) -> Key {
+        Key::Start(match ip {
+            IpAddr::V6(ip) => IpAddr::V6((ip.to_bits() >> 80 << 80).into()),
+            v4 => v4,
+        })
+    }
+
     /// Somebody who has only the password must not use up the codes of its owner.
     pub fn code(person: i64, known: Option<i64>) -> Key {
         if known == Some(person) { Key::KnownCode(person) } else { Key::Code(person) }
@@ -53,7 +64,7 @@ impl Key {
     fn rule(&self) -> Rule {
         let (window, free, pauses) = match self {
             Key::Address(_) => (15 * MINUTE, 10, false),
-            Key::Strangers | Key::Known(_) | Key::Person(_) => (HOUR, 5, true),
+            Key::Strangers | Key::Known(_) | Key::Person(_) | Key::Start(_) => (HOUR, 5, true),
             Key::Choosing(_) => (HOUR, 5, false),
             Key::Code(_) | Key::KnownCode(_) => (15 * MINUTE, 5, false),
             Key::Reset(_) => (10 * MINUTE, 5, false),
@@ -114,7 +125,7 @@ impl Limits {
             }
             if counts.len() >= MOST {
                 // A flood of addresses costs their counts and nobody else's.
-                counts.retain(|key, _| !matches!(key, Key::Address(_) | Key::Reset(_)));
+                counts.retain(|key, _| !matches!(key, Key::Address(_) | Key::Reset(_) | Key::Start(_)));
             }
             let count = counts.entry(key.clone()).or_insert(Count { n: 0, first: now, last: now });
             if now >= count.first + key.rule().window {

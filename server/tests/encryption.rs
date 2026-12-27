@@ -281,6 +281,28 @@ async fn an_ipv6_network_has_one_place() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn whoever_keeps_sending_wrong_secrets_has_to_wait() {
+    let folder = folder_of("server-one").await;
+    let router = moved(folder.path());
+    for n in 1..=5 {
+        let guess = a_try_from([0x2001, 0xdb8, 1, n, 0, 0, 0, 1], "ein falsches Wort");
+        assert_eq!(send(&router, guess).await.0, StatusCode::FORBIDDEN, "{n}");
+    }
+    let next = router.clone().oneshot(a_try_from([0x2001, 0xdb8, 1, 6, 0, 0, 0, 1], WORD)).await.unwrap();
+    assert_eq!((next.status(), next.headers()["retry-after"].to_str().unwrap()), (StatusCode::TOO_MANY_REQUESTS, "1"));
+    assert_eq!(send(&router, a_try_from([0x2001, 0xdb8, 2, 1, 0, 0, 0, 1], WORD)).await.0, StatusCode::OK);
+}
+
+#[tokio::test(start_paused = true)]
+async fn strangers_leave_a_place_for_the_home_network() {
+    let folder = folder_of("server-one").await;
+    let router = moved(folder.path());
+    let flood = (1..=8).map(|host| a_try(host, "ein falsches Wort"));
+    let (strangers, owner) = tokio::join!(at_once(&router, flood), send(&router, a_try_from([192, 168, 1, 5], WORD)));
+    assert_eq!((strangers, owner.0), ((6, 2), StatusCode::OK));
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_recovery_code_stands_in_for_the_password() {
     let folder = folder_of("server-one").await;
     let code = on(folder.path(), "server-one").new_codes().unwrap().remove(0);
