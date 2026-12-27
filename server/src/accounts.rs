@@ -194,9 +194,9 @@ pub fn remove(db: &Connection, id: Id, contracts: bool, today: Date) -> Result {
 }
 
 /// Takes an account out of the archive, since what goes into it there would not
-/// be seen anywhere.
+/// be seen anywhere. That is up to whoever holds it.
 pub fn bring_back(db: &Connection, id: Id) -> Result {
-    db.execute("UPDATE account SET archived = 0 WHERE id = ?", [id])?;
+    db.execute("UPDATE account SET archived = 0 WHERE id = ? AND holder = (SELECT person_id FROM temp.me)", [id])?;
     Ok(())
 }
 
@@ -338,8 +338,11 @@ pub fn must_see(db: &Connection, id: Id) -> Result {
 /// there for them.
 pub fn must_hold(db: &Connection, id: Id) -> Result {
     must_see(db, id)?;
-    let mine = db.query_row("SELECT holder = (SELECT person_id FROM temp.me) FROM account WHERE id = ?", [id], |r| r.get(0))?;
-    if mine { Ok(()) } else { Err(Error::HolderOnly) }
+    if is_held(db, id)? { Ok(()) } else { Err(Error::HolderOnly) }
+}
+
+pub fn is_held(db: &Connection, id: Id) -> Result<bool> {
+    Ok(db.query_row("SELECT holder = (SELECT person_id FROM temp.me) FROM account WHERE id = ?", [id], |r| r.get(0))?)
 }
 
 /// Brings an account in line with what is really there today and leaves a
