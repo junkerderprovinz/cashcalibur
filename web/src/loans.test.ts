@@ -56,6 +56,12 @@ test.each([[0, 1], [1, 0]])("several loans are followed from next month to the l
   expect(all.ahead).toHaveLength(35);
 });
 
+test("loans are followed for a hundred years at most", () => {
+  const all = loans.debts([car(), car({ id: "2", sum: 100, from: "9990-01" })]);
+  expect(all).toMatchObject({ left: 700, end: "9990-01" });
+  expect(all.ahead).toHaveLength(1200);
+});
+
 test("a debit that is picked goes along with the loan in cents", async () => {
   const fetch = vi.fn(async () => Response.json({ ...answer(), state: answer(), result: "1" }));
   vi.stubGlobal("fetch", fetch);

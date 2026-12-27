@@ -29,6 +29,11 @@ test.each([
   ["Zum Monatsende", { by: "2026-12-31", end: "2026-12-31", often: true }],
   ["Bis zum 10. des Vormonats", { by: "2027-01-10", end: "2027-01-31", often: true }],
   ["1 Monat, jederzeit", { end: "2027-01-22", often: true }],
+  ["365 Tage zum Jahresende", { by: "2026-12-31", end: "2027-12-31" }],
+  ["1200 Monate zum Monatsende", { by: "2026-12-31", end: "2126-12-31", often: true }],
+  ["1201 Monate zum Monatsende", {}],
+  ["99999 Tage zum Jahresende", {}],
+  ["5201 Wochen, jederzeit", {}],
   ["Endet mit der letzten Rate", null],
   ["", {}],
 ])("the notice %j leads to its next chance", (text, way) => {
@@ -47,6 +52,7 @@ test.each([
 test("a notice of another kind is left to the user", () => {
   expect(notice.readNotice("Bis zum 10. des Vormonats")).toBeUndefined();
   expect(notice.readNotice("")).toBeUndefined();
+  expect(notice.readNotice("1201 Monate zum Monatsende")).toBeUndefined();
 });
 
 test("a day moved by months stays inside a shorter month", () => {

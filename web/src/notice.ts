@@ -6,10 +6,13 @@ import { state } from "./state.ts";
 
 const MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 const WORDS: Record<string, [one: string, many: string]> = { d: ["Tag", "Tage"], w: ["Woche", "Wochen"], m: ["Monat", "Monate"] };
-/** The period of a notice such as "6 Wochen zum Jahresende", as in "6w". */
+const CENTURY: Record<string, number> = { d: 36_500, w: 5200, m: 1200 };
+/** The period of a notice such as "6 Wochen zum Jahresende", as in "6w". None that is longer than a hundred years can be reckoned with. */
 function periodIn(s: string) {
-  const [, n, unit] = /(\d+) (Tag|Woche|Monat)/.exec(s) ?? [];
-  return n ? `${Number(n)}${unit[0].replace("T", "d").toLowerCase()}` : "0m";
+  const [, n, word] = /(\d+) (Tag|Woche|Monat)/.exec(s) ?? [];
+  if (!n) return "0m";
+  const unit = word[0].replace("T", "d").toLowerCase();
+  return Number(n) <= CENTURY[unit] ? `${Number(n)}${unit}` : undefined;
 }
 /** A period such as "6w" in words. */
 export const spellPeriod = (period: string) => { const n = parseInt(period); return `${n} ${WORDS[period.slice(-1)][n === 1 ? 0 : 1]}`; };
@@ -31,7 +34,7 @@ export const openTerm = (c: Term) => { const end = termEnd(c); return end && end
 /** The last day to cancel a contract that is to stop on `end`. */
 const ahead = (end: string, period: string) => (period.endsWith("m") && end === lastOf(end.slice(0, 7)) ? lastOf(monthAfter(end.slice(0, 7), -parseInt(period))) : shift(end, period, -1));
 /** The last day to cancel to the end of the minimum term. Unknown while its notice does not say how long before that is. */
-const termBy = (c: Out) => { const end = termEnd(c); return end && readNotice(c.notice) ? ahead(end, periodIn(c.notice)) : undefined; };
+const termBy = (c: Out) => { const end = termEnd(c); const known = readNotice(c.notice); return end && known ? ahead(end, known.ahead) : undefined; };
 
 /** `by` is the last day to send it, `end` the day the contract stops. `often` when the next chance is only a month away. */
 export interface Way { by?: string; end?: string; often?: boolean }
@@ -40,6 +43,7 @@ export function wayOut(c: Out): Way | null {
   const s = c.notice;
   if (/letzten Rate|Abmeldung/.test(s)) return null;
   const period = periodIn(s);
+  if (!period) return {};
   const term = openTerm(c);
   if (term) {
     const by = termBy(c);
@@ -88,7 +92,8 @@ export function noticeOf(c: Out) {
 /** Undefined for what cannot be picked, such as "bis zum 10. des Vormonats". */
 export function readNotice(s: string): Notice | undefined {
   const end = /Jahresende/.test(s) ? "year" : /Monatsende/.test(s) ? "month" : /jederzeit/i.test(s) ? "any" : fixedDay(s);
-  return end ? { ahead: periodIn(s), end } : undefined;
+  const ahead = periodIn(s);
+  return end && ahead ? { ahead, end } : undefined;
 }
 /** Chances that only come once a year or so, the closest first. */
 export const deadlines = () => state.contracts.flatMap((c) => { const w = wayOut(c); return w?.by && !w.often && !c.until ? [{ c, by: w.by, end: w.end! }] : []; }).sort((a, b) => a.by.localeCompare(b.by));

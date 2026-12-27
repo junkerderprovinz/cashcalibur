@@ -59,13 +59,13 @@ export function loanNow(l: Loan): LoanNow {
 }
 export const withExtra = (l: Loan, e: Extra): Loan => ({ ...l, extras: [...l.extras, e] });
 
-/** All loans together: what is left at the end of each month until the last one is paid. The running month counts while a payment of it is still to come. */
+/** All loans together: what is left at the end of each month until the last one is paid or a hundred years are over. The running month counts while a payment of it is still to come. */
 export function debts(loans: Loan[]) {
   const all = loans.map(loanNow).filter((n) => n.left > 0);
   const end = all.reduce((last, n) => (n.end > last ? n.end : last), "");
   const months: string[] = [];
   const open = all.some((n) => n.next && n.next <= thisMonth());
-  for (let m = open ? thisMonth() : monthAfter(thisMonth()); m <= end; m = monthAfter(m)) months.push(m);
+  for (let m = open ? thisMonth() : monthAfter(thisMonth()); m <= end && months.length < CENTURY; m = monthAfter(m)) months.push(m);
   const leftIn = (n: LoanNow, month: string) => n.ahead.find((x) => x.month === month)?.left ?? (n.end < month ? 0 : n.left);
   return {
     left: all.reduce((s, n) => s + n.left, 0), pay: all.reduce((s, n) => s + n.pay, 0), end,
