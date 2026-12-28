@@ -1,16 +1,16 @@
 import { expect, test, vi } from "vitest";
-import type { Account } from "./data.ts";
-import { arrived, hints, takers } from "./arrival.ts";
+import type { Account, Person } from "./data.ts";
+import { arrived, goal, hints, takers } from "./arrival.ts";
 
-const { shared } = vi.hoisted(() => ({ shared: { today: "2026-12-24", bookings: [], positions: [], accounts: [] as Account[] } }));
+const { shared } = vi.hoisted(() => ({ shared: { person: { id: "1" }, people: [] as Person[], today: "2026-12-24", bookings: [], positions: [], accounts: [] as Account[] } }));
 vi.mock("./state.ts", () => ({ state: shared }));
 
 const HERE = [{ id: "a", name: "Giro" }];
 
 test("says where the bookings of a file without an account name go", () => {
-  expect(hints({ accounts: [{ name: "", account: "a" }], undated: 0, trades: 0 }, HERE)).toBe("In der Datei steht kein Kontoname. Die Buchungen kommen zu „Giro“.");
-  expect(hints({ accounts: [{ name: "", account: null }], undated: 0, trades: 0 }, HERE)).toBe("In der Datei steht kein Kontoname. Für die Buchungen entsteht ein neues Konto.");
-  expect(hints({ accounts: [{ name: "Sparbuch", account: null }], undated: 0, trades: 0 }, HERE)).toBe("");
+  expect(hints({ accounts: [{ name: "", account: "a", count: 1 }], undated: 0, trades: 0 }, HERE)).toBe("In der Datei steht kein Kontoname. Die Buchungen kommen zu „Giro“.");
+  expect(hints({ accounts: [{ name: "", account: null, count: 1 }], undated: 0, trades: 0 }, HERE)).toBe("In der Datei steht kein Kontoname. Für die Buchungen entsteht ein neues Konto.");
+  expect(hints({ accounts: [{ name: "Sparbuch", account: null, count: 1 }], undated: 0, trades: 0 }, HERE)).toBe("");
 });
 
 test("counts the lines without a day", () => {
@@ -24,15 +24,22 @@ test("counts the trades that stay behind", () => {
 });
 
 test("names new accounts where no booking came with them", () => {
-  const [here, fresh] = [{ name: "Giro", account: "a" }, { name: "Sparbuch", account: null }];
+  const [here, fresh] = [{ name: "Giro", account: "a", count: 1 }, { name: "Sparbuch", account: null, count: 1 }];
   expect(arrived(2, [here, fresh], "YNAB")).toBe("2 Buchungen aus YNAB sind jetzt hier.");
   expect(arrived(1, [here], "YNAB")).toBe("1 Buchung aus YNAB ist jetzt hier.");
   expect(arrived(0, [here, fresh], "YNAB")).toBe("1 Konto aus YNAB ist jetzt hier.");
   expect(arrived(0, [here], "YNAB")).toBe("Es war schon alles da.");
 });
 
+const account = (id: string, more: Partial<Account>): Account => ({ id, holder: "1", name: id, bank: null, connected: false, balance: 0, kind: "bar", ...more });
+
+test("names the account every part of a file goes to", () => {
+  shared.people = [{ id: "1", name: "Alex", owner: true, joined: true }, { id: "2", name: "Mara", owner: false, joined: true }];
+  shared.accounts = [account("1", { name: "Giro" }), account("2", { name: "Haushalt", holder: "2" })];
+  expect(["1", "2", null].map((id) => goal({ account: id }))).toEqual(["zu Giro", "zu Haushalt, von Mara", "neu"]);
+});
+
 test("offers every account but coins and what is put away", () => {
-  const account = (id: string, more: Partial<Account>): Account => ({ id, holder: "1", name: id, bank: null, connected: false, balance: 0, kind: "bar", ...more });
   shared.accounts = [account("1", { bank: "Hafenbank", connected: true }), account("2", {}), account("3", { kind: "krypto" }), account("4", { archived: true }), account("5", { kind: "depot" })];
   expect(takers().map((a) => a.id)).toEqual(["1", "2", "5"]);
 });

@@ -1,8 +1,18 @@
 import { count } from "./format.ts";
+import { heldBy } from "./persons.ts";
+import { state } from "./state.ts";
 import { active } from "./store.ts";
 
 /** An account as the file calls it, and the one here that it belongs to. The name is empty where the file has none. */
-export interface Arriving { name: string; account: string | null }
+export interface Arriving { name: string; account: string | null; count: number }
+
+/** Where the bookings of an account in the file go. */
+export function goal({ account }: Pick<Arriving, "account">): string {
+  const here = state.accounts.find((a) => a.id === account);
+  if (!here) return "neu";
+  const holder = heldBy(here);
+  return `zu ${here.name}${holder ? `, ${holder[0].toLowerCase()}${holder.slice(1)}` : ""}`;
+}
 
 /** The accounts that can take bookings from a file. Coins have none. */
 export const takers = () => active().filter((a) => a.kind !== "krypto");

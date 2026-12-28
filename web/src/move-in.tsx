@@ -1,6 +1,6 @@
 import { For, Show, createSignal } from "solid-js";
 import { APP_MARKS } from "./app-marks.ts";
-import { arrived, hints, takers, type Arriving } from "./arrival.ts";
+import { arrived, goal, hints, takers, type Arriving } from "./arrival.ts";
 import { AccountTile } from "./bank-tile.tsx";
 import { useBusy } from "./busy.ts";
 import { CategoryPick } from "./categories.tsx";
@@ -112,6 +112,11 @@ export function MoveInWindow() {
         <div class="stack">
           <Facts list={[["Buchungen", `${all.toLocaleString("de-DE")}${known ? `, ${known.toLocaleString("de-DE")} schon da` : ""}`], ["Konten", accounts.length], ...(nameless ? [["Konto", chosen ? accountName(chosen) : NEW, () => setStep("account")] as [string, string, () => void]] : []), ...(first && to ? [["Zeitraum", period(first.slice(0, 7), to.slice(0, 7))] as [string, string]] : [])]} />
           <Show when={hints(found()!, state.accounts)}>{(said) => <p class="from">{said()}</p>}</Show>
+          <Show when={!nameless}>
+            <div class="rows">
+              <For each={accounts}>{(a) => { const here = state.accounts.find((x) => x.id === a.account); return <Row name={a.name || "Ohne Kontoname"} sub={goal(a)} tile={here ? <AccountTile a={here} /> : <Tile glyph="IconAdd" />} under={a.count ? count(a.count) : undefined} />; }}</For>
+            </div>
+          </Show>
           <Show when={categories.length}><p class="from">Links steht der Name aus der Datei. {tap()} eine Zeile an, wenn sie woanders hingehört.</p></Show>
           <div class="rows">
             <For each={categories}>{({ name, count: n, place }, i) => <Row name={name} sub={place ? `zu ${place.sub ?? place.category}` : "bleibt ohne Kategorie"} ask={!place} tile={<CategoryTile name={place?.category ?? null} sub={place?.sub} />} under={count(n)} onClick={() => setStep(i())} />}</For>
