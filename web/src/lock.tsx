@@ -1,7 +1,7 @@
 import type { EncryptionKey, SignInTileCard } from "@glimstone/core";
 import { Button, ConnectionRow, EncryptionCard, SignInTile, Toggle } from "@glimstone/solid";
-import { Show, createResource, onCleanup } from "solid-js";
-import { KEY, SHARING, TILE } from "./access-words.ts";
+import { Show, createMemo, createResource, onCleanup } from "solid-js";
+import { KEY, SHARING, TILE, losing } from "./access-words.ts";
 import { confirmed, signIn } from "./access.ts";
 import { canAsk, remember } from "./curtain.ts";
 import { Glyph } from "./glyph.tsx";
@@ -29,7 +29,10 @@ function Encryption(props: { hueIndex: number }) {
 }
 
 export function Lock() {
+  const [passkeys, { refetch }] = createResource(() => state.locked, async () => { const said = await signIn.passkeys(); return said.ok ? said.value.length : 0; });
+  const text = createMemo(() => losing(!state.person.owner ? INVITED : others().length ? SHARING : TILE, passkeys.latest ?? 0));
   onCleanup(signIn.subscribe(async () => {
+    void refetch();
     await sync();
     if (!state.locked && state.lock) setOnDevice({ lock: false });
   }));
@@ -40,7 +43,7 @@ export function Lock() {
   };
   return (
     <SignInTile
-      api={signIn} text={!state.person.owner ? INVITED : others().length ? SHARING : TILE} lang="de" providers={NO_SERVICES} cards={CARDS} notify={say} hueStart={4}
+      api={signIn} text={text()} lang="de" providers={NO_SERVICES} cards={CARDS} notify={say} hueStart={4}
       ways={
         <ConnectionRow
           name={FINGER} mark={<Glyph name="IconFingerprint" size={32} />} status="Gilt nur auf diesem Gerät. CoinRealm fragt beim Öffnen nach deinem Finger oder deinem Gesicht."

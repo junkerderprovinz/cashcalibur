@@ -1,6 +1,6 @@
 import { signInReauthTextEn, signInTextEn, signInTileTextEn } from "@glimstone/core";
 import { expect, test } from "vitest";
-import { CARD, KEY, REAUTH, REFUSED, TILE, afterReset } from "./access-words.ts";
+import { CARD, KEY, REAUTH, REFUSED, TILE, afterReset, losing } from "./access-words.ts";
 
 test("every refusal the sign-in can meet here has a sentence", () => {
   const met = ["wrongPassword", "wrongCode", "throttled", "stepExpired", "setupExpired", "signInAgain", "signInFirst", "confirmOff", "setPasswordFirst", "passwordMissing", "passwordLong", "passwordNeeded", "passwordTaken", "nameInvalid", "passkeyRefused", "passkeyUnknown", "passkeysUnavailable", "twoFactorOn", "twoFactorOff", "resetRefused", "notFound", "offline", "cancelled", "passkeyExists"];
@@ -27,4 +27,13 @@ test("a reset names only what it took away", () => {
   expect(afterReset(nothing)).toBe("Alle anderen Geräte sind abgemeldet.");
   expect(afterReset({ ...nothing, passkeys: 1 })).toBe("Alle anderen Geräte sind abgemeldet. Dein Passkey ist gelöscht. Unter Einstellungen > Sperre kannst du das wieder einrichten.");
   expect(afterReset({ ...nothing, passkeys: 3, twoFactor: true })).toBe("Alle anderen Geräte sind abgemeldet. Die Zwei-Faktor-Authentifizierung ist aus. Deine 3 Passkeys sind gelöscht. Unter Einstellungen > Sperre kannst du das wieder einrichten.");
+});
+
+test("whoever has passkeys reads what a new password does to them, before and after", () => {
+  expect(losing(TILE, 0)).toBe(TILE);
+  const [one, many] = [losing(TILE, 1).password, losing(TILE, 3).password];
+  expect(one.hint).toBe(`${TILE.password.hint} Dein Passkey wird dabei gelöscht.`);
+  expect(many.hint).toBe(`${TILE.password.hint} Deine 3 Passkeys werden dabei gelöscht.`);
+  expect(one.saved).toBe("Das Passwort ist gespeichert. Alle anderen Geräte sind abgemeldet. Dein Passkey ist gelöscht. Unter Einstellungen > Sperre kannst du das wieder einrichten.");
+  expect(many.saved).toContain("Deine 3 Passkeys sind gelöscht.");
 });

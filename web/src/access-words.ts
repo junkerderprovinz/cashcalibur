@@ -56,8 +56,8 @@ export const CARD: SignInText = {
   newPassword, confirmPassword, setPassword, saving: "Wird gespeichert", mismatch, shortHint, failed, show, hide,
 };
 
-/** What a new password by the code from the log has cost. */
-export function afterReset({ passkeys, twoFactor }: SignInRemoved) {
+/** What a new password has cost. */
+export function afterReset({ passkeys, twoFactor }: Pick<SignInRemoved, "passkeys" | "twoFactor">) {
   const gone = [
     ...(twoFactor ? ["Die Zwei-Faktor-Authentifizierung ist aus."] : []),
     ...(passkeys ? [passkeys > 1 ? `Deine ${passkeys} Passkeys sind gelöscht.` : "Dein Passkey ist gelöscht."] : []),
@@ -119,6 +119,16 @@ export const TILE: SignInTileText = {
   services: { ...signInTileTextEn.services, missing: "Es fehlt noch ein Name." },
   via: { ...signInTileTextEn.via, password: "Passwort", passkey: "Passkey" },
 };
+
+/** The same for somebody whose new password takes this many passkeys along. */
+export const losing = (text: SignInTileText, passkeys: number): SignInTileText => (!passkeys ? text : {
+  ...text,
+  password: {
+    ...text.password,
+    hint: `${text.password.hint} ${passkeys > 1 ? `Deine ${passkeys} Passkeys werden` : "Dein Passkey wird"} dabei gelöscht.`,
+    saved: `Das Passwort ist gespeichert. ${afterReset({ passkeys, twoFactor: false })}`,
+  },
+});
 
 /** The same once there is somebody to share an account with. */
 export const SHARING: SignInTileText = { ...TILE, askPassword: { ...TILE.askPassword, when: afterTenMinutes("die Zwei-Faktor-Authentifizierung, neue Wiederherstellungscodes und das Teilen deiner Konten") } };
