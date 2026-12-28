@@ -2,13 +2,14 @@ import { For, Show, createMemo, createSignal, onMount, type Accessor } from "sol
 import { createStore } from "solid-js/store";
 import { useBusy } from "./busy.ts";
 import { CategoryPick } from "./categories.tsx";
-import type { Booking } from "./data.ts";
+import { between, crossingOf, question, settleCrossing, transferTo } from "./crossings.ts";
+import type { Booking, Crossing } from "./data.ts";
 import { amountOnly } from "./fields.tsx";
 import { currencySign, foreign, hasAmount, longDay, money, shortDay, signed, toNumber } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import type { Place } from "./state.ts";
 import { backFor, bookingOf, canBeRefund, linkRefund, nameOfBooking, open, purchasesFor, refundIdea, refundsFor, routeOf, sayDone, stillPaid, tell } from "./store.ts";
-import { Action, BookingTile, CategoryTile, Limited, Row, Tile, accountName, type FrameParts } from "./ui.tsx";
+import { Action, BookingTile, CategoryTile, Limited, Row, Switch, Tile, accountName, type FrameParts } from "./ui.tsx";
 
 export const Amount = (props: { b: Booking }) => (
   <div class="head"><p class="big glim-num">{signed(props.b.amount)}</p><p class="quiet">{longDay(props.b.day)}, {routeOf(props.b) ?? accountName(props.b.account)}{props.b.raw !== undefined && `, ursprünglich ${foreign(props.b.raw, props.b.currency!)}`}</p></div>
@@ -102,6 +103,20 @@ export function useLink(b: Accessor<Booking>, done: () => void) {
     ) };
   };
 }
+
+/** Asks whether payments onto an account that somebody else holds are transfers. */
+export function CrossingAsk(props: { c: Crossing }) {
+  const { busy, run } = useBusy();
+  const say = (moves: boolean) => run(() => settleCrossing(props.c, moves));
+  return <Row name={between(props.c)} sub={question(props.c)} tile={<Tile art="tausch" />} end={<><button type="button" class="icon" aria-label="Nein" title="Nein" disabled={busy()} onClick={() => say(false)}><Glyph name="IconClose" size={14} /></button><Action label="Ja" glyph="IconCheck" disabled={busy()} onClick={() => say(true)} /></>} />;
+}
+
+/** The same question in the window of a booking, where the answer can be changed later. */
+export const CrossingRow = (props: { b: Booking }) => (
+  <Show when={crossingOf(props.b)}>
+    {(c) => <Show when={c().moves !== null} fallback={<CrossingAsk c={c()} />}><Switch label={transferTo(c())} art="tausch" checked={!!c().moves} onChange={(on) => settleCrossing(c(), on)} /></Show>}
+  </Show>
+);
 
 /** What a booking has to do with others: its parts, and money that came back. */
 export function Ties(props: { b: Booking; onSplit: () => void; onLink: () => void }) {

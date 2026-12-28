@@ -465,3 +465,19 @@ async fn a_word_never_comes_back_to_the_rule_of_somebody_else() {
     assert_eq!(mara.refused(undo(&id)).await, "undo_changed");
     assert!(!mara.state().await["rules"].to_string().contains("Geheimversteck"));
 }
+
+#[tokio::test]
+async fn what_was_said_about_payments_onto_a_shared_account_is_taken_back() {
+    let owner = Client::new().await.locked("correct horse").await;
+    let mara = owner.invites("Mara", &[]).await;
+    let line = |name: &str, other: &str, own: &str| format!("Buchungstag;Name;Betrag;IBAN;Auftragskonto\n20.12.2026;{name};-5,00;{other};{own}\n").into_bytes();
+    mara.file("name=Haushalt", &line("Kiosk", "", "DE89370400440532013000")).await;
+    mara.share("Haushalt", &[&owner]).await;
+    let (giro, joint) = (owner.account("Giro").await["id"].clone(), owner.account("Haushalt").await["id"].clone());
+    owner.file(&format!("account={}", giro.as_str().unwrap()), &line("Haushaltsgeld", "DE89370400440532013000", "DE02120300000000202051")).await;
+    let says = |moves: bool| json!({ "do": "crossing", "account": giro, "other": joint, "moves": moves });
+    there_and_back(&owner, says(false)).await;
+    there_and_back(&owner, says(true)).await;
+    owner.act(says(true)).await;
+    there_and_back(&owner, says(false)).await;
+}

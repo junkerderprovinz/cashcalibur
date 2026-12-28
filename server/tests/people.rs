@@ -795,6 +795,85 @@ async fn a_payment_to_an_account_that_somebody_shares_is_no_transfer() {
     assert_eq!(owner.booking("Haushaltsgeld").await["route"], json!([own, owner.account("Falle").await["id"]]));
 }
 
+const JOINT: &str = "DE89370400440532013000";
+
+/// The owner has paid from an account of their own, the first number, onto the
+/// one that Mara holds and shares, the second.
+async fn household() -> (Client, Client, Value, Value) {
+    let (owner, mara) = couple().await;
+    mara.file("name=Haushalt", &statement(JOINT, "Kiosk", "")).await;
+    mara.share("Haushalt", &[&owner]).await;
+    let (own, joint) = (owner.account("Geheim").await["id"].clone(), owner.account("Haushalt").await["id"].clone());
+    pays(&owner, &own, "Haushaltsgeld").await;
+    (owner, mara, own, joint)
+}
+
+/// Reads in a payment from this account onto the joint one.
+async fn pays(client: &Client, account: &Value, name: &str) {
+    client.file(&format!("account={}", account.as_str().unwrap()), &statement(IBAN, name, JOINT)).await;
+}
+
+fn crossing(account: &Value, other: &Value, moves: bool) -> Value {
+    json!({ "do": "crossing", "account": account, "other": other, "moves": moves })
+}
+
+#[tokio::test]
+async fn payments_onto_a_shared_account_are_asked_about_once() {
+    let (owner, mara, own, joint) = household().await;
+    pays(&owner, &own, "Urlaubskasse").await;
+    let asked = owner.state().await["crossings"].clone();
+    assert_eq!((&asked[0]["account"], &asked[0]["other"], &asked[0]["moves"], asked.as_array().unwrap().len()), (&own, &joint, &Value::Null, 1));
+    assert_eq!(asked[0]["bookings"], json!([owner.booking("Haushaltsgeld").await["id"], owner.booking("Urlaubskasse").await["id"]]));
+    assert_eq!(mara.state().await["crossings"], json!([]));
+
+    let hers = mara.booking("Kiosk").await;
+    owner.act(crossing(&own, &joint, true)).await;
+    pays(&owner, &own, "Waschmaschine").await;
+    for name in ["Haushaltsgeld", "Urlaubskasse", "Waschmaschine"] {
+        let booking = owner.booking(name).await;
+        assert_eq!((&booking["route"], &booking["category"], &booking["aside"]), (&json!([own, joint]), &json!("Umbuchung"), &json!(true)), "{name}");
+    }
+    let known = owner.state().await["crossings"].clone();
+    assert_eq!((&known[0]["moves"], known[0]["bookings"].as_array().unwrap().len()), (&json!(true), 3));
+    let seen = mara.state().await;
+    assert_eq!(named(&seen["bookings"], "Kiosk"), hers);
+    assert!(!seen.to_string().contains("Haushaltsgeld"));
+}
+
+#[tokio::test]
+async fn a_no_to_a_payment_onto_a_shared_account_is_kept_until_it_is_changed() {
+    let (owner, mara, own, joint) = household().await;
+    let id = owner.booking("Haushaltsgeld").await["id"].clone();
+    owner.act(json!({ "do": "sort", "id": id, "place": { "category": "Freizeit" }, "always": false })).await;
+    owner.act(crossing(&own, &joint, false)).await;
+    assert_eq!(owner.state().await["crossings"], json!([{ "account": own, "other": joint, "moves": false, "bookings": [id] }]));
+
+    // Once both see the account of the other, their payments are tied unasked.
+    owner.share("Geheim", &[&mara]).await;
+    pays(&owner, &own, "Urlaubskasse").await;
+    assert_eq!((&owner.booking("Haushaltsgeld").await["route"], &owner.booking("Urlaubskasse").await["route"]), (&Value::Null, &Value::Null));
+
+    owner.act(crossing(&own, &joint, true)).await;
+    assert_eq!(owner.booking("Haushaltsgeld").await["route"], json!([own, joint]));
+    owner.act(crossing(&own, &joint, false)).await;
+    let booking = owner.booking("Haushaltsgeld").await;
+    assert_eq!((&booking["route"], &booking["category"], &booking["aside"]), (&Value::Null, &json!("Freizeit"), &Value::Null));
+}
+
+#[tokio::test]
+async fn only_whoever_holds_the_account_says_what_its_payments_are() {
+    let (owner, mara, own, joint) = household().await;
+    let giro = owner.account("Giro").await["id"].clone();
+    assert_eq!(mara.refused(crossing(&own, &joint, true)).await, "not_found");
+    assert_eq!(mara.refused(crossing(&giro, &joint, true)).await, "holder_only");
+    assert_eq!(owner.refused(crossing(&joint, &own, true)).await, "holder_only");
+    assert_eq!(owner.refused(crossing(&giro, &joint, true)).await, "not_found");
+    assert_eq!(owner.refused(crossing(&own, &giro, true)).await, "not_found");
+    mara.share("Haushalt", &[]).await;
+    assert_eq!(owner.state().await["crossings"], json!([]));
+    assert_eq!(owner.refused(crossing(&own, &joint, true)).await, "not_found");
+}
+
 #[tokio::test]
 async fn a_move_finds_accounts_by_name_only_among_ones_own() {
     let (owner, mara) = couple().await;

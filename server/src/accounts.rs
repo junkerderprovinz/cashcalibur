@@ -241,6 +241,9 @@ pub fn join(db: &Connection, id: Id, by_hand: Id) -> Result {
     for table in ["booking", "goal", "holding", "coin", "worth"] {
         db.execute(&format!("UPDATE OR REPLACE {table} SET account_id = ? WHERE account_id = ?"), [by_hand, id])?;
     }
+    for of in ["account_id", "other_id"] {
+        db.execute(&format!("UPDATE OR REPLACE crossing SET {of} = ? WHERE {of} = ?"), [by_hand, id])?;
+    }
     people::start_over(db, id, None)?;
     db.execute("UPDATE booking SET route_from = iif(route_from = ?1, ?2, route_from), route_to = iif(route_to = ?1, ?2, route_to)", [id, by_hand])?;
     before.follow(db)?;

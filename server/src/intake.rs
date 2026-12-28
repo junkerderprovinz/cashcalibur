@@ -447,8 +447,9 @@ fn around(db: &Connection, account: Id, entries: &[Entry]) -> Result<Vec<Here>> 
 /// only ties what they see, or a guess would tell them about the rest, and
 /// whoever holds the one account has to see the other. Anybody can share an
 /// account under any IBAN, so between two people both have to see the account of
-/// the other, unless a goal is already fed that way. Two people can both have
-/// the account they share, and then their own goes first.
+/// the other, unless a goal is already fed that way or whoever holds the account
+/// has said what such payments are. Two people can both have the account they
+/// share, and then their own goes first.
 fn tie_transfers(db: &Connection) -> Result {
     // The other account is looked up once for all bookings of an account that
     // name the same number, as many can have that number.
@@ -458,9 +459,10 @@ fn tie_transfers(db: &Connection) -> Result {
          met AS MATERIALIZED (
              SELECT a.id, n.iban, o.id AS other, row_number() OVER (PARTITION BY a.id, n.iban ORDER BY o.holder <> a.holder, o.id) AS nth
              FROM named n JOIN account a ON a.id = n.account_id JOIN account o ON o.iban = n.iban AND o.id <> a.id
+                  LEFT JOIN crossing c ON c.account_id = a.id AND c.other_id = o.id
              WHERE o.id IN temp.visible AND o.id IN (SELECT account_id FROM temp.reach WHERE person_id = a.holder)
-               AND (a.id IN (SELECT account_id FROM temp.reach WHERE person_id = o.holder)
-                    OR EXISTS (SELECT 1 FROM feed WHERE key LIKE '%|' || a.id || '>' || o.id)))
+               AND coalesce(c.moves, a.id IN (SELECT account_id FROM temp.reach WHERE person_id = o.holder)
+                                     OR EXISTS (SELECT 1 FROM feed WHERE key LIKE '%|' || a.id || '>' || o.id)))
          UPDATE booking SET aside = 1, category_id = coalesce(?, category_id),
                 route_from = iif(amount < 0, account_id, met.other), route_to = iif(amount < 0, met.other, account_id)
          FROM met WHERE met.id = booking.account_id AND met.iban = booking.iban AND met.nth = 1 AND booking.route_from IS NULL",
