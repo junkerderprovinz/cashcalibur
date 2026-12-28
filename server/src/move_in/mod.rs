@@ -40,6 +40,9 @@ use apps::{Found, Label, Read, Row};
 
 pub const LARGEST: usize = 50 << 20;
 
+/// Categories that somebody may have collected. Each one is looked up here.
+const TOO_MANY_CATEGORIES: usize = 5000;
+
 /// Days between the two sides of a move, when the file does not tie them.
 const APART: i32 = 3;
 
@@ -114,6 +117,7 @@ async fn form(mut form: Multipart) -> Result<(Choices, Vec<u8>)> {
     while let Some(field) = form.next_field().await.map_err(broken)? {
         match field.name() {
             Some("choices") => choices = serde_json::from_slice(&field.bytes().await.map_err(broken)?).map_err(|_| Error::Invalid("form_unclear"))?,
+            Some("file") if choices.places.len() > TOO_MANY_CATEGORIES || choices.accounts.len() > accounts::TOO_MANY => break,
             Some("file") => return Ok((choices, field.bytes().await.map_err(|_| too_large())?.to_vec())),
             _ => {}
         }
@@ -139,6 +143,10 @@ async fn open(app: &App, from: &str, file: Vec<u8>, choices: &Choices) -> Result
     }
     if found.rows.iter().map(|r| &r.account).chain(found.openings.keys()).collect::<HashSet<_>>().len() > accounts::TOO_MANY {
         return Err(Error::Invalid("accounts_too_many"));
+    }
+    let sorted = found.rows.iter().filter(|r| !r.moved).filter_map(|r| r.label.as_ref()).collect::<HashSet<_>>().len();
+    if sorted > TOO_MANY_CATEGORIES {
+        return Err(Error::Invalid("categories_too_many"));
     }
     let mut currencies: BTreeSet<String> =
         found.rows.iter().filter_map(|r| r.currency.clone()).chain(found.openings.values().filter_map(|o| o.currency.clone())).collect();

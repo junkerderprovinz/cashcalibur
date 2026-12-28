@@ -1976,3 +1976,17 @@ async fn many_moves_of_the_same_amount_on_one_day_are_tied_in_pairs() {
     let bookings = client.bookings().await;
     assert_eq!((bookings.len(), bookings.iter().filter(|b| b["route"] == route).count()), (600, 600));
 }
+
+#[tokio::test]
+async fn more_categories_than_anybody_has_are_turned_down() {
+    let client = Client::new().await;
+    let lines: String = (0..=5000).map(|n| format!("01.12.2026;Kiosk;-1,00;Sorte {n}\n")).collect();
+    let file = format!("Tag;Name;Betrag;Kategorie\n{lines}");
+    assert_eq!(refused(&client, "tabelle", file.as_bytes()).await, "categories_too_many");
+
+    let choice = |n: usize| json!({ "group": "", "name": n.to_string(), "place": null });
+    let choices = json!({ "places": (0..=5000).map(choice).collect::<Vec<_>>() });
+    let (status, answer) =
+        client.upload("/move-in/look?from=tabelle", &[("choices", &choices.to_string())], "Tag;Name;Betrag\n01.12.2026;Kiosk;-1,00\n".as_bytes()).await;
+    assert_eq!((status.as_u16(), &answer["error"]), (422, &json!("form_unclear")));
+}
