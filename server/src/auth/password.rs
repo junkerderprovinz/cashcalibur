@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use argon2::Argon2;
 use argon2::password_hash::phc::PasswordHash;
 use argon2::password_hash::{PasswordHasher, PasswordVerifier};
@@ -25,20 +23,6 @@ use crate::keybox;
 const LONGEST: usize = 1024;
 /// A shorter one is taken with a hint.
 pub const ADVISED: usize = 12;
-/// How long a sign-in waits for the ones before it.
-const PATIENCE: Duration = Duration::from_secs(5);
-
-/// Runs work that checks passwords, one at a time and beside the other
-/// requests. It keeps its turn even if the caller hangs up.
-pub async fn in_turn<T: Send + 'static>(app: &App, work: impl FnOnce(&App) -> Result<T, Refusal> + Send + 'static) -> Result<T, Refusal> {
-    let turn = tokio::time::timeout(PATIENCE, app.sign_in_turn.clone().lock_owned()).await.map_err(|_| Refusal::Throttled(PATIENCE))?;
-    let app = app.clone();
-    tokio::task::spawn_blocking(move || {
-        let _turn = turn;
-        work(&app)
-    })
-    .await?
-}
 
 /// Whether a password is too long to be taken.
 pub fn too_long(password: &str) -> bool {
@@ -65,8 +49,9 @@ pub fn matches(password: &str, hash: &str) -> bool {
     PasswordHash::new(hash).is_ok_and(|h| Argon2::default().verify_password(password.as_bytes(), &h).is_ok())
 }
 
-/// Two people with the same password could not be told apart.
-pub fn taken(app: &App, person: i64, password: &str) -> Result<bool, Refusal> {
+/// Two people with the same password could not be told apart. The try counts
+/// for the key.
+pub fn taken(app: &App, person: i64, password: &str, key: Key) -> Result<bool, Refusal> {
     let others = {
         let db = app.db();
         let mut read = db.prepare("SELECT password FROM person WHERE password IS NOT NULL AND id <> ?")?;
@@ -75,8 +60,9 @@ pub fn taken(app: &App, person: i64, password: &str) -> Result<bool, Refusal> {
     if others.is_empty() {
         return Ok(false);
     }
-    app.door.limits.check(&[Key::Choosing(person)])?;
-    app.door.limits.count(&[Key::Choosing(person)]);
+    let key = [key];
+    app.door.limits.check(&key)?;
+    app.door.limits.count(&key);
     Ok(others.iter().any(|hash| matches(password, hash)))
 }
 
@@ -133,7 +119,7 @@ pub struct NewPassword {
 
 pub async fn put(State(app): State<App>, caller: Caller, Body(new): Body<NewPassword>) -> Answer {
     check(&new.next)?;
-    in_turn(&app, move |app| {
+    in_turn(&app, Place::find(&app, &caller)?, move |app| {
         let (found, locked) = {
             let db = app.db();
             (find(app, &db, &caller)?, password_set(&db)?)
@@ -162,7 +148,7 @@ fn set_first(app: &App, caller: &Caller, password: &str) -> Answer {
 
 fn change(app: &App, member: &Member, new: &NewPassword) -> Answer {
     ask_again(app, member, &new.current)?;
-    if taken(app, member.who.person, &new.next)? {
+    if taken(app, member.who.person, &new.next, Key::Choosing(member.who.person))? {
         return refuse(StatusCode::CONFLICT, "passwordTaken");
     }
     member.must_still_be_in(&app.db())?;
@@ -190,7 +176,7 @@ pub async fn remove(State(app): State<App>, member: Member, Body(given): Body<Cu
     if !member.who.owner {
         return refuse(StatusCode::FORBIDDEN, "notOwner");
     }
-    in_turn(&app, move |app| {
+    in_turn(&app, Place::find(&app, &member.caller)?, move |app| {
         ask_again(app, &member, &given.current)?;
         let reply = open_up(app, &member)?;
         wait(keybox::password_gone(app));
@@ -228,7 +214,7 @@ pub async fn confirm(State(app): State<App>, member: Member, Body(given): Body<P
     if !me::asks(&app.db())? {
         return refuse(StatusCode::CONFLICT, "confirmOff");
     }
-    in_turn(&app, move |app| {
+    in_turn(&app, Place::find(&app, &member.caller)?, move |app| {
         ask_again(app, &member, &given.password)?;
         let mut db = app.db();
         let tx = db.transaction()?;

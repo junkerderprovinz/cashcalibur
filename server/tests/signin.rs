@@ -114,8 +114,7 @@ async fn nobody_picks_the_password_of_the_other() {
 async fn trying_out_new_passwords_does_not_find_the_password_of_the_other() {
     let (_, mara) = couple().await;
     let mut current = MARAS.to_owned();
-    // Taking the invitation was the first of five tries.
-    for n in 0..4 {
+    for n in 0..5 {
         let next = format!("a guess {n}");
         mara.change_password(&current, &next).await;
         current = next;
@@ -600,9 +599,8 @@ async fn guesses_behind_an_unnamed_proxy_are_counted_together() {
     for _ in 0..5 {
         assert_eq!(reset("0000-0000-0000").await, 401);
     }
-    assert_eq!(reset(&console.codes()[0]).await, 429);
-    // It is a pause and no lock, since the owner sits behind the same proxy.
-    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert_eq!(reset("0000-0000-0000").await, 429);
+    // The owner sits behind the same proxy.
     assert_eq!(reset(&console.codes()[0]).await, 200);
 }
 
@@ -705,3 +703,38 @@ async fn whoever_was_taken_out_guesses_like_a_stranger() {
     assert_eq!(mara.barred("POST", "login", json!({ "password": "guess" })).await, no(429, "throttled"));
 }
 
+#[tokio::test]
+async fn many_sign_ins_from_one_place_leave_the_others_a_turn() {
+    let (owner, _) = couple().await;
+    let log_in = async |address: &str, password: &str| {
+        let device = owner.guest().from(address);
+        device.send("POST", "/signin/v1/login", json!({ "password": password })).await.0.as_u16()
+    };
+    let (many, other) = tokio::join!(futures_util::future::join_all((0..12).map(|_| log_in("203.0.113.7", MARAS))), log_in("203.0.113.8", OWNERS));
+    assert_eq!((many.iter().filter(|s| **s == 200).count(), many.iter().filter(|s| **s == 429).count(), other), (5, 7, 200));
+    assert_eq!(log_in("203.0.113.7", MARAS).await, 200);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_time_of_a_wrong_password_tells_nothing_about_the_people() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    let start = tokio::time::Instant::now();
+    assert_eq!(log_in(&owner, "guess").await.0, 401);
+    assert!(start.elapsed() >= Duration::from_millis(500));
+}
+
+#[tokio::test]
+async fn somebody_with_the_password_does_not_hold_up_the_way_back_in() {
+    let console = Console::open();
+    let (owner, _) = couple().await;
+    let mut now = OWNERS.to_owned();
+    for n in 0..5 {
+        let next = format!("the intruder's password {n}");
+        owner.change_password(&now, &next).await;
+        now = next;
+    }
+    assert_eq!(owner.barred("PUT", "me/password", json!({ "current": now, "next": "once more" })).await, no(429, "throttled"));
+    owner.guest().signin("POST", "reset-code", json!({})).await;
+    owner.guest().signin("POST", "reset", json!({ "code": console.codes()[0], "password": "brand new words" })).await;
+    assert!(!owner.is_in().await);
+}

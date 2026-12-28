@@ -4,12 +4,14 @@ use axum::http::StatusCode;
 use rusqlite::{Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::json;
+use tokio::time::{Duration, Instant, sleep_until};
 
 use super::caller::{Caller, Cookie};
 use super::limits::Key;
-use super::password::{self, ADVISED, in_turn, wait};
+use super::password::{self, ADVISED, wait};
 use super::refusal::{Answer, Body, Refusal, Reply, refuse};
 use super::session::{enter, find};
+use super::turn::{Place, in_turn};
 use super::{Who, code, digest, passkeys, password_set};
 use crate::app::App;
 use crate::error::Result;
@@ -18,6 +20,10 @@ use crate::keybox;
 /// The password was right and the code is still missing. Holds the person and
 /// which password it was, so that a new one ends the wait.
 const STEP: Cookie = Cookie { name: "coinrealm-step", path: "/api/signin/v1/login", seconds: 5 * 60 };
+
+/// A wrong password is answered after this time, since a faster answer would tell
+/// how many people it was compared with.
+const WRONG: Duration = Duration::from_millis(500);
 
 pub async fn options(State(app): State<App>, caller: Caller) -> Answer {
     let db = app.db();
@@ -42,7 +48,7 @@ pub fn welcome(app: &App, db: &Connection, person: i64, via: &str, caller: &Call
 pub fn trying(app: &App, caller: &Caller) -> Result<Vec<Key>> {
     Ok(match caller.known(app, &app.db())? {
         Some(person) => vec![Key::Known(person)],
-        None => caller.origin.map(Key::address).into_iter().chain([Key::Strangers]).collect(),
+        None => vec![Key::address(caller.origin), Key::Strangers],
     })
 }
 
@@ -55,8 +61,9 @@ pub struct Login {
 /// The password alone tells who is signing in.
 pub async fn login(State(app): State<App>, caller: Caller, Body(given): Body<Login>) -> Answer {
     must_be_locked(&app.db())?;
-    in_turn(&app, move |app| {
-        let keys = trying(app, &caller);
+    let asked = Instant::now();
+    let answer = in_turn(&app, Place::find(&app, &caller)?, move |app| {
+        let keys = trying(app, &caller)?;
         app.door.limits.check(&keys)?;
         let people = {
             let db = app.db();
@@ -79,7 +86,11 @@ pub async fn login(State(app): State<App>, caller: Caller, Body(given): Body<Log
         }
         welcome(app, &db, person, "password", &caller)
     })
-    .await
+    .await;
+    if matches!(answer, Err(Refusal::Code(StatusCode::UNAUTHORIZED, _))) {
+        sleep_until(asked + WRONG).await;
+    }
+    answer
 }
 
 pub fn hash_of(db: &Connection, person: i64) -> Result<Option<String>> {

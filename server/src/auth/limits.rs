@@ -7,6 +7,9 @@ use super::refusal::Refusal;
 
 const MINUTE: Duration = Duration::from_secs(60);
 const HOUR: Duration = Duration::from_secs(60 * 60);
+/// Mistakes in one window after which every pause is a minute. One address
+/// alone does not get that far.
+const CROWD: u32 = 100;
 /// How many counts are kept at most.
 const MOST: usize = 50_000;
 
@@ -15,6 +18,8 @@ const MOST: usize = 50_000;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Key {
     Address(IpAddr),
+    /// Everybody behind a proxy that nobody has named.
+    Unnamed,
     Strangers,
     Known(i64),
     /// The own password, asked for again.
@@ -22,6 +27,9 @@ pub enum Key {
     /// New passwords tried where another person has one, since the answer
     /// tells whether it is theirs.
     Choosing(i64),
+    /// The same for somebody with a code from the console or an invitation, whom
+    /// a session of that person must not hold up.
+    ChoosingByCode(i64),
     Code(i64),
     KnownCode(i64),
     Reset(IpAddr),
@@ -34,13 +42,14 @@ pub enum Key {
 struct Rule {
     window: Duration,
     free: u32,
-    /// Pauses that grow up to a minute instead of a wait for the window to end.
-    pauses: bool,
+    /// How long the growing pauses get. Without them the wait lasts until the
+    /// window ends.
+    longest: Option<Duration>,
 }
 
 impl Key {
-    pub fn address(ip: IpAddr) -> Key {
-        Key::Address(block(ip))
+    pub fn address(origin: Option<IpAddr>) -> Key {
+        origin.map_or(Key::Unnamed, |ip| Key::Address(block(ip)))
     }
 
     pub fn reset(origin: Option<IpAddr>) -> Key {
@@ -62,15 +71,16 @@ impl Key {
     }
 
     fn rule(&self) -> Rule {
-        let (window, free, pauses) = match self {
-            Key::Address(_) => (15 * MINUTE, 10, false),
-            Key::Strangers | Key::Known(_) | Key::Person(_) | Key::Start(_) => (HOUR, 5, true),
-            Key::Choosing(_) => (HOUR, 5, false),
-            Key::Code(_) | Key::KnownCode(_) => (15 * MINUTE, 5, false),
-            Key::Reset(_) => (10 * MINUTE, 5, false),
-            Key::Resets => (10 * MINUTE, 5, true),
+        let (window, free, longest) = match self {
+            Key::Address(_) | Key::Unnamed => (HOUR, 10, Some(MINUTE)),
+            // Short, since the one who guesses holds up everybody else here.
+            Key::Strangers => (HOUR, 5, Some(Duration::from_secs(10))),
+            Key::Known(_) | Key::Person(_) | Key::Start(_) => (HOUR, 5, Some(MINUTE)),
+            Key::Choosing(_) | Key::ChoosingByCode(_) => (HOUR, 5, None),
+            Key::Code(_) | Key::KnownCode(_) => (15 * MINUTE, 5, None),
+            Key::Reset(_) | Key::Resets => (10 * MINUTE, 5, Some(Duration::from_secs(8))),
         };
-        Rule { window, free, pauses }
+        Rule { window, free, longest }
     }
 }
 
@@ -111,7 +121,10 @@ impl Limits {
                 return None;
             }
             let end = count.first + rule.window;
-            let until = if rule.pauses { end.min(count.last + MINUTE.min(Duration::from_secs(1 << (count.n - rule.free).min(6)))) } else { end };
+            let until = rule.longest.map_or(end, |longest| {
+                let longest = if count.n < CROWD { longest } else { MINUTE };
+                end.min(count.last + longest.min(Duration::from_secs(1 << (count.n - rule.free).min(6))))
+            });
             Some(until.saturating_duration_since(now))
         };
         keys.iter().filter_map(wait).max().unwrap_or_default()
@@ -145,25 +158,57 @@ mod tests {
         Duration::from_secs(n)
     }
 
-    #[test]
-    fn an_address_has_ten_tries_in_a_quarter_of_an_hour() {
-        let (limits, start) = (Limits::default(), Instant::now());
-        let key = [Key::address("203.0.113.9".parse().unwrap())];
-        for n in 0..10 {
-            assert_eq!(limits.wait(&key, start), Duration::ZERO, "{n}");
-            limits.count_at(&key, start);
+    fn at(ip: &str) -> Key {
+        Key::address(Some(ip.parse().unwrap()))
+    }
+
+    /// Guesses as soon as it is allowed to for an hour, each time as `keys` says.
+    fn guesses_in_an_hour(limits: &Limits, start: Instant, keys: impl Fn(u32) -> [Key; 2]) -> u32 {
+        let (mut now, mut n) = (start, 0);
+        while now < start + HOUR {
+            let wait = limits.wait(&keys(n), now);
+            if wait.is_zero() {
+                limits.count_at(&keys(n), now);
+                n += 1;
+            }
+            now += wait;
         }
-        assert_eq!(limits.wait(&key, start + seconds(60)), 14 * MINUTE);
-        assert_eq!(limits.wait(&[Key::address("203.0.113.10".parse().unwrap())], start), Duration::ZERO);
-        assert_eq!(limits.wait(&key, start + 15 * MINUTE), Duration::ZERO);
-        limits.count_at(&key, start + 15 * MINUTE);
-        assert_eq!(limits.wait(&key, start + 15 * MINUTE), Duration::ZERO);
+        n
+    }
+
+    #[test]
+    fn whoever_guesses_from_one_address_holds_up_the_others_for_ten_seconds_at_most() {
+        let (limits, start) = (Limits::default(), Instant::now());
+        let guesses = guesses_in_an_hour(&limits, start, |_| [at("203.0.113.9"), Key::Strangers]);
+        assert_eq!(guesses, 74);
+        let last = start + HOUR - seconds(1);
+        limits.count_at(&[at("203.0.113.9"), Key::Strangers], last);
+        assert!(limits.wait(&[at("203.0.113.9"), Key::Strangers], last) <= MINUTE);
+        assert!(limits.wait(&[at("203.0.113.10"), Key::Strangers], last) <= seconds(10));
+    }
+
+    #[test]
+    fn many_addresses_together_are_slowed_down_to_a_guess_a_minute() {
+        let (limits, start) = (Limits::default(), Instant::now());
+        let guesses = guesses_in_an_hour(&limits, start, |n| [Key::Address(IpAddr::V4(n.into())), Key::Strangers]);
+        assert_eq!(guesses, 144);
+    }
+
+    #[test]
+    fn wrong_reset_codes_cause_short_pauses() {
+        let (limits, start) = (Limits::default(), Instant::now());
+        for key in [Key::reset(None), Key::reset(Some("203.0.113.9".parse().unwrap()))] {
+            for _ in 0..50 {
+                limits.count_at(&[key.clone()], start);
+            }
+            assert_eq!(limits.wait(&[key], start), seconds(8));
+        }
     }
 
     #[test]
     fn pauses_grow_and_stop_at_a_minute() {
         let (limits, start) = (Limits::default(), Instant::now());
-        let key = [Key::Strangers];
+        let key = [Key::Known(1)];
         let mut waits = vec![];
         for _ in 0..13 {
             limits.count_at(&key, start);
@@ -184,9 +229,8 @@ mod tests {
 
     #[test]
     fn neighbours_in_one_network_share_a_count() {
-        let key = |ip: &str| Key::address(ip.parse().unwrap());
-        assert_eq!(key("2001:db8:1:2::1"), key("2001:db8:1:2:ffff::9"));
-        assert_ne!(key("2001:db8:1:2::1"), key("2001:db8:1:3::1"));
+        assert_eq!(at("2001:db8:1:2::1"), at("2001:db8:1:2:ffff::9"));
+        assert_ne!(at("2001:db8:1:2::1"), at("2001:db8:1:3::1"));
     }
 
     #[test]

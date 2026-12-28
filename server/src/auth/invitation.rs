@@ -6,9 +6,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::caller::Caller;
-use super::password::{hint, in_turn, store, taken, too_long};
+use super::limits::Key;
+use super::password::{hint, store, taken, too_long};
 use super::refusal::{Answer, Reply};
 use super::session::enter;
+use super::turn::{Place, in_turn};
 use super::{digest, forget_factors, password_set};
 use crate::app::App;
 use crate::calendar::days_later;
@@ -55,9 +57,9 @@ pub async fn accept(State(app): State<App>, caller: Caller, Json(new): Json<Acce
     if too_long(&new.password) {
         return Err(Error::Invalid("password_too_long").into());
     }
-    in_turn(&app, move |app| {
+    in_turn(&app, Place::find(&app, &caller)?, move |app| {
         let person = invited(app, &app.db(), &new.code)?;
-        if taken(app, person, &new.password)? {
+        if taken(app, person, &new.password, Key::ChoosingByCode(person))? {
             return Err(Error::Invalid("password_taken").into());
         }
         store(app, person, &new.password, |tx| {

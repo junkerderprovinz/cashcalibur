@@ -12,6 +12,7 @@ mod password;
 mod refusal;
 mod reset;
 mod session;
+mod turn;
 
 use std::net::IpAddr;
 
@@ -50,6 +51,7 @@ pub struct Door {
     limits: Limits,
     answered: passkeys::Answered,
     resets: reset::Codes,
+    waiting: turn::Waiting,
 }
 
 /// The person behind a request.
