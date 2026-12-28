@@ -506,13 +506,12 @@ async fn bytes_behind_a_backup_make_no_room_for_a_larger_database() {
 }
 
 #[tokio::test]
-async fn an_old_copy_neither_drops_the_second_factor_nor_brings_one_along() {
+async fn an_old_copy_does_not_drop_the_second_factor() {
     let client = household().await;
     client.change_password("", WORD).await;
     let before = copy(&client).await;
     let secret = client.signin("POST", "me/totp", json!({})).await["secret"].as_str().unwrap().to_owned();
     client.signin("POST", "me/totp/confirm", json!({ "code": totp(&secret, 0) })).await;
-    let after = copy(&client).await;
 
     assert_eq!(restore(&client, "", &before).await.0, StatusCode::OK);
     let me = client.signin("GET", "me", Value::Null).await;
@@ -520,11 +519,67 @@ async fn an_old_copy_neither_drops_the_second_factor_nor_brings_one_along() {
     let phone = client.guest();
     assert_eq!(phone.signin("POST", "login", json!({ "password": WORD })).await, json!({ "step": "code" }));
     phone.signin("POST", "login/totp", json!({ "code": totp(&secret, 1) })).await;
+}
+
+/// Turns the second factor on with this code and returns the recovery codes.
+async fn guard(client: &Client, ahead: i64) -> (String, Value) {
+    let secret = client.signin("POST", "me/totp", json!({})).await["secret"].as_str().unwrap().to_owned();
+    let answer = client.signin("POST", "me/totp/confirm", json!({ "code": totp(&secret, ahead) })).await;
+    (secret, answer["codes"].clone())
+}
+
+/// A new device that has got the password right and still needs a code.
+async fn at_the_code(client: &Client, password: &str) -> Client {
+    let device = client.guest();
+    assert_eq!(device.signin("POST", "login", json!({ "password": password })).await, json!({ "step": "code" }));
+    device
+}
+
+#[tokio::test]
+async fn the_second_factor_moves_to_another_server() {
+    for carry in [false, true] {
+        let client = household().await;
+        client.change_password("", WORD).await;
+        client.act(json!({ "do": "backups", "patch": { "carry": carry } })).await;
+        let (secret, codes) = guard(&client, 0).await;
+        let mara = client.invites("Mara", &[]).await;
+        let (hers, _) = guard(&mara, 0).await;
+        let file = copy(&client).await;
+
+        let moved = Client::on_disk();
+        assert_eq!(restore(&moved, WORD, &file).await, (StatusCode::OK, json!({ "before": null, "unguarded": [] })), "{carry}");
+        let me = moved.signin("GET", "me", Value::Null).await;
+        assert_eq!((&me["twoFactor"], &me["recoveryLeft"]), (&json!(true), &json!(10)));
+        for (password, secret) in [(WORD, &secret), ("Mara mag das meer", &hers)] {
+            at_the_code(&moved, password).await.signin("POST", "login/totp", json!({ "code": totp(secret, 1) })).await;
+        }
+        at_the_code(&moved, WORD).await.signin("POST", "login/totp", json!({ "code": codes[0] })).await;
+        let again = at_the_code(&moved, WORD).await.barred("POST", "login/totp", json!({ "code": codes[0] })).await;
+        assert_eq!(again, (401, "wrongCode".into()));
+    }
+}
+
+#[tokio::test]
+async fn a_code_that_was_used_before_the_move_is_used_up() {
+    let client = household().await;
+    client.change_password("", WORD).await;
+    let (secret, _) = guard(&client, -1).await;
+    let file = copy(&client).await;
+    let used = totp(&secret, 0);
+    at_the_code(&client, WORD).await.signin("POST", "login/totp", json!({ "code": used })).await;
 
     let moved = Client::on_disk();
-    let (_, answer) = restore(&moved, WORD, &after).await;
-    assert_eq!(answer["unguarded"], json!([{ "name": "", "owner": true }]));
+    assert_eq!(restore(&moved, WORD, &file).await.0, StatusCode::OK);
+    assert_eq!(at_the_code(&moved, WORD).await.barred("POST", "login/totp", json!({ "code": used })).await, (401, "wrongCode".into()));
+}
+
+#[tokio::test]
+async fn an_older_backup_names_whose_second_factor_it_lacks() {
+    let moved = Client::on_disk();
+    let (status, answer) = restore(&moved, WORD, include_bytes!("backups/without-factors.backup")).await;
+    assert_eq!((status, &answer["unguarded"]), (StatusCode::OK, &json!([{ "name": "", "owner": true }])));
     assert_eq!(moved.signin("GET", "me", Value::Null).await["twoFactor"], false);
+    moved.sign_in(WORD).await.booking("Kamera").await;
 }
 
 async fn keep(client: &Client) -> String {
@@ -941,7 +996,8 @@ async fn whoever_was_taken_out_stays_out_after_the_password_was_gone_for_a_while
     let client = household().await;
     client.change_password("", WORD).await;
     let code = client.act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await["code"].clone();
-    client.accept(&code, "mara mag meer").await;
+    let mara = client.accept(&code, "mara mag meer").await;
+    guard(&mara, 0).await;
     let file = copy(&client).await;
     client.act(json!({ "do": "dropPerson", "person": "2" })).await;
     client.remove_password(WORD).await;
@@ -949,6 +1005,8 @@ async fn whoever_was_taken_out_stays_out_after_the_password_was_gone_for_a_while
     assert_eq!(restore(&client, WORD, &file).await.0, StatusCode::OK);
     assert_eq!(client.guest().barred("POST", "login", json!({ "password": "mara mag meer" })).await, (401, "wrongPassword".into()));
     assert_eq!(client.state().await["people"][1]["joined"], false);
+    let factors = "SELECT (SELECT count(*) FROM second_factor) + (SELECT count(*) FROM recovery_code)";
+    assert_eq!(client.app.db().query_row(factors, [], |r| r.get::<_, i64>(0)).unwrap(), 0);
 }
 
 #[tokio::test]

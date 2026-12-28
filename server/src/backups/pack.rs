@@ -9,6 +9,7 @@ use tar::{Builder, Header};
 use super::file::{Head, Key, Writer};
 use super::{GUARDED, LOST, OPEN, OWN, settings};
 use crate::app::{App, DATABASE, KEY_FILE};
+use crate::auth;
 use crate::error::Result;
 use crate::ids::Id;
 use crate::secrets::{Vault, random, reseal};
@@ -28,13 +29,11 @@ pub fn write(app: &App, out: impl Write, made: Timestamp, key: Option<&Key>) -> 
     // The key of this server opens its receipts too, and a backup outlives the
     // password it was made with.
     let vault = Vault::with(random()?);
-    if access {
-        reseal(&copy, &app.vault, &vault)?;
-    }
-    thin_out(&copy, access)?;
+    thin_out(&copy, key.is_some(), access)?;
+    reseal(&copy, &app.vault, &vault)?;
 
     let mut tar = Builder::new(GzEncoder::new(Writer::new(out, Head::new(made, access), key)?, Compression::default()));
-    if access {
+    if key.is_some() {
         add(&mut tar, KEY_FILE, &vault.key)?;
     }
     let mut lost = vec![];
@@ -70,22 +69,27 @@ fn add(tar: &mut Builder<impl Write>, name: &str, bytes: &[u8]) -> Result {
     Ok(tar.append_data(&mut head, name, bytes)?)
 }
 
-/// Takes out of the copy what only means something on this server, and the
-/// access to other services unless it is to go along.
-fn thin_out(copy: &Connection, access: bool) -> Result {
+/// Takes out of the copy what only means something on this server, the second
+/// factors unless the backup is sealed, and the access to other services unless
+/// it is to go along.
+fn thin_out(copy: &Connection, sealed: bool, access: bool) -> Result {
     let guarded =
         copy.prepare("SELECT person_id FROM second_factor ORDER BY person_id")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?;
     stored::write(copy, GUARDED, &guarded)?;
     copy.execute_batch(
         "PRAGMA foreign_keys = 1; DELETE FROM session; DELETE FROM invitation; DELETE FROM press; DELETE FROM consent; DELETE FROM push;
-         DELETE FROM second_factor; DELETE FROM recovery_code; DELETE FROM passkey;",
+         DELETE FROM passkey;",
     )?;
-    for key in OWN {
+    if !sealed {
+        copy.execute_batch("DELETE FROM second_factor; DELETE FROM recovery_code;")?;
+    }
+    for key in OWN.iter().filter(|key| !sealed || **key != auth::RECOVERY_KEY) {
         copy.execute("DELETE FROM secret WHERE key = ?", [key])?;
     }
     copy.execute("DELETE FROM setting WHERE key IN (?, ?)", [LOST, OPEN])?;
     if !access {
-        copy.execute_batch("DELETE FROM secret; UPDATE bank SET access = NULL;")?;
+        copy.execute("DELETE FROM secret WHERE key <> ?", [auth::RECOVERY_KEY])?;
+        copy.execute("UPDATE bank SET access = NULL", [])?;
     }
     Ok(())
 }
@@ -102,6 +106,42 @@ mod tests {
     use super::super::{SETTINGS, Settings, file, lock_with};
     use super::*;
 
+    /// The files in a backup that is made with this key.
+    fn packed(app: &App, key: Option<&Key>) -> HashMap<String, Vec<u8>> {
+        let mut backup = vec![];
+        write(app, &mut backup, Timestamp::now(), key).unwrap();
+        let mut backup = Cursor::new(backup);
+        let (head, start) = file::head(&mut backup).unwrap();
+        let body = file::body(backup, head.lock.as_ref().zip(key), start).unwrap();
+        let mut found = HashMap::new();
+        for entry in tar::Archive::new(GzDecoder::new(body)).entries().unwrap() {
+            let mut entry = entry.unwrap();
+            let mut bytes = vec![];
+            entry.read_to_end(&mut bytes).unwrap();
+            found.insert(entry.path().unwrap().display().to_string(), bytes);
+        }
+        found
+    }
+
+    #[test]
+    fn a_backup_anybody_can_read_has_no_second_factor() {
+        let folder = TempDir::new().unwrap();
+        let app = App::open(folder.path(), || date(2026, 12, 22)).unwrap();
+        {
+            let db = app.db();
+            app.vault.write(&db, auth::RECOVERY_KEY, &[1; 32]).unwrap();
+            db.execute("INSERT INTO second_factor VALUES (1, ?, 5)", [app.vault.seal(&[2; 20]).unwrap()]).unwrap();
+            db.execute("INSERT INTO recovery_code VALUES (1, x'03')", []).unwrap();
+        }
+        let found = packed(&app, None);
+        assert!(!found.contains_key(KEY_FILE));
+        let copy = db::of_bytes(&found[DATABASE]).unwrap();
+        for table in ["second_factor", "recovery_code", "secret"] {
+            assert_eq!(copy.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get::<_, i64>(0)).unwrap(), 0, "{table}");
+        }
+        assert_eq!(stored::read::<Vec<i64>>(&copy, GUARDED).unwrap(), Some(vec![1]));
+    }
+
     #[test]
     fn the_key_in_a_backup_opens_nothing_on_the_server() {
         let folder = TempDir::new().unwrap();
@@ -113,19 +153,7 @@ mod tests {
             app.vault.write(&db, "ki", &"sk-made-up").unwrap();
             stored::write(&db, SETTINGS, &Settings { carry: true, ..Settings::default() }).unwrap();
         }
-        let mut backup = vec![];
-        write(&app, &mut backup, Timestamp::now(), Some(&key)).unwrap();
-
-        let mut backup = Cursor::new(backup);
-        let (head, start) = file::head(&mut backup).unwrap();
-        let body = file::body(backup, head.lock.as_ref().zip(Some(&key)), start).unwrap();
-        let mut found = HashMap::new();
-        for entry in tar::Archive::new(GzDecoder::new(body)).entries().unwrap() {
-            let mut entry = entry.unwrap();
-            let mut bytes = vec![];
-            entry.read_to_end(&mut bytes).unwrap();
-            found.insert(entry.path().unwrap().display().to_string(), bytes);
-        }
+        let found = packed(&app, Some(&key));
         let packed = Vault::with(found[KEY_FILE].as_slice().try_into().unwrap());
         assert_eq!(packed.read::<String>(&db::of_bytes(&found[DATABASE]).unwrap(), "ki").unwrap().as_deref(), Some("sk-made-up"));
         let receipt = app.vault.seal_bytes(b"a photo", b"a.jpg").unwrap();

@@ -33,7 +33,7 @@ use crate::error::{Error, Result};
 use crate::outside::inside;
 use crate::secrets::random;
 pub use caller::{Caller, Source, proxies};
-pub use code::KEY as RECOVERY_KEY;
+pub use code::{KEY as RECOVERY_KEY, use_up as use_up_codes};
 pub use invitation::{accept, invite, look};
 pub use limits::{Key, Limits, block};
 pub use me::ASK;

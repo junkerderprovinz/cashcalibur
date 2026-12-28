@@ -85,6 +85,13 @@ pub fn spend(app: &App, db: &Connection, person: i64, code: &str) -> Result<bool
     Ok(db.execute("UPDATE second_factor SET step = ?1 WHERE person_id = ?2 AND step < ?1", params![step, person])? > 0)
 }
 
+/// Lets no code count that an app has shown so far, since it may have been used on
+/// the server a backup comes from.
+pub fn use_up(db: &Connection) -> Result {
+    db.execute("UPDATE second_factor SET step = max(step, ?)", [Timestamp::now().as_second() / STEP])?;
+    Ok(())
+}
+
 /// Replaces the recovery codes and returns the new ones, which are not
 /// written down anywhere.
 fn new_codes(app: &App, db: &Connection, person: i64) -> Result<Vec<String>> {
