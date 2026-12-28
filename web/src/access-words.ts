@@ -141,6 +141,12 @@ export const REAUTH: SignInReauthText = {
   failed: "Das hat nicht geklappt. Warte kurz und versuch es dann noch einmal.",
 };
 
+/** Offered right after a new password. */
+export const OFFER = {
+  had: "Deine alten Codes öffnen deine Daten weiterhin, bis du neue erstellst. Kennt sie sonst niemand, kannst du sie behalten.",
+  none: "Mit einem Wiederherstellungscode kommst du auch dann an deine Daten, wenn du das Passwort einmal vergisst. Noch hast du keinen.",
+  again: "Neue Codes erstellen", later: "Später",
+};
 export const KEY = {
   ...words.encryptionCard,
   codesHint: "Wenn du das Passwort verlierst, öffnet einer dieser Codes deine Daten auf einem anderen Server. Jeder gilt einmal.",

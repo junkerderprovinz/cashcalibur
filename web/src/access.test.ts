@@ -4,7 +4,7 @@ import { REFUSED } from "./access-words.ts";
 import { answer, shelf } from "./fake-state.ts";
 
 vi.stubGlobal("localStorage", shelf());
-const { accept, confirmed, question, signIn, unlock } = await import("./access.ts");
+const { accept, confirmed, offerCodes, ownSignIn, question, signIn, unlock } = await import("./access.ts");
 const { forget, set, signOut, state, sync } = await import("./state.ts");
 const { sentence } = await import("./refusals.ts");
 const { ask } = await import("./wire.ts");
@@ -20,7 +20,7 @@ function server(...said: Said[]) {
     return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   });
 }
-beforeEach(() => { vi.useFakeTimers(); set({ stage: "ready" }); });
+beforeEach(() => { vi.useFakeTimers(); set({ stage: "ready", sheet: null }); });
 afterEach(() => { vi.useRealTimers(); forget(); });
 
 test("a session that was ended elsewhere leads to the sign-in", async () => {
@@ -157,4 +157,36 @@ test("a server that fails behind the question is told", async () => {
 
 test.each(["password_missing", "password_too_long"])("an invitation refused with %s says why", (code) => {
   expect(sentence(code)).toMatch(/Passwort/);
+});
+
+const change = (current?: string) => ownSignIn.setPassword({ current, next: "ganz neue Worte" });
+const sealed = (codes: number): Said => [200, { sealed: true, readable: false, codes }];
+
+test.each([[3, true], [0, false]])("a new password of the owner is followed by the offer of new codes, with %i left", async (codes, had) => {
+  server([200, answer()]);
+  await sync();
+  server([200, {}], sealed(codes));
+  expect(await change("geheim")).toMatchObject({ ok: true });
+  await vi.waitFor(() => expect(state.sheet).toEqual({ kind: "codes", had }));
+  expect(asked).toEqual(["PUT /api/signin/v1/me/password", "GET /api/encryption"]);
+});
+
+test.each([
+  ["of somebody else", { person: { id: "2", name: "Mara", owner: false } }, "geheim", [200, {}]],
+  ["that is the first one", {}, undefined, [200, {}]],
+  ["that was refused", {}, "falsch", [401, { error: "wrongPassword" }]],
+] as [string, object, string | undefined, Said][])("a password %s brings no offer of codes", async (_, who, current, said) => {
+  server([200, answer(who)]);
+  await sync();
+  server(said, sealed(3));
+  await change(current);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(asked).toEqual(["PUT /api/signin/v1/me/password"]);
+  expect(state.sheet).toBeNull();
+});
+
+test.each([[200, { sealed: false, readable: true, codes: 0 }], [502, {}]] as Said[])("no codes are offered where the key takes none or cannot be read (%i)", async (...said) => {
+  server(said);
+  await offerCodes();
+  expect(state.sheet).toBeNull();
 });

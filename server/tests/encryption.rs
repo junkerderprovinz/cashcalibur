@@ -477,3 +477,16 @@ async fn new_codes_wait_for_a_password_that_is_being_set() {
     let (answer, ()) = tokio::join!(client.send("POST", "/encryption/codes", Value::Null), ended);
     assert_eq!((answer.0, client.app.keybox.state().codes), (StatusCode::UNAUTHORIZED, 0));
 }
+
+#[tokio::test]
+async fn the_codes_outlive_a_new_password_until_the_owner_makes_others() {
+    let client = at_home().await.locked(WORD).await;
+    let codes = async || client.ok("POST", "/encryption/codes", Value::Null).await["codes"][0].as_str().unwrap().to_owned();
+    let old = codes().await;
+    client.app.db().execute("UPDATE session SET signed_at = '2026-01-01T00:00:00Z'", []).unwrap();
+    client.change_password(WORD, NEW_WORD).await;
+    assert!(opens_with(&client, &old));
+    let lost_on_the_way = codes().await;
+    let new = codes().await;
+    assert_eq!([&old, &lost_on_the_way, &new].map(|code| opens_with(&client, code)), [false, false, true]);
+}

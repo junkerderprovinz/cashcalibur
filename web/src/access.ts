@@ -1,4 +1,4 @@
-import { createSignInApi, signInErrorText, type SignInFailure } from "@glimstone/core";
+import { createSignInApi, signInErrorText, type EncryptionKey, type SignInApi, type SignInFailure } from "@glimstone/core";
 import { REFUSED } from "./access-words.ts";
 import { sentence } from "./refusals.ts";
 import { enter, forget, set, state, sync } from "./state.ts";
@@ -38,6 +38,22 @@ export async function confirmed<T>(run: () => Promise<T>): Promise<T | undefined
   if (said.ok) return run();
   if (said.error !== "reauthCancelled") throw new Refused(said.error);
 }
+
+export const newCodes = () => confirmed(() => ask<{ codes: string[] }>("POST", "encryption/codes")).then((made) => made?.codes);
+/** Offers new codes for the key, where it can have any. */
+export async function offerCodes() {
+  const key = await ask<EncryptionKey>("GET", "encryption").catch(() => undefined);
+  if (key?.sealed) set({ sheet: { kind: "codes", had: key.codes > 0 } });
+}
+/** The sign-in as the settings use it. The codes of the key outlive a new password, and whoever knew the old one may have them too. */
+export const ownSignIn: SignInApi = {
+  ...signIn,
+  async setPassword(input) {
+    const said = await signIn.setPassword(input);
+    if (said.ok && input.current !== undefined && state.person.owner) void offerCodes();
+    return said;
+  },
+};
 
 /** Whom an invitation is for, if it still counts. */
 export const invitee = (code: string) => ask<{ name: string }>("POST", "invitation/look", { code }).then((said) => said.name, () => undefined);

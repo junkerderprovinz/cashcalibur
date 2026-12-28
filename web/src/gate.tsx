@@ -3,7 +3,7 @@ import { Button, SignInCard, SignInReauthWindow } from "@glimstone/solid";
 import { For, Show, createMemo, createResource, createSignal, onCleanup, onMount, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 import { CARD, REAUTH, REFUSED, SHORT, USED_LINK, afterReset } from "./access-words.ts";
-import { accept, invitee, question, signIn, unlock } from "./access.ts";
+import { accept, invitee, offerCodes, question, signIn, unlock } from "./access.ts";
 import { byPassword, cover, mayPass, recognise, signedIn } from "./curtain.ts";
 import { Glyph } from "./glyph.tsx";
 import { AGAIN, enter, setOnDevice, signOut, state, sync } from "./state.ts";
@@ -34,7 +34,7 @@ export function SignIn() {
 const ResetDone = (props: { removed: SignInRemoved }) => (
   <div class="glim-signin-form">
     <p class="glim-signin-note" role="status"><b>Dein neues Passwort ist gesetzt.</b> {afterReset(props.removed)}</p>
-    <Button label="Weiter" labelKey="next" tone="accent" onClick={() => void comeIn()} />
+    <Button label="Weiter" labelKey="next" tone="accent" onClick={() => void comeIn().then(offerCodes)} />
   </div>
 );
 /** A server on another machine lacks what kept its key, so it needs the password once before it can show the sign-in. */
