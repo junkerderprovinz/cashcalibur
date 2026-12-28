@@ -141,6 +141,13 @@ export const REAUTH: SignInReauthText = {
   failed: "Das hat nicht geklappt. Warte kurz und versuch es dann noch einmal.",
 };
 
+/** The same question where a code of the second factor goes with the password. */
+export const WITH_CODE = {
+  text: "Deine Anmeldung ist schon eine Weile her. Mit deinem Passwort und einem Code geht es gleich weiter.",
+  code: TILE.twoFactor.offCode, wrong: errors.wrongCode,
+  throttled: "Zu viele falsche Codes. Warte eine Viertelstunde und versuch es dann noch einmal.",
+};
+
 /** Offered right after a new password. */
 export const OFFER = {
   had: "Deine alten Codes öffnen deine Daten weiterhin, bis du neue erstellst. Kennt sie sonst niemand, kannst du sie behalten.",

@@ -1,6 +1,6 @@
 import { signInReauthTextEn, signInTextEn, signInTileTextEn } from "@glimstone/core";
 import { expect, test } from "vitest";
-import { CARD, KEY, OFFER, REAUTH, REFUSED, TILE, afterReset, losing } from "./access-words.ts";
+import { CARD, KEY, OFFER, REAUTH, REFUSED, TILE, WITH_CODE, afterReset, losing } from "./access-words.ts";
 
 test("every refusal the sign-in can meet here has a sentence", () => {
   const met = ["wrongPassword", "wrongCode", "throttled", "stepExpired", "setupExpired", "signInAgain", "signInFirst", "confirmOff", "setPasswordFirst", "passwordMissing", "passwordLong", "passwordNeeded", "passwordTaken", "nameInvalid", "passkeyRefused", "passkeyUnknown", "passkeysUnavailable", "twoFactorOn", "twoFactorOff", "resetRefused", "notFound", "offline", "cancelled", "passkeyExists"];
@@ -18,7 +18,7 @@ test("whatever the page draws is German", () => {
 });
 
 test("its words keep to plain punctuation", () => {
-  const shown = [CARD, TILE, REAUTH, KEY, OFFER].flatMap((t) => leaves(t)).filter(([path]) => !UNSEEN.test(path));
+  const shown = [CARD, TILE, REAUTH, KEY, OFFER, WITH_CODE].flatMap((t) => leaves(t)).filter(([path]) => !UNSEEN.test(path));
   expect(shown.filter(([, said]) => /[\u2013\u2014;]/.test(said))).toEqual([]);
 });
 

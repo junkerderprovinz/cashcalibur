@@ -4,18 +4,21 @@ import { REFUSED } from "./access-words.ts";
 import { answer, shelf } from "./fake-state.ts";
 
 vi.stubGlobal("localStorage", shelf());
-const { accept, confirmed, offerCodes, ownSignIn, question, signIn, unlock } = await import("./access.ts");
+const { accept, asksCode, confirmed, offerCodes, ownSignIn, question, signIn, typeCode, unlock } = await import("./access.ts");
 const { forget, set, signOut, state, sync } = await import("./state.ts");
 const { sentence } = await import("./refusals.ts");
 const { ask } = await import("./wire.ts");
 
 type Said = [status: number, body: object];
 let asked: string[];
+let sent: unknown[];
 /** Lets the server say one thing after the other, the last one for good. */
 function server(...said: Said[]) {
   asked = [];
+  sent = [];
   vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
     asked.push(`${init.method ?? "GET"} ${url}`);
+    sent.push(init.body && JSON.parse(init.body as string));
     const [status, body] = said.length > 1 ? said.shift()! : said[0];
     return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   });
@@ -132,6 +135,37 @@ test("a change that an old sign-in may not make waits for the password and goes 
   expect(await shared).toEqual({ result: "code" });
   expect(asked).toEqual(["POST /api/do", "GET /api/signin/v1/me", "POST /api/signin/v1/me/confirm", "GET /api/signin/v1/me", "POST /api/do"]);
   stop();
+});
+
+test("somebody with a second factor gives a code beside the password", async () => {
+  server(again(true), [200, { fresh: false, twoFactor: true }], [401, { error: "wrongCode" }], [200, {}], [200, { fresh: true }], [200, { result: "code" }]);
+  const { shared, stop } = await asking();
+  expect(asksCode()).toBe(true);
+  question.reauth.set("geheim");
+  typeCode("000000");
+  await question.reauth.submit();
+  expect(question.reauth.state()).toMatchObject({ asking: true, error: "wrongCode" });
+  typeCode(" 123456 ");
+  await question.reauth.submit();
+  expect(await shared).toEqual({ result: "code" });
+  expect(sent.slice(2, 4)).toEqual([{ password: "geheim", code: "000000" }, { password: "geheim", code: "123456" }]);
+  stop();
+});
+
+test("the sign-in's own question wants a code only from those who have a second factor", async () => {
+  for (const askCode of [true, undefined]) {
+    server([403, { error: "signInAgain", askPassword: true, askCode }], [200, {}], [200, { codes: [] }]);
+    const stop = signIn.reauth.subscribe(() => {});
+    const renewed = signIn.newRecoveryCodes();
+    await vi.waitFor(() => expect(signIn.reauth.state().asking).toBe(true));
+    expect(asksCode()).toBe(!!askCode);
+    signIn.reauth.set("geheim");
+    if (askCode) typeCode("123456");
+    await signIn.reauth.submit();
+    expect(await renewed).toMatchObject({ ok: true });
+    expect(sent[1]).toEqual(askCode ? { password: "geheim", code: "123456" } : { password: "geheim" });
+    stop();
+  }
 });
 
 test("nothing is sent again once the question is closed", async () => {

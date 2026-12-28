@@ -1,9 +1,9 @@
-import { signInCardHandlers, type SignInAnswer, type SignInRemoved } from "@glimstone/core";
-import { Button, SignInCard, SignInReauthWindow } from "@glimstone/solid";
-import { For, Show, createMemo, createResource, createSignal, onCleanup, onMount, type JSX } from "solid-js";
+import { shake, signInCardHandlers, signInCodeShape, signInReauthError, type SignInAnswer, type SignInApi, type SignInRemoved } from "@glimstone/core";
+import { Button, FieldRow, PasswordField, SignInCard, SignInReauthWindow, TextField, Window } from "@glimstone/solid";
+import { For, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
 import { render } from "solid-js/web";
-import { CARD, REAUTH, REFUSED, SHORT, USED_LINK, afterReset } from "./access-words.ts";
-import { accept, invitee, offerCodes, question, signIn, unlock } from "./access.ts";
+import { CARD, REAUTH, REFUSED, SHORT, USED_LINK, WITH_CODE, afterReset } from "./access-words.ts";
+import { accept, asksCode, invitee, offerCodes, question, signIn, typeCode, typedCode, unlock } from "./access.ts";
 import { byPassword, cover, mayPass, recognise, signedIn } from "./curtain.ts";
 import { Glyph } from "./glyph.tsx";
 import { AGAIN, enter, setOnDevice, signOut, state, sync } from "./state.ts";
@@ -97,13 +97,43 @@ export const Stranger = () => (
   ><Again /></Start>
 );
 
+/** The library's question with a field for the code, which it does not have. */
+function CodeQuestion(props: { api: SignInApi }) {
+  const { reauth } = props.api;
+  const [at, setAt] = createSignal(reauth.state());
+  onCleanup(reauth.subscribe(() => setAt(reauth.state())));
+  let refused: () => void = () => {};
+  createEffect(on(() => at().refused, () => { refused(); refused = shake(document.querySelector<HTMLElement>("[data-signin-reauth=confirm]")!); }, { defer: true }));
+  onCleanup(() => refused());
+  const ready = () => at().password !== "" && !!signInCodeShape(typedCode());
+  const go = () => { if (ready()) void reauth.submit(); };
+  const byEnter = (e: KeyboardEvent) => { if (e.key === "Enter") { e.preventDefault(); go(); } };
+  const codeError = () => (at().error === "wrongCode" ? WITH_CODE.wrong : at().error === "throttledLong" as string ? WITH_CODE.throttled : undefined);
+  return (
+    <Show when={at().asking}>
+      <Window title={REAUTH.title} text={REAUTH} closeOnBackdrop={false} onClose={reauth.cancel}
+        actions={[{ label: REAUTH.confirm, labelKey: "confirm", primary: true, busy: at().busy, disabled: !ready(), attrs: { "data-signin-reauth": "confirm" }, onClick: () => { go(); return false; } }]}
+      >
+        <div class="glim-signin-tile-body">
+          <p class="glim-signin-tile-text">{WITH_CODE.text}</p>
+          <FieldRow label={REAUTH.password}>
+            <PasswordField autocomplete="current-password" value={at().password} onInput={(e) => reauth.set(e.currentTarget.value)} onKeyDown={byEnter} text={REAUTH} error={codeError() ? undefined : signInReauthError(REAUTH, at().error)} />
+          </FieldRow>
+          <FieldRow label={WITH_CODE.code}>
+            <TextField autocomplete="one-time-code" spellcheck={false} width="medium" value={typedCode()} onInput={(e) => { typeCode(e.currentTarget.value); reauth.set(at().password); }} onKeyDown={byEnter} error={codeError()} />
+          </FieldRow>
+        </div>
+      </Window>
+    </Show>
+  );
+}
 /** Asks for the password before a sensitive change, on any page and above any window. */
 export function Reauth() {
   const asked = [signIn, question];
   const drop = () => { for (const api of asked) api.reauth.cancel(); };
   onMount(() => addEventListener("hashchange", drop));
   onCleanup(() => { removeEventListener("hashchange", drop); drop(); });
-  return <For each={asked}>{(api) => <SignInReauthWindow api={api} text={REAUTH} />}</For>;
+  return <For each={asked}>{(api) => <Show when={asksCode()} fallback={<SignInReauthWindow api={api} text={REAUTH} />}><CodeQuestion api={api} /></Show>}</For>;
 }
 
 const AWAY = 60_000;
