@@ -384,3 +384,17 @@ async fn a_part_that_has_become_a_goal_of_its_own_stays_one() {
     owner.act(json!({ "do": "deleteGoal", "id": goal(&owner).await["id"] })).await;
     assert_eq!(mara.refused(undo(&less)).await, "undo_changed");
 }
+
+#[tokio::test]
+async fn a_word_never_comes_back_to_the_rule_of_somebody_else() {
+    let owner = Client::new().await.locked("correct horse").await;
+    let mara = owner.invites("Mara", &[]).await;
+    let rule = |words: &[&str], was: Option<&str>| json!({ "do": "putRule", "words": words, "place": { "category": "Freizeit" }, "old": false, "was": was });
+    mara.act(rule(&["Kegelbahn"], None)).await;
+    mara.act(rule(&["Kletterhalle", "Boulderhalle"], None)).await;
+    let id = did(&mara, rule(&["Kletterhalle"], Some("Kegelbahn"))).await;
+    mara.act(json!({ "do": "deleteRule", "name": "Boulderhalle" })).await;
+    owner.act(rule(&["Geheimversteck"], None)).await;
+    assert_eq!(mara.refused(undo(&id)).await, "undo_changed");
+    assert!(!mara.state().await["rules"].to_string().contains("Geheimversteck"));
+}
