@@ -3,7 +3,7 @@ mod common;
 use std::time::Duration;
 
 use coinrealm::log;
-use common::{Client, Console};
+use common::{Client, Console, FORM, form};
 use serde_json::{Value, json};
 
 const OWNERS: &str = "correct horse battery";
@@ -616,6 +616,53 @@ async fn the_reset_code_stays_out_of_the_report() {
     let report = report.as_str().unwrap();
     assert!(report.contains("a line for the report") && !report.contains(CODE_LINE), "{report}");
 }
+
+/// One route of each kind that takes a body.
+fn with_a_body() -> Vec<(&'static str, &'static str, &'static str, Vec<u8>)> {
+    const JSON: &str = "application/json";
+    let table = b"Datum;Name;Betrag\n01.12.2026;Zu spaet;-1,00\n".to_vec();
+    let text = |body: Value| body.to_string().into_bytes();
+    let device = json!({ "endpoint": "https://push.example/late", "keys": { "p256dh": "", "auth": "" } });
+    vec![
+        ("POST", "/do", JSON, text(json!({ "since": 0, "command": { "do": "addBooking", "account": "1", "name": "Zu spät", "amount": -100 } }))),
+        ("POST", "/import/look", "text/csv", table.clone()),
+        ("POST", "/import?account=1", "text/csv", table.clone()),
+        ("POST", "/move-in/look?from=tabelle", FORM, form(&[], &table)),
+        ("POST", "/move-in?from=tabelle", FORM, form(&[], &table)),
+        ("PUT", "/bookings/1/receipt", JSON, b"\xff\xd8\xff\xe0 a photo".to_vec()),
+        ("DELETE", "/push", JSON, text(device)),
+        ("PUT", "/fints", JSON, text(json!({ "product": "ABC" }))),
+        ("POST", "/fints", JSON, text(json!({}))),
+        ("POST", "/banks/Bank/fetch", JSON, text(json!({}))),
+        ("POST", "/ki/models", JSON, text(json!({ "service": "openai" }))),
+        ("POST", "/ki/check", JSON, text(json!({ "service": "openai" }))),
+        ("PATCH", "/signin/v1/settings", JSON, text(json!({ "askPassword": true }))),
+        ("PUT", "/signin/v1/me/password", JSON, text(json!({ "current": OWNERS, "next": "another long password" }))),
+    ]
+}
+
+#[tokio::test]
+async fn a_request_whose_body_comes_after_its_session_has_ended_does_nothing() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    for (method, path, kind, body) in with_a_body() {
+        let late = owner.sign_in(OWNERS).await;
+        assert_eq!(late.ending(method, path, kind, body).await, 401, "{method} {path}");
+    }
+    let owner = owner.sign_in(OWNERS).await;
+    assert_eq!(owner.bookings().await.len(), 0);
+}
+
+#[tokio::test]
+async fn a_request_whose_body_comes_after_the_first_password_does_nothing() {
+    let open = Client::new().await;
+    for (method, path, kind, body) in with_a_body() {
+        let set = "UPDATE person SET password = 'x' WHERE owner";
+        assert_eq!(open.meanwhile(set, method, path, kind, body).await, 401, "{method} {path}");
+        open.app.db().execute("UPDATE person SET password = NULL", []).unwrap();
+    }
+    assert_eq!(open.bookings().await.len(), 0);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_body_that_stops_coming_is_given_up() {
     let c = Client::new().await;

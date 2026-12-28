@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use super::caller::{Caller, Cookie};
 use super::refusal::{Answer, Refusal, Reply, refuse};
-use super::{Who, at_home, digest, me, password_set};
+use super::{By, Who, at_home, digest, me, password_set};
 use crate::app::App;
 use crate::error::{Error, Result};
 use crate::secrets::random;
@@ -69,8 +69,9 @@ pub fn find(app: &App, db: &Connection, caller: &Caller) -> Result<Option<Found>
              FROM session s JOIN person p ON p.id = s.person_id WHERE s.token_hash = ? AND {LIVE}"
         );
         let read = |r: &rusqlite::Row| {
+            let by = By::Session(token_hash.clone());
             let session = Session { token_hash: token_hash.clone(), via: r.get(3)?, fresh: r.get(4)? };
-            Ok((Found { who: Who { person: r.get(0)?, name: r.get(1)?, owner: r.get(2)? }, session: Some(session) }, r.get(5)?))
+            Ok((Found { who: Who { person: r.get(0)?, name: r.get(1)?, owner: r.get(2)?, by }, session: Some(session) }, r.get(5)?))
         };
         if let Some((found, unnoted)) = db.query_row(&sql, [&token_hash], read).optional()? {
             if unnoted {
@@ -82,7 +83,7 @@ pub fn find(app: &App, db: &Connection, caller: &Caller) -> Result<Option<Found>
     if password_set(db)? {
         return Ok(None);
     }
-    if at_home(app, caller) { Ok(Some(Found { who: Who::owner(), session: None })) } else { Err(Error::Invalid("host_unknown")) }
+    if at_home(app, caller) { Ok(Some(Found { who: Who { by: By::NoPassword, ..Who::owner() }, session: None })) } else { Err(Error::Invalid("host_unknown")) }
 }
 
 impl Caller {
@@ -95,6 +96,10 @@ impl Caller {
     pub fn known(&self, app: &App) -> Option<i64> {
         KNOWN.open(app, self)
     }
+}
+
+pub fn lives(db: &Connection, token_hash: &[u8]) -> Result<bool> {
+    Ok(db.query_row("SELECT EXISTS (SELECT 1 FROM session WHERE token_hash = ?)", [token_hash], |r| r.get(0))?)
 }
 
 /// Signs somebody in and returns the cookies for it. The session this browser
@@ -150,8 +155,7 @@ impl FromRequestParts<App> for Member {
 impl Member {
     /// The session may have ended while its request waited for its turn.
     pub fn must_still_be_in(&self, db: &Connection) -> Result<(), Refusal> {
-        let there = db.query_row("SELECT EXISTS (SELECT 1 FROM session WHERE token_hash = ?)", [&self.session.token_hash], |r| r.get(0))?;
-        if there { Ok(()) } else { refuse(StatusCode::UNAUTHORIZED, "signInFirst") }
+        if lives(db, &self.session.token_hash)? { Ok(()) } else { refuse(StatusCode::UNAUTHORIZED, "signInFirst") }
     }
 
     /// Notes that the person has just given the password again.

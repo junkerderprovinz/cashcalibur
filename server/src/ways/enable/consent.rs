@@ -174,7 +174,7 @@ pub async fn start(State(app): State<App>, Extension(who): Extension<Who>, Json(
         url: String,
     }
     let sent: Sent = service.post("/auth", &body).await?;
-    let db = app.db();
+    let db = app.read(&who)?;
     db.execute("DELETE FROM consent WHERE julianday(until) < julianday(?)", [now])?;
     db.execute("INSERT INTO consent VALUES (?, ?, ?, ?)", params![digest(&state), who.person, known, now + 1.hour()])?;
     Ok(Json(json!({ "url": sent.url })))

@@ -182,7 +182,7 @@ fn object(fields: Value) -> Value {
 
 async fn models(State(app): State<App>, Extension(who): Extension<Who>, Json(wanted): Json<Wanted>) -> Result<Json<Vec<Listed>>> {
     who.must_own()?;
-    let line = wanted.line(&app, &app.db())?;
+    let line = wanted.line(&app, &*app.read(&who)?)?;
     Ok(Json(line.models(&app.outside).await?))
 }
 
@@ -193,7 +193,7 @@ struct Ready {
 
 async fn check(State(app): State<App>, Extension(who): Extension<Who>, Json(wanted): Json<Wanted>) -> Result<Json<Value>> {
     who.must_own()?;
-    let model = wanted.model(&app, &app.db())?;
+    let model = wanted.model(&app, &*app.read(&who)?)?;
     let question = Question {
         task: "This is a test of the connection.".into(),
         text: "Set ready to true.".into(),

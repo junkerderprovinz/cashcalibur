@@ -90,7 +90,7 @@ pub struct Gone {
 }
 
 pub async fn unsubscribe(State(app): State<App>, Extension(who): Extension<Who>, Json(gone): Json<Gone>) -> Result<Json<Value>> {
-    app.db().execute("DELETE FROM push WHERE endpoint = ? AND person_id = ?", params![gone.endpoint, who.person])?;
+    app.read(&who)?.execute("DELETE FROM push WHERE endpoint = ? AND person_id = ?", params![gone.endpoint, who.person])?;
     Ok(Json(json!({})))
 }
 
@@ -117,8 +117,9 @@ pub async fn tell(app: &App, now: DateTime) -> Result {
     let people = {
         let db = app.db();
         db.execute("DELETE FROM told WHERE day < ?", [days_later(now.date(), -REMEMBER)])?;
-        let mut read = db.prepare("SELECT id, name, owner FROM person WHERE id IN (SELECT person_id FROM push) ORDER BY id")?;
-        read.query_map([], |r| Ok(Who { person: r.get(0)?, name: r.get(1)?, owner: r.get(2)? }))?.collect::<rusqlite::Result<Vec<_>>>()?
+        let mut read = db.prepare("SELECT DISTINCT person_id FROM push ORDER BY person_id")?;
+        let people = read.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?;
+        people.into_iter().map(|person| Who::of(&db, person)).collect::<Result<Vec<_>>>()?
     };
     for who in people {
         if let Err(e) = tell_one(app, &who, now.date()).await {

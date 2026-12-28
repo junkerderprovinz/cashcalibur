@@ -58,16 +58,35 @@ pub struct Who {
     pub person: i64,
     pub name: String,
     pub owner: bool,
+    by: By,
+}
+
+/// What lets somebody in.
+#[derive(Debug, Clone)]
+enum By {
+    App,
+    NoPassword,
+    Session(Vec<u8>),
 }
 
 impl Who {
     /// Stands for the app itself, as in a scheduled fetch.
     pub fn owner() -> Who {
-        Who { person: OWNER, name: String::new(), owner: true }
+        Who { person: OWNER, name: String::new(), owner: true, by: By::App }
     }
 
     pub fn of(db: &Connection, person: i64) -> Result<Who> {
-        Ok(db.query_row("SELECT name, owner FROM person WHERE id = ?", [person], |r| Ok(Who { person, name: r.get(0)?, owner: r.get(1)? }))?)
+        Ok(db.query_row("SELECT name, owner FROM person WHERE id = ?", [person], |r| Ok(Who { person, name: r.get(0)?, owner: r.get(1)?, by: By::App }))?)
+    }
+
+    /// A request may hold its body back until long after it was let in.
+    pub fn must_still_be_in(&self, db: &Connection) -> Result {
+        let is_in = match &self.by {
+            By::App => true,
+            By::NoPassword => !password_set(db)?,
+            By::Session(token_hash) => session::lives(db, token_hash)?,
+        };
+        if is_in { Ok(()) } else { Err(Error::SignedOut) }
     }
 
     pub fn must_own(&self) -> Result {

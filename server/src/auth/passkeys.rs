@@ -203,7 +203,9 @@ pub struct Name {
 
 pub async fn rename(State(app): State<App>, member: Member, Path(id): Path<String>, Body(new): Body<Name>) -> Answer {
     let Some(name) = fitting(&new.name) else { return refuse(StatusCode::BAD_REQUEST, "nameInvalid") };
-    changed(app.db().execute("UPDATE passkey SET name = ? WHERE id = ? AND person_id = ?", params![name, id, member.who.person])?)
+    let db = app.db();
+    member.must_still_be_in(&db)?;
+    changed(db.execute("UPDATE passkey SET name = ? WHERE id = ? AND person_id = ?", params![name, id, member.who.person])?)
 }
 
 pub async fn remove(State(app): State<App>, member: Member, Path(id): Path<String>) -> Answer {
