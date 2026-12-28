@@ -162,7 +162,7 @@ fn millis() -> i64 {
 async fn ask(request: RequestBuilder) -> Result<Value> {
     let response = outside::reach(request).await?;
     accept(response.status())?;
-    response.json().await.map_err(|_| UNCLEAR)
+    outside::read(response).await
 }
 
 fn accept(status: StatusCode) -> Result {
@@ -188,7 +188,7 @@ struct Codes {
 async fn ask_coded(request: RequestBuilder, codes: &Codes) -> Result<Value> {
     let response = outside::reach(request).await?;
     let status = response.status();
-    let Ok(answer) = response.json::<Value>().await else {
+    let Ok(answer) = outside::read::<Value>(response).await else {
         accept(status)?;
         return Err(UNCLEAR);
     };
