@@ -162,6 +162,11 @@ pub async fn status(State(app): State<App>, caller: Caller) -> Result<Json<Statu
 }
 
 pub async fn require(State(app): State<App>, caller: Caller, mut request: Request, next: Next) -> Result<Response> {
+    // A picture on another website is enough to send one of these, and some of
+    // them cost a lot of work.
+    if !from_here(request.headers()) {
+        return Err(Error::SignedOut);
+    }
     let found = find(&app, &app.db(), &caller)?.ok_or(Error::SignedOut)?;
     request.extensions_mut().insert(found.who);
     Ok(next.run(request).await)

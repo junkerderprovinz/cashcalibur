@@ -122,6 +122,19 @@ async fn another_website_changes_nothing() {
 }
 
 #[tokio::test]
+async fn another_website_gets_no_answer_that_costs_work() {
+    let c = Client::on_disk().begun().await;
+    for path in ["/state", "/export.csv", "/report", "/tax.zip?year=2026", "/backups"] {
+        let ask = async |site: &str| c.asking("GET", path, &[("sec-fetch-site", site)], vec![]).await.0;
+        assert_eq!(ask("cross-site").await, StatusCode::UNAUTHORIZED, "{path}");
+        for site in ["same-origin", "none"] {
+            assert_ne!(ask(site).await, StatusCode::UNAUTHORIZED, "{path}");
+        }
+        assert_ne!(c.asking("GET", path, &[], vec![]).await.0, StatusCode::UNAUTHORIZED, "{path}");
+    }
+}
+
+#[tokio::test]
 async fn without_a_password_the_app_only_answers_to_names_of_the_home_network() {
     let c = Client::new().await;
     let ask = async |c: &Client, host: &str| {
