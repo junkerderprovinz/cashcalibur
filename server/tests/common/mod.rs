@@ -208,6 +208,13 @@ impl Client {
         self.answer(method, path, &[("content-type", kind)], Body::from_stream(late)).await.status()
     }
 
+    /// A request whose body begins and never ends.
+    pub async fn stalling(&self, method: &str, path: &str) -> StatusCode {
+        let begun = futures_util::stream::once(async { Ok::<_, std::convert::Infallible>("{") });
+        let body = Body::from_stream(futures_util::StreamExt::chain(begun, futures_util::stream::pending()));
+        self.answer(method, path, &[("content-type", "application/json")], body).await.status()
+    }
+
     /// Listens for changes as an open page does.
     pub async fn news(&self) -> News {
         let answer = self.answer("GET", "/events", &[], Body::empty()).await;

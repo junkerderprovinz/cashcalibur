@@ -616,3 +616,11 @@ async fn the_reset_code_stays_out_of_the_report() {
     let report = report.as_str().unwrap();
     assert!(report.contains("a line for the report") && !report.contains(CODE_LINE), "{report}");
 }
+#[tokio::test(start_paused = true)]
+async fn a_body_that_stops_coming_is_given_up() {
+    let c = Client::new().await;
+    let start = tokio::time::Instant::now();
+    assert!(c.stalling("POST", "/do").await.is_client_error());
+    assert_eq!(start.elapsed().as_secs(), 60);
+}
+
