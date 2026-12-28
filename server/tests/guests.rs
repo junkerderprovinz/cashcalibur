@@ -84,6 +84,21 @@ async fn a_guessed_word_opens_no_collection() {
 }
 
 #[tokio::test]
+async fn nobody_owes_for_a_debit_that_the_payer_has_not_entered() {
+    let [owner, mara, kim] = flat().await;
+    let giro = owner.account("Giro").await["id"].clone();
+    owner.import("Giro", &["05.12.2026;Strom;-80,00"]).await;
+    owner.act(contract("Strom", 8000)).await;
+    owner.act(json!({ "do": "putCommonContract", "name": "Strom", "with": [{ "person": "1" }, { "person": "3" }] })).await;
+    mara.act(json!({ "do": "addBooking", "account": giro, "name": "Kiosk", "amount": -8000, "day": "2026-12-15", "contract": "Strom" })).await;
+    mara.act(json!({ "do": "addBooking", "account": giro, "name": "Strom", "amount": -8000, "day": "2026-12-20" })).await;
+    assert_eq!(debts(&kim).await, json!([]));
+
+    owner.import("Giro", &["21.12.2026;Strom;-80,00"]).await;
+    assert_eq!(debts(&kim).await, json!([{ "from": "3", "to": "1", "amount": 4000 }]));
+}
+
+#[tokio::test]
 async fn a_rule_shows_only_the_words_that_fit_a_payee_its_maker_has_seen_too() {
     let [owner, mara, _] = flat().await;
     owner.import("Giro", &["01.12.2026;Kino am Ring;-10,00"]).await;
