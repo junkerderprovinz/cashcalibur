@@ -940,7 +940,7 @@ async fn a_loan_lets_go_of_a_contract_that_is_no_longer_seen() {
 }
 
 #[tokio::test]
-async fn a_collection_with_hidden_bookings_is_only_deleted_by_whoever_made_it() {
+async fn a_collection_with_bookings_that_somebody_cannot_see_is_only_changed_by_whoever_made_it() {
     let (owner, mara) = couple().await;
     let project = json!({ "name": "Ausflug", "art": "reisen", "from": "2026-12-01", "to": "2026-12-31", "budget": null });
     let id = owner.act(json!({ "do": "putProject", "project": project })).await["id"].clone();
@@ -949,9 +949,17 @@ async fn a_collection_with_hidden_bookings_is_only_deleted_by_whoever_made_it() 
     }
     let delete = json!({ "do": "deleteProject", "id": id });
     assert_eq!(mara.refused(delete.clone()).await, "project_hidden");
+    let mut renamed = mara.state().await["projects"][0].clone();
+    assert_eq!(renamed["theirs"], true);
+    renamed["name"] = json!("Reise");
+    let rename = json!({ "do": "putProject", "project": renamed });
+    assert_eq!(mara.refused(rename.clone()).await, "project_hidden");
     assert_eq!(owner.booking("Juwelier Gold").await["project"], id);
 
     owner.act(json!({ "do": "patchBooking", "id": owner.booking("Juwelier Gold").await["id"], "project": "" })).await;
+    mara.act(rename).await;
+    let theirs = owner.state().await["projects"][0].clone();
+    assert_eq!((&theirs["name"], &theirs["theirs"]), (&json!("Reise"), &Value::Null));
     mara.act(delete).await;
     assert_eq!(owner.state().await["projects"], json!([]));
 }

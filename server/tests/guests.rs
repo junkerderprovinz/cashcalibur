@@ -548,14 +548,46 @@ async fn only_whoever_pays_ends_how_a_contract_is_split() {
 }
 
 #[tokio::test]
-async fn a_contract_with_hidden_debits_is_only_deleted_by_whoever_made_it() {
-    let [owner, mara, _] = flat().await;
+async fn a_contract_with_debits_that_somebody_cannot_see_is_only_changed_by_whoever_made_it() {
+    let [owner, mara, kim] = flat().await;
     owner.act(contract("Strom", 8000)).await;
     owner.import("Giro", &["05.11.2026;Strom;-80,00"]).await;
     owner.import("Geheim", &["05.12.2026;Strom;-80,00"]).await;
+    let mut renamed = list(&mara, "contracts").await[0].clone();
+    assert_eq!(renamed["theirs"], true);
+    renamed["name"] = json!("Licht");
+    let rename = json!({ "do": "putContract", "was": "Strom", "contract": renamed });
     let delete = json!({ "do": "deleteContract", "name": "Strom" });
-    assert_eq!(mara.refused(delete.clone()).await, "contract_hidden");
-    owner.act(delete).await;
+    for command in [&rename, &delete] {
+        assert_eq!(mara.refused(command.clone()).await, "contract_hidden");
+    }
+    let id = mara.booking("Strom").await["id"].clone();
+    mara.act(json!({ "do": "sort", "id": id, "place": { "category": "Freizeit" }, "always": true })).await;
+    assert_eq!((&mara.booking("Strom").await["category"], &list(&owner, "contracts").await[0]["category"]), (&json!("Freizeit"), &Value::Null));
+
+    owner.share("Geheim", &[&mara, &kim]).await;
+    assert_eq!(mara.refused(rename.clone()).await, "contract_hidden", "Kim sees only a part of it");
+    owner.share("Giro", &[&mara, &kim]).await;
+    assert_eq!((&list(&mara, "contracts").await[0]["theirs"], &list(&owner, "contracts").await[0]["theirs"]), (&Value::Null, &Value::Null));
+    mara.act(rename).await;
+    owner.share("Geheim", &[]).await;
+    owner.act(json!({ "do": "deleteContract", "name": "Licht" })).await;
+}
+
+#[tokio::test]
+async fn a_loan_goes_with_the_contract_that_only_its_maker_changes() {
+    let [owner, mara, _] = flat().await;
+    let loan = json!({ "name": "Nordkredit", "art": "kredit", "sum": 900_000, "rate": 4.9, "pay": 17_210, "from": "2026-10", "extras": [] });
+    let put = |loan: &Value| json!({ "do": "putLoan", "loan": loan, "now": { "pay": 17_210, "end": "2031-02" } });
+    owner.act(put(&loan)).await;
+    owner.import("Giro", &["15.11.2026;Nordkredit;-172,10"]).await;
+    assert_eq!(list(&mara, "loans").await[0]["theirs"], Value::Null);
+    owner.import("Geheim", &["15.12.2026;Nordkredit;-172,10"]).await;
+    let theirs = list(&mara, "loans").await[0].clone();
+    assert_eq!(theirs["theirs"], true);
+    assert_eq!(mara.refused(put(&theirs)).await, "contract_hidden");
+    assert_eq!(mara.refused(json!({ "do": "deleteLoan", "id": theirs["id"] })).await, "contract_hidden");
+    owner.act(put(&list(&owner, "loans").await[0])).await;
 }
 
 #[tokio::test]
@@ -589,6 +621,8 @@ async fn whatever_shows_something_to_somebody_else_asks_for_a_fresh_sign_in() {
     let join = |id: &Value, with: &Value| json!({ "do": "all", "commands": [{ "do": "joinAccount", "id": id, "with": with }] });
     assert_eq!(owner.refused(join(&own, &giro)).await, "signInAgain");
     assert_eq!(owner.refused(join(&giro, &own)).await, "not_found");
+    owner.app.db().execute("INSERT INTO offer (person_id, account_id) VALUES (3, ?)", [own.as_str()]).unwrap();
+    assert_eq!(owner.refused(join(&giro, &own)).await, "signInAgain");
     owner.act(json!({ "do": "ki", "patch": { "on": false, "service": null, "key": "" } })).await;
     assert_eq!(list(&kim, "bookings").await, Vec::<Value>::new());
 }
@@ -606,5 +640,3 @@ async fn a_request_that_arrives_after_the_sign_out_changes_nothing() {
     let back = owner.sign_in("correct horse").await;
     assert_eq!(back.booking("Kiosk").await.get("receipt"), None);
 }
-    owner.app.db().execute("INSERT INTO offer (person_id, account_id) VALUES (3, ?)", [own.as_str()]).unwrap();
-    assert_eq!(owner.refused(join(&giro, &own)).await, "signInAgain");

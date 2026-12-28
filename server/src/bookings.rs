@@ -419,7 +419,9 @@ pub fn sort(db: &Connection, id: Id, place: &Place, always: bool) -> Result {
     left_in(db, &[id], category)?;
     match contract {
         Some(contract) => {
-            if db.execute("UPDATE contract SET category_id = ?1 WHERE id = ?2 AND category_id IS NOT ?1", params![category, contract])? > 0 {
+            if contracts::is_open(db, contract)?
+                && db.execute("UPDATE contract SET category_id = ?1 WHERE id = ?2 AND category_id IS NOT ?1", params![category, contract])? > 0
+            {
                 pot::must_not_be_split(db, contract)?;
             }
             Ok(())

@@ -68,8 +68,9 @@ function Collected(props: { p: Project }) {
         </Hero>
         <div class="pair">
           <Action label="Buchungen sammeln" glyph="IconAdd" main wide onClick={() => open({ kind: "collect", id: props.p.id })} />
-          <Action label="Bearbeiten" glyph="IconPencil" wide onClick={() => open({ kind: "project", id: props.p.id })} />
+          <Show when={!props.p.theirs}><Action label="Bearbeiten" glyph="IconPencil" wide onClick={() => open({ kind: "project", id: props.p.id })} /></Show>
         </div>
+        <Show when={props.p.theirs}><p class="from">Ändern kann diese Sammlung nur, wer sie angelegt hat.</p></Show>
       </div>
       <div class="stack gap">
         <Show when={parts().length > 1}><Card title="Ausgaben" hueIndex={1}><div class="rows"><For each={parts()}>{({ c, sum }) => <Row name={c.name} tile={<CategoryTile name={c.name} />} value={euros(sum)} below={<Bar share={sum / parts()[0].sum} tint={c.hue} />} />}</For></div></Card></Show>

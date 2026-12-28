@@ -295,6 +295,18 @@ pub fn answer(db: &Connection, who: &Who, account: Id, agree: bool) -> Result {
     Ok(())
 }
 
+/// Whether only its maker may change a contract or a collection `t`, which is so
+/// once somebody who sees it does not see all of its bookings.
+pub fn makers_alone(table: &str) -> String {
+    let theirs = format!("SELECT account_id FROM booking WHERE {table}_id = t.id");
+    format!(
+        "(t.made_by IS NOT (SELECT person_id FROM temp.me)
+          AND EXISTS (SELECT 1 FROM person p
+                      WHERE (p.id = t.made_by OR EXISTS (SELECT 1 FROM temp.reach WHERE person_id = p.id AND account_id IN ({theirs})))
+                        AND EXISTS ({theirs} AND account_id NOT IN (SELECT account_id FROM temp.reach WHERE person_id = p.id))))"
+    )
+}
+
 /// Parts these bookings `b` from what belongs to people who do not see them any
 /// more. A contract or a collection that somebody made for nothing else goes on
 /// with whoever holds the account.

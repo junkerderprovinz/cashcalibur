@@ -366,6 +366,8 @@ fn absorb(db: &Connection, booking: Id, known: Id) -> Result {
     let contract = |id: Id| db.query_row("SELECT contract_id FROM booking WHERE id = ?", [id], |r| r.get::<_, Option<i64>>(0));
     if let (Some(first), Some(second)) = (contract(known)?, contract(booking)?)
         && first != second
+        && contracts::is_open(db, first)?
+        && contracts::is_open(db, second)?
     {
         contracts::unite(db, first, second)?;
     }

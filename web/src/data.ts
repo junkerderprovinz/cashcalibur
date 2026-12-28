@@ -95,18 +95,18 @@ export interface Debit { name: string; amount: number; day: string; category?: s
 /** `rate` is the interest of a year in percent, `pay` the first monthly payment, `from` its month. What is left follows from these. */
 export interface Loan { id: string; name: string; art: Art; sum: number; rate: number; pay: number; from: string; extras: Extra[];
   /** What it can be tied to, for as long as none of its debits is known. */
-  debits?: Debit[] }
+  debits?: Debit[]; theirs?: boolean }
 /** Bookings of any category that belong together, such as those of one holiday. */
 export interface Project { id: string; name: string; art: Art; from: string; to: string; budget: number | null;
   /** Bookings with one of these words come in by themselves, `early` also those from before its first day. */
-  words?: string[]; early?: boolean }
+  words?: string[]; early?: boolean; theirs?: boolean }
 /** The months from one debit to the next. */
 export type Rhythm = number;
 /** One that is only offered has no `id`. `remindIn` says how long before the deadline the reminder comes. Without a deadline it counts from the day in `remindFrom`.
  *  `amount` is what one debit takes, `every` how many months lie between two, `from` the month of the first. `reserve` puts a yearly one aside month by month,
  *  and `saved` is what that has come to. `start` is the day it began, `term` how many months it runs at least from there. `next` is the regular day of the next debit, which is missing after the last one. */
-/** `with` says who bears how much of every debit, for whoever has it shared. */
-export interface Contract { id?: string; name: string; amount: number; before?: { amount: number; until: string }; day: number; category: string | null; sub?: string; from: string; until?: string; every?: Rhythm; reserve?: boolean; saved?: number; next?: string; start?: string; term?: number; notice: string; remind: boolean; remindIn?: string; remindFrom?: string; papers?: Papers; account?: string; with?: Portion[] }
+/** `with` says who bears how much of every debit, for whoever has it shared, and `theirs` that only whoever made it can change it. */
+export interface Contract { id?: string; name: string; amount: number; before?: { amount: number; until: string }; day: number; category: string | null; sub?: string; from: string; until?: string; every?: Rhythm; reserve?: boolean; saved?: number; next?: string; start?: string; term?: number; notice: string; remind: boolean; remindIn?: string; remindFrom?: string; papers?: Papers; account?: string; with?: Portion[]; theirs?: boolean }
 /** Who fills in a category by itself: every booking whose name contains `name` or one of the words in `also`. */
 export interface Rule { id: string; name: string; also?: string[]; category: string; sub?: string; by: "ki" | "du" }
 /** Somebody who uses this app. `joined` is false until the invitation is accepted. `photo` names their picture and changes with every new one. If they built it here, `figure` says from what. */

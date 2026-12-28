@@ -95,9 +95,9 @@ function Acts(props: { c: Contract; shut?: boolean }) {
   });
   return (
     <>
-      <Drop label="Kein Vertrag" ask="Wirklich entfernen?" disabled={busy()} onClick={drop} />
+      <Show when={!props.c.theirs}><Drop label="Kein Vertrag" ask="Wirklich entfernen?" disabled={busy()} onClick={drop} /></Show>
       <Show when={props.shut}><Shut /></Show>
-      <Show when={!state.loans.some((l) => l.name === props.c.name) && wayOut(props.c)}><Action label="Kündigung" glyph="IconMail" class="at-cancel" onClick={() => open({ kind: "cancel", id: props.c.name })} /></Show>
+      <Show when={!props.c.theirs && !state.loans.some((l) => l.name === props.c.name) && wayOut(props.c)}><Action label="Kündigung" glyph="IconMail" class="at-cancel" onClick={() => open({ kind: "cancel", id: props.c.name })} /></Show>
     </>
   );
 }
@@ -111,7 +111,7 @@ function Body(props: { c: Contract }) {
   const head = () => (monthly(props.c) ? `im Monat, ${euros(props.c.amount * 12)} im Jahr` : `${rhythmOf(props.c)[2]}, auf den Monat gerechnet ${money(perMonth(props.c))}`);
   const facts = () => {
     const { from, start, term, until, notice, account } = props.c;
-    const terms = () => open({ kind: "notice", id: name() });
+    const terms = props.c.theirs ? undefined : () => open({ kind: "notice", id: name() });
     const list: [string, string, (() => void)?][] = [];
     if (next()) list.push(["Nächste Abbuchung", dayOpen(props.c) ? farMonth(next()!.slice(0, 7)) : dayAhead(next()!)]);
     if (account) list.push(["Konto", accountName(account)]);
@@ -151,7 +151,8 @@ function Body(props: { c: Contract }) {
       <Show when={loan()}>{(l) => <div class="rows"><Row name="Zum Kredit" sub="Restschuld, Zinsen und Einmalzahlung" tile={<Tile art={l().art} />} onClick={() => open({ kind: "loan", id: l().id })} /></div>}</Show>
       <Show when={!loan() && props.c.until}>{(until) => <p class="note ok" role="status">{over(props.c) ? `Gekündigt. Der Vertrag endete im ${farMonth(until())}.` : `Gekündigt. Der Vertrag endet im ${farMonth(until())}.`}</p>}</Show>
       <Show when={!monthly(props.c) && bookings().length > 0}><h3 class="cap">Bisher abgebucht</h3><Facts list={bookings().slice(0, 4).map((b) => [longDay(b.day).replace(/^\S+ /, ""), money(-(b.split?.sum ?? b.amount))])} /></Show>
-      <Show when={!loan()}>
+      <Show when={props.c.theirs}><p class="from">Ändern kann diesen Vertrag nur, wer ihn angelegt hat.</p></Show>
+      <Show when={!loan() && !props.c.theirs}>
         <div class="labelled rhythm"><span class="cap">Rhythmus</span>
           <PeriodPick label="Rhythmus" list={RHYTHMS.map(([n, label]) => [`${n}m`, label])} units={["m"]} value={`${props.c.every ?? 1}m`} later onChange={(period) => change({ every: parseInt(period) })} />
           <p class="from">{why()}</p>
