@@ -793,4 +793,3 @@ section > .rows { padding-inline: 8px; }
 .reserve-why { margin-bottom: 10px; }
 .bare { position: fixed; inset: 0; }
 .gate { height: 100%; overflow-y: auto; }
-.curtain { position: fixed; inset: 0; width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; background: none; color: inherit; }

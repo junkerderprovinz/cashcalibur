@@ -17,14 +17,28 @@ export async function remember(name: string) {
   localStorage.setItem(KEY, pack((made as PublicKeyCredential).rawId));
   return true;
 }
-/** Shows a dialog that nobody but the app can close, and returns what closes it. A browser that does not know `closedby` closes it on the gesture for going back, even against a refused `cancel`. */
-export function holdOpen(box: HTMLDialogElement) {
-  const again = () => box.showModal();
-  box.setAttribute("closedby", "none");
-  box.addEventListener("cancel", (e) => e.preventDefault());
-  box.addEventListener("close", again);
-  again();
-  return () => { box.removeEventListener("close", again); box.close(); };
+/** Puts a page of its own in front of the app, and returns what brings the app back. The app keeps running out of sight, so a sign-in at a bank goes on while somebody looks up the TAN. */
+export function cover(draw: (page: HTMLElement) => () => void) {
+  const app = document.body;
+  const at = document.activeElement as HTMLElement | null;
+  // An element forgets where it was scrolled to as soon as it leaves the page.
+  const scrolled = [...app.querySelectorAll("*")].filter((el) => el.scrollTop || el.scrollLeft).map((el) => ({ el, top: el.scrollTop, left: el.scrollLeft }));
+  const page = document.createElement("body");
+  // The app listens for keys on the window.
+  page.addEventListener("keydown", (e) => e.stopPropagation());
+  document.body = page;
+  const clear = draw(page);
+  const drawn = [...page.children];
+  // Lists and windows of the app hang themselves into whatever body there is.
+  const strays = new MutationObserver(() => app.append(...[...page.children].filter((el) => !drawn.includes(el))));
+  strays.observe(page, { childList: true });
+  return () => {
+    strays.disconnect();
+    clear();
+    document.body = app;
+    for (const { el, top, left } of scrolled) el.scrollTo({ top, left, behavior: "instant" });
+    at?.focus({ preventScroll: true });
+  };
 }
 let chosen = false;
 let proven = false;
