@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import type { Account, Person } from "./data.ts";
-import { arrived, goal, hints, takers } from "./arrival.ts";
+import { arrived, destination, goal, hints, takers } from "./arrival.ts";
 
 const { shared } = vi.hoisted(() => ({ shared: { person: { id: "1" }, people: [] as Person[], today: "2026-12-24", bookings: [], positions: [], accounts: [] as Account[] } }));
 vi.mock("./state.ts", () => ({ state: shared }));
@@ -42,4 +42,16 @@ test("names the account every part of a file goes to", () => {
 test("offers every account but coins and what is put away", () => {
   shared.accounts = [account("1", { bank: "Hafenbank", connected: true }), account("2", {}), account("3", { kind: "krypto" }), account("4", { archived: true }), account("5", { kind: "depot" })];
   expect(takers().map((a) => a.id)).toEqual(["1", "2", "5"]);
+});
+
+test("offers what others share after my own accounts", () => {
+  shared.accounts = [account("1", { holder: "2" }), account("2", {}), account("3", { holder: "2" }), account("4", {})];
+  expect(takers().map((a) => a.id)).toEqual(["2", "4", "1", "3"]);
+});
+
+test("a statement only goes to an account of somebody else that was picked", () => {
+  shared.accounts = [account("1", { name: "Giro" }), account("2", { name: "Haushalt", holder: "2" })];
+  expect(destination("Giro")).toEqual({ account: "1" });
+  expect(destination("Haushalt")).toEqual({ name: "Haushalt" });
+  expect(destination("Haushalt", "2")).toEqual({ account: "2" });
 });

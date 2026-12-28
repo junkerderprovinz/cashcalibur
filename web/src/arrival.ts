@@ -1,7 +1,8 @@
 import { count } from "./format.ts";
 import { heldBy } from "./persons.ts";
 import { state } from "./state.ts";
-import { active } from "./store.ts";
+import { active, isMine } from "./store.ts";
+import { named } from "./whose.ts";
 
 /** An account as the file calls it, and the one here that it belongs to. The name is empty where the file has none. */
 export interface Arriving { name: string; account: string | null; count: number }
@@ -14,8 +15,14 @@ export function goal({ account }: Pick<Arriving, "account">): string {
   return `zu ${here.name}${holder ? `, ${holder[0].toLowerCase()}${holder.slice(1)}` : ""}`;
 }
 
-/** The accounts that can take bookings from a file. Coins have none. */
-export const takers = () => active().filter((a) => a.kind !== "krypto");
+/** The accounts that can take bookings from a file, my own first. Coins have none. */
+export const takers = () => active().filter((a) => a.kind !== "krypto").sort((a, b) => Number(isMine(b)) - Number(isMine(a)));
+
+/** Where a statement goes: into the account that was picked or has this name, or else into a new one. Only a pick leads to one of somebody else. */
+export function destination(name: string, picked?: string): { account: string } | { name: string } {
+  const account = picked ?? named(name)?.id;
+  return account ? { account } : { name };
+}
 
 /** What the lists of a look do not show: where bookings without an account go and which lines stay behind. */
 export function hints({ accounts, undated, trades }: { accounts: Arriving[]; undated: number; trades: number }, here: { id: string; name: string }[]): string {
