@@ -21,6 +21,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0008.sql"),
     include_str!("../migrations/0009.sql"),
     include_str!("../migrations/0010.sql"),
+    include_str!("../migrations/0011.sql"),
 ];
 
 /// Who is asking and what they may see, filled anew for every request. People
@@ -274,6 +275,32 @@ mod tests {
         assert_eq!(db.query_row("PRAGMA foreign_key_check", [], |_| Ok(())).optional().unwrap(), None);
         db.execute("DELETE FROM account", []).unwrap();
         assert_eq!(db.query_row("SELECT count(*) FROM feed", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_connected_bank_keeps_its_access_and_its_number_goes_to_no_other() {
+        let numbered = include_str!("../migrations/0011.sql");
+        let db = Connection::open_in_memory().unwrap();
+        let older = MIGRATIONS.iter().take_while(|m| **m != numbered);
+        db.execute_batch(&older.clone().copied().collect::<String>()).unwrap();
+        db.pragma_update(None, "user_version", older.count() as i64).unwrap();
+        db.execute_batch(
+            "INSERT INTO bank VALUES (4, 1, 'Nordbank', 'enable', x'0102', '2027-03-01', '2026-12-01', 'service_down', '2026-12-02', 1, 2);
+             INSERT INTO account (name, bank_id) VALUES ('Giro', 4);
+             INSERT INTO no_account VALUES (4, 'alt');
+             INSERT INTO consent VALUES (x'03', 1, 4, '2026-12-03');",
+        )
+        .unwrap();
+        let db = prepare(db).unwrap();
+        let read = |sql: &str| db.query_row(sql, [], |r| r.get::<_, String>(0)).unwrap();
+        let row = "SELECT concat_ws(' ', id, holder, name, way, hex(access), valid_until, synced_at, trouble, due_at, loading, refusals) FROM bank";
+        assert_eq!(read(row), "4 1 Nordbank enable 0102 2027-03-01 2026-12-01 service_down 2026-12-02 1 2");
+        assert_eq!(read("SELECT concat_ws(' ', a.bank_id, n.bank_id, c.bank_id) FROM account a, no_account n, consent c"), "4 4 4");
+        assert_eq!(db.query_row("PRAGMA foreign_key_check", [], |_| Ok(())).optional().unwrap(), None);
+
+        db.execute_batch("DELETE FROM bank; INSERT INTO bank (name, way) VALUES ('Südbank', 'fints')").unwrap();
+        assert_eq!(read("SELECT id || '' FROM bank"), "5");
+        assert_eq!(read("SELECT (SELECT count(*) FROM no_account) || (SELECT count(*) FROM consent) || (SELECT count(bank_id) FROM account)"), "000");
     }
 
     #[test]
