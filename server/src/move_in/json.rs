@@ -4,13 +4,13 @@ use std::fmt;
 
 use serde::de::{Deserialize, Deserializer, Visitor};
 
-use super::apps::MOST_ROWS;
-use crate::error::{Error, Result};
+use crate::error::Result;
+use crate::import::room::too_large;
 
 /// Every object takes many times its own size in memory, so a file has to do
-/// with a few for each booking it may hold.
-pub fn must_fit(bytes: &[u8]) -> Result {
-    if bytes.iter().filter(|b| **b == b'{').count() > MOST_ROWS * 4 { Err(Error::Invalid("file_too_large")) } else { Ok(()) }
+/// with so many.
+pub fn must_fit(bytes: &[u8], objects: usize) -> Result {
+    if bytes.iter().filter(|b| **b == b'{').count() > objects { Err(too_large()) } else { Ok(()) }
 }
 
 /// What may be written as text, as a number or as nothing.

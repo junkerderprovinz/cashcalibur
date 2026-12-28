@@ -88,6 +88,7 @@ const SENTENCES: Record<string, string> = {
   bank_refused: "Die Bank hat die Anfrage abgelehnt.",
   file_mixed: "In der Datei stecken mehrere Konten. Speicher bitte jedes in eine eigene Datei.",
   accounts_too_many: "In der Datei stecken zu viele verschiedene Konten.",
+  categories_too_many: "In der Datei stecken zu viele verschiedene Kategorien.",
   file_too_large: "Die Datei ist zu groß.",
   kinds_differ: "Die beiden Konten sind von verschiedener Art und lassen sich nicht zusammenlegen.",
   account_unfit: "Auf einem Konto mit Coins haben die Buchungen keinen Platz.",

@@ -240,6 +240,18 @@ async fn a_correction_stays_as_far_as_nothing_explains_it() {
 }
 
 #[tokio::test]
+async fn each_correction_is_explained_by_what_the_ones_before_it_left() {
+    let c = Client::new().await;
+    read(&c, "Giro", &["10.10.2026;Fehlbetrag;-100,00;", "10.11.2026;Fehlbetrag;-50,00;"]).await;
+    for b in c.bookings().await.iter().filter(|b| b["name"] == "Fehlbetrag") {
+        c.act(json!({ "do": "patchBooking", "id": b["id"], "fix": true })).await;
+    }
+    read(&c, "Giro", &["01.11.2026;Werkstatt;-70,00;", "09.10.2026;Kiosk;-60,00;"]).await;
+    let left: Vec<Value> = c.bookings().await.into_iter().filter(|b| b["fix"] == true).map(|b| json!([b["day"], b["amount"]])).collect();
+    assert_eq!(left, [json!(["2026-10-10", -4000])]);
+}
+
+#[tokio::test]
 async fn the_balance_of_the_bank_outlasts_its_double_written_by_hand() {
     let c = Client::new().await;
     add(&c, "Hotel", -20000, "2026-12-10", "Freizeit", "").await;

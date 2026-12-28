@@ -4,20 +4,19 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::io::{self, Cursor, Read};
 
-use calamine::{Data, Reader, Xls, Xlsx, open_workbook_from_rs};
+use calamine::{Data, DataRef, Reader, Xlsx, open_workbook_from_rs};
 use jiff::civil::Date;
 use serde::Serialize;
 use zip::ZipArchive;
 
+use super::xls;
 use crate::error::{Error, Result};
 use crate::import::dates::Written;
+use crate::import::room::{self, MOST_CELLS, MOST_DECODED, Room, Table, too_large};
 use crate::import::{cents, decode, in_cents};
 use crate::payee::without_umlauts;
 
-/// Decades of bookings with twenty columns each.
-const MOST_CELLS: usize = 2_000_000;
-
-/// What that many cells take when they are unpacked, with room to spare.
+/// What a table takes when it is unpacked, with room to spare.
 pub const MOST_UNPACKED: u64 = 200 << 20;
 
 /// More than any booking may have, and little enough to add up.
@@ -49,11 +48,11 @@ pub type Names = &'static [&'static str];
 impl Sheet {
     /// Looks for the first line that has all the needed columns.
     pub fn open(bytes: &[u8], needed: &[Names]) -> Result<Opened> {
-        let tables = tables(bytes)?;
-        if let Some(sheet) = tables.iter().find_map(|table| Sheet::headed(table, needed)) {
+        let mut tables = tables(bytes)?;
+        if let Some(sheet) = tables.iter_mut().find_map(|table| Sheet::headed(table, needed)) {
             return Ok(Opened::Sheet(sheet));
         }
-        let width = |t: &Vec<Vec<String>>| t.iter().map(Vec::len).max().unwrap_or(0);
+        let width = |t: &Table| t.iter().map(Vec::len).max().unwrap_or(0);
         let widest = tables.into_iter().max_by_key(width).unwrap_or_default();
         let all = width(&widest);
         let mut full = widest.into_iter().filter(|r| r.len() == all);
@@ -63,13 +62,13 @@ impl Sheet {
         }
     }
 
-    /// What stands below the first line that has all the needed columns.
-    pub fn headed(table: &[Vec<String>], needed: &[Names]) -> Option<Sheet> {
-        table.iter().enumerate().take(30).find_map(|(i, row)| {
+    /// Takes what stands below the first line that has all the needed columns.
+    pub fn headed(table: &mut Table, needed: &[Names]) -> Option<Sheet> {
+        let (head, columns) = table.iter().enumerate().take(30).find_map(|(i, row)| {
             let columns: HashMap<String, usize> = row.iter().enumerate().rev().map(|(i, name)| (plain(name), i)).collect();
-            let all = needed.iter().all(|names| names.iter().any(|n| columns.contains_key(*n)));
-            all.then(|| Sheet::of(columns, table[i + 1..].to_vec()))
-        })
+            needed.iter().all(|names| names.iter().any(|n| columns.contains_key(*n))).then_some((i, columns))
+        })?;
+        Some(Sheet::of(columns, table.split_off(head + 1)))
     }
 
     /// Rows whose columns are only known by where they stand.
@@ -95,6 +94,13 @@ impl Sheet {
             }
         }
         Sheet { columns, rows, marks }
+    }
+
+    /// The name and the place of the column to the left of another one, for a
+    /// column that is called differently in every file.
+    pub fn left_of(&self, name: &str) -> Option<(&str, usize)> {
+        let left = self.columns.get(name)?.checked_sub(1)?;
+        self.columns.iter().find(|(_, column)| **column == left).map(|(name, _)| (name.as_str(), left))
     }
 
     pub fn rows(&self) -> impl Iterator<Item = Line<'_>> {
@@ -170,12 +176,8 @@ impl<'a> Line<'a> {
         amount(cell, &self.sheet.marks[column])
     }
 
-    /// The name and the amount of the column to the left of another one, for a
-    /// column that is called differently in every file.
-    pub fn left_of(&self, name: &str) -> Option<(&'a str, i64)> {
-        let left = self.sheet.columns.get(name)?.checked_sub(1)?;
-        let (name, _) = self.sheet.columns.iter().find(|(_, column)| **column == left)?;
-        Some((name, amount(self.cells.get(left)?, &self.sheet.marks[left])?))
+    pub fn cents_at(&self, column: usize) -> Option<i64> {
+        amount(self.cells.get(column)?, &self.sheet.marks[column])
     }
 }
 
@@ -221,50 +223,53 @@ fn amount(text: &str, marks: &str) -> Option<i64> {
 }
 
 /// The first sheet of a workbook, or a text cut in each way there is.
-pub fn tables(bytes: &[u8]) -> Result<Vec<Vec<Vec<String>>>> {
+pub fn tables(bytes: &[u8]) -> Result<Vec<Table>> {
     // Both kinds of Excel files are containers with a fixed beginning.
     if bytes.starts_with(b"PK\x03\x04") {
         return sheets(bytes, 1);
     }
-    if bytes.starts_with(&[0xd0, 0xcf, 0x11, 0xe0]) {
-        let unknown = || Error::Invalid("file_unknown");
-        let mut book: Xls<_> = open_workbook_from_rs(Cursor::new(bytes)).map_err(|_| unknown())?;
-        let range = book.worksheet_range_at(0).and_then(|r| r.ok()).ok_or_else(unknown)?;
-        return Ok(vec![range.rows().map(|row| row.iter().map(text).collect()).collect()]);
+    if bytes.starts_with(xls::BEGINNING) {
+        return Ok(vec![xls::first_sheet(bytes)?.rows().map(|row| row.iter().map(text).collect()).collect()]);
     }
-    let text = decode(bytes);
-    let read = |delimiter| {
-        let reader = csv::ReaderBuilder::new().delimiter(delimiter).has_headers(false).flexible(true).from_reader(text.as_bytes());
-        reader.into_records().filter_map(|r| r.ok()).map(|r| r.iter().map(|c| c.trim().to_owned()).collect()).collect()
-    };
-    Ok(b";,\t".map(read).into())
+    Ok(room::tables(&decode(bytes, MOST_DECODED)?)?.into())
+}
+
+/// Cuts a text whose cells have no quotes around them.
+pub fn cut(text: &str, mark: char, cell: impl Fn(&str) -> String) -> Result<Table> {
+    let cells = text.matches([mark, '\n']).count();
+    if cells > MOST_CELLS { Err(too_large()) } else { Ok(text.lines().map(|line| line.split(mark).map(&cell).collect()).collect()) }
 }
 
 /// Reads up to as many sheets as asked for, cell by cell, since a single one far
 /// out would make the table fill all the memory.
-pub fn sheets(bytes: &[u8], most: usize) -> Result<Vec<Vec<Vec<String>>>> {
+pub fn sheets(bytes: &[u8], most: usize) -> Result<Vec<Table>> {
     let unknown = || Error::Invalid("file_unknown");
     must_fit(bytes)?;
     let mut book: Xlsx<_> = open_workbook_from_rs(Cursor::new(bytes)).map_err(|_| unknown())?;
     let mut sheets = vec![];
-    let mut room = MOST_CELLS;
+    let mut left = MOST_CELLS;
+    let mut room = Room::default();
     for name in book.sheet_names().into_iter().take(most) {
         let mut cells = book.worksheet_cells_reader(&name).map_err(|_| unknown())?;
-        let mut rows: Vec<Vec<String>> = vec![];
+        let mut rows = Table::new();
         let mut width = 0;
         while let Some(cell) = cells.next_cell().map_err(|_| unknown())? {
             let (row, column) = cell.get_position();
             let (row, column) = (row as usize, column as usize);
             let height = rows.len().max(row + 1);
             width = width.max(column + 1);
-            if height * width > room {
-                return Err(Error::Invalid("file_too_large"));
+            if height * width > left {
+                return Err(too_large());
             }
             rows.resize(height, vec![]);
             rows[row].resize(width, String::new());
+            // Many cells may show the same text of the workbook.
+            if let DataRef::SharedString(shown) = cell.get_value() {
+                room.take(0, shown.len())?;
+            }
             rows[row][column] = text(&cell.get_value().clone().into());
         }
-        room -= rows.len() * width;
+        left -= rows.len() * width;
         for row in &mut rows {
             row.resize(width, String::new());
         }
@@ -282,7 +287,7 @@ pub fn must_fit(bytes: &[u8]) -> Result {
         let file = zip.by_index(i).map_err(unknown)?;
         let named = file.size();
         let real = io::copy(&mut file.take(room + 1), &mut io::sink()).map_err(|_| Error::Invalid("file_unknown"))?;
-        room = room.checked_sub(named.max(real)).ok_or(Error::Invalid("file_too_large"))?;
+        room = room.checked_sub(named.max(real)).ok_or_else(too_large)?;
     }
     Ok(())
 }

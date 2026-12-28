@@ -3,6 +3,7 @@
 
 use super::cents;
 use super::dates::{Written, day_first};
+use super::room::Room;
 use crate::calendar::days_later;
 use crate::error::{Error, Result};
 use crate::intake::{Entry, Statement};
@@ -26,8 +27,8 @@ struct Record {
 }
 
 #[derive(Default)]
-struct Section {
-    account: String,
+struct Section<'a> {
+    account: &'a str,
     records: Vec<Record>,
 }
 
@@ -38,8 +39,8 @@ enum Part {
     Other,
 }
 
-pub fn read(text: &str) -> Result<Vec<Statement>> {
-    let mut sections = sections(text).into_iter();
+pub fn read(text: &str, room: &mut Room) -> Result<Vec<Statement>> {
+    let mut sections = sections(text, room)?.into_iter();
     let mut all = sections.next().ok_or(Error::Invalid("file_empty"))?;
     for section in sections {
         if section.account != all.account {
@@ -51,8 +52,8 @@ pub fn read(text: &str) -> Result<Vec<Statement>> {
     statement(all).map(|s| vec![s])
 }
 
-fn sections(text: &str) -> Vec<Section> {
-    let (mut part, mut account) = (Part::Other, String::new());
+fn sections<'a>(text: &'a str, room: &mut Room) -> Result<Vec<Section<'a>>> {
+    let (mut part, mut account) = (Part::Other, "");
     let mut list: Vec<Section> = vec![];
     let mut record = Record::default();
     for line in text.lines() {
@@ -64,10 +65,11 @@ fn sections(text: &str) -> Vec<Section> {
                 part = Part::Account;
             } else if let Some(kind) = head.strip_prefix("type:") {
                 part = if OTHER.iter().any(|o| kind.starts_with(o)) { Part::Other } else { Part::Bookings };
-                list.push(Section { account: account.clone(), records: vec![] });
+                list.pop_if(|last| last.records.is_empty());
+                list.push(Section { account, records: vec![] });
             }
         } else if part == Part::Account && field == 'N' {
-            account = value.to_owned();
+            account = value;
         } else if part == Part::Bookings {
             match field {
                 'D' => record.day = Written::read(value),
@@ -76,6 +78,7 @@ fn sections(text: &str) -> Vec<Section> {
                 'M' => record.memo = value.to_owned(),
                 'L' => record.category = value.to_owned(),
                 '^' => {
+                    room.take(1, 0)?;
                     if let Some(section) = list.last_mut() {
                         section.records.push(std::mem::take(&mut record));
                     }
@@ -85,7 +88,7 @@ fn sections(text: &str) -> Vec<Section> {
         }
     }
     list.retain(|s| !s.records.is_empty());
-    list
+    Ok(list)
 }
 
 fn statement(section: Section) -> Result<Statement> {
@@ -111,6 +114,10 @@ mod tests {
     use jiff::civil::{Date, date};
 
     use super::*;
+
+    fn read(text: &str) -> Result<Vec<Statement>> {
+        super::read(text, &mut Room::default())
+    }
 
     fn days(dates: &[&str]) -> Vec<Date> {
         let text = dates.iter().map(|d| format!("D{d}\nT-1.00\nPShop\n^\n")).collect::<String>();
@@ -157,5 +164,12 @@ mod tests {
     fn several_accounts_in_one_file_are_turned_down() {
         let one = |name: &str| format!("!Account\nN{name}\nTBank\n^\n!Type:Bank\nD03/12/2026\nT-5\nPKiosk\n^\n");
         assert!(matches!(read(&(one("A") + &one("B"))), Err(Error::Invalid("file_mixed"))));
+    }
+
+    #[test]
+    fn only_as_many_records_as_there_is_room_for_are_read() {
+        let file = format!("!Account\nNGiro\n^\n{}D03/12/2026\nT-5\nPKiosk\n^\n^\n", "!Type:Bank\n".repeat(3));
+        assert_eq!(super::read(&file, &mut Room::of(2, 0)).unwrap()[0].entries.len(), 1);
+        assert!(matches!(super::read(&file, &mut Room::of(1, 0)), Err(Error::Invalid("file_too_large"))));
     }
 }

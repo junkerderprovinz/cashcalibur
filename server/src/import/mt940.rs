@@ -1,14 +1,17 @@
 use jiff::civil::Date;
 
+use super::room::Room;
 use super::{cents, iban};
+use crate::error::Result;
 use crate::intake::{Entry, Statement};
 
-pub fn read(text: &str) -> Vec<Statement> {
+pub fn read(text: &str, room: &mut Room) -> Result<Vec<Statement>> {
     let mut list: Vec<Statement> = vec![];
     // A text behind anything else than a booking is about the whole statement.
     let mut booked = false;
     for (tag, value) in fields(text) {
         if tag == "20" {
+            list.pop_if(|last| last.entries.is_empty());
             list.push(Statement::default());
         }
         let Some(statement) = list.last_mut() else { continue };
@@ -25,13 +28,14 @@ pub fn read(text: &str) -> Vec<Statement> {
             _ => {}
         }
         booked = entry.is_some();
+        room.take(usize::from(booked), 0)?;
         statement.entries.extend(entry);
     }
     list.retain(|s| !s.entries.is_empty());
     for statement in &mut list {
         statement.iban = statement.iban.take().and_then(|number| owner(&number, statement.currency.as_deref()));
     }
-    list
+    Ok(list)
 }
 
 /// Some banks write the currency behind the number and most the bank before it,
@@ -44,18 +48,23 @@ fn owner(value: &str, currency: Option<&str>) -> Option<String> {
 }
 
 /// Splits into `:tag:value` fields, whose values may run over several lines.
-fn fields(text: &str) -> Vec<(&str, String)> {
-    let mut list: Vec<(&str, String)> = vec![];
-    for line in text.lines() {
-        let tagged = line.strip_prefix(':').and_then(|l| l.split_once(':')).filter(|(tag, _)| tag.len() <= 3 && tag.starts_with(|c: char| c.is_ascii_digit()));
-        match (tagged, list.last_mut()) {
-            (Some((tag, value)), _) => list.push((tag, value.to_owned())),
+fn fields(text: &str) -> impl Iterator<Item = (&str, String)> {
+    let mut lines = text.lines().peekable();
+    std::iter::from_fn(move || {
+        let (tag, value) = lines.by_ref().find_map(tagged)?;
+        let mut value = value.to_owned();
+        while let Some(line) = lines.next_if(|line| tagged(line).is_none()) {
             // `-` and `-}` end a message, and `{` begins the next one.
-            (None, Some((_, value))) if line != "-" && !line.starts_with("-}") && !line.starts_with('{') => value.push_str(line),
-            _ => {}
+            if line != "-" && !line.starts_with("-}") && !line.starts_with('{') {
+                value.push_str(line);
+            }
         }
-    }
-    list
+        Some((tag, value))
+    })
+}
+
+fn tagged(line: &str) -> Option<(&str, &str)> {
+    line.strip_prefix(':')?.split_once(':').filter(|(tag, _)| tag.len() <= 3 && tag.starts_with(|c: char| c.is_ascii_digit()))
 }
 
 /// `2612211221DR38,66NMSCNONREF`: value date, booking date, sign, amount.
@@ -133,6 +142,10 @@ mod tests {
     use jiff::civil::date;
 
     use super::*;
+
+    fn read(text: &str) -> Vec<Statement> {
+        super::read(text, &mut Room::default()).unwrap()
+    }
 
     const FILE: &str = ":20:STARTUMSE\n:25:DE02120300000000202051\n:28C:00000/001\n:60F:C261130EUR1000,00\n\
         :61:2612211221DR38,66NMSCNONREF\n:86:005?00LASTSCHRIFT?20EREF+4711?21SVWZ+Einkauf vom 20.?2212.ABWA+Zentrale?30GENODEF1?31DE89370400440532013000?32Markthalle?33 Sued\n\
