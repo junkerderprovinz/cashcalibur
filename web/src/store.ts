@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createRoot, createSignal, untrack } from "solid-js";
+import { confirmed } from "./access.ts";
 import { finished, thisMonth, today } from "./calendar.ts";
 import { INCOME, moved, total, type Account, type Booking, type Contract, type Expected } from "./data.ts";
 import { daysBetween, farMonth, hasAmount, money, shortDay } from "./format.ts";
@@ -62,6 +63,8 @@ export function useSent() {
 }
 /** A command whose refusal is told by itself. Resolves to whether it went through. */
 export const tell = (command: Parameters<typeof act>[0]) => attempt(act(command).then(() => true));
+/** The same for one that can ask for the password first. */
+export const tellConfirmed = (command: Parameters<typeof act>[0]) => attempt(confirmed(() => act(command).then(() => true)));
 
 /** Fetches what is new at a bank and says how it went. A bank can deliver a part and still be in trouble. */
 export const fetchNow = (bank: string) => attempt(send(`banks/${encodeURIComponent(bank)}/fetch`, {}).then(() => {
@@ -73,7 +76,7 @@ export const fetchNow = (bank: string) => attempt(send(`banks/${encodeURICompone
 
 export const prefer = (patch: Partial<Prefs>) => attempt(arrange(patch).then(() => true));
 type KiPatch = Partial<Ki> & { key?: string };
-export const setKi = (patch: KiPatch) => tell({ do: "ki", patch });
+export const setKi = (patch: KiPatch) => tellConfirmed({ do: "ki", patch });
 /** Switches the assistant on at a service. The server takes a task it never heard of as off, so every switch goes along as it is shown. */
 export function connectKi(service: KiPatch) {
   const { ask, review, sort, notes, receipts, finds, saving, entry } = state.ki;
