@@ -52,11 +52,18 @@ pub struct Account {
     /// Who else sees it, for whoever holds it.
     #[serde(skip_serializing_if = "Option::is_none")]
     shared: Option<Vec<Id>>,
+    /// Who has been asked and has not answered so far, and who does not want to
+    /// see it, also for whoever holds it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    asked: Vec<Id>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    declined: Vec<Id>,
 }
 
 pub fn list(db: &Connection) -> Result<Vec<Account>> {
     let mut coins = db.prepare("SELECT sign, amount FROM coin WHERE account_id = ? ORDER BY sign")?;
     let mut shared = db.prepare("SELECT person_id FROM sees WHERE account_id = ? ORDER BY person_id")?;
+    let mut offered = db.prepare("SELECT person_id FROM offer WHERE account_id = ? AND declined = ? ORDER BY person_id")?;
     let mut read = db.prepare(&format!(
         "SELECT a.id, a.name, a.bank_name, a.opening + coalesce(sum(b.amount), 0), {KIND}, a.address, a.art, a.archived, a.bank_id IS NOT NULL, a.rates,
                 a.holder, a.holder = (SELECT person_id FROM temp.me), a.sort,
@@ -67,7 +74,9 @@ pub fn list(db: &Connection) -> Result<Vec<Account>> {
     let list = read.query_map([], |r| {
         let id: Id = r.get(0)?;
         let coins = coins.query_map([id], |c| Ok((c.get(0)?, c.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
-        let shared = if r.get(11)? { Some(shared.query_map([id], |p| p.get(0))?.collect::<rusqlite::Result<_>>()?) } else { None };
+        let mine = r.get(11)?;
+        let shared = if mine { Some(shared.query_map([id], |p| p.get(0))?.collect::<rusqlite::Result<_>>()?) } else { None };
+        let mut offered = |declined: bool| if mine { offered.query_map(params![id, declined], |p| p.get(0))?.collect() } else { Ok(vec![]) };
         let (name, kind): (String, String) = (r.get(1)?, r.get(4)?);
         Ok(Account {
             id,
@@ -84,6 +93,8 @@ pub fn list(db: &Connection) -> Result<Vec<Account>> {
             meant: r.get(13)?,
             holder: r.get(10)?,
             shared,
+            asked: offered(false)?,
+            declined: offered(true)?,
             rates: r.get::<_, Option<String>>(9)?.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default(),
         })
     })?;
@@ -100,7 +111,7 @@ pub struct New {
     /// Decides the kind.
     sort: Option<String>,
     art: Option<String>,
-    /// The people who see it from the start.
+    /// The people who are asked whether they want to see it.
     #[serde(default)]
     pub shared: Vec<Id>,
 }

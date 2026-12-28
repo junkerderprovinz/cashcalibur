@@ -8,7 +8,7 @@ import { Refused, ask, readReply, toCents, type Reply } from "./wire.ts";
 export type Sheet =
   | { kind: "free" } | { kind: "add"; monthly?: boolean; account?: string } | { kind: "connect"; way?: string; bank?: string; landed?: Landed } | { kind: "ki-connect"; edit?: boolean } | { kind: "category"; id?: string; assign?: string } | { kind: "sort-in"; id: string; hits: Hit[] } | { kind: "ki-month"; month: string } | { kind: "filter" } | { kind: "bulk" } | { kind: "widget" } | { kind: "range" } | { kind: "cards" } | { kind: "news" } | { kind: "goal"; id?: string; feed?: string } | { kind: "rule" | "loan" | "project"; id?: string } | { kind: "import" } | { kind: "tax" } | { kind: "invite" } | { kind: "backups" } | { kind: "unlock"; from: File | string }
   | { kind: "settle"; from: string; to: string }
-  | { kind: "settled" | "coming" | "person" | "booking" | "contract" | "limit" | "position" | "bank" | "account" | "balance" | "cancel" | "notice" | "shared" | "collect"; id: string };
+  | { kind: "settled" | "coming" | "person" | "booking" | "contract" | "limit" | "position" | "bank" | "account" | "balance" | "cancel" | "notice" | "shared" | "collect" | "offer"; id: string };
 /** A bank that has just been allowed, and the number of the newest account from before. */
 export interface Landed { bank: string; known: number }
 export type HeadId = "weg" | "glas" | "kreis";
@@ -82,7 +82,7 @@ const NO_KI: Ki = { on: false, service: null, address: "", model: "", hasKey: fa
 const NO_PREFS: Prefs = { cards: CARDS, hidden: MORE_CARDS, dense: false, settings: [], seen: [], notify: { low: true, limit: true, price: true, access: true, review: false, pot: false }, me: { name: "", street: "", town: "" }, widget: { shows: "free", hide: false, period: { kind: "month", from: "", to: "" } }, searched: [] };
 const NOBODY = { id: "", name: "", owner: true };
 const [server, putServer] = fields<Server>({
-  rev: 0, today: new Date().toLocaleDateString("sv"), currency: "EUR", person: NOBODY, bookings: [], accounts: [], banks: [], categories: [], contracts: [], candidates: [], rules: [], goals: [], loans: [], projects: [], positions: [], coins: {}, upcoming: [], pot: undefined, worth: [], people: [], backups: undefined, locked: false,
+  rev: 0, today: new Date().toLocaleDateString("sv"), currency: "EUR", person: NOBODY, bookings: [], accounts: [], banks: [], categories: [], contracts: [], candidates: [], rules: [], goals: [], loans: [], projects: [], positions: [], coins: {}, upcoming: [], pot: undefined, worth: [], people: [], offers: [], backups: undefined, locked: false,
   ...NO_PREFS, ki: NO_KI,
 });
 /** What somebody has looked for, picked and asked, which is nobody else's business. */

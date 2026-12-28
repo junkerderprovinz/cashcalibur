@@ -211,6 +211,11 @@ enum Command {
         account: Id,
         with: Vec<Id>,
     },
+    /// Whether they want to see an account that was offered to them.
+    AnswerOffer {
+        account: Id,
+        agree: bool,
+    },
 
     PutCommon {
         /// A booking.
@@ -258,7 +263,8 @@ impl Command {
             Command::PutGoal { goal } => !goal.shared.is_empty(),
             // Whoever sees the one kept by hand sees what the bank has from then on.
             Command::JoinAccount { with, .. } => {
-                let sql = "SELECT EXISTS (SELECT 1 FROM sees s JOIN account a ON a.id = s.account_id WHERE a.id = ? AND a.holder = ?)";
+                let sql = "SELECT EXISTS (SELECT 1 FROM account a WHERE id = ? AND holder = ?
+                               AND (id IN (SELECT account_id FROM sees) OR id IN (SELECT account_id FROM offer WHERE NOT declined)))";
                 app.db().query_row(sql, params![with, who.person], |r| r.get(0))?
             }
             Command::All { commands } => {
@@ -390,6 +396,7 @@ fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Valu
         Command::Assist { on } => nothing(people::assist(db, who, on)?),
         Command::PutPerson { id, name, picture } => nothing(people::put(db, who, id, &name, picture.as_ref())?),
         Command::Share { account, with } => nothing(people::share(db, account, &with)?),
+        Command::AnswerOffer { account, agree } => nothing(people::answer(db, who, account, agree)?),
 
         Command::PutCommon { id, with } => nothing(pot::put(db, id, &with, today)?),
         Command::DeleteCommon { id } => nothing(pot::remove(db, id)?),

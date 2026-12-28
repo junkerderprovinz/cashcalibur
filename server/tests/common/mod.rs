@@ -126,11 +126,25 @@ impl Client {
         device
     }
 
-    /// Takes an invitation on a new device.
+    /// Takes an invitation on a new device, and every account that comes with it.
     pub async fn accept(&self, code: &Value, password: &str) -> Client {
+        let device = self.join(code, password).await;
+        device.agree().await;
+        device
+    }
+
+    /// Takes an invitation on a new device and nothing more.
+    pub async fn join(&self, code: &Value, password: &str) -> Client {
         let device = self.guest();
         device.ok("POST", "/invitation", json!({ "code": code, "password": password })).await;
         device
+    }
+
+    /// Lets in every account that somebody has offered.
+    pub async fn agree(&self) {
+        for offer in self.state().await["offers"].as_array().into_iter().flatten() {
+            self.act(json!({ "do": "answerOffer", "account": offer["account"], "agree": true })).await;
+        }
     }
 
     /// Invites somebody who sees these accounts, and takes the invitation for them.
@@ -143,13 +157,16 @@ impl Client {
         self.accept(&link["code"], &format!("{name} mag das meer")).await
     }
 
-    /// Shares an account with just these people.
+    /// Shares an account with just these people, who all want to see it.
     pub async fn share(&self, account: &str, with: &[&Client]) {
         let mut ids = vec![];
         for person in with {
             ids.push(person.id().await);
         }
         self.act(json!({ "do": "share", "account": self.account(account).await["id"], "with": ids })).await;
+        for person in with {
+            person.agree().await;
+        }
     }
 
     /// The number of the person who is signed in.

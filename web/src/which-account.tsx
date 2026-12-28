@@ -5,7 +5,7 @@ import { useBusy } from "./busy.ts";
 import type { Account } from "./data.ts";
 import { money } from "./format.ts";
 import { Seers, turnFor } from "./people.tsx";
-import { others } from "./persons.ts";
+import { given, others } from "./persons.ts";
 import { actAll, state } from "./state.ts";
 import { attempt, worthOf } from "./store.ts";
 import { Action, Facts, Row, Tile, steps, type FrameParts } from "./ui.tsx";
@@ -42,13 +42,13 @@ export function whoSees(name: string, since: number, done: () => void): Accessor
   onceThere(name, () => fresh(since), () => setCome(true), done);
   const list = () => fresh(since);
   const ids = () => list().map((a) => a.id);
-  const everywhere = () => others().map((p) => p.id).filter((id) => list().every((a) => a.shared!.includes(id)));
+  const everywhere = () => others().map((p) => p.id).filter((id) => list().every((a) => given(a).includes(id)));
   return steps(come, (there) => !there ? waiting(name) : {
     title: "Freigeben",
     body: (
       <div class="stack">
         <p class="said">{list().length === 1 ? `Wer soll ${list()[0].name} noch sehen?` : `Wer soll die ${list().length} Konten von ${name} noch sehen? Beim Konto selbst kannst du das später einzeln ändern.`}</p>
-        <Seers value={everywhere()} onTurn={(person) => void turnFor(ids(), person)} />
+        <Seers value={everywhere()} of={list()} onTurn={(person) => void turnFor(ids(), person)} />
       </div>
     ),
     foot: <Action label="Fertig" glyph="IconCheck" main onClick={done} />,

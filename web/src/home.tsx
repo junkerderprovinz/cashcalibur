@@ -104,6 +104,9 @@ function TodoCard() {
   return (
     <Card title="Wartet auf dich" hueIndex={2}>
       <div class="rows">
+        <Show when={state.offers.length <= FEW} fallback={<Row name={`${state.offers.length} freigegebene Konten`} sub="Möchtest du sie sehen?" tile={<Tile glyph="IconAccounts" />} onClick={() => open({ kind: "offer", id: state.offers[0].account })} />}>
+          <For each={state.offers}>{(o) => <Row name={o.name} sub="Möchtest du dieses Konto sehen?" tile={<Tile glyph="IconAccounts" />} onClick={() => open({ kind: "offer", id: o.account })} />}</For>
+        </Show>
         <Show when={loose().length > FEW}><Row name={`${loose().length} Buchungen ohne Kategorie`} tile={<CategoryTile name={null} />} onClick={() => showBookings({ category: "Ohne Kategorie" })} /></Show>
         <For each={single()}>
           {(b) => (
@@ -141,7 +144,7 @@ const PARTS: Record<CardId, HomeCard> = {
   vermoegen: { body: () => <WorthCard /> },
   ki: { when: () => state.ki.on && (state.ki.review || noticed().length > 0), body: () => <KiCard /> },
   grenzen: { body: () => <LimitsCard /> },
-  offen: { when: () => loose().length + ending().length + state.candidates.length > 0 || refundIdeas().length + lastChances().length > 0, body: () => <TodoCard /> },
+  offen: { when: () => state.offers.length > 0 || loose().length + ending().length + state.candidates.length > 0 || refundIdeas().length + lastChances().length > 0, body: () => <TodoCard /> },
   kommt: { when: () => due().length + salary().length > 0, body: () => <ComingCard /> },
 };
 
@@ -149,7 +152,9 @@ export function Home() {
   let list!: HTMLDivElement;
   const width = useWidth();
   const wide = () => width() !== "phone";
-  const shown = createMemo(() => state.cards.filter((c) => !state.hidden.includes(c) && (PARTS[c].when?.() ?? true)));
+  // Somebody waits for the answer to an offer, so that is asked even where the card is switched off.
+  const off = (c: CardId) => state.hidden.includes(c) && !(c === "offen" && state.offers.length);
+  const shown = createMemo(() => state.cards.filter((c) => !off(c) && (PARTS[c].when?.() ?? true)));
   useReorder(() => list, shown, () => !wide());
   const column = (ids: () => CardId[]) => <For each={ids()}>{(c) => PARTS[c].body()}</For>;
   return (

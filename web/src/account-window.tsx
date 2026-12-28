@@ -10,6 +10,7 @@ import { balanceToday } from "./forecast.ts";
 import { currencyName, currencySign, money, plainAmount, toNumber } from "./format.ts";
 import { onlyHere, whatGoes, whatStays } from "./leaving.ts";
 import { Seers, ShareRow, turnFor } from "./people.tsx";
+import { given, sharedWith } from "./persons.ts";
 import { sortOf } from "./sorts.ts";
 import { actAll, set, state } from "./state.ts";
 import { accountsAt, attempt, close, closeWithout, isMine, isSayable, say, synced, tell, worthOf } from "./store.ts";
@@ -98,7 +99,7 @@ function AccountForm(props: { a: Account }) {
     if (at === "art") return { title: "Bild wählen", back: toForm, body: <ArtGrid from={ACCOUNT_PICTURES} hint="Zum Beispiel Sparschwein" value={accountArt(shown())} onPick={(x) => { setArt(x); toForm(); }} /> };
     if (at === "share") return {
       title: "Freigeben", back: toForm,
-      body: <div class="stack"><Seers value={props.a.shared!} onTurn={(person) => void turnFor([props.a.id], person)} /></div>,
+      body: <div class="stack"><Seers value={given(props.a)} of={[props.a]} onTurn={(person) => void turnFor([props.a.id], person)} /></div>,
       foot: <Action label="Zurück" glyph="IconBack" onClick={toForm} />,
     };
     if (at === "join") {
@@ -129,7 +130,7 @@ function AccountForm(props: { a: Account }) {
           <Field label="Name" value={name()} onChange={setName} />
           <Show when={sayable()}><SortPick value={sort()} onChange={setSort} /></Show>
           <Show when={begins()}><Field label="Anfangsstand" hint={`Anfangsstand in ${currencySign()}`} value={start()} onChange={setStart} clean={euroInput} number /></Show>
-          <ShareRow value={props.a.shared!} onClick={() => setStep("share")} />
+          <ShareRow value={given(props.a)} sub={sharedWith(props.a)} onClick={() => setStep("share")} />
           <Show when={own().length}><div class="rows"><Row name="Mit einem eigenen Konto zusammenlegen" tile={<Tile glyph="IconLink" />} onClick={() => setStep("join")} /></div></Show>
           <Show when={props.a.archived} fallback={<Action label="Archivieren" glyph="IconArchive" wide disabled={busy()} onClick={() => void run(() => archive(props.a))} />}>
             <Action label="Zurückholen" glyph="IconRestore" wide disabled={busy()} onClick={() => void run(async () => { await bringBack(props.a); close(); })} />

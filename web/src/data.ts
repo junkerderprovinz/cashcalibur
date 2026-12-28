@@ -65,8 +65,10 @@ export type Sort = "giro" | "gemeinschaft" | "geschaeft" | "kinder" | "kreditkar
 /** An account without a bank is kept by hand. */
 /** `bank` keeps its name where the bank has stopped bringing the account, with `connected` off. `rates` says what one unit of the other currencies in it is worth. */
 /** `meant` is what others have put aside on it for goals of their own. */
-/** `holder` is the person it belongs to. Only they are told in `shared` who else sees it. */
-export interface Account { id: string; holder: string; shared?: string[]; name: string; bank: string | null; connected: boolean; balance: number; meant?: number; rates?: Record<string, number>; kind: AccountKind; sort?: Sort; coins?: [sign: string, amount: number][]; address?: string; art?: Art; archived?: boolean }
+/** `holder` is the person it belongs to. Only they are told in `shared` who else sees it, in `asked` who has not answered yet, and in `declined` who does not want to see it. */
+export interface Account { id: string; holder: string; shared?: string[]; asked?: string[]; declined?: string[]; name: string; bank: string | null; connected: boolean; balance: number; meant?: number; rates?: Record<string, number>; kind: AccountKind; sort?: Sort; coins?: [sign: string, amount: number][]; address?: string; art?: Art; archived?: boolean }
+/** An account that the person in `from` would like to show the user. */
+export interface Offer { account: string; name: string; from: string }
 /** `via` is a way or the exchange it comes from, `until` the day the user has to allow the access again. While `loading`, older bookings are still on their way.
  *  A bank that is `givenUp` has refused so often that the server waits for the user. */
 export interface Bank { name: string; via: string; until: string | null; synced: string | null; trouble: string | null; loading?: boolean; givenUp?: boolean }

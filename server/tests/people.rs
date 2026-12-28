@@ -690,6 +690,95 @@ async fn an_account_is_shared_with_each_person_separately() {
 }
 
 #[tokio::test]
+async fn an_offered_account_shows_nothing_but_its_name_until_somebody_agrees() {
+    let (owner, mara) = couple().await;
+    let hidden = owner.booking("Juwelier Gold").await["id"].clone();
+    let account = owner.account("Geheim").await["id"].clone();
+    let goal = json!({ "name": "Ring", "art": "rad", "target": 100_000, "monthly": 0, "account": account });
+    let contract = json!({ "name": "Juwelier Gold", "amount": 30_000, "day": 2, "from": "2026-12" });
+    owner.act(json!({ "do": "putGoal", "goal": goal })).await;
+    owner.act(json!({ "do": "putContract", "contract": contract })).await;
+    let mut before = mara.state().await;
+    owner.act(json!({ "do": "share", "account": account, "with": ["2"] })).await;
+
+    let mut asked = mara.state().await;
+    assert_eq!(asked["offers"], json!([{ "account": account, "name": "Geheim", "from": "1" }]));
+    for state in [&mut before, &mut asked] {
+        state["rev"].take();
+        state["offers"].take();
+    }
+    assert_eq!(asked, before);
+    assert_eq!(mara.refused(json!({ "do": "patchBooking", "id": hidden, "note": "?" })).await, "not_found");
+    assert_eq!(mara.refused(json!({ "do": "addBooking", "account": account, "name": "Kiosk", "amount": -100 })).await, "not_found");
+    let theirs = owner.account("Geheim").await;
+    assert_eq!((&theirs["shared"], &theirs["asked"]), (&json!([]), &json!(["2"])));
+
+    let rev = mara.state().await["rev"].clone();
+    mara.act(json!({ "do": "answerOffer", "account": account, "agree": true })).await;
+    let news = mara.ok("GET", &format!("/state?since={rev}"), Value::Null).await;
+    assert_eq!((&news["full"], &news["offers"]), (&json!(true), &json!([])));
+    assert!(news["bookings"].to_string().contains("Juwelier Gold") && news["goals"].to_string().contains("Ring"));
+    let theirs = owner.account("Geheim").await;
+    assert_eq!((&theirs["shared"], &theirs["asked"]), (&json!(["2"]), &Value::Null));
+}
+
+#[tokio::test]
+async fn whoever_declines_an_account_is_only_asked_again_on_purpose() {
+    let (owner, mara) = couple().await;
+    let kim = owner.invites("Kim", &[]).await;
+    let account = owner.account("Geheim").await["id"].clone();
+    let share = |with: Value| json!({ "do": "share", "account": account, "with": with });
+    owner.act(share(json!(["2"]))).await;
+    mara.act(json!({ "do": "answerOffer", "account": account, "agree": false })).await;
+    let state = mara.state().await;
+    assert_eq!((&state["offers"], state["accounts"].as_array().unwrap().len()), (&json!([]), 1));
+
+    owner.act(share(json!(["3"]))).await;
+    let theirs = owner.account("Geheim").await;
+    assert_eq!((&theirs["shared"], &theirs["asked"], &theirs["declined"]), (&json!([]), &json!(["3"]), &json!(["2"])));
+    assert_eq!(mara.state().await["offers"], json!([]));
+    kim.agree().await;
+    assert_eq!(kim.account("Geheim").await["declined"], Value::Null);
+
+    owner.act(share(json!(["2", "3"]))).await;
+    assert_eq!(mara.state().await["offers"][0]["name"], "Geheim");
+    assert_eq!(owner.account("Geheim").await["shared"], json!(["3"]));
+}
+
+#[tokio::test]
+async fn an_offer_that_was_taken_back_cannot_be_accepted() {
+    let (owner, mara) = couple().await;
+    let kim = owner.invites("Kim", &[]).await;
+    let account = owner.account("Geheim").await["id"].clone();
+    let yes = json!({ "do": "answerOffer", "account": account, "agree": true });
+    owner.act(json!({ "do": "share", "account": account, "with": ["2"] })).await;
+    assert_eq!(kim.refused(yes.clone()).await, "not_found");
+    owner.act(json!({ "do": "share", "account": account, "with": [] })).await;
+    assert_eq!(mara.state().await["offers"], json!([]));
+    assert_eq!(mara.refused(yes).await, "not_found");
+}
+
+#[tokio::test]
+async fn somebody_invited_is_asked_about_the_accounts_that_come_with_it() {
+    let (owner, _) = couple().await;
+    let link = owner.act(json!({ "do": "invite", "name": "Kim", "sees": [owner.account("Geheim").await["id"]] })).await;
+    let kim = owner.join(&link["code"], "kim mag die berge").await;
+    let state = kim.state().await;
+    assert_eq!((&state["accounts"], &state["offers"][0]["name"]), (&json!([]), &json!("Geheim")));
+    assert!(!state.to_string().contains("Juwelier"));
+}
+
+#[tokio::test]
+async fn nobody_is_flooded_with_offers() {
+    let (owner, mara) = couple().await;
+    let offer = |i: i32| json!({ "do": "addAccount", "name": format!("Konto {i}"), "shared": ["2"] });
+    owner.act(json!({ "do": "all", "commands": (1..=50).map(offer).collect::<Vec<_>>() })).await;
+    assert_eq!(owner.refused(offer(51)).await, "too_many");
+    mara.agree().await;
+    owner.act(offer(51)).await;
+}
+
+#[tokio::test]
 async fn sharing_with_somebody_who_is_not_there_is_refused() {
     let (owner, _) = couple().await;
     let share = |with: Value| json!({ "do": "share", "account": "1", "with": with });

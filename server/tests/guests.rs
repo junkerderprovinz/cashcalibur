@@ -606,3 +606,5 @@ async fn a_request_that_arrives_after_the_sign_out_changes_nothing() {
     let back = owner.sign_in("correct horse").await;
     assert_eq!(back.booking("Kiosk").await.get("receipt"), None);
 }
+    owner.app.db().execute("INSERT INTO offer (person_id, account_id) VALUES (3, ?)", [own.as_str()]).unwrap();
+    assert_eq!(owner.refused(join(&giro, &own)).await, "signInAgain");

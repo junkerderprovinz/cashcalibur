@@ -4,7 +4,7 @@ import type { Reply } from "./wire.ts";
 /** An answer of the server for tests, with nothing in it but what they name. */
 export const answer = (more: Partial<Record<keyof Reply, unknown>> = {}) => ({
   rev: 1, full: true, today: "2026-12-24", currency: "EUR", person: { id: "1", name: "", owner: true }, bookings: [], gone: [], accounts: [], banks: [], categories: [], contracts: [], candidates: [], rules: [],
-  goals: [], loans: [], projects: [], positions: [], coins: {}, upcoming: [], worth: [], people: [], prefs: {}, ki: {}, locked: true, ...more,
+  goals: [], loans: [], projects: [], positions: [], coins: {}, upcoming: [], worth: [], people: [], offers: [], prefs: {}, ki: {}, locked: true, ...more,
 });
 export const booking = (id: string, name: string) => ({ id, day: "2026-12-20", name, amount: -1200, category: null, account: "1" });
 
