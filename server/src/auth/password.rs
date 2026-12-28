@@ -14,7 +14,8 @@ use super::caller::Caller;
 use super::limits::Key;
 use super::login::welcome;
 use super::refusal::{Answer, Body, Refusal, Reply, refuse};
-use super::session::{Found, Member, find};
+use super::session::{Found, Member, find, known_to};
+use super::turn::{Place, in_turn};
 use super::{OWNER, forget_factors, me, password_set};
 use crate::app::App;
 use crate::backups;
@@ -174,7 +175,7 @@ fn change(app: &App, member: &Member, new: &NewPassword) -> Answer {
             // Whoever knew the old password may have copied the link.
             tx.execute("DELETE FROM invitation", [])?;
         }
-        Ok(Reply { body: hint(&new.next, json!({})), cookies: vec![cookie] })
+        Ok(Reply { body: hint(&new.next, json!({})), cookies: vec![cookie, known_to(app, tx, member.who.person, &member.caller)?] })
     })
 }
 

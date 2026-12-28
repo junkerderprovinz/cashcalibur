@@ -39,11 +39,11 @@ pub fn welcome(app: &App, db: &Connection, person: i64, via: &str, caller: &Call
 }
 
 /// Whose count a wrong password goes to.
-fn trying(app: &App, caller: &Caller) -> Vec<Key> {
-    match caller.known(app) {
+pub fn trying(app: &App, caller: &Caller) -> Result<Vec<Key>> {
+    Ok(match caller.known(app, &app.db())? {
         Some(person) => vec![Key::Known(person)],
         None => caller.origin.map(Key::address).into_iter().chain([Key::Strangers]).collect(),
-    }
+    })
 }
 
 #[derive(Deserialize)]
@@ -82,7 +82,7 @@ pub async fn login(State(app): State<App>, caller: Caller, Body(given): Body<Log
     .await
 }
 
-fn hash_of(db: &Connection, person: i64) -> Result<Option<String>> {
+pub fn hash_of(db: &Connection, person: i64) -> Result<Option<String>> {
     Ok(db.query_row("SELECT password FROM person WHERE id = ?", [person], |r| r.get(0)).optional()?.flatten())
 }
 
@@ -95,7 +95,7 @@ pub async fn with_code(State(app): State<App>, caller: Caller, Body(given): Body
     if !same || !code::is_on(&tx, person)? {
         return refuse(StatusCode::UNAUTHORIZED, "stepExpired");
     }
-    let tries = [Key::code(person, caller.known(&app))];
+    let tries = [Key::code(person, caller.known(&app, &tx)?)];
     app.door.limits.check(&tries)?;
     if !code::spend(&app, &tx, person, &given.code)? {
         app.door.limits.count(&tries);

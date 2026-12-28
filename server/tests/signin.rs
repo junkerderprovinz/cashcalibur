@@ -682,3 +682,26 @@ async fn giving_the_password_again_helps_no_copy_of_the_cookie() {
     assert!(!thief.is_in().await);
 }
 
+#[tokio::test]
+async fn a_browser_is_known_only_until_the_password_changes() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    let intruder = owner.sign_in(OWNERS).await;
+    owner.change_password(OWNERS, "another long password").await;
+    owner.signin("POST", "logout", json!({})).await;
+    for _ in 0..5 {
+        assert_eq!(intruder.barred("POST", "login", json!({ "password": "guess" })).await, no(401, "wrongPassword"));
+    }
+    assert_eq!(owner.guest().barred("POST", "login", json!({ "password": "guess" })).await, no(429, "throttled"));
+    owner.signin("POST", "login", json!({ "password": "another long password" })).await;
+}
+
+#[tokio::test]
+async fn whoever_was_taken_out_guesses_like_a_stranger() {
+    let (owner, mara) = couple().await;
+    owner.act(json!({ "do": "dropPerson", "person": "2" })).await;
+    for _ in 0..5 {
+        assert_eq!(log_in(&owner, "guess").await.0, 401);
+    }
+    assert_eq!(mara.barred("POST", "login", json!({ "password": "guess" })).await, no(429, "throttled"));
+}
+

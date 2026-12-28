@@ -5,6 +5,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use super::caller::{Caller, Cookie};
+use super::login::hash_of;
 use super::refusal::{Answer, Refusal, Reply, refuse};
 use super::{By, Who, at_home, digest, me, password_set};
 use crate::app::App;
@@ -13,7 +14,8 @@ use crate::secrets::random;
 
 const YEAR: i64 = 365 * 24 * 60 * 60;
 const SESSION: Cookie = Cookie { name: "coinrealm", path: "/", seconds: YEAR };
-/// Marks a browser somebody has signed in on before.
+/// Marks a browser somebody has signed in on before. Holds the person and which
+/// password they had, so that a new one leaves nobody else a mark that counts.
 const KNOWN: Cookie = Cookie { name: "coinrealm-known", path: "/api/signin", seconds: YEAR };
 
 /// A session counts for a year, and for 90 days without use.
@@ -93,9 +95,15 @@ impl Caller {
     }
 
     /// The person who has signed in on this browser before.
-    pub fn known(&self, app: &App) -> Option<i64> {
-        KNOWN.open(app, self)
+    pub fn known(&self, app: &App, db: &Connection) -> Result<Option<i64>> {
+        let Some((person, password)) = KNOWN.open::<(i64, Vec<u8>)>(app, self) else { return Ok(None) };
+        Ok(hash_of(db, person)?.is_some_and(|hash| digest(&hash) == password).then_some(person))
     }
+}
+
+/// The cookie that marks this browser as known to a person.
+pub fn known_to(app: &App, db: &Connection, person: i64, caller: &Caller) -> Result<String> {
+    KNOWN.seal(app, caller, &(person, digest(&hash_of(db, person)?.unwrap_or_default())))
 }
 
 pub fn lives(db: &Connection, token_hash: &[u8]) -> Result<bool> {
@@ -114,7 +122,7 @@ pub fn enter(app: &App, db: &Connection, person: i64, via: &str, caller: &Caller
     )?;
     db.execute("DELETE FROM session WHERE token_hash = ?", [before])?;
     app.sessions_ended();
-    Ok(vec![SESSION.set(caller, &token), KNOWN.seal(app, caller, &person)?])
+    Ok(vec![SESSION.set(caller, &token), known_to(app, db, person, caller)?])
 }
 
 fn new_token() -> Result<String> {
