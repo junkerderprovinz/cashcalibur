@@ -3,6 +3,7 @@ import type { Said } from "./ki.ts";
 
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 const state = await import("./state.ts");
+const { readsOf } = await import("./fake-state.ts");
 const calendar = await import("./calendar.ts");
 const ki = await import("./ki.ts");
 afterEach(() => state.forget());
@@ -123,5 +124,11 @@ describe("finds", () => {
   test("stay away once they were closed", async () => {
     await fill([["2026-12-05", "Kino", -1200], ["2026-12-05", "Kino", -1200]], { prefs: { seen: ["doppelt-1", "doppelt-2"] } });
     expect(ki.finds()).toEqual([]);
+  });
+  test("come without comparing all payments with each other, a hundred at once", async () => {
+    await fill([...Array.from({ length: 300 }, (_, i): Line => ["2026-12-20", `Laden ${i}`, -5000]), ["2026-10-02", "Markt", -1000]]);
+    const reads = readsOf(state.state.bookings);
+    expect(ki.finds()).toHaveLength(100);
+    expect(reads()).toBeLessThan(3000);
   });
 });

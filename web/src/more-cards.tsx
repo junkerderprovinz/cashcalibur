@@ -14,7 +14,7 @@ import { monthRange, type Range } from "./periods.ts";
 import { PotCard } from "./pot.tsx";
 import { ProjectRow } from "./projects.tsx";
 import { state, type CardId } from "./state.ts";
-import { open, setRange, showBookings, spentParts } from "./store.ts";
+import { lastDebit, open, setRange, showBookings, spentParts } from "./store.ts";
 import { Action, Bar, BookingRow, CategoryTile, PicRing, Picture, Rolling, Row, go } from "./ui.tsx";
 
 /** A card of the overview. Without `when` it always has something to say. */
@@ -77,7 +77,7 @@ function DeadlineCard() {
     <Card title="Kündigungsfristen" hueIndex={2}>
       <div class="rows">
         <For each={deadlines().slice(0, 3)}>
-          {({ c, by }) => <Row name={c.name} sub={`bis ${farDay(by)}`} tile={<CategoryTile name={c.category} sub={state.bookings.find((b) => b.contract === c.name)?.sub} />} value={left(by) <= 60 ? (left(by) === 1 ? "1 Tag" : `${left(by)} Tage`) : undefined} ask={left(by) <= 14} onClick={() => open({ kind: "cancel", id: c.name })} />}
+          {({ c, by }) => <Row name={c.name} sub={`bis ${farDay(by)}`} tile={<CategoryTile name={c.category} sub={lastDebit(c.name)?.sub} />} value={left(by) <= 60 ? (left(by) === 1 ? "1 Tag" : `${left(by)} Tage`) : undefined} ask={left(by) <= 14} onClick={() => open({ kind: "cancel", id: c.name })} />}
         </For>
       </div>
     </Card>

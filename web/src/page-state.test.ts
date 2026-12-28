@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Booking, Category } from "./data.ts";
+import { readsOf } from "./fake-state.ts";
 
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 vi.stubGlobal("window", globalThis);
@@ -57,4 +58,30 @@ test("a window keeps to its thing under a new name and lets go of a deleted one"
   await fill({ categories: [{ ...boats, id: "8" }] });
   expect(category()).toBeUndefined();
   expect(store.held(() => state.state.categories, undefined)()).toBeUndefined();
+});
+
+describe("money that a shop may have sent back", () => {
+  const paid = (id: string, day: string, more: Partial<Booking> = {}) => ({ ...booking(-5000), id, day, category: "Boote", ...more });
+  const came = (id: string, day: string, more: Partial<Booking> = {}) => ({ ...booking(2000), id, day, ...more });
+  const ideas = () => store.refundIdeas().map(({ b, to }) => [b.id, to.id]);
+  test("goes with the newest purchase there in the 60 days before", async () => {
+    await fill({ categories: [boats], bookings: [paid("1", "2026-09-20"), paid("2", "2026-10-21"), paid("3", "2026-11-02"), came("4", "2026-12-20"), paid("5", "2026-12-21")] });
+    expect(ideas()).toEqual([["4", "3"]]);
+    await fill({ categories: [boats], bookings: [paid("1", "2026-10-20"), came("4", "2026-12-20")] });
+    expect(ideas()).toEqual([]);
+    await fill({ categories: [boats], bookings: [paid("1", "2026-10-21"), came("4", "2026-12-20")] });
+    expect(ideas()).toEqual([["4", "1"]]);
+  });
+  test("is no more than was paid, from the last 60 days and from the same shop", async () => {
+    await fill({ categories: [boats], bookings: [paid("1", "2026-12-01"), came("2", "2026-12-20", { amount: 5001 }), came("3", "2026-12-20", { name: "Hafen" }), came("4", "2026-12-20", { refundOf: "1", amount: 1000 }), paid("5", "2026-10-01"), came("6", "2026-10-24")] });
+    expect(ideas()).toEqual([]);
+  });
+  test("is found without comparing every payment with every booking, for the newest hundred", async () => {
+    const many = Array.from({ length: 300 }, (_, i) => came(String(i + 2), "2026-12-20", { amount: 1 }));
+    await fill({ categories: [boats], bookings: [paid("1", "2026-12-01"), ...many] });
+    const reads = readsOf(state.state.bookings);
+    expect(state.state.bookings.filter(store.refundIdea)).toHaveLength(300);
+    expect(reads()).toBeLessThan(1000);
+    expect([ideas().length, ideas()[0]]).toEqual([100, ["301", "1"]]);
+  });
 });

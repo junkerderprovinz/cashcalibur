@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import type { Account, Booking } from "./data.ts";
-import { answer, booking } from "./fake-state.ts";
+import { answer, booking, readsOf } from "./fake-state.ts";
 
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 const { state, sync } = await import("./state.ts");
@@ -49,4 +49,13 @@ test("a transfer that is booked for this month already does not come again", asy
   const move = (day: string) => booked(day, "Tagesgeld", -10000, { route: ["1", null] });
   await fill({ bookings: [move("2026-12-28"), move("2026-11-28"), move("2026-10-28"), booked("2026-10-01", "Markt", 0)] });
   expect(ahead(state.accounts[0]).flatMap((d) => d.list.map((e) => [d.day, e.name])).slice(0, 2)).toEqual([["2026-12-28", "Tagesgeld"], ["2027-01-28", "Tagesgeld"]]);
+});
+
+test("many transfers are looked through without comparing them with each other", async () => {
+  const moves = (day: string) => Array.from({ length: 300 }, (_, i) => booked(day, `Sparen ${i}`, -100, { route: ["1", "2"] }));
+  await fill({ bookings: [...moves("2026-12-03"), ...moves("2026-11-28"), ...moves("2026-10-28"), booked("2026-10-01", "Markt", -100)] });
+  const reads = readsOf(state.bookings);
+  const list = ahead(state.accounts[0]);
+  expect(list.filter((d) => d.list.length).map((d) => [d.day, d.list.length])).toEqual([["2027-01-28", 300], ["2027-02-28", 300]]);
+  expect(reads()).toBeLessThan(20_000);
 });

@@ -4,7 +4,7 @@ import { INCOME, moved, total, type Account, type Booking, type Contract, type E
 import { daysBetween, farMonth, hasAmount, money, shortDay } from "./format.ts";
 import { isRunning } from "./guarantee.ts";
 import { dayIn, dayOpen } from "./rhythm.ts";
-import { SPANS, lastMonths, monthRange, monthsOf, thisYear, within, type Range, type Span } from "./periods.ts";
+import { SPANS, lastMonths, monthRange, monthsOf, nextDayOf, thisYear, within, type Range, type Span } from "./periods.ts";
 import { sentence } from "./refusals.ts";
 import { SHARES, everyday, shareOf, type Share } from "./sorts.ts";
 import { WHOLE, act, arrange, lastUndo, send, set, state, type Filter, type Ki, type Place, type Prefs, type Sheet } from "./state.ts";
@@ -80,6 +80,8 @@ export function connectKi(service: KiPatch) {
   return setKi({ on: true, ask, review, sort, notes, receipts, finds, saving, entry, ...service });
 }
 
+/** What a refund can belong to. */
+const isPurchase = (b: Booking) => b.amount < 0 && !b.aside && !b.contract && !!b.category && !kindOf(b.category);
 const index = createRoot(() => {
   const months = createMemo(() => {
     const map = new Map<string, Booking[]>();
@@ -91,17 +93,14 @@ const index = createRoot(() => {
   });
   const byId = createMemo(() => new Map(state.bookings.map((b) => [b.id, b])));
   const refunds = createMemo(() => Map.groupBy(state.bookings.filter((b) => b.refundOf), (b) => b.refundOf!));
-  const newest = createMemo(() => {
-    const map = new Map<string, Booking>();
-    for (const b of state.bookings) if (!map.has(b.name)) map.set(b.name, b);
-    return map;
-  });
+  const byName = createMemo(() => Map.groupBy(state.bookings, (b) => b.name));
+  const purchases = createMemo(() => Map.groupBy(state.bookings.filter(isPurchase), (b) => b.name));
   const debits = createMemo(() => {
     const map = new Map<string, Booking>();
     for (const b of state.bookings) if (b.contract && !map.has(b.contract)) map.set(b.contract, b);
     return map;
   });
-  return { months, byId, refunds, newest, debits };
+  return { months, byId, refunds, byName, purchases, debits };
 });
 export const bookingOf = (id: string) => index.byId().get(id);
 export const inMonth = (month: string) => index.months().get(month) ?? [];
@@ -110,8 +109,12 @@ export const bookingsIn = (r: Range) => [...index.months()].filter(([m]) => m >=
 export const bookedIn = (r: Range) => bookingsIn(r).filter((b) => b.day <= today());
 /** The contract a booking belongs to. A divided debit carries it on its first part only. */
 export const contractOf = (b: Pick<Booking, "contract" | "split">) => b.contract ?? (b.split && bookingOf(b.split.id)?.contract);
+/** The latest debit of a contract. */
+export const lastDebit = (contract: string) => index.debits().get(contract);
+/** Whether nothing else was booked under this name. */
+export const isAlone = (b: Booking) => index.byName().get(b.name)?.length === 1;
 /** Bookings of the same name. Corrections have none, so nothing ties them together. */
-const related = (b: Booking) => (b.name ? state.bookings.filter((x) => x.name === b.name && x.id !== b.id) : []);
+const related = (b: Booking) => (b.name ? index.byName().get(b.name)!.filter((x) => x.id !== b.id) : []);
 /** This booking and those that move along with it. A transfer is there once on each account and counts once, and a refund stays with its purchase. */
 export const alikeOf = (own: Booking) => [own, ...related(own).filter((b) =>
   own.route ? routeOf(b) === routeOf(own) && (b.amount < 0) === (own.amount < 0) : !b.route && !b.fix && (!b.refundOf || bookingOf(b.refundOf)?.name === own.name))];
@@ -150,11 +153,25 @@ export const backFor = (id: string) => index.refunds().get(id) ?? [];
 export const stillPaid = (b: Booking) => Math.round((-b.amount - total(backFor(b.id))) * 100) / 100;
 /** Whether money that came in can belong to a purchase. */
 export const canBeRefund = (b: Booking) => b.amount > 0 && !b.route && !b.fix && !b.position && b.sub !== "Gehalt";
+const fits = (b: Booking, p: Booking) => p.day <= b.day && stillPaid(p) >= b.amount;
 /** The purchases a refund fits, newest first. It may be only part of what was paid. */
-export const purchasesFor = (b: Booking, among: Booking[] = state.bookings) => among.filter((p) => p.amount < 0 && !p.aside && !p.contract && p.category && !kindOf(p.category) && p.day <= b.day && stillPaid(p) >= b.amount);
+export const purchasesFor = (b: Booking) => state.bookings.filter((p) => isPurchase(p) && fits(b, p));
 export const refundsFor = (p: Booking) => state.bookings.filter((b) => canBeRefund(b) && !b.refundOf && b.day >= p.day && b.amount <= stillPaid(p));
+const REFUND_DAYS = 60;
 /** The same shop took money in the weeks before. */
-export const refundIdea = (b: Booking) => (canBeRefund(b) && b.refundOf === undefined ? purchasesFor(b, state.bookings.filter((p) => p.name === b.name && daysBetween(p.day, b.day) <= 60))[0] : undefined);
+export function refundIdea(b: Booking) {
+  if (!canBeRefund(b) || b.refundOf !== undefined) return;
+  const since = nextDayOf(b.day, -REFUND_DAYS);
+  return index.purchases().get(b.name)?.find((p) => p.day >= since && fits(b, p));
+}
+/** The overview stops here, because somebody else can fill a shared account without end. */
+export const MANY = 100;
+/** Money of the last weeks that a shop has probably sent back. */
+export function refundIdeas() {
+  const since = nextDayOf(today(), -REFUND_DAYS);
+  const unclear = state.bookings.filter((b) => b.day >= since && canBeRefund(b) && b.refundOf === undefined && index.purchases().has(b.name));
+  return unclear.slice(0, MANY).flatMap((b) => { const to = refundIdea(b); return to ? [{ b, to }] : []; });
+}
 export async function linkRefund(id: string, to: string) {
   const [b, p] = [bookingOf(id)!, bookingOf(to)!];
   const done = await tell({ do: "linkRefund", id, to });
@@ -294,7 +311,7 @@ export function effect(a: Account, b: Pick<Booking, "amount" | "raw" | "currency
 }
 /** Where something expected belongs. A contract goes where it was debited last, and the name decides only where nothing else is known. */
 export const placeOf = (b: Pick<Expected, "name" | "category" | "sub" | "contract">): { category: string | null; sub?: string } =>
-  [b.contract ? index.debits().get(b.contract) : undefined, b, index.newest().get(b.name)].find((x) => x?.category) ?? b;
+  [b.contract ? index.debits().get(b.contract) : undefined, b, index.byName().get(b.name)?.[0]].find((x) => x?.category) ?? b;
 
 export const middle = (list: number[]): number | null => (list.length ? list.toSorted((a, b) => a - b)[Math.floor(list.length / 2)] : null);
 /** What a full month usually costs in a category: the median, so one holiday does not count as normal. Nothing while no month is over. */

@@ -17,7 +17,7 @@ import { monthRange } from "./periods.ts";
 import { doubts } from "./prices.ts";
 import { sentence } from "./refusals.ts";
 import { setOnDevice, state, type CardId, type HeadId } from "./state.ts";
-import { active, dayOf, due, ideaOf, linkRefund, nameOfBooking, open, openComing, payday, placeOf, prefer, refundIdea, showBookings, sortBooking, spentOn, tell, worthOf } from "./store.ts";
+import { active, dayOf, due, ideaOf, linkRefund, nameOfBooking, open, openComing, payday, placeOf, prefer, refundIdeas, showBookings, sortBooking, spentOn, tell, worthOf } from "./store.ts";
 import { Swipes } from "./swipe.tsx";
 import { Action, BookingRow, CategoryTile, Ring, Rolling, Row, Spark, Tile, go, useWidth } from "./ui.tsx";
 
@@ -98,7 +98,6 @@ function ends(b: Bank) {
   return days < 0 ? "Zugriff ist abgelaufen" : `Zugriff läuft ${days === 0 ? "heute" : days === 1 ? "morgen" : `in ${days} Tagen`} ab`;
 }
 const loose = () => state.bookings.filter((b) => !b.category && !b.fix);
-const cameBack = () => state.bookings.filter((b) => b.amount > 0 && daysBetween(b.day, today()) <= 60).flatMap((b) => { const to = refundIdea(b); return to ? [{ b, to }] : []; });
 
 function TodoCard() {
   const single = createMemo(() => (loose().length > FEW ? [] : loose()));
@@ -113,7 +112,7 @@ function TodoCard() {
             </Show>
           )}
         </For>
-        <For each={cameBack()}>
+        <For each={refundIdeas()}>
           {({ b, to }) => <Row name={b.name} sub={`${money(b.amount)} zurück für den ${shortDay(to.day)}?`} tile={<Tile art="tausch" />} end={<><button type="button" class="icon" aria-label="Nein" title="Nein" onClick={() => tell({ do: "unlinkRefund", id: b.id })}><Glyph name="IconClose" size={14} /></button><Action label="Ja" glyph="IconCheck" onClick={() => linkRefund(b.id, to.id)} /></>} />}
         </For>
         <Show when={state.candidates.length <= FEW} fallback={<Row name={`${state.candidates.length} mögliche Verträge`} tile={<Tile art="y-vertrag" />} onClick={() => go("vertraege")} />}>
@@ -142,7 +141,7 @@ const PARTS: Record<CardId, HomeCard> = {
   vermoegen: { body: () => <WorthCard /> },
   ki: { when: () => state.ki.on && (state.ki.review || noticed().length > 0), body: () => <KiCard /> },
   grenzen: { body: () => <LimitsCard /> },
-  offen: { when: () => loose().length + ending().length + state.candidates.length > 0 || cameBack().length + lastChances().length > 0, body: () => <TodoCard /> },
+  offen: { when: () => loose().length + ending().length + state.candidates.length > 0 || refundIdeas().length + lastChances().length > 0, body: () => <TodoCard /> },
   kommt: { when: () => due().length + salary().length > 0, body: () => <ComingCard /> },
 };
 

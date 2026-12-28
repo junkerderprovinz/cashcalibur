@@ -44,20 +44,27 @@ export function ahead(a: Account): Ahead[] {
     return list;
   };
   const known = contracts.filter((c) => c.next && homeOf(c.account) === id).flatMap((c) => coming({ name: c.name, amount: -c.amount, category: c.category, sub: c.sub, contract: c.name }, nextDebit(c)!, c.next!, c.day, c.every, c.until));
-  const alike = (list: Booking[], b: Booking) => list.some((x) => x.account === id && x.name === b.name && x.amount === b.amount);
+  const keyOf = (b: Booking) => `${b.amount}|${b.name}`;
+  const keysOf = (list: Booking[]) => new Set(list.filter((b) => b.account === id).map(keyOf));
   // A transfer that came in the last two months alike comes again.
   const [before, last] = done.slice(-2).map((m) => inMonth(m).filter((b) => b.route && !b.contract && b.account === id));
-  const moves = (last ?? []).filter((b) => alike(before, b));
+  const often = keysOf(before ?? []);
+  const moves = (last ?? []).filter((b) => often.has(keyOf(b)));
   const pay = payday();
   if (pay.amount && homeOf(pay.account) === id) known.push(...coming(pay, pay.day, pay.due, Number(pay.due.slice(8))));
   const dated = later(a);
   let v = balanceToday(a);
   const out: Ahead[] = [{ day: today(), v, list: [] }];
+  let month = "";
+  let there = new Set<string>();
   for (let i = 1; i <= DAYS; i++) {
     const day = nextDayOf(today(), i);
-    const month = day.slice(0, 7);
+    if (!month || !day.startsWith(month)) {
+      month = day.slice(0, 7);
+      there = keysOf(inMonth(month));
+    }
     const list: Event[] = [...dated.filter((b) => b.day === day).map((b) => ({ ...b, name: nameOfBooking(b), amount: effect(a, b) })), ...known.filter((e) => e.day === day)];
-    list.push(...moves.filter((b) => dayIn(month, Number(b.day.slice(8))) === day && !alike(inMonth(month), b)));
+    list.push(...moves.filter((b) => dayIn(month, Number(b.day.slice(8))) === day && !there.has(keyOf(b))));
     v += moved(list) - daily;
     out.push({ day, v, list });
   }

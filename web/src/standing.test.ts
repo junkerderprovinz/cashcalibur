@@ -3,7 +3,7 @@ import { answer, booking } from "./fake-state.ts";
 
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 const { state, sync } = await import("./state.ts");
-const { arriving, holders, keepsFeeds } = await import("./standing.ts");
+const { arriving, holders, keepsFeeds, standing } = await import("./standing.ts");
 const { goalLine } = await import("./goal-end.ts");
 
 const account = (id: string, name: string, more = {}) => ({ id, name, bank: null, balance: 100000, kind: "sparen", ...more });
@@ -34,4 +34,12 @@ test("a goal on an archived account can still be moved", async () => {
   await goalFedOn("2026-12-01", [account("1", "Tagesgeld", { archived: true }), account("2", "Neu"), account("3", "Depot", { kind: "depot" })]);
   expect(holders("1").map((a) => a.name)).toEqual(["Tagesgeld", "Neu"]);
   expect(holders().map((a) => a.name)).toEqual(["Neu"]);
+});
+
+test("money that goes aside in the same amount for three months is a standing order", async () => {
+  const save = { name: "Sparen", kind: "save", art: null, hue: 1, limit: null, subs: [] };
+  const rates = ["2026-11-02", "2026-10-02", "2026-09-02"].map((day) => ({ ...rate(day), category: "Sparen" }));
+  vi.stubGlobal("fetch", async () => Response.json(answer({ categories: [save], bookings: [...rates, { ...rate("2026-11-03"), name: "Einmal", category: "Sparen" }] })));
+  await sync();
+  expect(standing()).toMatchObject([{ key: "Sparrate|1", amount: 100, lands: "1", b: { day: "2026-11-02" } }]);
 });
