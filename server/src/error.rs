@@ -1,6 +1,9 @@
+use std::io::{self, ErrorKind};
+
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use rusqlite::ErrorCode;
 use serde_json::json;
 
 pub type Result<T = (), E = Error> = std::result::Result<T, E>;
@@ -41,6 +44,10 @@ impl<E: Into<anyhow::Error>> From<E> for Error {
             Some(rusqlite::Error::QueryReturnedNoRows) => Error::NotFound,
             // The name of a constraint in the schema.
             Some(rusqlite::Error::SqliteFailure(_, Some(what))) if what.ends_with("amount_too_large") => Error::Invalid("amount_too_large"),
+            Some(rusqlite::Error::SqliteFailure(why, _)) if why.code == ErrorCode::DiskFull => Error::Invalid("disk_full"),
+            None if e.downcast_ref::<io::Error>().is_some_and(|e| matches!(e.kind(), ErrorKind::StorageFull | ErrorKind::QuotaExceeded)) => {
+                Error::Invalid("disk_full")
+            }
             _ => Error::Internal(e),
         }
     }
@@ -60,5 +67,19 @@ impl IntoResponse for Error {
             }
         };
         (status, Json(json!({ "error": self.code() }))).into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rusqlite::ffi;
+
+    use super::*;
+
+    #[test]
+    fn a_full_disk_is_named() {
+        assert_eq!(Error::from(io::Error::from(ErrorKind::StorageFull)).code(), "disk_full");
+        let full = rusqlite::Error::SqliteFailure(ffi::Error::new(ffi::SQLITE_FULL), Some("database or disk is full".to_owned()));
+        assert_eq!(Error::from(full).code(), "disk_full");
     }
 }

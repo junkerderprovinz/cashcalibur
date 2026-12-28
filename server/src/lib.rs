@@ -11,6 +11,7 @@ pub mod clockwork;
 mod commands;
 mod contracts;
 mod db;
+pub mod disk;
 mod error;
 mod export;
 mod free;

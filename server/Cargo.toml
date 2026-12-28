@@ -49,6 +49,9 @@ tracing-subscriber = "0.3.24"
 webauthn-rs-core = "0.6.3"
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.7", features = ["fs"] }
+
 [dev-dependencies]
 async-trait = "0.1.92"
 http-body-util = "0.1.5"

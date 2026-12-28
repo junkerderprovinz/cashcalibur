@@ -89,6 +89,7 @@ const SENTENCES: Record<string, string> = {
   file_mixed: "In der Datei stecken mehrere Konten. Speicher bitte jedes in eine eigene Datei.",
   accounts_too_many: "In der Datei stecken zu viele verschiedene Konten.",
   file_too_large: "Die Datei ist zu groß.",
+  disk_full: "Der Speicher auf dem Server ist fast voll, dafür reicht er nicht mehr. Löschen geht weiterhin.",
   kinds_differ: "Die beiden Konten sind von verschiedener Art und lassen sich nicht zusammenlegen.",
   account_unfit: "Auf einem Konto mit Coins haben die Buchungen keinen Platz.",
   form_unclear: "Die Datei kam nicht vollständig an. Versuch es bitte noch einmal.",

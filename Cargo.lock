@@ -609,6 +609,7 @@ dependencies = [
  "rusqlite",
  "rust-embed",
  "rust_xlsxwriter",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

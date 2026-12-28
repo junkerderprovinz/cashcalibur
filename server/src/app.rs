@@ -14,6 +14,7 @@ use tower_http::compression::CompressionLayer;
 use tower_http::compression::predicate::{DefaultPredicate, Predicate};
 
 use crate::auth::{self, Who};
+use crate::disk::{Filler, Space};
 use crate::error::{Error, Result};
 use crate::keybox::{self, Keybox};
 use crate::outside::Outside;
@@ -38,6 +39,8 @@ pub struct Inner {
     pub hosts: Vec<String>,
     pub proxies: Vec<IpNet>,
     pub door: auth::Door,
+    /// What stands in for the disk in a test.
+    disk: Option<Box<dyn Fn() -> Space + Send + Sync>>,
     /// Password checks run one at a time, so guessing in parallel gains nothing.
     pub sign_in_turn: Arc<tokio::sync::Mutex<()>>,
     pub fints: ways::fints::Desk,
@@ -96,6 +99,7 @@ impl App {
             hosts: vec![],
             proxies: vec![],
             door: auth::Door::default(),
+            disk: None,
             sign_in_turn: Arc::default(),
             fints: ways::fints::Desk::default(),
             claimed: ways::simplefin::Claimed::default(),
@@ -110,6 +114,14 @@ impl App {
     pub fn instead(mut self, url: &str) -> App {
         if let Some(inner) = Arc::get_mut(&mut self.0) {
             inner.outside = Outside::instead(url);
+        }
+        self
+    }
+
+    /// Takes the word of `space` for how full the disk is, for tests.
+    pub fn on_a_disk(mut self, space: impl Fn() -> Space + Send + Sync + 'static) -> App {
+        if let Some(inner) = Arc::get_mut(&mut self.0) {
+            inner.disk = Some(Box::new(space));
         }
         self
     }
@@ -144,6 +156,11 @@ impl App {
         Ok(folder)
     }
 
+    /// How full the disk of a folder is, where that can be told.
+    pub fn space(&self, folder: &Path) -> Option<Space> {
+        self.disk.as_ref().map_or_else(|| Space::of(folder), |disk| Some(disk()))
+    }
+
     /// The database for work that belongs to no person, such as signing in.
     pub fn db(&self) -> MutexGuard<'_, Connection> {
         self.db.lock().unwrap_or_else(|e| e.into_inner())
@@ -162,9 +179,13 @@ impl App {
         scope(&db, who)?;
         let tx = db.transaction()?;
         let rev: i64 = tx.query_row("UPDATE clock SET rev = rev + 1 RETURNING rev", [], |r| r.get(0))?;
+        let before = size(&tx)?;
         let out = change(&tx)?;
         pot::share_debits(&tx, self.today())?;
         undo::finish(&tx)?;
+        if let Some(space) = self.dir.as_ref().and_then(|dir| self.space(dir)) {
+            space.must_grow(size(&tx)?.saturating_sub(before), Filler::of(who))?;
+        }
         tx.commit()?;
         self.announce(rev);
         Ok(out)
@@ -237,6 +258,13 @@ impl App {
             .layer(CompressionLayer::new().compress_when(DefaultPredicate::new().and(ready)))
             .with_state(self)
     }
+}
+
+/// How large the file of the database is, or will be once a change is through.
+fn size(db: &Connection) -> Result<u64> {
+    // An encrypted database tells its page size as text, which only the product turns into a number.
+    let bytes: i64 = db.query_row("SELECT page_count * page_size FROM pragma_page_count, pragma_page_size", [], |r| r.get(0))?;
+    Ok(bytes as u64)
 }
 
 fn scope(db: &Connection, who: &Who) -> Result {
