@@ -89,7 +89,7 @@ struct Try {
 
 async fn take(State(door): State<Arc<Door>>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap, Json(given): Json<Try>) -> Result<Response> {
     let source = Source::of(&door.proxies, peer, &headers);
-    let tries = [Key::start(source.address)];
+    let tries = [Key::start((!source.shared).then_some(source.address))];
     if let Err(Refusal::Throttled(wait)) = door.limits.check(&tries) {
         return Ok(busy(wait));
     }

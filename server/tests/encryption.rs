@@ -5,6 +5,7 @@ mod common;
 use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
@@ -292,6 +293,21 @@ async fn whoever_keeps_sending_wrong_secrets_has_to_wait() {
     let next = router.clone().oneshot(a_try_from([0x2001, 0xdb8, 1, 6, 0, 0, 0, 1], WORD)).await.unwrap();
     assert_eq!((next.status(), next.headers()["retry-after"].to_str().unwrap()), (StatusCode::TOO_MANY_REQUESTS, "1"));
     assert_eq!(send(&router, a_try_from([0x2001, 0xdb8, 2, 1, 0, 0, 0, 1], WORD)).await.0, StatusCode::OK);
+}
+
+#[tokio::test(start_paused = true)]
+async fn wrong_secrets_through_a_proxy_hold_up_the_others_for_ten_seconds_at_most() {
+    let folder = folder_of("server-one").await;
+    let router = moved(folder.path());
+    for n in 1..=12 {
+        while send(&router, passed_on(&format!("198.51.100.{n}"), "ein falsches Wort")).await.0 != StatusCode::FORBIDDEN {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    }
+    let next = router.clone().oneshot(passed_on("203.0.113.10", WORD)).await.unwrap();
+    assert_eq!(next.status(), StatusCode::TOO_MANY_REQUESTS);
+    let wait: u64 = next.headers()["retry-after"].to_str().unwrap().parse().unwrap();
+    assert!(wait <= 10, "{wait}");
 }
 
 #[tokio::test(start_paused = true)]

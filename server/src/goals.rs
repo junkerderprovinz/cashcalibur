@@ -16,7 +16,7 @@ const MINE: &str = "(person_id = (SELECT person_id FROM temp.me) AND NOT EXISTS 
 const OVERDUE: i32 = 41;
 /// How far ahead the month is told in which a goal is reached.
 const CENTURY: i64 = 1200;
-/// How many goals one person can have.
+/// How many goals one person can add. Their parts in those of others do not count.
 const MOST: i64 = 200;
 /// How many bookings can feed one goal, and how long one of their keys can be:
 /// a payee and two accounts.
@@ -199,11 +199,11 @@ pub fn put(db: &Connection, goal: Goal) -> Result<Id> {
         None => {
             let person = (!goal.shared.is_empty()).then_some(me);
             let account = goal.account.ok_or(Error::Invalid("field_missing"))?;
-            let full = "SELECT count(*) >= ? FROM goal g JOIN account a ON a.id = g.account_id WHERE coalesce(g.person_id, a.holder) = ?";
+            let full = "SELECT count(*) >= ? FROM goal WHERE made_by = ? AND coalesce(joint_id, id) = id";
             if db.query_row(full, params![MOST, me], |r| r.get(0))? {
                 return Err(Error::Invalid("too_many"));
             }
-            db.execute("INSERT INTO goal (account_id, person_id, name, art, target) VALUES (?, ?, '', '', 0)", params![account, person])?;
+            db.execute("INSERT INTO goal (account_id, person_id, made_by, name, art, target) VALUES (?, ?, ?, '', '', 0)", params![account, person, me])?;
             Id(db.last_insert_rowid())
         }
     };
@@ -298,7 +298,7 @@ pub fn share(db: &Connection, id: Id, with: &[Id]) -> Result {
 
 /// Gives somebody a part, which begins with what their bookings have added.
 fn take_in(db: &Connection, joint: Id, person: Id) -> Result {
-    let sql = "INSERT OR IGNORE INTO goal (name, art, target, person_id, joint_id) SELECT name, art, target, ?, id FROM goal WHERE id = ?";
+    let sql = "INSERT OR IGNORE INTO goal (name, art, target, person_id, made_by, joint_id) SELECT name, art, target, ?1, ?1, id FROM goal WHERE id = ?2";
     if db.execute(sql, params![person, joint])? == 0 {
         return Ok(());
     }

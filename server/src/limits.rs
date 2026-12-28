@@ -13,7 +13,7 @@ use crate::error::{Error, Result};
 pub const LARGEST: i64 = 10_000_000_000_000;
 pub const LONGEST_NAME: usize = 200;
 const LONGEST_TEXT: usize = 2_000;
-const LONGEST_NOTE: usize = 20_000;
+pub const LONGEST_NOTE: usize = 20_000;
 /// Of the payee and the purpose in a statement.
 pub const LONGEST_PAYEE: usize = 500;
 pub const LONGEST_PURPOSE: usize = LONGEST_TEXT;

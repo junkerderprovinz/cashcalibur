@@ -47,7 +47,9 @@ pub async fn run(app: App, file: File, password: Option<String>, caller: Caller)
     let turn = app.sign_in_turn.clone().lock_owned().await;
     tokio::spawn(async move {
         let _turn = turn;
-        auth::must_be_fresh(&app, &caller)?;
+        if !auth::is_in(&app, &caller) {
+            return Err(Error::SignedOut.into());
+        }
         Ok(replace(app, file, password, &caller).await?)
     })
     .await?

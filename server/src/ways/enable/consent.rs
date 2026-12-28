@@ -258,7 +258,7 @@ async fn arrive(app: &App, back: Back) -> Result<(String, Option<i64>)> {
     })?;
     let app = app.clone();
     tokio::spawn(async move {
-        if let Err(e) = ways::refresh(&app, bank).await {
+        if let Err(e) = ways::refresh_anew(&app, bank).await {
             tracing::warn!("fetch a new bank: {}", e.code());
         }
     });

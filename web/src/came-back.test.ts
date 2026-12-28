@@ -11,6 +11,9 @@ async function at(search: string) {
   vi.resetModules();
   return import("./came-back.ts");
 }
+// The first load can take longer than a test may.
+await at("");
+
 const account = (id: string, name: string, bank: string | null): Account => ({ id, holder: "1", name, bank, connected: !!bank, balance: 0, kind: "giro" });
 beforeEach(() => {
   shared.accounts = [account("1", "Haushalt", null), account("2", "Giro", "Nordbank"), account("3", "Giro", "Hafenbank")];

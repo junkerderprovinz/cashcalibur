@@ -28,6 +28,7 @@ use crate::error::{Error, Result};
 use crate::goals;
 use crate::ids::Id;
 use crate::intake::{self, Origin, Statement, Taken};
+use crate::limits::{self, LONGEST_NAME, cut};
 use crate::press::Press;
 use crate::rates;
 use crate::ways::converted;
@@ -43,7 +44,8 @@ const MOST_STATEMENTS: usize = 1000;
 enum Read {
     Statements {
         list: Vec<Statement>,
-        /// Lines of a table in which the day or the amount cannot be read.
+        /// Lines of a table in which the day or the amount cannot be read, and
+        /// bookings from a year nobody can mean.
         skipped: usize,
     },
     /// A table whose columns the user has to name.
@@ -56,7 +58,7 @@ fn read(file: File, columns: Option<Columns>) -> Result<Read> {
     let file = file.map_err(|_| too_large())?;
     let text = decode(&file, MOST_DECODED)?;
     let mut room = Room::default();
-    let (mut list, skipped) = if text.contains("<OFX>") || text.contains("<ofx>") {
+    let (mut list, mut skipped) = if text.contains("<OFX>") || text.contains("<ofx>") {
         (ofx::read(&text, &mut room)?, 0)
     } else if qif::begins(&text) {
         (qif::read(&text, &mut room)?, 0)
@@ -70,6 +72,8 @@ fn read(file: File, columns: Option<Columns>) -> Result<Read> {
             unclear => return Ok(unclear),
         }
     };
+    skipped += list.iter_mut().map(Statement::drop_odd_days).sum::<usize>();
+    list.retain(|s| !s.entries.is_empty());
     if list.is_empty() {
         return Err(Error::Invalid("file_empty"));
     }
@@ -160,7 +164,8 @@ impl Options {
 /// Says what is in a file without taking anything over.
 pub async fn look(State(app): State<App>, Extension(who): Extension<Who>, Query(options): Query<Options>, file: File) -> Result<Json<Look>> {
     let columns = options.columns()?;
-    let (list, skipped) = match tokio::task::spawn_blocking(move || read(file, columns)).await?? {
+    let (read, _rest) = app.load.unpack(&who, move || read(file, columns)).await?;
+    let (list, skipped) = match read {
         Read::Statements { list, skipped } => (list, skipped),
         Read::Unclear(unclear) => return Ok(Json(Look { unclear: Some(unclear), ..Look::default() })),
     };
@@ -179,7 +184,8 @@ pub struct Done {
 
 pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, press: Press, Query(options): Query<Options>, file: File) -> Result<Json<Done>> {
     let columns = options.columns()?;
-    let Read::Statements { list, .. } = tokio::task::spawn_blocking(move || read(file, columns)).await?? else { return Err(Error::Invalid("columns_unknown")) };
+    let (read, _rest) = app.load.unpack(&who, move || read(file, columns)).await?;
+    let Read::Statements { list, .. } = read else { return Err(Error::Invalid("columns_unknown")) };
     have_rates(&app, &list).await?;
     let done = press.count(&app, &who, |db| {
         if let Some(account) = options.account {
@@ -212,9 +218,10 @@ pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, press:
                     let name = match first {
                         Some(first) => {
                             let name: String = db.query_row("SELECT name FROM account WHERE id = ?", [first], |r| r.get(0))?;
-                            format!("{name} {}", statement.iban.as_deref().map(ending).or(statement.title.as_deref()).unwrap_or_default())
+                            let ending = statement.iban.as_deref().map(ending).or(statement.title.as_deref()).unwrap_or_default();
+                            format!("{} {ending}", cut(&name, LONGEST_NAME.saturating_sub(ending.chars().count() + 1)))
                         }
-                        None => options.name.clone().unwrap_or_default(),
+                        None => limits::name(options.name.as_deref().unwrap_or_default())?.to_owned(),
                     };
                     rates::settle(db, [currency.as_str()].into_iter())?;
                     let id = accounts::add(db, &name, statement.iban.as_deref())?;

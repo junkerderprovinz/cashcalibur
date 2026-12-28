@@ -168,6 +168,8 @@ impl Outlet {
 
 impl Write for &Outlet {
     fn write(&mut self, part: &[u8]) -> io::Result<usize> {
+        // A whole receipt at once would take a slow line longer than its patience.
+        let part = &part[..part.len().min(CHUNK)];
         self.send(Some(Bytes::copy_from_slice(part)))?;
         Ok(part.len())
     }

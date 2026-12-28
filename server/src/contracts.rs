@@ -284,8 +284,8 @@ pub fn add(db: &Connection, name: &str, payee_key: &str) -> Result<i64> {
     }
     db.execute(
         &format!(
-            "INSERT INTO contract (name, payee_key, amount, day, since, made_by, newest) SELECT '', ?1, 0, 1, '', person_id,
-                 iif(EXISTS (SELECT 1 FROM temp.seen_booking b WHERE b.payee_key = ?1 AND {NAMER} = person_id), 0, (SELECT coalesce(max(id), 0) FROM booking))
+            "INSERT INTO contract (name, payee_key, amount, day, since, made_by, chosen_at) SELECT '', ?1, 0, 1, '', person_id,
+                 iif(EXISTS (SELECT 1 FROM temp.seen_booking b WHERE b.payee_key = ?1 AND {NAMER} = person_id), 0, (SELECT rev FROM clock))
              FROM temp.me"
         ),
         [payee_key],
@@ -362,7 +362,7 @@ pub fn take(db: &Connection, name: &str, today: Date) -> Result {
     free(db, &found.name, None)?;
     let id = add(db, &found.name, &found.key)?;
     db.execute(
-        "UPDATE contract SET amount = ?, day = ?, every = ?, since = ?, category_id = ?, newest = (SELECT coalesce(max(id), 0) FROM booking) WHERE id = ?",
+        "UPDATE contract SET amount = ?, day = ?, every = ?, since = ?, category_id = ?, chosen_at = (SELECT rev FROM clock) WHERE id = ?",
         params![found.amount, found.day, found.every, month(found.since), found.category, id],
     )?;
     link(db)
@@ -392,7 +392,7 @@ struct Open {
     day: i8,
     until: Option<String>,
     maker: Option<Id>,
-    newest: Id,
+    chosen_at: i64,
 }
 
 /// A booking that belongs to no contract so far.
@@ -403,6 +403,7 @@ struct Loose {
     account: Id,
     moved: bool,
     namer: Id,
+    named_at: i64,
 }
 
 /// Ties bookings to the contract of their payee, leaving out those whose
@@ -416,11 +417,11 @@ struct Loose {
 /// before. Of several contracts the one paid from the same account goes first,
 /// and one that was only paid from others last.
 pub fn link(db: &Connection) -> Result {
-    let mut read = db.prepare("SELECT payee_key, id, amount, day, until, made_by, newest FROM contract")?;
+    let mut read = db.prepare("SELECT payee_key, id, amount, day, until, made_by, chosen_at FROM contract")?;
     let mut rows = read.query([])?;
     let mut contracts: HashMap<String, Vec<Open>> = HashMap::new();
     while let Some(r) = rows.next()? {
-        let open = Open { id: r.get(1)?, amount: r.get(2)?, day: r.get(3)?, until: r.get(4)?, maker: r.get(5)?, newest: r.get(6)? };
+        let open = Open { id: r.get(1)?, amount: r.get(2)?, day: r.get(3)?, until: r.get(4)?, maker: r.get(5)?, chosen_at: r.get(6)? };
         contracts.entry(r.get(0)?).or_default().push(open);
     }
     let mut read = db.prepare("SELECT person_id, account_id FROM temp.reach")?;
@@ -430,24 +431,26 @@ pub fn link(db: &Connection) -> Result {
     let known: HashSet<i64> = paid.iter().map(|(contract, _)| *contract).collect();
 
     let mut read = db.prepare(&format!(
-        "SELECT b.payee_key, b.id, b.day, coalesce(b.split_sum, b.amount), b.account_id, b.route_from IS NOT NULL, {NAMER} FROM temp.seen_booking b
+        "SELECT b.payee_key, b.id, b.day, coalesce(b.split_sum, b.amount), b.account_id, b.route_from IS NOT NULL, {NAMER}, b.named_at FROM temp.seen_booking b
          WHERE b.contract_id IS NULL AND (b.split_of IS NULL OR b.split_of = b.id) AND b.payee_key IN (SELECT payee_key FROM contract)"
     ))?;
     let mut rows = read.query([])?;
     let mut found = vec![];
+    let mut spread = false;
     while let Some(r) = rows.next()? {
         let Some(open) = contracts.get(r.get_ref(0)?.as_str()?) else { continue };
-        let b = Loose { id: r.get(1)?, day: r.get(2)?, amount: r.get(3)?, account: r.get(4)?, moved: r.get(5)?, namer: r.get(6)? };
+        let b = Loose { id: r.get(1)?, day: r.get(2)?, amount: r.get(3)?, account: r.get(4)?, moved: r.get(5)?, namer: r.get(6)?, named_at: r.get(7)? };
         let pays = |c: &Open| paid.contains(&(c.id, b.account));
         let takes = |c: &&Open| {
             fits(b.amount, c.amount)
-                && c.maker.is_some_and(|maker| reach.contains(&(maker, b.account)) && (maker == b.namer || b.id <= c.newest || pays(c)))
+                && c.maker.is_some_and(|maker| reach.contains(&(maker, b.account)) && (maker == b.namer || b.named_at <= c.chosen_at || pays(c)))
                 && (!b.moved || pays(c))
                 && c.until.as_ref().is_none_or(|until| month_due(b.day, c.day) <= *until)
         };
         let rank = |c: &&Open| (if pays(c) { 0 } else { 1 + i32::from(known.contains(&c.id)) }, (b.amount + c.amount).abs(), c.id);
         if let Some(contract) = open.iter().filter(takes).min_by_key(rank) {
             found.push((b.id, contract.id));
+            spread |= !pays(contract);
         }
     }
     let mut tie = db.prepare("UPDATE booking SET contract_id = ? WHERE id = ?")?;
@@ -464,7 +467,18 @@ pub fn link(db: &Connection) -> Result {
             [id],
         )?;
     }
-    Ok(())
+    // From an account that a contract has just come to, older debits belong to it too.
+    if spread { link(db) } else { Ok(()) }
+}
+
+/// Whether a contract goes by the new name of a payment that `namer` had entered.
+/// Only whoever made it decides what it looks for, or others could have it look
+/// for whatever they guess. The bank of this person may also rename what the
+/// maker has entered on their account.
+pub fn may_follow(db: &Connection, payment: Id, namer: Id) -> Result<bool> {
+    let sql = "SELECT EXISTS (SELECT 1 FROM booking b JOIN contract c ON c.id = b.contract_id JOIN account a ON a.id = b.account_id, temp.me
+                              WHERE b.id = ? AND (c.made_by = me.person_id OR c.made_by = ? AND a.holder = me.person_id))";
+    Ok(db.query_row(sql, [payment, namer], |r| r.get(0))?)
 }
 
 /// Takes back a price that came from a payment which was entered wrongly, and
@@ -484,7 +498,8 @@ pub fn reconsider(db: &Connection, payment: Id, was: i64, same_payee: bool) -> R
     let contract = db.query_row("SELECT contract_id FROM booking WHERE id = ?", [payment], |r| r.get(0))?;
     db.execute("UPDATE booking SET contract_id = NULL WHERE id = ?", [payment])?;
     let along = "UPDATE booking SET contract_id = c.id FROM contract c
-                 WHERE booking.id = ? AND c.id = ? AND c.typed IS NULL AND NOT EXISTS (SELECT 1 FROM booking WHERE contract_id = c.id)";
+                 WHERE booking.id = ? AND c.id = ? AND c.typed IS NULL AND c.made_by = (SELECT person_id FROM temp.me)
+                       AND NOT EXISTS (SELECT 1 FROM booking WHERE contract_id = c.id)";
     if db.execute(along, params![payment, contract])? > 0 {
         db.execute("UPDATE contract SET payee_key = b.payee_key FROM booking b WHERE b.id = ? AND contract.id = b.contract_id", [payment])?;
         return settle_price(db, contract);

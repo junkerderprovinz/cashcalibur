@@ -1,20 +1,26 @@
 -- Sorting goes through the bookings by name, up to a thousand names at once.
 CREATE INDEX booking_name ON booking (name);
 
--- Whoever typed a booking or read it in. Null for older ones, which count as
--- those of whoever holds the account.
-ALTER TABLE booking ADD COLUMN named_by INTEGER REFERENCES person ON DELETE SET NULL;
+-- Whoever typed a booking, read it in or moved it, and the revision in which
+-- they did. Older ones have no name there and count as those of whoever holds the
+-- account. The number of somebody who is gone stays, since it goes to nobody else.
+ALTER TABLE booking ADD COLUMN named_by INTEGER;
+ALTER TABLE booking ADD COLUMN named_at INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE category ADD COLUMN made_by INTEGER REFERENCES person ON DELETE SET NULL;
 
--- The last booking there was when its maker chose what belongs to it. One that
--- others enter later does not open it to them.
-ALTER TABLE contract ADD COLUMN newest INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE project ADD COLUMN newest INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE rule ADD COLUMN newest INTEGER NOT NULL DEFAULT 0;
-UPDATE contract SET newest = (SELECT coalesce(max(id), 0) FROM booking);
-UPDATE project SET newest = (SELECT coalesce(max(id), 0) FROM booking);
-UPDATE rule SET newest = (SELECT coalesce(max(id), 0) FROM booking);
+-- The revision in which its maker chose what belongs to it. A booking that others
+-- name later does not open it to them.
+ALTER TABLE contract ADD COLUMN chosen_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE project ADD COLUMN chosen_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE rule ADD COLUMN chosen_at INTEGER NOT NULL DEFAULT 0;
+UPDATE contract SET chosen_at = (SELECT rev FROM clock);
+UPDATE project SET chosen_at = (SELECT rev FROM clock);
+UPDATE rule SET chosen_at = (SELECT rev FROM clock);
 CREATE INDEX contract_payee ON contract (payee_key);
+
+-- Whoever added a goal, which can lie on an account of somebody else.
+ALTER TABLE goal ADD COLUMN made_by INTEGER;
+UPDATE goal SET made_by = coalesce(person_id, (SELECT holder FROM account WHERE id = account_id));
 
 -- Bookings repeat the names of what they belong to, so one without an end would
 -- make every look at them too large. The number keeps two of them apart.

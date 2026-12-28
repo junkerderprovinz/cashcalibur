@@ -443,8 +443,30 @@ async fn many_bookings_of_one_day_and_amount_meet_by_their_payee() {
 }
 
 #[tokio::test]
-async fn a_name_without_end_is_cut() {
+async fn a_new_account_has_no_longer_name_than_any_other() {
     let c = Client::stranger();
-    c.file(&format!("name={}", "a".repeat(300)), &csv("", &["20.12.2026;Kiosk;-5,00;"])).await;
-    assert_eq!(c.state().await["accounts"][0]["name"].as_str().unwrap().len(), 200);
+    let file = ofx(&[("12344711", KIOSK), ("12340815", BAKER)]);
+    let (_, answer) = c.raw("POST", &format!("/import?name={}", "a".repeat(201)), file.clone().into_bytes()).await;
+    assert_eq!(serde_json::from_slice::<Value>(&answer).unwrap(), json!({ "error": "text_too_long" }));
+    assert_eq!(c.state().await["accounts"], json!([]));
+
+    c.file(&format!("name={}", "a".repeat(200)), file.as_bytes()).await;
+    let names: Vec<_> = balances(&c).await.into_iter().map(|(name, _)| name).collect();
+    assert_eq!(names, ["a".repeat(200), format!("{} 0815", "a".repeat(195))]);
+}
+
+#[tokio::test]
+async fn a_day_nobody_can_mean_is_left_out_and_counted() {
+    let c = Client::stranger();
+    let file = b"Datum;Name;Betrag;Saldo\n0001-01-01;Unbekannt;-1,00;1,00\n01.12.2026;Kiosk;-5,00;95,00\n3000-01-01;Bar;-2,00;93,00\n";
+    let seen = look(&c, "", file).await;
+    assert_eq!((&seen["count"], &seen["from"], &seen["to"], &seen["skipped"]), (&json!(1), &json!("2026-12-01"), &json!("2026-12-01"), &json!(2)));
+    c.file("name=Giro", file).await;
+    assert_eq!(lines(&c).await, ["2026-12-01 Kiosk -500"]);
+
+    let undated = ofx(&[("4711", &KIOSK.replace("20261203", "00010101"))]);
+    assert_eq!(look(&c, "", undated.as_bytes()).await, json!({ "error": "file_empty" }));
+    let mixed = ofx(&[("4711", &KIOSK.replace("20261203", "00010101")), ("0815", BAKER)]).replace("DTASOF>20261222", "DTASOF>00010101");
+    c.file("name=Harbor", mixed.as_bytes()).await;
+    assert_eq!(balances(&c).await, [("Giro".to_owned(), -500), ("Harbor".to_owned(), -300)]);
 }
