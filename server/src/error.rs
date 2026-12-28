@@ -21,6 +21,8 @@ pub enum Error {
     Invalid(&'static str),
     /// A bank or another service outside did not do its part.
     Upstream(&'static str),
+    /// The person has too much under way.
+    Busy,
     Internal(anyhow::Error),
 }
 
@@ -32,6 +34,7 @@ impl Error {
             Error::HolderOnly => "holder_only",
             Error::NotFound => "not_found",
             Error::Invalid(code) | Error::Upstream(code) => code,
+            Error::Busy => "busy",
             Error::Internal(_) => "internal",
         }
     }
@@ -61,6 +64,7 @@ impl IntoResponse for Error {
             Error::NotFound => StatusCode::NOT_FOUND,
             Error::Invalid(_) => StatusCode::UNPROCESSABLE_ENTITY,
             Error::Upstream(_) => StatusCode::BAD_GATEWAY,
+            Error::Busy => StatusCode::SERVICE_UNAVAILABLE,
             Error::Internal(e) => {
                 tracing::error!("{e:#}");
                 StatusCode::INTERNAL_SERVER_ERROR

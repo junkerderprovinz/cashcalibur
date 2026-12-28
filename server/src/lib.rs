@@ -22,6 +22,7 @@ mod import;
 mod intake;
 pub mod keybox;
 mod ki;
+pub mod load;
 mod loans;
 pub mod locked;
 pub mod log;

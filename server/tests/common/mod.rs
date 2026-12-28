@@ -215,7 +215,7 @@ impl Client {
         News(answer.into_body())
     }
 
-    async fn answer(&self, method: &str, path: &str, headers: &[(&str, &str)], body: Body) -> Response {
+    pub async fn answer(&self, method: &str, path: &str, headers: &[(&str, &str)], body: Body) -> Response {
         let mut request = Request::builder().method(method).uri(format!("/api{path}"));
         for (name, value) in headers {
             request = request.header(*name, *value);

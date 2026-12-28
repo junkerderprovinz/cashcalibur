@@ -1,3 +1,5 @@
+mod common;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
@@ -7,8 +9,10 @@ use axum::body::{Body, Bytes};
 use axum::extract::State;
 use axum::routing::{get, post};
 use coinrealm::serving::{Limits, serve};
+use common::Client;
 use futures_util::{StreamExt, stream};
 use http_body_util::BodyExt;
+use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::{sleep, timeout};
@@ -194,6 +198,22 @@ async fn strangers_push_out_the_oldest_of_them() {
     assert!(rest(&mut lines[0]).await.is_some());
     lines[1].write_all(b"Host: a\r\n\r\n").await.unwrap();
     assert!(start_of(&mut lines[1]).await.ends_with("here"));
+}
+
+#[tokio::test]
+async fn strangers_do_not_push_out_who_is_signed_in() {
+    let owner = Client::new().await.locked("ein langes Wort").await;
+    let server = Server::start(owner.app.clone().router(), Limits { strangers: 3, ..Limits::default() }).await;
+    let cookie = format!("coinrealm={}", owner.cookie("coinrealm").unwrap());
+    let mut news = server.sends(&format!("GET /api/events HTTP/1.1\r\nHost: a\r\nCookie: {cookie}\r\n\r\n")).await;
+    assert!(start_of(&mut news).await.starts_with("HTTP/1.1 200"));
+    let mut crowd = vec![];
+    for _ in 0..8 {
+        crowd.push(server.sends("GET / HTTP/1.1\r\n").await);
+        sleep(Duration::from_millis(20)).await;
+    }
+    owner.act(json!({ "do": "addAccount", "name": "Bar", "balance": 0 })).await;
+    assert!(start_of(&mut news).await.contains("data:"));
 }
 
 #[tokio::test]

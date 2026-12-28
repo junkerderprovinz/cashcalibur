@@ -42,7 +42,8 @@ pub use session::{enter, is_in, must_be_fresh, sweep};
 
 const NAME: &str = "CoinRealm";
 const OWNER: i64 = 1;
-const LARGEST: usize = 64 << 10;
+/// The most a body may have where nobody has signed in yet.
+pub const LARGEST: usize = 64 << 10;
 
 /// What only lives in memory: wrong tries, and codes that count once.
 #[derive(Default)]

@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use anyhow::{Context, bail};
 use axum::extract::DefaultBodyLimit;
 use axum::http::{Extensions, HeaderMap, StatusCode, Version};
-use axum::routing::{get, post, put};
+use axum::routing::{get, post};
 use axum::{Router, middleware};
 use ipnet::IpNet;
 use jiff::civil::Date;
@@ -17,6 +17,7 @@ use crate::auth::{self, Who};
 use crate::disk::{Filler, Space};
 use crate::error::{Error, Result};
 use crate::keybox::{self, Keybox};
+use crate::load::{self, Load};
 use crate::outside::Outside;
 use crate::patience::Late;
 use crate::secrets::Vault;
@@ -39,6 +40,7 @@ pub struct Inner {
     pub hosts: Vec<String>,
     pub proxies: Vec<IpNet>,
     pub door: auth::Door,
+    pub load: Load,
     /// What stands in for the disk in a test.
     disk: Option<Box<dyn Fn() -> Space + Send + Sync>>,
     /// Password checks run one at a time, so guessing in parallel gains nothing.
@@ -99,6 +101,7 @@ impl App {
             hosts: vec![],
             proxies: vec![],
             door: auth::Door::default(),
+            load: Load::default(),
             disk: None,
             sign_in_turn: Arc::default(),
             fints: ways::fints::Desk::default(),
@@ -114,6 +117,14 @@ impl App {
     pub fn instead(mut self, url: &str) -> App {
         if let Some(inner) = Arc::get_mut(&mut self.0) {
             inner.outside = Outside::instead(url);
+        }
+        self
+    }
+
+    /// Limits for tests, which are far smaller than the usual ones.
+    pub fn holding(mut self, limits: load::Limits) -> App {
+        if let Some(inner) = Arc::get_mut(&mut self.0) {
+            inner.load = Load::new(limits);
         }
         self
     }
@@ -212,13 +223,18 @@ impl App {
     }
 
     pub fn router(self) -> Router {
+        let turn = middleware::from_fn_with_state(self.clone(), load::in_turn);
         let open = Router::new()
             .route("/session", get(auth::status))
             .route("/invitation", post(auth::accept))
             .route("/invitation/look", post(auth::look))
-            .route("/enable/return", get(ways::enable::back));
+            .route("/enable/return", get(ways::enable::back))
+            .layer(DefaultBodyLimit::max(auth::LARGEST));
+        let restore = Router::new()
+            .route("/backups/restore", post(backups::restore_upload).layer(DefaultBodyLimit::disable()))
+            .route_layer(middleware::from_fn_with_state(self.clone(), load::hold_stream));
         let closed = Router::new()
-            .route("/state", get(state::read))
+            .route("/state", get(state::read).layer(turn.clone()))
             .route("/events", get(state::events))
             .route("/do", post(commands::run))
             .route("/banks", post(ways::connect).layer(middleware::from_fn(patience::keep)))
@@ -230,23 +246,27 @@ impl App {
             .route("/enable/start", post(ways::enable::start))
             .route("/import/look", post(import::look).layer(DefaultBodyLimit::max(import::LARGEST)))
             .route("/import", post(import::take).layer(DefaultBodyLimit::max(import::LARGEST)))
-            .route("/bookings/{id}/receipt", put(receipts::put).get(receipts::show).delete(receipts::remove).layer(DefaultBodyLimit::max(receipts::LARGEST)))
+            .route(
+                "/bookings/{id}/receipt",
+                get(receipts::show).layer(turn.clone()).put(receipts::put).delete(receipts::remove).layer(DefaultBodyLimit::max(receipts::LARGEST)),
+            )
             .route("/people/{id}/photo", get(people::photo))
             .route("/push", get(push::key).put(push::subscribe).delete(push::unsubscribe))
             .route("/move-in/look", post(move_in::look).layer(DefaultBodyLimit::max(move_in::LARGEST)))
             .route("/move-in", post(move_in::take).layer(DefaultBodyLimit::max(move_in::LARGEST)))
             .route("/backup", get(backups::fresh))
             .route("/backups", get(backups::list).post(backups::keep))
-            .route("/backups/restore", post(backups::restore_upload).layer(DefaultBodyLimit::disable()))
             .route("/backups/{name}", get(backups::fetch).delete(backups::remove))
             .route("/backups/{name}/restore", post(backups::restore_kept))
             .route("/encryption", get(keybox::look))
             .route("/encryption/codes", post(keybox::renew_codes))
             .route("/version", get(about::version).post(about::look))
             .route("/report", get(about::report))
-            .route("/export.csv", get(export::table))
+            .route("/export.csv", get(export::table).layer(turn))
             .route("/tax.zip", get(tax::folder))
             .nest("/ki", ki::routes())
+            .route_layer(middleware::from_fn_with_state(self.clone(), load::hold))
+            .merge(restore)
             .route_layer(middleware::from_fn_with_state(self.clone(), auth::require));
         let gone = || async { Error::NotFound };
         let ready = |_: StatusCode, _: Version, _: &HeaderMap, about: &Extensions| about.get::<Late>().is_none();

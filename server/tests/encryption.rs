@@ -226,6 +226,7 @@ async fn a_moved_folder_waits_for_the_password() {
     assert!(console.codes().is_empty());
 
     assert_eq!(open_with(&router, "ein falsches Wort").await, (StatusCode::FORBIDDEN, json!({ "error": "start_secret" })));
+    assert_eq!(open_with(&router, &"a".repeat(100 << 10)).await.0, StatusCode::PAYLOAD_TOO_LARGE);
     let stranger = ask(&router, "POST", "/api/start-secret", "http://elsewhere", json!({ "secret": WORD })).await;
     assert_eq!(stranger.0, StatusCode::UNAUTHORIZED);
     assert_eq!(open_with(&router, WORD).await, (StatusCode::OK, json!({})));
