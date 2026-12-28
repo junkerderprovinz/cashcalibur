@@ -4,9 +4,9 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::{Delivered, Delivery, Reach, secret, standing};
+use super::{Delivered, Delivery, Pages, Reach, secret, standing};
 use crate::calendar::{days_later, start_of};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::import::day;
 use crate::intake::{Entry, Statement};
 use crate::outside::{self, Outside};
@@ -128,7 +128,13 @@ fn entry(t: Transaction) -> Option<Entry> {
 async fn all<T: DeserializeOwned>(outside: &Outside, token: &str, path: &str, query: &[(&str, String)]) -> Result<Vec<T>> {
     let mut page: Page<T> = outside::json(outside.get(&format!("{API}{path}")).query(query).bearer_auth(token)).await?;
     let mut list = page.data;
+    let mut pages = Pages::default();
     while let Some(next) = page.links.next {
+        pages.turn(list.len(), &next)?;
+        // The token goes along to whatever address this is.
+        if !next.starts_with(&format!("{API}/")) {
+            return Err(Error::Upstream("service_unclear"));
+        }
         page = outside::json(outside.get(&next).bearer_auth(token)).await?;
         list.extend(page.data);
     }

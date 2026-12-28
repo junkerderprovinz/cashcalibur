@@ -1,5 +1,6 @@
 //! SimpleFIN Bridge for banks in the USA and Canada.
 
+use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use jiff::civil::Date;
@@ -8,7 +9,7 @@ use reqwest::{Method, Url};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{Delivered, Delivery, Fields, Reach, typed};
+use super::{ACCOUNTS, Delivered, Delivery, Fields, NAME, Reach, cut, typed};
 use crate::app::App;
 use crate::auth::digest;
 use crate::calendar::{day_of, days_later, start_of};
@@ -23,6 +24,11 @@ const WINDOW: i32 = 89;
 /// How many of them to ask for in one fetch. The service takes no more than 24
 /// questions a day, and there are four fetches.
 const WINDOWS: usize = 6;
+
+/// The most one answer may hold, since anybody can have a server that gives
+/// them. The other limit is for the access itself.
+const LARGEST: usize = 16 << 20;
+const LONGEST: usize = 8 << 10;
 
 /// How long an access waits to be written down.
 const LIFE: SignedDuration = SignedDuration::from_hours(1);
@@ -132,8 +138,8 @@ pub async fn open(app: &App, fields: &Fields) -> Result<Value> {
     let wrong = || Error::Invalid("token_wrong");
     let claim = decode(typed).ok_or_else(wrong)?;
     let claim = app.outside.typed(Method::POST, &claim).map_err(|_| wrong())?;
-    let access = outside::text(claim.header("content-length", "0")).await?;
-    let access = Value::String(access.trim().to_owned());
+    let access = outside::bytes(outside::send(claim.header("content-length", "0")).await?, LONGEST).await?;
+    let access = Value::String(String::from_utf8_lossy(&access).trim().to_owned());
     *app.claimed.slot() = Some(Claim { token, access: access.clone(), at: Timestamp::now() });
     Ok(access)
 }
@@ -156,7 +162,10 @@ impl Bridge<'_> {
         let mut query = vec![("version", "2".to_owned()), ("start-date", seconds(from))];
         query.extend(to.map(|day| ("end-date", seconds(day))));
         let request = self.outside.typed(Method::GET, &self.address).map_err(|_| Error::Upstream("access_refused"))?;
-        outside::json(request.query(&query).basic_auth(&self.user, self.password.as_ref())).await
+        let answer = outside::send(request.query(&query).basic_auth(&self.user, self.password.as_ref())).await?;
+        let set: Set = outside::read_within(answer, LARGEST).await?;
+        let few = [set.accounts.len(), set.connections.len(), set.complaints.len()].into_iter().all(|n| n <= ACCOUNTS);
+        if few { Ok(set) } else { Err(Error::Upstream("service_unclear")) }
     }
 }
 
@@ -191,9 +200,7 @@ pub async fn fetch(outside: &Outside, access: &Value, reach: &Reach) -> Result<D
         let mut fresh = false;
         for account in older.accounts {
             let Some(known) = set.accounts.iter_mut().find(|a| a.id == account.id) else { continue };
-            let new: Vec<_> = account.transactions.into_iter().filter(|t| known.transactions.iter().all(|k| k.id != t.id)).collect();
-            fresh |= !new.is_empty();
-            known.transactions.extend(new);
+            fresh |= extend(&mut known.transactions, account.transactions);
         }
         // Without a day to go back to, the history ends where nothing is left.
         if start.is_none() && !fresh {
@@ -201,7 +208,9 @@ pub async fn fetch(outside: &Outside, access: &Value, reach: &Reach) -> Result<D
         }
     }
 
-    for complaint in &set.complaints {
+    // A line of the log is too good for whatever else comes instead of a code.
+    let is_code = |code: &str| code.len() <= 40 && code.bytes().all(|b| b.is_ascii_lowercase() || b"._-".contains(&b));
+    for complaint in set.complaints.iter().filter(|c| is_code(&c.code)).take(10) {
         tracing::warn!("SimpleFIN complains: {}", complaint.code);
     }
     let codes: Vec<&str> = set.complaints.iter().filter_map(Complaint::trouble).collect();
@@ -210,6 +219,15 @@ pub async fn fetch(outside: &Outside, access: &Value, reach: &Reach) -> Result<D
     let listed = trouble.is_none().then(|| set.accounts.iter().map(|a| a.id.clone()).collect());
     let accounts = set.accounts.into_iter().zip(gaps).map(|(a, gaps)| Delivered { gaps, ..delivered(a, &set.connections) }).collect();
     Delivery { accounts, trouble, listed, ..Delivery::default() }.checked()
+}
+
+/// Returns whether anything was not there yet.
+fn extend(known: &mut Vec<Transaction>, older: Vec<Transaction>) -> bool {
+    let ids: HashSet<&str> = known.iter().map(|t| t.id.as_str()).collect();
+    let new: Vec<_> = older.into_iter().filter(|t| !ids.contains(t.id.as_str())).collect();
+    let fresh = !new.is_empty();
+    known.extend(new);
+    fresh
 }
 
 fn delivered(account: Account, connections: &[Connection]) -> Delivered {
@@ -224,7 +242,7 @@ fn delivered(account: Account, connections: &[Connection]) -> Delivered {
     let bank = connections.iter().find(|c| connections.len() > 1 && Some(&c.conn_id) == account.connection.as_ref());
     Delivered {
         reference: account.id,
-        name: bank.map_or(account.name.clone(), |b| format!("{} {}", b.name, account.name)),
+        name: bank.map_or(account.name.clone(), |b| format!("{} {}", cut(&b.name, NAME), account.name)),
         currency: account.currency,
         statement: Statement { entries, balance, ..Statement::default() },
         ..Delivered::default()
@@ -233,4 +251,23 @@ fn delivered(account: Account, connections: &[Connection]) -> Delivered {
 
 fn day(seconds: i64) -> Option<Date> {
     Timestamp::from_second(seconds).ok().map(day_of)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn many_older_transactions_are_joined_in_no_time() {
+        let list = |ids: std::ops::Range<usize>| -> Vec<Transaction> {
+            ids.map(|n| Transaction { id: format!("transaction {n:06}"), posted: 1, amount: String::new(), description: String::new(), pending: false })
+                .collect()
+        };
+        let mut known = list(0..40_000);
+        let start = std::time::Instant::now();
+        assert!(extend(&mut known, list(39_000..80_000)));
+        assert!(!extend(&mut known, list(0..80_000)));
+        assert!(start.elapsed() < std::time::Duration::from_secs(5));
+        assert_eq!(known.len(), 80_000);
+    }
 }

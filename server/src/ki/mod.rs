@@ -13,7 +13,9 @@ pub mod receipt;
 mod services;
 mod talk;
 
-use std::sync::MutexGuard;
+use std::collections::HashMap;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use axum::extract::{DefaultBodyLimit, Extension, State};
 use axum::routing::post;
@@ -39,6 +41,31 @@ pub fn routes() -> Router<App> {
         .route("/fitting", post(fitting::fitting))
         .route("/receipt", post(receipt::read).layer(DefaultBodyLimit::max(receipt::LARGEST)))
         .layer(middleware::from_fn(patience::keep))
+}
+
+/// How often somebody who was invited can have the model of the owner answer
+/// within an hour, since the owner pays for it.
+const MOST: usize = 120;
+const HOUR: Duration = Duration::from_secs(60 * 60);
+
+/// When the hour of a person began and how often they have asked since.
+#[derive(Default)]
+pub struct Asked(Mutex<HashMap<i64, (Instant, usize)>>);
+
+impl Asked {
+    fn count(&self, who: &Who) -> Result {
+        if who.owner {
+            return Ok(());
+        }
+        let now = Instant::now();
+        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let (since, count) = all.entry(who.person).or_insert((now, 0));
+        if now.duration_since(*since) >= HOUR {
+            (*since, *count) = (now, 0);
+        }
+        *count += 1;
+        if *count <= MOST { Ok(()) } else { Err(Error::Upstream("service_busy")) }
+    }
 }
 
 /// How the user has set the assistant up, with a switch for each of its tasks.
@@ -146,6 +173,12 @@ struct Question {
 struct Picture {
     kind: &'static str,
     bytes: Vec<u8>,
+}
+
+/// Asks the model because a person wants to know something.
+async fn ask_for<T: DeserializeOwned>(app: &App, who: &Who, model: &Model, question: Question, fits: impl Fn(&T) -> bool) -> Result<T> {
+    app.asked.count(who)?;
+    ask(app, model, question, fits).await
 }
 
 /// Asks the model and reads its answer. One that does not have the shape, or

@@ -562,3 +562,35 @@ async fn a_bank_from_a_backup_without_access_cannot_be_renewed() {
     let (_, answer) = set.c.send("POST", "/enable/start", json!({ "renew": "Sparhafen", "address": HOME })).await;
     assert_eq!(answer, json!({ "error": "access_missing" }));
 }
+
+#[tokio::test]
+async fn bookings_whose_pages_go_round_in_circles_are_left_out() {
+    let set = Set::connected().await;
+    set.fake.answer("GET /accounts/u1/transactions?continuation_key=next", json!({ "continuation_key": "next", "transactions": [] }));
+    let sent = tokio::time::timeout(std::time::Duration::from_secs(20), set.c.send("POST", "/banks/Sparhafen/fetch", json!({}))).await;
+    assert_eq!(sent.expect("an end").1, json!({ "error": "service_unclear" }));
+}
+
+#[tokio::test]
+async fn a_consent_only_goes_to_the_bank_it_was_asked_for() {
+    let set = Set::connected().await;
+    let sealed = || set.c.app.db().query_row("SELECT access FROM bank", [], |r| r.get::<_, Vec<u8>>(0)).unwrap();
+    let before = sealed();
+    let state = set.start(json!({ "renew": "Sparhafen", "address": HOME })).await;
+    set.c.app.db().execute("UPDATE bank SET way = 'fints'", []).unwrap();
+    assert_eq!(set.back(&format!("state={state}&code=c2")).await, "/?trouble=not_found");
+    set.c.app.db().execute("UPDATE bank SET way = 'enable'", []).unwrap();
+
+    let state = set.start(json!({ "renew": "Sparhafen", "address": HOME })).await;
+    let (held, asked) = (set.fake.hold().await, set.times("POST /sessions"));
+    let query = format!("state={state}&code=c3");
+    let meanwhile = async {
+        while set.times("POST /sessions") == asked {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        set.c.app.db().execute("INSERT OR REPLACE INTO setting VALUES ('restored', '5')", []).unwrap();
+        drop(held);
+    };
+    assert_eq!(tokio::join!(set.back(&query), meanwhile).0, "/?trouble=authorization_failed");
+    assert_eq!(sealed(), before);
+}

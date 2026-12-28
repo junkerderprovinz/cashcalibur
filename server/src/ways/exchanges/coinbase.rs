@@ -8,18 +8,27 @@ use serde_json::{Value, json};
 use super::{Amounts, Login, REFUSED, UNCLEAR, ask, number};
 use crate::error::Result;
 use crate::outside::Outside;
+use crate::ways::Pages;
 
 const HOST: &str = "api.coinbase.com";
 
 pub async fn balances(outside: &Outside, login: &Login) -> Result<Amounts> {
     let mut all = vec![];
     let mut next = Some("/v2/accounts?limit=100".to_owned());
+    let mut pages = Pages::default();
     while let Some(path) = next {
         let request = outside.get(&format!("https://{HOST}{path}")).bearer_auth(token(login, path.split('?').next().unwrap_or(&path))?);
         let answer = ask(request).await?;
         let accounts = answer["data"].as_array().ok_or(UNCLEAR)?;
         all.extend(accounts.iter().filter_map(|a| Some((a.pointer("/balance/currency")?.as_str()?.to_owned(), number(&a["balance"]["amount"])))));
         next = answer.pointer("/pagination/next_uri").and_then(Value::as_str).map(str::to_owned);
+        if let Some(next) = &next {
+            pages.turn(all.len(), next)?;
+            // Right behind the host anything else could turn it into another one.
+            if !next.starts_with('/') {
+                return Err(UNCLEAR);
+            }
+        }
     }
     Ok(all)
 }

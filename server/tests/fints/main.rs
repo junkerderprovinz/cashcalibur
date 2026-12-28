@@ -657,7 +657,8 @@ async fn nobody_reaches_or_ends_the_sign_in_of_somebody_else() {
     assert_eq!(next(&owner, &step, Some("ok")).await, (StatusCode::NOT_FOUND, json!({ "error": "not_found" })));
     let path = format!("/fints/{}", step["id"].as_str().unwrap());
     assert_eq!(owner.send("DELETE", &path, Value::Null).await.0, StatusCode::NOT_FOUND);
-    assert_eq!(owner.send("POST", "/fints", typed()).await.1, json!({ "error": "service_busy" }));
+    let own = start(&owner, typed()).await;
+    assert_eq!(own["step"], "confirm", "nobody waits for the sign-in of somebody else");
     let step = say(&mara, &step, "ok").await;
     assert_eq!(say(&mara, &step, "ok").await["name"], "Hausbank");
     assert_eq!(owner.state().await["accounts"], json!([]));
@@ -724,4 +725,14 @@ async fn a_bank_from_a_backup_without_access_is_connected_anew() {
     let c = connected(&bank).await;
     c.app.db().execute("UPDATE bank SET access = NULL", []).unwrap();
     assert_eq!(failing(&c, json!({ "again": "Hausbank" })).await, "access_missing");
+}
+
+#[tokio::test]
+async fn a_stored_pin_does_not_go_to_a_new_address() {
+    let bank = Bank::start().await;
+    let c = connected(&bank).await;
+    let elsewhere = "https://elsewhere.example/pintan";
+    assert_eq!(failing(&c, json!({ "again": "Hausbank", "fields": { "address": elsewhere } })).await, "field_missing");
+    assert_eq!(start(&c, json!({ "again": "Hausbank", "fields": { "address": "https://fints.example.com/pintan" } })).await["step"], "done");
+    assert_eq!(start(&c, json!({ "again": "Hausbank", "fields": { "address": elsewhere, "pin": PIN } })).await["step"], "done");
 }

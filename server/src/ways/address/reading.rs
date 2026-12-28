@@ -18,6 +18,10 @@ pub enum Wallet {
 
 /// Returns the wallet and its address in the one way of writing it.
 pub fn read(text: &str) -> Option<(Wallet, String)> {
+    // An extended key has 111, and Base58 takes far too long for much more.
+    if text.len() > 120 {
+        return None;
+    }
     if let Some(digits) = text.strip_prefix("0x") {
         return Some((Wallet::Ethereum, ethereum(digits)?));
     }
@@ -82,6 +86,13 @@ fn ethereum(digits: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_text_far_longer_than_any_address_costs_no_time() {
+        let start = std::time::Instant::now();
+        assert!(read(&"z".repeat(60_000)).is_none());
+        assert!(start.elapsed() < std::time::Duration::from_secs(1));
+    }
 
     #[test]
     fn every_kind_of_address_is_known() {

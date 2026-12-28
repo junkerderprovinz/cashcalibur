@@ -21,6 +21,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0008.sql"),
     include_str!("../migrations/0009.sql"),
     include_str!("../migrations/0010.sql"),
+    include_str!("../migrations/0011.sql"),
 ];
 
 /// Who is asking and what they may see, filled anew for every request. People
@@ -274,6 +275,77 @@ mod tests {
         assert_eq!(db.query_row("PRAGMA foreign_key_check", [], |_| Ok(())).optional().unwrap(), None);
         db.execute("DELETE FROM account", []).unwrap();
         assert_eq!(db.query_row("SELECT count(*) FROM feed", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    }
+
+    /// A database from before a migration, with these rows, brought up to date.
+    fn migrated(to: &str, rows: &str) -> Connection {
+        let db = Connection::open_in_memory().unwrap();
+        let older = MIGRATIONS.iter().take_while(|m| **m != to);
+        db.execute_batch(&older.clone().copied().collect::<String>()).unwrap();
+        db.pragma_update(None, "user_version", older.count() as i64).unwrap();
+        db.execute_batch(rows).unwrap();
+        let db = prepare(db).unwrap();
+        assert_eq!(db.query_row("PRAGMA foreign_key_check", [], |_| Ok(())).optional().unwrap(), None);
+        db
+    }
+
+    #[test]
+    fn a_connected_bank_keeps_its_access_and_its_number_goes_to_no_other() {
+        let db = migrated(
+            include_str!("../migrations/0011.sql"),
+            "INSERT INTO bank VALUES (4, 1, 'Nordbank', 'enable', x'0102', '2027-03-01', '2026-12-01', 'service_down', '2026-12-02', 1, 2);
+             INSERT INTO account (name, bank_id) VALUES ('Giro', 4);
+             INSERT INTO no_account VALUES (4, 'alt');
+             INSERT INTO consent VALUES (x'03', 1, 4, '2026-12-03');",
+        );
+        let read = |sql: &str| db.query_row(sql, [], |r| r.get::<_, String>(0)).unwrap();
+        let row = "SELECT concat_ws(' ', id, holder, name, way, hex(access), valid_until, synced_at, trouble, due_at, loading, refusals) FROM bank";
+        assert_eq!(read(row), "4 1 Nordbank enable 0102 2027-03-01 2026-12-01 service_down 2026-12-02 1 2");
+        assert_eq!(read("SELECT concat_ws(' ', a.bank_id, n.bank_id, c.bank_id) FROM account a, no_account n, consent c"), "4 4 4");
+
+        db.execute_batch("DELETE FROM bank; INSERT INTO bank (name, way) VALUES ('Südbank', 'fints')").unwrap();
+        assert_eq!(read("SELECT id || '' FROM bank"), "5");
+        assert_eq!(read("SELECT (SELECT count(*) FROM no_account) || (SELECT count(*) FROM consent) || (SELECT count(bank_id) FROM account)"), "000");
+    }
+
+    #[test]
+    fn rules_collections_and_contracts_stay_as_they_are_and_give_no_number_twice() {
+        let db = migrated(
+            include_str!("../migrations/0011.sql"),
+            "INSERT INTO category (id, name, hue) VALUES (2, 'Freizeit', '1');
+             INSERT INTO rule VALUES (7, 2, 'ki', 1);
+             INSERT INTO rule_word VALUES (7, 'kino', 'Kino', 0);
+             INSERT INTO project (id, name, art, first, last, budget, words, early, made_by) VALUES (5, 'Radtour', 'reisen', '2026-05-01', '2026-05-09', 900, '[\"Rad\"]', 1, 1);
+             INSERT INTO contract (id, name, alias, payee_key, amount, typed, typed_after, day, every, since, until, category_id, saving_from, notice, remind, remind_in,
+                                   remind_from, papers, made_by, start, term)
+             VALUES (6, 'Strom', 'Licht', 'strom', -900, -800, 3, 5, 48, '2026-01', '2027-01', 2, '2026-02', 'bald', 1, '2026-10', '2026-09', 'Akte', 1, '2025-12-01', 24);
+             INSERT INTO standing VALUES (3, 6, 1, '2026-06-01', 12);
+             INSERT INTO standing_portion VALUES (3, 1, 2);
+             INSERT INTO account (id, name) VALUES (1, 'Giro');
+             INSERT INTO booking (account_id, day, name, payee_key, amount, contract_id, project_id) VALUES (1, '2026-06-05', 'Strom', 'strom', -900, 6, 5);",
+        );
+        let read = |sql: &str| db.query_row(sql, [], |r| r.get::<_, String>(0)).unwrap();
+        assert_eq!(read("SELECT concat_ws(' ', id, category_id, by, made_by, word) FROM rule JOIN rule_word ON rule_id = id"), "7 2 ki 1 Kino");
+        let project = "SELECT concat_ws(' ', id, name, art, first, last, budget, words, early, made_by) FROM project";
+        assert_eq!(read(project), "5 Radtour reisen 2026-05-01 2026-05-09 900 [\"Rad\"] 1 1");
+        let contract =
+            "SELECT concat_ws(' ', id, name, alias, payee_key, amount, typed, typed_after, day, every, since, until, category_id, saving_from, notice, remind,
+                                         remind_in, remind_from, papers, made_by, start, term) FROM contract";
+        assert_eq!(read(contract), "6 Strom Licht strom -900 -800 3 5 48 2026-01 2027-01 2 2026-02 bald 1 2026-10 2026-09 Akte 1 2025-12-01 24");
+        assert_eq!(
+            read("SELECT concat_ws(' ', id, contract_id, payer_id, since, seen, weight) FROM standing JOIN standing_portion ON standing_id = id"),
+            "3 6 1 2026-06-01 12 2"
+        );
+        assert_eq!(read("SELECT concat_ws(' ', contract_id, project_id) FROM booking"), "6 5");
+
+        db.execute_batch(
+            "UPDATE clock SET rev = rev + 1; UPDATE contract SET name = 'Ökostrom';
+             DELETE FROM rule; DELETE FROM project; INSERT INTO rule (category_id, by) VALUES (2, 'du');
+             INSERT INTO project (name, art, first, last) VALUES ('Neu', 'reisen', '2026-05-01', '2026-05-09');",
+        )
+        .unwrap();
+        assert_eq!(read("SELECT iif(rev = (SELECT rev FROM clock), 'new', 'old') FROM booking"), "new", "a new name reaches the clients");
+        assert_eq!(read("SELECT rule.id || ' ' || project.id FROM rule, project"), "8 6");
     }
 
     #[test]

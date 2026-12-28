@@ -27,11 +27,11 @@ use crate::auth::Who;
 use crate::commands::Answer;
 use crate::error::{Error, Result};
 use crate::ids::Id;
-use crate::ways::{Delivery, Fields, RESTORED, Reach, arrive, keep, typed};
+use crate::ways::{Delivery, Fields, Held, Reach, arrive, keep, typed};
 use crate::{outside, secrets, settings};
 
 /// How long signing in may take, from the first question to the last booking.
-const LIFE: Duration = Duration::from_secs(10 * 60);
+pub const LIFE: Duration = Duration::from_secs(10 * 60);
 /// How long a client waits for the next step before it asks again.
 const HOLD: Duration = Duration::from_secs(20);
 /// The least time between two looks for a confirmation.
@@ -45,14 +45,19 @@ const LONGEST_PRODUCT: usize = 25;
 pub struct Desk {
     /// Everybody has at most one.
     sessions: Mutex<HashMap<i64, Session>>,
-    /// Whoever sends a PIN holds this, so a wrong one is not tried twice.
-    turn: Arc<tokio::sync::Mutex<()>>,
+    /// Whoever sends the PIN of a person holds theirs, so a wrong one is not
+    /// tried twice.
+    turns: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl Desk {
     /// For a fetch, which does not queue up behind someone signing in.
-    pub fn turn(&self) -> Result<OwnedMutexGuard<()>> {
-        self.turn.clone().try_lock_owned().map_err(|_| Error::Upstream("service_busy"))
+    pub fn turn(&self, person: i64) -> Result<OwnedMutexGuard<()>> {
+        self.turns(person).try_lock_owned().map_err(|_| Error::Upstream("service_busy"))
+    }
+
+    fn turns(&self, person: i64) -> Arc<tokio::sync::Mutex<()>> {
+        self.turns.lock().unwrap_or_else(|e| e.into_inner()).entry(person).or_default().clone()
     }
 
     fn sessions(&self) -> MutexGuard<'_, HashMap<i64, Session>> {
@@ -273,9 +278,9 @@ pub struct Start {
 struct Plan {
     access: Access,
     name: String,
+    /// The bank to renew.
+    held: Option<Held>,
     reach: Reach,
-    /// When a backup was last put in place, for `arrive`.
-    restored: Option<i64>,
     /// The state from the last time, for the method and the device.
     last: Option<SessionState>,
 }
@@ -288,7 +293,8 @@ impl Plan {
             let db = app.db();
             let (bank, sealed, trouble): (Id, Option<Vec<u8>>, Option<String>) =
                 db.query_row(sql, params![name, who.person], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-            let restored = settings::read(&db, RESTORED)?;
+            let held = Held::read(&db, bank)?;
+            let reach = Reach::new(app, &db, Some(bank))?;
             drop(db);
             let mut access: Access = app.vault.unseal(&sealed.ok_or(Error::Upstream("access_missing"))?)?;
             match (typed(fields, "pin"), trouble.as_deref()) {
@@ -298,11 +304,17 @@ impl Plan {
                 _ => {}
             }
             if let Ok(address) = typed(fields, "address") {
-                access.address = outside::public(address)?.into();
+                let address = outside::public(address)?.to_string();
+                // The stored PIN only goes to the address it was typed in for.
+                if address != access.address {
+                    typed(fields, "pin")?;
+                    access.address = address;
+                }
             }
             let last = access.state.take().filter(|_| !start.choose).and_then(|s| SessionState::from_json(&s).ok());
-            return Ok(Plan { access, name, reach: Reach { app: app.clone(), bank: Some(bank) }, restored, last });
+            return Ok(Plan { access, name, held: Some(held), reach, last });
         }
+        let reach = Reach::new(app, &app.db(), None)?;
         let bank = Banks::read(app.dir.as_deref())?.pick(typed(fields, "bank")?).ok_or(Error::Invalid("bank_unknown"))?;
         let (login, pin) = (typed(fields, "login")?.to_owned(), typed(fields, "pin")?.to_owned());
         let address = typed(fields, "address").unwrap_or(&bank.address);
@@ -312,20 +324,20 @@ impl Plan {
         let address = outside::public(address)?.into();
         let name = start.name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| bank.name.clone());
         let access = Access { code: bank.code, name: bank.name, bic: bank.bic, address, login, pin, state: None };
-        Ok(Plan { access, name, reach: Reach { app: app.clone(), bank: None }, restored: None, last: None })
+        Ok(Plan { access, name, held: None, reach, last: None })
     }
 
     async fn run(self, app: &App, who: &Who, user: &mut User) -> Result<String> {
-        let Some(bank) = self.reach.bank else {
+        let Some(held) = self.held else {
             let mut delivery = sign_in(app, self.access, None, &self.reach, user).await?;
             let access = delivery.access.take().unwrap_or_default();
-            return keep(app, who, "fints", &self.name, false, access, delivery).await;
+            return keep(&self.reach, who, "fints", &self.name, false, access, delivery).await;
         };
-        let done = async { arrive(app, bank, self.restored, sign_in(app, self.access, self.last, &self.reach, user).await?).await };
+        let done = async { arrive(&self.reach, &held, sign_in(app, self.access, self.last, &self.reach, user).await?).await };
         if let Err(e) = done.await {
             // Anything else leaves the stored PIN as good or bad as it was.
             if needs_user(e.code()).is_some() {
-                app.write(who, |db| Ok(db.execute("UPDATE bank SET trouble = ? WHERE id = ?", params![e.code(), bank])?))?;
+                held.write(app, |db| Ok(db.execute("UPDATE bank SET trouble = ? WHERE id = ?", params![e.code(), held.id])?))?;
             }
             return Err(e);
         }
@@ -376,7 +388,7 @@ async fn method(mut usable: Vec<TanMethod>, last: Option<&str>, user: &mut User)
 
 async fn device(app: &App, access: &Access, state: &SessionState, last: Option<String>, user: &mut User) -> Result<String> {
     let product = registration(&app.db())?.unwrap_or_default();
-    let mut devices = match media::devices(&Line(app.clone()), access, &product, state).await {
+    let mut devices = match media::devices(&Line::new(app), access, &product, state).await {
         Err(Error::Upstream("bank_refused")) => vec![],
         devices => devices?,
     };
@@ -394,15 +406,9 @@ pub async fn start(State(app): State<App>, Extension(who): Extension<Who>, Json(
     if registration(&app.db())?.is_none() {
         return Err(Error::Invalid("product_missing"));
     }
-    {
-        let mut sessions = app.fints.sessions();
-        // Whoever starts anew has given up on what was open.
-        sessions.remove(&who.person);
-        if sessions.values().any(|s| !s.work.is_finished()) {
-            return Err(Error::Upstream("service_busy"));
-        }
-    }
-    let turn = timeout(TURN, app.fints.turn.clone().lock_owned()).await.map_err(|_| Error::Upstream("service_busy"))?;
+    // Whoever starts anew has given up on what was open.
+    app.fints.sessions().remove(&who.person);
+    let turn = timeout(TURN, app.fints.turns(who.person).lock_owned()).await.map_err(|_| Error::Upstream("service_busy"))?;
     let since = start.since;
     let plan = Plan::new(&app, &who, start)?;
 
@@ -470,7 +476,7 @@ pub async fn answer(State(app): State<App>, Extension(who): Extension<Who>, Path
 pub async fn stop(State(app): State<App>, Extension(who): Extension<Who>, Path(id): Path<String>) -> Result<Json<Value>> {
     let (_, mut session) = app.fints.sessions().extract_if(|person, s| *person == who.person && s.id == id).next().ok_or(Error::NotFound)?;
     session.work.abort();
-    // The bank is free for others once this has really ended.
+    // The next one can begin once this has really ended.
     let _ = (&mut session.work).await;
     Ok(Json(Value::Null))
 }
