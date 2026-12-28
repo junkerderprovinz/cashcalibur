@@ -26,7 +26,9 @@ pub fn start() {
 fn printing_to<W: for<'a> MakeWriter<'a> + Send + Sync + 'static>(console: W) -> impl Subscriber {
     // The library for FinTS reports every step of a dialog.
     let level = Targets::new().with_default(LevelFilter::INFO).with_target("fints_client", LevelFilter::WARN);
-    let shareable = Targets::new().with_default(LevelFilter::TRACE).with_target(CONSOLE_ONLY, LevelFilter::OFF);
+    // It also warns with sums and texts of the bank, and a report holds neither.
+    let private = [CONSOLE_ONLY, "fints_client"].map(|target| (target, LevelFilter::OFF));
+    let shareable = Targets::new().with_default(LevelFilter::TRACE).with_targets(private);
     let kept = layer().with_target(false).with_ansi(false).with_writer(|| Keeper).with_filter(shareable);
     tracing_subscriber::registry().with(layer().with_target(false).with_writer(console)).with(kept).with(level)
 }
@@ -69,12 +71,13 @@ mod tests {
         let console = Arc::new(tempfile::tempfile().unwrap());
         tracing::subscriber::with_default(printing_to(console.clone()), || {
             tracing::warn!(target: CONSOLE_ONLY, "a code");
+            tracing::warn!(target: "fints_client::formats::mt940", "sum 12.34 announced");
             tracing::warn!("a line for all");
         });
-        assert!(latest().contains("a line for all") && !latest().contains("a code"));
+        assert!(latest().contains("a line for all") && !latest().contains("a code") && !latest().contains("12.34"));
         let mut printed = String::new();
         io::Seek::rewind(&mut &*console).unwrap();
         io::Read::read_to_string(&mut &*console, &mut printed).unwrap();
-        assert!(printed.contains("a line for all") && printed.contains("a code"));
+        assert!(printed.contains("a line for all") && printed.contains("a code") && printed.contains("12.34"));
     }
 }
