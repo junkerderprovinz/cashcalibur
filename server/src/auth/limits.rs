@@ -41,6 +41,8 @@ pub enum Key {
     Resets,
     /// Secrets tried on a server whose key is locked.
     Start(IpAddr),
+    /// The same from behind a proxy that nobody has named.
+    Starts,
 }
 
 struct Rule {
@@ -62,10 +64,12 @@ impl Key {
 
     /// Knows no browsers yet, so it takes a whole IPv6 site together, which has
     /// networks without end.
-    pub fn start(ip: IpAddr) -> Key {
-        Key::Start(match ip {
-            IpAddr::V6(ip) => IpAddr::V6((ip.to_bits() >> 80 << 80).into()),
-            v4 => v4,
+    pub fn start(origin: Option<IpAddr>) -> Key {
+        origin.map_or(Key::Starts, |ip| {
+            Key::Start(match ip {
+                IpAddr::V6(ip) => IpAddr::V6((ip.to_bits() >> 80 << 80).into()),
+                v4 => v4,
+            })
         })
     }
 
@@ -78,7 +82,7 @@ impl Key {
         let (window, free, longest) = match self {
             Key::Address(_) | Key::Unnamed => (HOUR, 10, Some(MINUTE)),
             // Short, since the one who guesses holds up everybody else here.
-            Key::Strangers => (HOUR, 5, Some(SHORT)),
+            Key::Strangers | Key::Starts => (HOUR, 5, Some(SHORT)),
             Key::Known(_) | Key::Person(_) | Key::Start(_) => (HOUR, 5, Some(MINUTE)),
             Key::Choosing(_) | Key::ChoosingByCode(_) => (HOUR, 5, None),
             Key::Code(_) | Key::KnownCode(_) => (15 * MINUTE, 5, None),
