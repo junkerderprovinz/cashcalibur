@@ -6,6 +6,8 @@ export interface Reply {
   bookings: Booking[]; gone: string[]; accounts: Account[]; crossings: Crossing[]; banks: Bank[]; categories: Category[]; contracts: Contract[]; candidates: Contract[];
   rules: Rule[]; goals: Goal[]; loans: Loan[]; projects: Project[]; positions: Position[]; coins: Record<string, Coin>;
   upcoming: Expected[]; worth: { month: string; value: number }[]; people: Person[]; pot?: Pot;
+  /** The bank whose consent waits to be confirmed, empty where its name is not known. */
+  consent?: string;
   prefs: Record<string, unknown>; ki: Record<string, unknown>; backups?: Record<string, unknown>; locked: boolean;
 }
 

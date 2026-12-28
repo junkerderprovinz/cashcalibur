@@ -1,6 +1,6 @@
 import type { TileMark } from "@glimstone/core";
 import { ConnectionRow } from "@glimstone/solid";
-import { Show, createEffect, createRoot, createSignal, onCleanup, untrack, type Accessor, type JSX } from "solid-js";
+import { Show, createEffect, createRoot, createSignal, on, onCleanup, untrack, type Accessor, type JSX } from "solid-js";
 import { bankTile } from "./bank-tile.tsx";
 import { fetched, isCut, soon } from "./bank-times.ts";
 import { useBusy } from "./busy.ts";
@@ -91,21 +91,21 @@ export function ConnectSteps(props: { done: (name: string) => void; frame: (p: A
 }
 export const connected = (name: string) => { close(); say(`${name} ist dabei.`); go("vermoegen"); };
 
-/** Tells how it went at the bank. The first start does that in its own steps. */
-if (cameBack.bank || cameBack.trouble)
-  createRoot((dispose) => createEffect(() => {
-    if (state.stage !== "ready") return;
-    if (cameBack.trouble) say(sentence(cameBack.trouble));
-    else if (state.categories.length && allowed()) {
-      const asks = landed();
-      if (asks) {
-        nav.replaced = true;
-        location.replace("#/vermoegen");
-        open({ kind: "connect", landed: asks });
-      } else connected(allowed()!);
-    }
-    dispose();
-  }));
+/** Tells how it went at the bank, each time once. The first start does that in its own steps. */
+let told: object;
+createRoot(() => createEffect(on([() => state.stage, cameBack], ([stage, now]) => {
+  if (stage !== "ready" || now === told) return;
+  told = now;
+  if (now.trouble) say(sentence(now.trouble));
+  else if (state.categories.length && allowed()) {
+    const asks = landed();
+    if (asks) {
+      nav.replaced = true;
+      location.replace("#/vermoegen");
+      open({ kind: "connect", landed: asks });
+    } else connected(allowed()!);
+  }
+})));
 
 async function cut(b: Bank) {
   if (await tell({ do: "dropBank", name: b.name })) { say(`${b.name} ist getrennt. Die Buchungen bleiben da.`); return true; }

@@ -7,3 +7,11 @@ CREATE TABLE crossing (
     PRIMARY KEY (account_id, other_id)
 ) STRICT;
 CREATE INDEX booking_iban ON booking (iban, account_id) WHERE iban IS NOT NULL;
+
+-- A bank sends the browser back with a code, which waits here until whoever
+-- started confirms it in the app. For that they need the secret that only the
+-- browser got which came back.
+ALTER TABLE consent ADD COLUMN bank TEXT NOT NULL DEFAULT '';
+ALTER TABLE consent ADD COLUMN code BLOB;
+ALTER TABLE consent ADD COLUMN secret_hash BLOB;
+ALTER TABLE consent ADD COLUMN tries INTEGER NOT NULL DEFAULT 0;

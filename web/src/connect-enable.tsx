@@ -2,6 +2,7 @@ import { For, Show, createSignal, type Accessor } from "solid-js";
 import { BANK_LIMITS, fileOnly, findBanks, type Listed } from "./bank-list.ts";
 import { BankTile } from "./bank-tile.tsx";
 import { useBusy } from "./busy.ts";
+import { leaving } from "./came-back.ts";
 import { Field } from "./fields.tsx";
 import { toClipboard } from "./files.ts";
 import { pickFile } from "./pick-file.ts";
@@ -20,7 +21,10 @@ const countries = new Intl.DisplayNames("de", { type: "region" });
 /** Hands over to the bank, which sends the browser back once the user has decided. */
 const leaveFor = async (what: { bank: string; country: string; business: boolean } | { renew: string }) => {
   const way = await attempt(ask<{ url: string }>("POST", "enable/start", { ...what, address: location.origin }));
-  if (way) location.href = way.url;
+  if (way) {
+    leaving();
+    location.href = way.url;
+  }
   return !!way;
 };
 function toBank(name: string, back: () => void, what: Parameters<typeof leaveFor>[0]): FrameParts {

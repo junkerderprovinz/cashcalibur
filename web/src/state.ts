@@ -82,7 +82,7 @@ const NO_KI: Ki = { on: false, service: null, address: "", model: "", hasKey: fa
 const NO_PREFS: Prefs = { cards: CARDS, hidden: MORE_CARDS, dense: false, settings: [], seen: [], notify: { low: true, limit: true, price: true, access: true, review: false, pot: false }, me: { name: "", street: "", town: "" }, widget: { shows: "free", hide: false, period: { kind: "month", from: "", to: "" } }, searched: [] };
 const NOBODY = { id: "", name: "", owner: true };
 const [server, putServer] = fields<Server>({
-  rev: 0, today: new Date().toLocaleDateString("sv"), currency: "EUR", person: NOBODY, bookings: [], accounts: [], crossings: [], banks: [], categories: [], contracts: [], candidates: [], rules: [], goals: [], loans: [], projects: [], positions: [], coins: {}, upcoming: [], pot: undefined, worth: [], people: [], backups: undefined, locked: false,
+  rev: 0, today: new Date().toLocaleDateString("sv"), currency: "EUR", person: NOBODY, bookings: [], accounts: [], crossings: [], banks: [], categories: [], contracts: [], candidates: [], rules: [], goals: [], loans: [], projects: [], positions: [], coins: {}, upcoming: [], pot: undefined, worth: [], people: [], backups: undefined, consent: undefined, locked: false,
   ...NO_PREFS, ki: NO_KI,
 });
 /** What somebody has looked for, picked and asked, which is nobody else's business. */
@@ -142,8 +142,8 @@ function take(raw: Reply, asked: number): Promise<void> | void {
   }
   const reply = readReply(raw);
   const { full: _full, gone: _gone, bookings: _bookings, prefs, ki, ...rest } = reply;
-  // The other person gets no word about the backups, and nobody one about the pot while they are alone.
-  const next = { backups: undefined, pot: undefined, ...rest, ...NO_PREFS, ...(prefs as Partial<Prefs>), ...(Object.assign({}, ...ahead) as Partial<Prefs>), ki: { ...NO_KI, ...(ki as Partial<Ki>) } };
+  // The other person gets no word about the backups, nobody one about the pot while they are alone, and most of the time no bank waits.
+  const next = { backups: undefined, pot: undefined, consent: undefined, ...rest, ...NO_PREFS, ...(prefs as Partial<Prefs>), ...(Object.assign({}, ...ahead) as Partial<Prefs>), ki: { ...NO_KI, ...(ki as Partial<Ki>) } };
   next.cards = [...next.cards.filter((c) => CARDS.includes(c)), ...CARDS.filter((c) => !next.cards.includes(c))];
   const patch = Object.fromEntries(Object.entries(next).map(([k, v]) => [k, keep(state[k as keyof Server], v)]));
   batch(() => { set({ stage: "ready", filter: filterFor(patch.categories as Category[]) }); putServer({ ...patch, bookings: merged(reply) }); });

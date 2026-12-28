@@ -51,6 +51,9 @@ pub struct State {
     ki: Map<String, Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     backups: Option<backups::Settings>,
+    /// The bank whose consent waits for this person to confirm it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    consent: Option<String>,
     /// Whether the app asks for a password.
     locked: bool,
 }
@@ -133,6 +136,7 @@ pub fn of(db: &Connection, who: &Who, since: i64, today: Date) -> Result<State> 
         prefs: people::prefs(db, who)?,
         ki: people::ki(db, who)?,
         backups: if who.owner { Some(backups::settings(db)?) } else { None },
+        consent: ways::enable::waiting(db, who)?,
         locked: auth::password_set(db)?,
     })
 }
