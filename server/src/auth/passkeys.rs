@@ -214,9 +214,15 @@ pub async fn rename(State(app): State<App>, member: Member, Path(id): Path<Strin
 }
 
 pub async fn remove(State(app): State<App>, member: Member, Path(id): Path<String>) -> Answer {
-    let db = app.db();
-    member.session.must_be_fresh(&db)?;
-    changed(db.execute("DELETE FROM passkey WHERE id = ? AND person_id = ?", params![id, member.who.person])?)
+    let mut db = app.db();
+    let tx = db.transaction()?;
+    member.session.must_be_fresh(&tx)?;
+    let gone = tx.execute("DELETE FROM passkey WHERE id = ? AND person_id = ?", params![id, member.who.person])?;
+    if gone > 0 {
+        member.end_by_passkey(&app, &tx)?;
+    }
+    tx.commit()?;
+    changed(gone)
 }
 
 fn changed(rows: usize) -> Answer {

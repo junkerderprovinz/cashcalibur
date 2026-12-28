@@ -188,6 +188,15 @@ impl Member {
         app.sessions_ended();
         Ok((SESSION.set(&self.caller, &token), ended))
     }
+
+    /// Ends the other sessions that a passkey has opened. Which one it was is
+    /// written down nowhere.
+    pub fn end_by_passkey(&self, app: &App, db: &Connection) -> Result {
+        let sql = "DELETE FROM session WHERE person_id = ? AND via = 'passkey' AND token_hash <> ?";
+        db.execute(sql, params![self.who.person, self.session.token_hash])?;
+        app.sessions_ended();
+        Ok(())
+    }
 }
 
 pub async fn logout(State(app): State<App>, caller: Caller) -> Answer {

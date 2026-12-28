@@ -316,3 +316,20 @@ async fn a_reset_takes_the_owners_passkeys_and_leaves_the_partners() {
     let answer = signed(&guest, &mut hers).await;
     assert_eq!(https(&guest, "POST", "login/passkey", answer).await.0, 200);
 }
+
+#[tokio::test]
+async fn a_passkey_that_goes_takes_the_sessions_it_opened_along() {
+    let owner = owner().await;
+    let mut phone = phone();
+    let path = format!("me/passkeys/{}", add(&owner, &mut phone, "Telefon").await);
+    let (lost, tablet) = (owner.guest(), owner.guest());
+    let answer = signed(&lost, &mut phone).await;
+    assert_eq!(https(&lost, "POST", "login/passkey", answer).await.0, 200);
+    https(&tablet, "POST", "login", json!({ "password": OWNERS })).await;
+    assert_eq!(https(&owner, "DELETE", &path, json!({})).await.0, 200);
+    let mut still_in = vec![];
+    for device in [&lost, &tablet, &owner] {
+        still_in.push(https(device, "GET", "me", Value::Null).await.0 == 200);
+    }
+    assert_eq!(still_in, [false, true, true]);
+}
