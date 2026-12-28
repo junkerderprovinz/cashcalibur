@@ -241,10 +241,10 @@ async fn in_time<T>(limit: Duration, work: impl Future<Output = Result<T>>) -> R
 type Fields = Map<String, Value>;
 
 /// Turns what the user typed into what is kept to come back with.
-async fn open(app: &App, way: &str, fields: Fields) -> Result<Value> {
+async fn open(app: &App, who: &Who, way: &str, fields: Fields) -> Result<Value> {
     match way {
         "address" => address::open(&fields),
-        "simplefin" => simplefin::open(app, &fields).await,
+        "simplefin" => simplefin::open(app, who.person, &fields).await,
         "lunchflow" => kept(&fields, &["key"]),
         "snaptrade" => kept(&fields, &["client", "key"]),
         "akahu" => kept(&fields, &["app", "user"]),
@@ -383,10 +383,10 @@ pub struct Connect {
 
 pub async fn connect(State(app): State<App>, Extension(who): Extension<Who>, Json(new): Json<Connect>) -> Result<Json<Answer>> {
     let reach = Reach::new(&app, &app.db(), None)?;
-    let access = open(&app, &new.way, new.fields).await?;
+    let access = open(&app, &who, &new.way, new.fields).await?;
     let delivery = fetch(&app, &new.way, &access, &reach).await?;
     let name = keep(&reach, &who, &new.way, &new.name, new.renew, access, delivery).await?;
-    app.claimed.clear();
+    app.claimed.forget(who.person);
     Answer::new(&app, &who, new.since, json!(name))
 }
 

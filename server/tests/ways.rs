@@ -792,3 +792,20 @@ async fn a_booking_from_thousands_of_years_ahead_is_left_out() {
     let stated: Option<String> = c.app.db().query_row("SELECT max(stated_day) FROM account", [], |r| r.get(0)).unwrap();
     assert!(stated.unwrap().starts_with("2026-"));
 }
+
+#[tokio::test]
+async fn two_people_who_connect_at_once_keep_their_setup_tokens() {
+    let fake = Fake::start().await;
+    fake.answer("POST /claim/demo", json!("https://user:pass@bridge.test/simplefin"));
+    fake.answer("POST /claim/other", json!("https://user:pass@other.test/other"));
+    fake.refuse("GET /simplefin/accounts", 503);
+    fake.answer("GET /other/accounts", bridge(json!([])));
+    let owner = Client::with(&fake).begun().await.locked("correct horse").await;
+    let mara = owner.invites("Mara", &[]).await;
+    let token = "aHR0cHM6Ly9icmlkZ2UudGVzdC9jbGFpbS9kZW1v";
+    assert_eq!(connect_with(&owner, token).await, (502, json!("service_down")));
+    assert_eq!(connect_with(&mara, OTHER).await.0, 200);
+    fake.refuse("POST /claim/demo", 403);
+    fake.answer("GET /simplefin/accounts", bridge(json!([])));
+    assert_eq!(connect_with(&owner, token).await, (200, json!("SimpleFIN")));
+}

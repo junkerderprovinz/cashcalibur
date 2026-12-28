@@ -1,6 +1,6 @@
 //! SimpleFIN Bridge for banks in the USA and Canada.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use jiff::civil::Date;
@@ -106,10 +106,10 @@ struct Transaction {
     pending: bool,
 }
 
-/// The access of the last setup token. The service hands it out only once, so a
-/// first fetch that fails must not lose it.
+/// The access of the last setup token of each person. The service hands it out
+/// only once, so a first fetch that fails must not lose it.
 #[derive(Default)]
-pub struct Claimed(Mutex<Option<Claim>>);
+pub struct Claimed(Mutex<HashMap<i64, Claim>>);
 
 struct Claim {
     token: Vec<u8>,
@@ -118,21 +118,21 @@ struct Claim {
 }
 
 impl Claimed {
-    fn slot(&self) -> MutexGuard<'_, Option<Claim>> {
+    fn claims(&self) -> MutexGuard<'_, HashMap<i64, Claim>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub fn clear(&self) {
-        *self.slot() = None;
+    pub fn forget(&self, person: i64) {
+        self.claims().remove(&person);
     }
 }
 
 /// A setup token is the address, in base64, that hands out the real access
 /// once.
-pub async fn open(app: &App, fields: &Fields) -> Result<Value> {
+pub async fn open(app: &App, person: i64, fields: &Fields) -> Result<Value> {
     let typed = typed(fields, "token")?;
     let token = digest(typed);
-    if let Some(claim) = app.claimed.slot().as_ref().filter(|c| c.token == token && Timestamp::now().duration_since(c.at) < LIFE) {
+    if let Some(claim) = app.claimed.claims().get(&person).filter(|c| c.token == token && Timestamp::now().duration_since(c.at) < LIFE) {
         return Ok(claim.access.clone());
     }
     let wrong = || Error::Invalid("token_wrong");
@@ -140,7 +140,7 @@ pub async fn open(app: &App, fields: &Fields) -> Result<Value> {
     let claim = app.outside.typed(Method::POST, &claim).map_err(|_| wrong())?;
     let access = outside::bytes(outside::send(claim.header("content-length", "0")).await?, LONGEST).await?;
     let access = Value::String(String::from_utf8_lossy(&access).trim().to_owned());
-    *app.claimed.slot() = Some(Claim { token, access: access.clone(), at: Timestamp::now() });
+    app.claimed.claims().insert(person, Claim { token, access: access.clone(), at: Timestamp::now() });
     Ok(access)
 }
 
