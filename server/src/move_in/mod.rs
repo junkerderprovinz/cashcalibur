@@ -36,7 +36,7 @@ use crate::press::Press;
 use crate::rates;
 use crate::sorting::Sorter;
 use crate::ways::converted;
-use crate::{accounts, bookings, goals};
+use crate::{accounts, bookings, goals, limits};
 use apps::{Found, Label, Read, Row};
 
 pub const LARGEST: usize = 50 << 20;
@@ -88,7 +88,7 @@ struct Look {
     known: usize,
     from: Option<Date>,
     to: Option<Date>,
-    /// Lines that stay behind because nobody can read their day.
+    /// Lines that stay behind because nobody can read their day or mean its year.
     undated: usize,
     /// Bookings of shares, which stay behind as well.
     trades: usize,
@@ -132,6 +132,10 @@ async fn open(app: &App, who: &Who, from: &str, file: Vec<u8>, choices: &Choices
     let (read, rest) = app.load.unpack(who, move || apps::read(&from, &file, columns.as_ref(), today)).await?;
     let Read::Found(mut found) = read else { return Ok((read, rest)) };
     found.rows.retain(|r| r.entry.amount != 0);
+    let all = found.rows.len();
+    found.rows.retain(|r| limits::day(r.entry.day).is_ok());
+    found.undated += all - found.rows.len();
+    found.balances.retain(|_, (day, _)| limits::day(*day).is_ok());
     for amount in found.rows.iter().map(|r| r.entry.amount).chain(found.openings.values().map(|o| o.amount)) {
         apps::payable(amount)?;
     }
@@ -399,7 +403,7 @@ fn run(db: &Connection, from: &str, found: &Found, choices: &Choices) -> Result<
     let mut open = HashSet::new();
     for (row, Fresh { booking, sorted, .. }, account) in &added {
         if let Some(note) = &row.note {
-            db.execute("UPDATE booking SET note = coalesce(note, ?) WHERE id = ?", params![note, booking])?;
+            db.execute("UPDATE booking SET note = coalesce(note, ?) WHERE id = ?", params![limits::cut(note, limits::LONGEST_NOTE), booking])?;
         }
         if row.moved {
             db.execute("UPDATE booking SET aside = 1, category_id = coalesce(?, category_id) WHERE id = ?", params![moves, booking])?;
@@ -448,7 +452,7 @@ fn create(db: &Connection, from: &str, name: &str, iban: Option<&str>, currency:
     };
     rates::settle(db, [currency].into_iter())?;
     let called = match called {
-        Some(called) => called,
+        Some(called) => limits::name(&called)?.to_owned(),
         None if name.is_empty() => free_name(db, title)?,
         None => name.to_owned(),
     };

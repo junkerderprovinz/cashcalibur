@@ -51,6 +51,17 @@ pub struct Statement {
     pub balance: Option<(Date, i64)>,
 }
 
+impl Statement {
+    /// Leaves out what is from a year nobody can mean, as some write one for a day
+    /// they do not know. Returns how many entries that were.
+    pub fn drop_odd_days(&mut self) -> usize {
+        let all = self.entries.len();
+        self.entries.retain(|e| limits::day(e.day).is_ok());
+        self.balance.take_if(|(day, _)| limits::day(*day).is_err());
+        all - self.entries.len()
+    }
+}
+
 pub enum Origin {
     /// The bank itself, whose balance is always the latest.
     Bank,

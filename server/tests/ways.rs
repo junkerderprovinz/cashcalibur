@@ -776,3 +776,84 @@ async fn a_name_as_long_as_a_book_is_not_repeated_for_every_account() {
     let longest = |list: &Value, field: &str| list.as_array().unwrap().iter().map(|a| a[field].as_str().unwrap().len()).max();
     assert_eq!((longest(&state["accounts"], "name"), longest(&state["bookings"], "name")), (Some(200), Some(500)));
 }
+
+#[tokio::test]
+async fn a_booking_from_thousands_of_years_ahead_is_left_out() {
+    let (c, fake) = connected().await;
+    let far = 100_000_000_000_i64;
+    let mut list = bridge(json!([
+        { "id": "t3", "posted": far, "amount": "-1.00", "description": "Unknown" },
+        { "id": "t4", "posted": day(4), "amount": "-7.00", "description": "Diner" },
+    ]));
+    list["accounts"][1]["balance-date"] = json!(far);
+    fake.answer("GET /simplefin/accounts", list);
+    c.ok("POST", "/banks/SimpleFIN/fetch", json!({ "since": 0 })).await;
+    assert_eq!(c.bookings().await.iter().map(|b| b["name"].as_str().unwrap().to_owned()).collect::<Vec<_>>(), ["Diner", "REWE Markt"]);
+    let stated: Option<String> = c.app.db().query_row("SELECT max(stated_day) FROM account", [], |r| r.get(0)).unwrap();
+    assert!(stated.unwrap().starts_with("2026-"));
+}
+
+/// Asks for a fetch and hangs up before there is an answer.
+async fn ask_and_leave(c: &Client, bank: &str) {
+    let path = format!("/banks/{bank}/fetch");
+    let fetch = c.send("POST", &path, json!({ "since": 0 }));
+    assert!(tokio::time::timeout(std::time::Duration::from_millis(200), fetch).await.is_err());
+}
+
+#[tokio::test]
+async fn whoever_asks_again_waits_for_the_fetch_that_is_under_way() {
+    let (c, fake) = connected().await;
+    fake.answer("GET /simplefin/accounts", bridge(json!([{ "id": "t3", "posted": day(4), "amount": "-7.00", "description": "Diner" }])));
+    let (held, before) = (fake.hold().await, asked(&fake).len());
+    for _ in 0..3 {
+        ask_and_leave(&c, "SimpleFIN").await;
+    }
+    let release = async {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        drop(held);
+    };
+    let ((status, answer), ()) = tokio::join!(c.send("POST", "/banks/SimpleFIN/fetch", json!({ "since": 0 })), release);
+    assert_eq!((status, asked(&fake).len() - before), (StatusCode::OK, 1));
+    named(&answer["state"]["bookings"], "Diner");
+
+    c.ok("POST", "/banks/SimpleFIN/fetch", json!({ "since": 0 })).await;
+    assert_eq!(asked(&fake).len() - before, 2);
+}
+
+#[tokio::test]
+async fn somebody_with_many_banks_has_a_few_fetches_under_way() {
+    use base64::Engine;
+    let fake = Fake::start().await;
+    let c = Client::with(&fake).begun().await;
+    let mut banks = vec![];
+    for n in 0..6 {
+        fake.answer(&format!("POST /claim/{n}"), json!(format!("https://user:pass@bridge.test/{n}")));
+        fake.answer(&format!("GET /{n}/accounts"), json!({ "errlist": [], "connections": [], "accounts": [plain(&format!("b{n}"), "Konto", json!([]))] }));
+        let token = base64::engine::general_purpose::STANDARD.encode(format!("https://bridge.test/claim/{n}"));
+        banks.push(connect_with(&c, &token).await.1.as_str().unwrap().replace(' ', "%20"));
+    }
+    let (held, before) = (fake.hold().await, fake.asked().len());
+    for bank in &banks {
+        ask_and_leave(&c, bank).await;
+    }
+    assert_eq!(fake.asked().len() - before, 4);
+    drop(held);
+    c.ok("POST", &format!("/banks/{}/fetch", banks[5]), json!({ "since": 0 })).await;
+}
+
+#[tokio::test]
+async fn two_people_who_connect_at_once_keep_their_setup_tokens() {
+    let fake = Fake::start().await;
+    fake.answer("POST /claim/demo", json!("https://user:pass@bridge.test/simplefin"));
+    fake.answer("POST /claim/other", json!("https://user:pass@other.test/other"));
+    fake.refuse("GET /simplefin/accounts", 503);
+    fake.answer("GET /other/accounts", bridge(json!([])));
+    let owner = Client::with(&fake).begun().await.locked("correct horse").await;
+    let mara = owner.invites("Mara", &[]).await;
+    let token = "aHR0cHM6Ly9icmlkZ2UudGVzdC9jbGFpbS9kZW1v";
+    assert_eq!(connect_with(&owner, token).await, (502, json!("service_down")));
+    assert_eq!(connect_with(&mara, OTHER).await.0, 200);
+    fake.refuse("POST /claim/demo", 403);
+    fake.answer("GET /simplefin/accounts", bridge(json!([])));
+    assert_eq!(connect_with(&owner, token).await, (200, json!("SimpleFIN")));
+}
