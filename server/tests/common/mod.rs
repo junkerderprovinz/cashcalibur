@@ -432,6 +432,7 @@ type Reply = (u16, Vec<u8>);
 struct Told {
     answers: Mutex<HashMap<String, Vec<Reply>>>,
     asked: Mutex<Vec<Asked>>,
+    stalled: Mutex<Vec<String>>,
     held: Arc<tokio::sync::Mutex<()>>,
 }
 
@@ -502,6 +503,11 @@ impl Fake {
         self.told.held.clone().lock_owned().await
     }
 
+    /// Never answers this, by method and path.
+    pub fn stall(&self, what: &str) {
+        self.told.stalled.lock().unwrap().push(what.to_owned());
+    }
+
     pub fn asked(&self) -> Vec<Asked> {
         self.told.asked.lock().unwrap().clone()
     }
@@ -520,6 +526,9 @@ async fn play(State(told): State<Arc<Told>>, request: Request<Body>) -> Response
     let query = head.uri.query().unwrap_or_default().to_owned();
     let answer = told.answer(&what, &query);
     told.asked.lock().unwrap().push(Asked { what: what.clone(), query, authorization, headers: head.headers, body, bytes });
+    if told.stalled.lock().unwrap().contains(&what) {
+        return std::future::pending().await;
+    }
     drop(told.held.lock().await);
     let (status, text) = answer.unwrap_or_else(|| (404, format!("nobody told the fake about {what}").into_bytes()));
     (StatusCode::from_u16(status).unwrap(), [(header::CONTENT_TYPE, "application/json")], text).into_response()
