@@ -236,6 +236,24 @@ async fn a_guessed_category_or_note_opens_no_collection() {
 }
 
 #[tokio::test]
+async fn a_contract_follows_to_an_account_of_somebody_else_once_its_maker_has_booked_it_there() {
+    let [owner, mara, _] = flat().await;
+    let own = purse(&mara).await;
+    mara.share("Eigenes", &[&owner]).await;
+    owner.import("Geheim", &["05.10.2026;Strom;-80,00"]).await;
+    owner.act(contract("Strom", 8000)).await;
+    mara.import("Eigenes", &["05.11.2026;Strom;-80,00"]).await;
+    let tied = async || list(&owner, "bookings").await.iter().filter(|b| b["account"] == own && b["contract"] == "Strom").count();
+    assert_eq!(tied().await, 0);
+
+    let id = book(&owner, "Eigenes", "Strom", -8000).await;
+    assert_eq!(tied().await, 2);
+    owner.act(json!({ "do": "deleteBooking", "id": id })).await;
+    mara.import("Eigenes", &["05.12.2026;Strom;-80,00", "05.12.2026;Gartenverein;-80,00"]).await;
+    assert_eq!(tied().await, 2);
+}
+
+#[tokio::test]
 async fn nobody_owes_for_a_debit_that_the_payer_has_not_entered() {
     let [owner, mara, kim] = flat().await;
     let giro = owner.account("Giro").await["id"].clone();

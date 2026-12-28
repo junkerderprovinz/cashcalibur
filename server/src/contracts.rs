@@ -436,6 +436,7 @@ pub fn link(db: &Connection) -> Result {
     ))?;
     let mut rows = read.query([])?;
     let mut found = vec![];
+    let mut spread = false;
     while let Some(r) = rows.next()? {
         let Some(open) = contracts.get(r.get_ref(0)?.as_str()?) else { continue };
         let b = Loose { id: r.get(1)?, day: r.get(2)?, amount: r.get(3)?, account: r.get(4)?, moved: r.get(5)?, namer: r.get(6)?, named_at: r.get(7)? };
@@ -449,6 +450,7 @@ pub fn link(db: &Connection) -> Result {
         let rank = |c: &&Open| (if pays(c) { 0 } else { 1 + i32::from(known.contains(&c.id)) }, (b.amount + c.amount).abs(), c.id);
         if let Some(contract) = open.iter().filter(takes).min_by_key(rank) {
             found.push((b.id, contract.id));
+            spread |= !pays(contract);
         }
     }
     let mut tie = db.prepare("UPDATE booking SET contract_id = ? WHERE id = ?")?;
@@ -465,7 +467,8 @@ pub fn link(db: &Connection) -> Result {
             [id],
         )?;
     }
-    Ok(())
+    // From an account that a contract has just come to, older debits belong to it too.
+    if spread { link(db) } else { Ok(()) }
 }
 
 /// Whether a contract goes by the new name of a payment that `namer` had entered.
