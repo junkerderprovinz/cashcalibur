@@ -65,7 +65,7 @@ export function afterReset({ passkeys, twoFactor }: Pick<SignInRemoved, "passkey
   return ["Alle anderen Geräte sind abgemeldet.", ...gone, ...(gone.length ? ["Unter Einstellungen > Sperre kannst du das wieder einrichten."] : [])].join(" ");
 }
 
-const afterTenMinutes = (what: string) => `Für einen neuen Passkey, ${what} darf deine Anmeldung höchstens zehn Minuten alt sein. Ist sie älter, reicht hier dein Passwort. Schaltest du das aus, musst du dich dafür ab- und wieder anmelden.`;
+const afterTenMinutes = (what: string) => `Für einen neuen Passkey, ${what} darf deine Anmeldung höchstens zehn Minuten alt sein. Ist sie älter, reicht hier dein Passwort. Hast du die Zwei-Faktor-Authentifizierung an, kommt noch ein Code dazu. Schaltest du das aus, musst du dich dafür ab- und wieder anmelden.`;
 export const TILE: SignInTileText = {
   // The parts for services, tokens and accounts are never drawn here.
   ...signInTileTextEn,
@@ -89,7 +89,7 @@ export const TILE: SignInTileText = {
   askPassword: {
     title: "Nachfrage bei Änderungen", label: "Bei Änderungen nach dem Passwort fragen",
     hint: "Vor heiklen Änderungen fragt CoinRealm nach deinem Passwort.",
-    when: afterTenMinutes("die Zwei-Faktor-Authentifizierung und neue Wiederherstellungscodes"),
+    when: afterTenMinutes("die Zwei-Faktor-Authentifizierung, neue Wiederherstellungscodes und das Einspielen einer Sicherung"),
     on: "CoinRealm fragt vor heiklen Änderungen nach deinem Passwort.",
     off: "CoinRealm fragt nicht mehr. Für heikle Änderungen musst du dich dann neu anmelden.",
   },
@@ -131,7 +131,7 @@ export const losing = (text: SignInTileText, passkeys: number): SignInTileText =
 });
 
 /** The same once there is somebody to share an account with. */
-export const SHARING: SignInTileText = { ...TILE, askPassword: { ...TILE.askPassword, when: afterTenMinutes("die Zwei-Faktor-Authentifizierung, neue Wiederherstellungscodes und das Teilen deiner Konten") } };
+export const SHARING: SignInTileText = { ...TILE, askPassword: { ...TILE.askPassword, when: afterTenMinutes("die Zwei-Faktor-Authentifizierung, neue Wiederherstellungscodes, das Einspielen einer Sicherung und das Teilen deiner Konten") } };
 
 export const REAUTH: SignInReauthText = {
   title: "Dein Passwort, bitte", text: "Deine Anmeldung ist schon eine Weile her. Mit deinem Passwort geht es gleich weiter.", password: "Passwort", confirm: "Weiter", cancel, close, show, hide,

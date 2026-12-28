@@ -39,6 +39,8 @@ You can use CoinRealm at home without a password. Until you set one, it only ans
 
 Set a password under Einstellungen > Sperre before you make it reachable from outside. That also encrypts the backups, including those already in the backup folder, and seals the file `key`, so that a copy of `/config` opens only with the password. If you move the folder to another machine, CoinRealm asks for the password or a recovery code once. On Windows and other machines CoinRealm cannot identify, the key stays readable.
 
+The fingerprint or face lock on the same page keeps out curious glances and anyone who picks up your unlocked phone. It does not stop somebody who knows their way around a browser.
+
 To use a domain without a password, list it in `ALLOWED_HOSTS`.
 
 ## Work on it

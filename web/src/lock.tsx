@@ -82,7 +82,7 @@ export function Lock() {
       api={ownSignIn} text={text()} lang="de" providers={NO_SERVICES} cards={CARDS} notify={say} hueStart={4}
       ways={
         <ConnectionRow
-          name={FINGER} mark={<Glyph name="IconFingerprint" size={32} />} status="Gilt nur auf diesem Gerät. CoinRealm fragt beim Öffnen nach deinem Finger oder deinem Gesicht."
+          name={FINGER} mark={<Glyph name="IconFingerprint" size={32} />} status="Gilt nur auf diesem Gerät. CoinRealm fragt beim Öffnen nach deinem Finger oder deinem Gesicht. Das hält neugierige Blicke ab und jeden, der dein offenes Handy in die Hand nimmt, aber niemanden, der sich mit Browsern gut auskennt."
           control={<Toggle label={FINGER} hideLabel checked={state.lock} onChange={lock} />}
           text={{ test: "Prüfen", edit: "Bearbeiten", remove: TILE.remove }}
         />
