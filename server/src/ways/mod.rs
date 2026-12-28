@@ -13,7 +13,7 @@ pub mod simplefin;
 mod snaptrade;
 mod up;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
 
 use axum::Json;
@@ -32,7 +32,7 @@ use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::intake::{self, Entry, Origin, Statement};
 use crate::sorting::Sorter;
-use crate::{bookings, prices, rates, settings, shares, sorts};
+use crate::{accounts, bookings, prices, rates, settings, shares, sorts};
 
 /// How far a fetch reaches back behind the last one, for bookings a bank
 /// enters late.
@@ -42,10 +42,17 @@ const OVERLAP: i32 = 14;
 const PATIENCE: Duration = Duration::from_secs(30 * 60);
 
 /// More than this no household has at one bank, and it is not looked at.
-const ACCOUNTS: usize = 1000;
+const ACCOUNTS: usize = accounts::TOO_MANY;
+const CURRENCIES: usize = 300;
 const POSITIONS: usize = 10_000;
 const ROWS: usize = 500_000;
 const PAGES: usize = 10_000;
+
+/// How many letters of a name and of any other text are kept.
+const NAME: usize = 200;
+const TEXT: usize = 2000;
+/// What a service calls something by is either kept whole or not at all.
+const REFERENCE: usize = 500;
 
 /// The setting that holds the revision at which a backup was last put in place.
 pub const RESTORED: &str = "restored";
@@ -84,10 +91,20 @@ impl Delivery {
         Ok(())
     }
 
-    /// Whether this can be what somebody has at a bank.
+    /// Turns down more than somebody can have at a bank and shortens what is
+    /// too long to be meant for reading.
+    fn within_reason(mut self) -> Result<Delivery> {
+        if !self.plausible() {
+            return Err(Error::Upstream("service_unclear"));
+        }
+        self.accounts.iter_mut().for_each(Delivered::shorten);
+        Ok(self)
+    }
+
     fn plausible(&self) -> bool {
         let sum = |count: fn(&Delivered) -> usize| self.accounts.iter().map(count).sum::<usize>();
         self.accounts.len() <= ACCOUNTS
+            && self.accounts.iter().all(|a| a.reference.len() <= REFERENCE && a.foreign.len() <= CURRENCIES)
             && sum(|a| a.statement.entries.len() + a.foreign.iter().map(|f| f.statement.entries.len()).sum::<usize>()) <= ROWS
             && sum(|a| a.holdings.iter().chain(a.foreign.iter().map(|f| &f.holdings)).map(Vec::len).sum()) <= POSITIONS
             && sum(|a| a.coins.as_ref().map_or(0, Vec::len)) <= POSITIONS
@@ -146,6 +163,36 @@ impl Delivered {
         }
         &mut self.foreign[at]
     }
+
+    fn shorten(&mut self) {
+        shorten(&mut self.name, NAME);
+        shorten(&mut self.currency, NAME);
+        self.iban.take_if(|iban| iban.len() > NAME);
+        self.statement.entries.iter_mut().for_each(shorten_entry);
+        self.holdings.iter_mut().flatten().for_each(Holding::shorten);
+        for part in &mut self.foreign {
+            shorten(&mut part.currency, NAME);
+            part.statement.entries.iter_mut().for_each(shorten_entry);
+            part.holdings.iter_mut().for_each(Holding::shorten);
+        }
+        self.coins.iter_mut().flatten().for_each(|(sign, _)| shorten(sign, NAME));
+    }
+}
+
+fn shorten_entry(entry: &mut Entry) {
+    shorten(&mut entry.payee, TEXT);
+    shorten(&mut entry.purpose, TEXT);
+    entry.iban.take_if(|iban| iban.len() > NAME);
+    entry.reference.take_if(|reference| reference.len() > REFERENCE);
+}
+
+fn shorten(text: &mut String, most: usize) {
+    text.truncate(cut(text, most).len());
+}
+
+/// The first letters of a text.
+fn cut(text: &str, most: usize) -> &str {
+    text.char_indices().nth(most).map_or(text, |(end, _)| &text[..end])
 }
 
 pub struct Foreign {
@@ -162,6 +209,13 @@ pub struct Holding {
     pub price: Option<f64>,
     /// What one piece cost on average.
     pub paid: Option<f64>,
+}
+
+impl Holding {
+    fn shorten(&mut self) {
+        shorten(&mut self.isin, NAME);
+        shorten(&mut self.name, NAME);
+    }
 }
 
 /// Keeps a list that comes in pages from going on forever.
@@ -306,6 +360,7 @@ fn day_in(zone: &str, at: Timestamp) -> Date {
 
 /// Many banks can hang on one key, and all of them have a Checking.
 fn titled(bank: &str, account: &str, several: bool) -> String {
+    let (bank, account) = (cut(bank, NAME), cut(account, NAME));
     if several && !account.starts_with(bank) { format!("{bank} {account}") } else { account.to_owned() }
 }
 
@@ -335,7 +390,7 @@ pub async fn connect(State(app): State<App>, Extension(who): Extension<Who>, Jso
 /// got. After a restore `who` can be somebody else, so then it is dropped.
 async fn keep(reach: &Reach, who: &Who, way: &str, name: &str, renew: bool, access: Value, delivery: Delivery) -> Result<String> {
     let app = &reach.app;
-    ready(app, &delivery).await?;
+    let delivery = ready(app, delivery).await?;
     app.write(who, |db| {
         if settings::read(db, RESTORED)? != reach.restored {
             return Err(Error::NotFound);
@@ -371,7 +426,7 @@ const NUMBER: &str = "' 0123456789'";
 /// The bank of this person a connection belongs to. If it is none of the same
 /// name, it is another login there and gets a number.
 fn place(db: &Connection, who: &Who, way: &str, name: &str, accounts: &[Delivered], fits: impl Fn(Id) -> Result<bool>) -> Result<(Id, String)> {
-    let base = name.trim();
+    let base = cut(name.trim(), NAME);
     if base.is_empty() {
         return Err(Error::Invalid("name_missing"));
     }
@@ -553,7 +608,7 @@ fn after_trouble(due: Option<Timestamp>, wait: SignedDuration) -> Timestamp {
 /// would hide the time since the backup, so only a new access stays.
 async fn arrive(reach: &Reach, held: &Held, delivery: Delivery) -> Result {
     let app = &reach.app;
-    ready(app, &delivery).await?;
+    let delivery = ready(app, delivery).await?;
     let bank = held.id;
     held.write(app, |db| {
         if settings::read(db, RESTORED)? != reach.restored {
@@ -585,10 +640,8 @@ pub fn start_over(app: &App, db: &Connection) -> Result {
 /// Has the rates at hand before foreign money is written down, and the prices
 /// of coins that are new here. Where a source is out of reach, the last ones
 /// have to do.
-async fn ready(app: &App, delivery: &Delivery) -> Result {
-    if !delivery.plausible() {
-        return Err(Error::Upstream("service_unclear"));
-    }
+async fn ready(app: &App, delivery: Delivery) -> Result<Delivery> {
+    let delivery = delivery.within_reason()?;
     let main = rates::main(&app.db())?;
     let mut used: Vec<&str> = currencies(&delivery.accounts).collect();
     used.retain(|c| *c != main);
@@ -601,7 +654,7 @@ async fn ready(app: &App, delivery: &Delivery) -> Result {
     if let Err(e) = prices::meet(app, signs).await {
         tracing::warn!("prices of new coins: {}", e.code());
     }
-    Ok(())
+    Ok(delivery)
 }
 
 /// The currency of every account and of everything else in it.
@@ -752,11 +805,14 @@ fn priced(holdings: Vec<Holding>, factor: f64) -> Vec<Holding> {
 /// Makes one position out of several lots of the same share.
 fn joined(holdings: Vec<Holding>) -> Vec<Holding> {
     let mut list: Vec<Holding> = vec![];
+    let mut places: HashMap<String, usize> = HashMap::new();
     for new in holdings {
-        let Some(known) = list.iter_mut().find(|h| h.isin == new.isin) else {
+        let Some(place) = places.get(&new.isin) else {
+            places.insert(new.isin.clone(), list.len());
             list.push(new);
             continue;
         };
+        let known = &mut list[*place];
         let pieces = known.pieces + new.pieces;
         let mean = |a: f64, b: f64| if pieces == 0.0 { a } else { (a * known.pieces + b * new.pieces) / pieces };
         let price = known.price.zip(new.price).map(|(a, b)| mean(a, b)).or(known.price).or(new.price);
@@ -840,9 +896,44 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_bank_that_never_finishes_counts_as_down() {
-        let late = in_time(PATIENCE, async { Ok(tokio::time::sleep(PATIENCE * 2).await) }).await;
+        let late = in_time(PATIENCE, std::future::pending::<Result>()).await;
         assert_eq!(late.unwrap_err().code(), "service_down");
         assert!(in_time(PATIENCE, async { Ok(()) }).await.is_ok());
+    }
+
+    fn depot(shares: usize) -> Delivery {
+        let share = |n: usize| Holding { isin: n.to_string(), name: "Fonds".into(), pieces: 1.0, price: None, paid: None };
+        Delivery { accounts: vec![Delivered { holdings: Some((0..shares).map(share).collect()), ..Delivered::default() }], ..Delivery::default() }
+    }
+
+    #[test]
+    fn a_bank_with_more_than_anybody_has_is_turned_down() {
+        let accounts = |count: usize| Delivery { accounts: (0..count).map(|_| Delivered::default()).collect(), ..Delivery::default() };
+        assert!(accounts(ACCOUNTS).within_reason().is_ok() && accounts(ACCOUNTS + 1).within_reason().is_err());
+        assert!(depot(POSITIONS).within_reason().is_ok() && depot(POSITIONS + 1).within_reason().is_err());
+        let named =
+            |reference: usize| Delivery { accounts: vec![Delivered { reference: "x".repeat(reference), ..Delivered::default() }], ..Delivery::default() };
+        assert!(named(REFERENCE).within_reason().is_ok() && named(REFERENCE + 1).within_reason().is_err());
+    }
+
+    #[test]
+    fn what_is_too_long_to_read_is_shortened() {
+        let entry = Entry { payee: "ü".repeat(5000), purpose: "b".repeat(5000), reference: Some("c".repeat(5000)), ..Entry::default() };
+        let fine = Entry { payee: "Bäcker".into(), reference: Some("7".into()), ..Entry::default() };
+        let mut new =
+            Delivered { name: "ä".repeat(5000), statement: Statement { entries: vec![entry, fine.clone()], ..Statement::default() }, ..Delivered::default() };
+        new.shorten();
+        let [long, short] = &new.statement.entries[..] else { panic!() };
+        assert_eq!((new.name.chars().count(), long.payee.chars().count(), long.purpose.len(), &long.reference), (NAME, TEXT, TEXT, &None));
+        assert_eq!(*short, fine);
+        assert_eq!(titled(&"a".repeat(5000), &"b".repeat(5000), true).len(), 2 * NAME + 1);
+    }
+
+    #[test]
+    fn lots_of_one_share_become_one_position() {
+        let lot = |isin: &str, pieces: f64| Holding { isin: isin.into(), name: isin.into(), pieces, price: Some(2.0), paid: None };
+        let list = joined(vec![lot("A", 1.0), lot("B", 2.0), lot("A", 3.0)]);
+        assert_eq!(list.iter().map(|h| (h.isin.as_str(), h.pieces)).collect::<Vec<_>>(), [("A", 4.0), ("B", 2.0)]);
     }
 
     #[test]

@@ -712,11 +712,11 @@ async fn a_fetch_that_is_under_way_never_ends_up_at_the_bank_of_somebody_else() 
 }
 
 #[tokio::test]
-async fn a_bank_with_thousands_of_accounts_is_turned_down() {
+async fn a_bank_with_hundreds_of_accounts_is_turned_down() {
     let fake = Fake::start().await;
     fake.answer("POST /claim/demo", json!("https://user:pass@bridge.test/simplefin"));
     let accounts = |count: i64| (0..count).map(|n| plain(&n.to_string(), "Konto", json!([]))).collect::<Vec<_>>();
-    fake.answer("GET /simplefin/accounts", json!({ "errlist": [], "connections": [], "accounts": accounts(1001) }));
+    fake.answer("GET /simplefin/accounts", json!({ "errlist": [], "connections": [], "accounts": accounts(201) }));
     let c = Client::with(&fake).begun().await;
     assert_eq!(connect_with(&c, "aHR0cHM6Ly9icmlkZ2UudGVzdC9jbGFpbS9kZW1v").await, (502, json!("service_unclear")));
     fake.answer("GET /simplefin/accounts", json!({ "errlist": [], "connections": [], "accounts": accounts(100) }));
@@ -760,4 +760,19 @@ async fn a_connection_from_before_a_restore_is_dropped() {
     let (answer, ()) = tokio::join!(connect_with(&c, "aHR0cHM6Ly9icmlkZ2UudGVzdC9jbGFpbS9kZW1v"), meanwhile);
     assert_eq!(answer, (404, json!("not_found")));
     assert_eq!(c.state().await["banks"], json!([]));
+}
+
+#[tokio::test]
+async fn a_name_as_long_as_a_book_is_not_repeated_for_every_account() {
+    let fake = Fake::start().await;
+    let c = Client::with(&fake).begun().await;
+    fake.answer("POST /claim/other", json!("https://user:pass@other.test/other"));
+    let connections = json!([{ "conn_id": "c1", "name": "B".repeat(50_000) }, { "conn_id": "c2", "name": "Other" }]);
+    let list = json!([{ "id": "x", "posted": day(4), "amount": "-10.00", "description": "D".repeat(50_000) }]);
+    let accounts = [plain("a1", "Checking", list), plain("a2", &"S".repeat(50_000), json!([]))];
+    fake.answer("GET /other/accounts", json!({ "errlist": [], "connections": connections, "accounts": accounts }));
+    connect_with(&c, OTHER).await;
+    let state = c.state().await;
+    let longest = |list: &Value, field: &str| list.as_array().unwrap().iter().map(|a| a[field].as_str().unwrap().len()).max();
+    assert_eq!((longest(&state["accounts"], "name"), longest(&state["bookings"], "name")), (Some(200), Some(2000)));
 }

@@ -11,7 +11,7 @@ use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Delivered, Delivery, Pages, Reach, standing};
+use super::{Delivered, Delivery, NAME, Pages, Reach, cut, standing};
 use crate::app::App;
 use crate::calendar::{day_of, days_between};
 use crate::error::{Error, Result};
@@ -146,7 +146,7 @@ pub async fn fetch(app: &App, access: &Value, reach: &Reach) -> Result<Delivery>
         let iban = account.iban().filter(|iban| !numbers.contains(iban));
         numbers.extend(iban);
         let since = reach.since(&account.reference(), iban)?;
-        match delivered(&service, uid, account, &access.bank.name, since).await {
+        match delivered(&service, uid, account, cut(&access.bank.name, NAME), since).await {
             Ok(Some(new)) => delivery.accounts.push(Delivered { iban: iban.map(str::to_owned), ..new }),
             Ok(None) => {}
             Err(Error::Upstream(code)) => delivery.trouble = Some(code),

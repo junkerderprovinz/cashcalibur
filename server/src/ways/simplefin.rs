@@ -9,7 +9,7 @@ use reqwest::{Method, Url};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{ACCOUNTS, Delivered, Delivery, Fields, Reach, typed};
+use super::{ACCOUNTS, Delivered, Delivery, Fields, NAME, Reach, cut, typed};
 use crate::app::App;
 use crate::auth::digest;
 use crate::calendar::{day_of, days_later, start_of};
@@ -200,10 +200,7 @@ pub async fn fetch(outside: &Outside, access: &Value, reach: &Reach) -> Result<D
         let mut fresh = false;
         for account in older.accounts {
             let Some(known) = set.accounts.iter_mut().find(|a| a.id == account.id) else { continue };
-            let ids: HashSet<&str> = known.transactions.iter().map(|t| t.id.as_str()).collect();
-            let new: Vec<_> = account.transactions.into_iter().filter(|t| !ids.contains(t.id.as_str())).collect();
-            fresh |= !new.is_empty();
-            known.transactions.extend(new);
+            fresh |= extend(&mut known.transactions, account.transactions);
         }
         // Without a day to go back to, the history ends where nothing is left.
         if start.is_none() && !fresh {
@@ -224,6 +221,15 @@ pub async fn fetch(outside: &Outside, access: &Value, reach: &Reach) -> Result<D
     Delivery { accounts, trouble, listed, ..Delivery::default() }.checked()
 }
 
+/// Returns whether anything was not there yet.
+fn extend(known: &mut Vec<Transaction>, older: Vec<Transaction>) -> bool {
+    let ids: HashSet<&str> = known.iter().map(|t| t.id.as_str()).collect();
+    let new: Vec<_> = older.into_iter().filter(|t| !ids.contains(t.id.as_str())).collect();
+    let fresh = !new.is_empty();
+    known.extend(new);
+    fresh
+}
+
 fn delivered(account: Account, connections: &[Connection]) -> Delivered {
     let entries = account
         .transactions
@@ -236,7 +242,7 @@ fn delivered(account: Account, connections: &[Connection]) -> Delivered {
     let bank = connections.iter().find(|c| connections.len() > 1 && Some(&c.conn_id) == account.connection.as_ref());
     Delivered {
         reference: account.id,
-        name: bank.map_or(account.name.clone(), |b| format!("{} {}", b.name, account.name)),
+        name: bank.map_or(account.name.clone(), |b| format!("{} {}", cut(&b.name, NAME), account.name)),
         currency: account.currency,
         statement: Statement { entries, balance, ..Statement::default() },
         ..Delivered::default()
@@ -245,4 +251,23 @@ fn delivered(account: Account, connections: &[Connection]) -> Delivered {
 
 fn day(seconds: i64) -> Option<Date> {
     Timestamp::from_second(seconds).ok().map(day_of)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn many_older_transactions_are_joined_in_no_time() {
+        let list = |ids: std::ops::Range<usize>| -> Vec<Transaction> {
+            ids.map(|n| Transaction { id: format!("transaction {n:06}"), posted: 1, amount: String::new(), description: String::new(), pending: false })
+                .collect()
+        };
+        let mut known = list(0..40_000);
+        let start = std::time::Instant::now();
+        assert!(extend(&mut known, list(39_000..80_000)));
+        assert!(!extend(&mut known, list(0..80_000)));
+        assert!(start.elapsed() < std::time::Duration::from_secs(5));
+        assert_eq!(known.len(), 80_000);
+    }
 }
