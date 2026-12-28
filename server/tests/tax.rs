@@ -184,6 +184,26 @@ async fn a_folder_nobody_reads_on_holds_up_only_the_next_one_of_the_same_person(
 }
 
 #[tokio::test]
+async fn long_names_end_before_they_fill_the_folder() {
+    let client = Client::on_disk().begun().await;
+    let long = "x".repeat(200);
+    let giro = client.account("Giro").await["id"].clone();
+    let rename = |name: &str| json!({ "do": "patchAccount", "id": giro, "name": name });
+    assert_eq!(client.refused(rename(&format!("{long}x"))).await, "text_too_long");
+    let id = add(&client, &long, -119_000, "2026-03-04", "Wohnen").await;
+    attach(&client, &id, PHOTO).await;
+    client.act(says(&id, json!(true))).await;
+    client.act(rename(&long)).await;
+
+    let files = folder(&client, 2026).await;
+    let row = &table(&files, "Buchungen.csv")[0];
+    assert_eq!(row.matches(&long).count(), 2);
+    assert!(row.len() < 600, "{row}");
+    let receipt = files.keys().find(|name| name.ends_with(".jpg")).unwrap();
+    assert!(receipt.len() < 100, "{receipt}");
+}
+
+#[tokio::test]
 async fn a_receipt_that_cannot_be_read_leaves_the_rest_whole() {
     let client = Client::on_disk().begun().await;
     let id = add(&client, "Maler", -119_000, "2026-03-04", "Wohnen").await;
