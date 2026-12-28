@@ -333,3 +333,36 @@ async fn a_passkey_that_goes_takes_the_sessions_it_opened_along() {
     }
     assert_eq!(still_in, [false, true, true]);
 }
+
+#[tokio::test]
+async fn a_new_password_takes_the_passkeys_of_its_person_alone() {
+    let owner = owner().await;
+    let code = act(&owner, json!({ "do": "invite", "name": "Mara", "sees": [] })).await["code"].clone();
+    owner.accept(&code, "mara mag meer").await;
+    let mara = owner.guest();
+    https(&mara, "POST", "login", json!({ "password": "mara mag meer" })).await;
+    let (mut mine, mut hers) = (phone(), phone());
+    add(&owner, &mut mine, "Telefon").await;
+    add(&owner, &mut phone(), "Tablet").await;
+    add(&mara, &mut hers, "Ihres").await;
+
+    assert_eq!(https(&owner, "PUT", "me/password", json!({ "current": "nope", "next": "brand new words" })).await, no(401, "wrongPassword"));
+    assert_eq!(https(&owner, "GET", "me/passkeys", Value::Null).await.1["passkeys"].as_array().unwrap().len(), 2);
+    assert_eq!(https(&owner, "PUT", "me/password", json!({ "current": OWNERS, "next": "brand new words" })).await.0, 200);
+    assert_eq!(https(&owner, "GET", "me/passkeys", Value::Null).await, (200, json!({ "passkeys": [] })));
+
+    let guest = owner.guest();
+    let answer = signed(&guest, &mut mine).await;
+    assert_eq!(https(&guest, "POST", "login/passkey", answer).await, no(401, "passkeyUnknown"));
+    let answer = signed(&guest, &mut hers).await;
+    assert_eq!(https(&guest, "POST", "login/passkey", answer).await.0, 200);
+    add(&owner, &mut mine, "Telefon").await;
+}
+
+#[tokio::test]
+async fn the_sign_in_stops_offering_passkeys_once_a_new_password_took_the_last_one() {
+    let owner = owner().await;
+    add(&owner, &mut phone(), "Telefon").await;
+    https(&owner, "PUT", "me/password", json!({ "current": OWNERS, "next": "brand new words" })).await;
+    assert_eq!(https(&owner.guest(), "GET", "options", Value::Null).await.1["passkeys"], false);
+}
