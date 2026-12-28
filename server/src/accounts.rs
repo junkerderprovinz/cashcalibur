@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::show_accounts;
 use crate::calendar::{days_later, month, months_later};
+use crate::contracts::is_false;
 use crate::error::{Error, Result};
 use crate::ids::{Id, given};
 use crate::intake::{self, Origin, Statement};
@@ -58,6 +59,9 @@ pub struct Account {
     asked: Vec<Id>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     declined: Vec<Id>,
+    /// Whoever holds it keeps the assistant away, for others who use it.
+    #[serde(skip_serializing_if = "is_false")]
+    withheld: bool,
 }
 
 pub fn list(db: &Connection) -> Result<Vec<Account>> {
@@ -67,7 +71,9 @@ pub fn list(db: &Connection) -> Result<Vec<Account>> {
     let mut read = db.prepare(&format!(
         "SELECT a.id, a.name, a.bank_name, a.opening + coalesce(sum(b.amount), 0), {KIND}, a.address, a.art, a.archived, a.bank_id IS NOT NULL, a.rates,
                 a.holder, a.holder = (SELECT person_id FROM temp.me), a.sort,
-                (SELECT nullif(sum(saved), 0) FROM goal WHERE account_id = a.id AND person_id <> (SELECT person_id FROM temp.me))
+                (SELECT nullif(sum(saved), 0) FROM goal WHERE account_id = a.id AND person_id <> (SELECT person_id FROM temp.me)),
+                NOT (SELECT assisted FROM person WHERE id = a.holder) AND (SELECT assisted FROM person WHERE id = (SELECT person_id FROM temp.me))
+                    AND EXISTS (SELECT 1 FROM setting WHERE key = 'ki' AND value ->> 'on')
          FROM account a LEFT JOIN booking b ON b.account_id = a.id
          WHERE a.id IN temp.visible GROUP BY a.id ORDER BY a.id",
     ))?;
@@ -95,6 +101,7 @@ pub fn list(db: &Connection) -> Result<Vec<Account>> {
             shared,
             asked: offered(false)?,
             declined: offered(true)?,
+            withheld: r.get(14)?,
             rates: r.get::<_, Option<String>>(9)?.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default(),
         })
     })?;

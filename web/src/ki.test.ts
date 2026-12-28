@@ -6,6 +6,7 @@ const state = await import("./state.ts");
 const { readsOf } = await import("./fake-state.ts");
 const calendar = await import("./calendar.ts");
 const ki = await import("./ki.ts");
+const { confided } = await import("./store.ts");
 afterEach(() => state.forget());
 
 type Line = [day: string, name: string, cents: number, category?: string];
@@ -131,4 +132,14 @@ describe("finds", () => {
     expect(ki.finds()).toHaveLength(100);
     expect(reads()).toBeLessThan(3000);
   });
+});
+
+test("the assistant only looks at bookings whose holder uses it too", async () => {
+  const accounts = [{ id: "1", name: "Haushalt", withheld: true }, { id: "2", name: "Giro" }];
+  const lines: Line[] = [["2026-12-05", "Kino", -1200]];
+  const looks = () => ["1", "2"].map((account) => confided({ ...state.state.bookings[0], account }));
+  await fill(lines, { accounts, ki: { on: true } });
+  expect(looks()).toEqual([false, true]);
+  await fill(lines, { accounts, ki: { on: false } });
+  expect(looks()).toEqual([false, false]);
 });

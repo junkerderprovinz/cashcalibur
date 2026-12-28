@@ -15,6 +15,8 @@ import { Refused } from "./wire.ts";
 
 export const open = (sheet: Sheet) => set({ sheet });
 export const close = () => set({ sheet: null });
+/** Whether the assistant may look at a booking, which whoever holds its account decides. */
+export const confided = (b: Booking) => !!state.ki.on && !state.accounts.find((a) => a.id === b.account)?.withheld;
 /** Finds a thing by its name and keeps to its id from then on, so a window stays with it when another device renames it. */
 export function held<T extends { id?: string; name: string }>(list: () => T[], name: string | undefined) {
   const id = untrack(() => list().find((x) => x.name === name)?.id);
