@@ -12,7 +12,7 @@ use crate::ids::Id;
 use crate::places::Place;
 use crate::press::Press;
 use crate::state;
-use crate::{accounts, backups, bookings, categories, contracts, goals, keybox, limits, loans, people, pot, projects, receipts, rules, undo, ways};
+use crate::{accounts, backups, bookings, categories, contracts, goals, limits, loans, people, pot, projects, receipts, rules, undo, ways};
 
 #[derive(Deserialize)]
 pub struct Request {
@@ -310,24 +310,13 @@ pub async fn run(
     if request.command.shares(&app, &who)? {
         auth::must_be_fresh(&app, &caller)?;
     }
-    let (result, fewer, dropped, undo) = press.count(&app, &who, |db| {
-        let people = || db.query_row("SELECT count(*) FROM person", [], |r| r.get::<_, i64>(0));
-        let before = people()?;
+    let (result, fewer, undo) = press.count(&app, &who, |db| {
         let undo = if request.command.slips() { Some(undo::record(db, &who)?) } else { None };
         let result = apply(&app, db, &who, request.command)?;
         bookings::follow_purchases(db)?;
         let fewer = db.query_row("SELECT EXISTS (SELECT 1 FROM gone WHERE rev = (SELECT rev FROM clock))", [], |r| r.get::<_, bool>(0))?;
-        Ok((result, fewer, people()? < before, undo))
+        Ok((result, fewer, undo))
     })?;
-    if dropped {
-        let app = app.clone();
-        // On its own, so that it happens even if the browser hangs up.
-        tokio::spawn(async move {
-            let _turn = app.sign_in_turn.lock().await;
-            keybox::password_gone(&app).await;
-        })
-        .await?;
-    }
     if fewer {
         receipts::tidy(&app).await?;
     }

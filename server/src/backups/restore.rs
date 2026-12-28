@@ -67,10 +67,10 @@ async fn replace(app: App, file: File, password: Option<String>, caller: &Caller
         let used = "SELECT EXISTS (SELECT 1 FROM category) OR EXISTS (SELECT 1 FROM account)";
         let used: bool = inner.db().query_row(used, [], |r| r.get(0))?;
         let before = if used { Some(keep_first(&inner, key.as_ref())?) } else { None };
-        let coming = taken.as_ref().map(|password| inner.keybox.announce(1, password)).transpose()?;
+        let coming = taken.as_ref().map(|password| inner.keybox.announce(password)).transpose()?;
         let done = put_in_place(&inner, unpacked, session);
         if let Some(coming) = coming.filter(|_| done.is_err())
-            && let Err(e) = inner.keybox.withdraw(1, &coming)
+            && let Err(e) = inner.keybox.withdraw(&coming)
         {
             tracing::error!("take the password of a backup off the key: {e:?}");
         }
@@ -78,11 +78,10 @@ async fn replace(app: App, file: File, password: Option<String>, caller: &Caller
     })
     .await?;
     if let Some(password) = &taken {
-        keybox::password_used(&app, 1, password).await;
+        keybox::password_used(&app, password).await;
         let app = app.clone();
         tokio::task::spawn_blocking(move || seal_kept(&app)).await?;
     }
-    keybox::password_gone(&app).await;
     receipts::tidy(&app).await?;
     let cookies = if taken.is_some() { auth::enter(&app, &app.db(), 1, "password", caller)? } else { vec![] };
     Ok((AppendHeaders(cookies.into_iter().map(|c| (SET_COOKIE, c))), Json(serde_json::json!({ "before": before, "unguarded": unguarded }))).into_response())

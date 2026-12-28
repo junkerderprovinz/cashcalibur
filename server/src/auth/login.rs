@@ -12,7 +12,7 @@ use super::password::{self, ADVISED, wait};
 use super::refusal::{Answer, Body, Refusal, Reply, refuse};
 use super::session::{enter, find};
 use super::turn::{Place, in_turn, outlast};
-use super::{Who, code, digest, passkeys, password_set};
+use super::{OWNER, Who, code, digest, passkeys, password_set};
 use crate::app::App;
 use crate::error::Result;
 use crate::keybox;
@@ -76,7 +76,9 @@ pub async fn login(State(app): State<App>, caller: Caller, Body(given): Body<Log
             app.door.limits.count(&keys);
             return refuse(StatusCode::UNAUTHORIZED, "wrongPassword");
         };
-        wait(keybox::password_used(app, person, &given.password));
+        if person == OWNER {
+            wait(keybox::password_used(app, &given.password));
+        }
         let db = app.db();
         // The owner may have dropped the other person in the meantime.
         if hash_of(&db, person)?.as_ref() != Some(&hash) {

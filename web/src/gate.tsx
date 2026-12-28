@@ -43,7 +43,7 @@ export function Moved() {
   onCleanup(() => clearInterval(again));
   return (
     <SignInCard
-      class="gate" logo={<Mark />} appName="CoinRealm" autoFocus note="CoinRealm läuft jetzt auf einem anderen Server und kann deine Daten dort noch nicht öffnen. Gib einmal dein Passwort ein oder einen der Codes, die du dir unter Verschlüsselung gesichert hast."
+      class="gate" logo={<Mark />} appName="CoinRealm" autoFocus note="CoinRealm läuft jetzt auf einem anderen Server und kann die Daten dort noch nicht öffnen. Gib dafür einmal das Passwort der Person ein, die CoinRealm eingerichtet hat, oder einen der Codes, die sie unter Verschlüsselung gesichert hat."
       text={{ ...CARD, password: "Passwort oder Wiederherstellungscode", signIn: "Daten öffnen", signingIn: "Wird geöffnet" }} labelKeys={{ signIn: "unlock" }} onSignIn={({ password }) => unlock(password)}
     />
   );
