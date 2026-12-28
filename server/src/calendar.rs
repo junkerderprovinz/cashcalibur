@@ -19,7 +19,7 @@ pub fn days_later(day: Date, days: i32) -> Date {
 /// anything that is no such period.
 pub fn moved(day: Date, period: &str, sign: i32) -> Option<Date> {
     let digits = period.trim_end_matches(['d', 'w', 'm']);
-    let n = sign * i32::from(digits.parse::<u8>().ok()?);
+    let n = sign * i32::from(digits.parse::<u16>().ok()?);
     match &period[digits.len()..] {
         "" | "d" => Some(days_later(day, n)),
         "w" => Some(days_later(day, 7 * n)),
@@ -153,6 +153,14 @@ mod tests {
                 assert_eq!(first_due(first, day, every, today), rhythm.find(|next| *next >= today).unwrap(), "{first} {every} {day}");
             }
         }
+    }
+
+    #[test]
+    fn a_notice_of_a_whole_year_counts() {
+        let end = date(2027, 12, 31);
+        assert_eq!(moved(end, "365d", -1), Some(date(2026, 12, 31)));
+        assert_eq!(moved(end, "300w", -1), Some(date(2022, 4, 1)));
+        assert_eq!(moved(end, "70000d", -1), None);
     }
 
     #[test]
