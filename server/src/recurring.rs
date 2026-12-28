@@ -55,6 +55,7 @@ impl Candidate {
             account: Some(self.account),
             with: None,
             theirs: false,
+            fitting: vec![],
         })
     }
 }

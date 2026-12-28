@@ -12,7 +12,7 @@ use crate::ids::Id;
 use crate::places::Place;
 use crate::press::Press;
 use crate::state;
-use crate::{accounts, backups, bookings, categories, contracts, goals, keybox, limits, loans, people, pot, projects, receipts, rules, undo, ways};
+use crate::{accounts, backups, bookings, categories, contracts, goals, keybox, limits, loans, people, pot, projects, receipts, rules, strays, undo, ways};
 
 #[derive(Deserialize)]
 pub struct Request {
@@ -144,6 +144,11 @@ enum Command {
     },
     DeclineCandidate {
         name: String,
+    },
+    /// Ties one of the debits that a contract suggests to it.
+    TieDebit {
+        name: String,
+        booking: Id,
     },
 
     PutLoan {
@@ -285,7 +290,14 @@ impl Command {
         match self {
             PatchBooking(_) | EditBooking(_) | DeleteBooking { .. } | Sort { .. } | SortMany { .. } | SortIn { .. } | Split { .. } | Join { .. } => true,
             LinkRefund { .. } | UnlinkRefund { .. } | DeleteCategory { .. } | PutRule { .. } | DeleteRule { .. } | DeleteContract { .. } => true,
-            TakeCandidate { .. } | DeclineCandidate { .. } | PutLoan { .. } | DeleteLoan { .. } | PutGoal { .. } | PayIn { .. } | DeleteGoal { .. } => true,
+            TakeCandidate { .. }
+            | DeclineCandidate { .. }
+            | TieDebit { .. }
+            | PutLoan { .. }
+            | DeleteLoan { .. }
+            | PutGoal { .. }
+            | PayIn { .. }
+            | DeleteGoal { .. } => true,
             DeleteProject { .. } | DeleteCommon { .. } | DeleteCommonContract { .. } | Unsettle { .. } => true,
             All { commands } => commands.iter().all(Command::slips),
             _ => false,
@@ -376,6 +388,7 @@ fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Valu
         Command::DeleteContract { name } => nothing(contracts::remove(db, &name)?),
         Command::TakeCandidate { name } => nothing(contracts::take(db, &name, today)?),
         Command::DeclineCandidate { name } => nothing(contracts::decline(db, &name, today)?),
+        Command::TieDebit { name, booking } => nothing(strays::tie(db, &name, booking, today)?),
 
         Command::PutLoan { loan, now, debit } => json!(loans::put(db, loan, now, debit)?),
         Command::DeleteLoan { id } => nothing(loans::remove(db, id)?),

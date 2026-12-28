@@ -254,6 +254,52 @@ async fn a_contract_follows_to_an_account_of_somebody_else_once_its_maker_has_bo
 }
 
 #[tokio::test]
+async fn a_contract_suggests_a_debit_of_somebody_else_to_its_maker_alone() {
+    let [owner, mara, _] = flat().await;
+    purse(&mara).await;
+    owner.import("Geheim", &["05.10.2026;Strom;-80,00"]).await;
+    owner.act(contract("Strom", 8000)).await;
+    mara.import("Eigenes", &["05.11.2026;Strom;-81,00", "05.12.2026;Strom;-82,00"]).await;
+    let debit = mara.booking("Strom").await["id"].clone();
+    let tie = json!({ "do": "tieDebit", "name": "Strom", "booking": debit });
+    let suggested = async || list(&owner, "contracts").await[0]["fitting"].clone();
+    assert_eq!((suggested().await, owner.refused(tie.clone()).await), (Value::Null, "not_found".into()));
+
+    mara.share("Eigenes", &[&owner]).await;
+    assert_eq!(suggested().await, json!([debit]));
+    assert!(list(&mara, "bookings").await.iter().all(|b| b["contract"].is_null()));
+    assert_eq!((names(&mara, "contracts").await.len(), mara.refused(tie.clone()).await), (0, "not_found".into()));
+
+    let undo = did(&owner, tie.clone()).await;
+    let tied = async || list(&owner, "bookings").await.iter().filter(|b| b["contract"] == "Strom").count();
+    let theirs = list(&owner, "contracts").await[0].clone();
+    assert_eq!((tied().await, &theirs["amount"], &theirs["fitting"]), (3, &json!(8200), &Value::Null));
+    owner.act(undo).await;
+    assert_eq!((tied().await, suggested().await), (1, json!([debit])));
+
+    owner.act(tie).await;
+    assert_eq!(list(&mara, "contracts").await[0]["fitting"], Value::Null);
+    mara.import("Eigenes", &["05.09.2026;Strom;-80,00"]).await;
+    assert_eq!(tied().await, 4);
+}
+
+#[tokio::test]
+async fn a_contract_only_suggests_what_comes_where_a_debit_is_missing() {
+    let [owner, mara, _] = flat().await;
+    purse(&mara).await;
+    mara.share("Eigenes", &[&owner]).await;
+    owner.import("Geheim", &["05.10.2026;Strom;-80,00", "05.11.2026;Strom;-80,00"]).await;
+    owner.act(contract("Strom", 8000)).await;
+    let suggested = async || list(&owner, "contracts").await[0]["fitting"].clone();
+    for row in ["05.12.2026;Strom;-200,00", "20.12.2026;Strom;-80,00", "06.11.2026;Strom;-80,00", "05.12.2026;Stromboli;-80,00", "05.12.2026;Strom;80,00"] {
+        mara.import("Eigenes", &[row]).await;
+        assert_eq!(suggested().await, Value::Null, "{row}");
+    }
+    mara.import("Eigenes", &["04.12.2026;Stadtwerke Strom;-78,00"]).await;
+    assert_eq!(suggested().await, json!([mara.booking("Stadtwerke Strom").await["id"]]));
+}
+
+#[tokio::test]
 async fn nobody_owes_for_a_debit_that_the_payer_has_not_entered() {
     let [owner, mara, kim] = flat().await;
     let giro = owner.account("Giro").await["id"].clone();

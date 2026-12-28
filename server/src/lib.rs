@@ -50,6 +50,7 @@ mod shares;
 mod sorting;
 mod sorts;
 mod state;
+mod strays;
 mod sums;
 mod tax;
 mod undo;

@@ -15,6 +15,7 @@ use crate::people;
 use crate::places::{self, Place};
 use crate::pot::{self, Portion};
 use crate::recurring::{self, Candidate};
+use crate::strays::Strays;
 
 /// How many contracts one person can have, and how many of them for one payee.
 const MOST: i64 = 1000;
@@ -75,6 +76,9 @@ pub struct Contract {
     /// Only somebody else may change it.
     #[serde(skip_serializing_if = "is_false", skip_deserializing)]
     pub theirs: bool,
+    /// Debits that may belong to it, for whoever made it to say so.
+    #[serde(skip_serializing_if = "Vec::is_empty", skip_deserializing)]
+    pub fitting: Vec<Id>,
 }
 
 pub fn is_false(flag: &bool) -> bool {
@@ -97,6 +101,7 @@ pub fn list(db: &Connection, today: Date) -> Result<Vec<Contract>> {
          FROM temp.seen_contract t ORDER BY price / every DESC",
         people::makers_alone("contract")
     ))?;
+    let strays = Strays::of(db, today)?;
     let mut rows = read.query([])?;
     let mut list = vec![];
     while let Some(r) = rows.next()? {
@@ -144,6 +149,7 @@ pub fn list(db: &Connection, today: Date) -> Result<Vec<Contract>> {
             account: last.map(|l| l.account),
             with: pot::of_contract(db, id, amount)?,
             theirs: r.get(16)?,
+            fitting: strays.fitting(db, id)?,
         });
     }
     Ok(list)

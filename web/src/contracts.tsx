@@ -3,8 +3,9 @@ import { Card, EmptyState } from "@glimstone/solid";
 import { useBusy } from "./busy.ts";
 import { months, thisMonth, today } from "./calendar.ts";
 import { PapersFields, Reminder, wayOut } from "./cancel.tsx";
-import { between, perMonth, priceIn, type Contract } from "./data.ts";
+import { between, perMonth, priceIn, type Booking, type Contract } from "./data.ts";
 import { daysBetween, euros, farDay, farMonth, longDay, money, monthName, monthShort, shortDay } from "./format.ts";
+import { tap } from "./hints.ts";
 import { noticeOf, spellMonths, termEnd } from "./notice.ts";
 import { usePane } from "./pane.ts";
 import { PeriodPick } from "./period-pick.tsx";
@@ -12,8 +13,8 @@ import { ContractPotRow } from "./pot.tsx";
 import { hearNews } from "./push.ts";
 import { RHYTHMS, dayOpen, foundRhythm, monthAfter, nextDebit, over, rhythmOf } from "./rhythm.ts";
 import { state } from "./state.ts";
-import { close, closeWithout, held, lastDebit, open, patchContract, placeOf, sayDone, tell } from "./store.ts";
-import { Action, CategoryTile, Drop, Facts, Hero, Row, SheetFrame, Shut, Switch, Tile, accountName, useWidth } from "./ui.tsx";
+import { close, closeWithout, held, lastDebit, nameOfBooking, open, patchContract, placeOf, sayDone, tell } from "./store.ts";
+import { Action, BookingTile, CategoryTile, Drop, Facts, Hero, Row, SheetFrame, Shut, Switch, Tile, accountName, useWidth } from "./ui.tsx";
 
 const monthly = (c: Contract) => (c.every ?? 1) === 1;
 /** The month a contract without a next debit ends in, or took its last one where nobody has cancelled it. */
@@ -147,6 +148,7 @@ function Body(props: { c: Contract }) {
       <Show when={props.c.before}>{(before) => <p class="note">Kostet seit {monthName(since(props.c))} {money(Math.abs(props.c.amount - before().amount))} {props.c.amount > before().amount ? "mehr" : "weniger"}.</p>}</Show>
       <Show when={monthly(props.c)}><Prices c={props.c} /></Show>
       <Facts list={facts()} />
+      <Fitting c={props.c} />
       <ContractPotRow c={props.c} />
       <Show when={loan()}>{(l) => <div class="rows"><Row name="Zum Kredit" sub="Restschuld, Zinsen und Einmalzahlung" tile={<Tile art={l().art} />} onClick={() => open({ kind: "loan", id: l().id })} /></div>}</Show>
       <Show when={!loan() && props.c.until}>{(until) => <p class="note ok" role="status">{over(props.c) ? `Gekündigt. Der Vertrag endete im ${farMonth(until())}.` : `Gekündigt. Der Vertrag endet im ${farMonth(until())}.`}</p>}</Show>
@@ -170,6 +172,25 @@ function Body(props: { c: Contract }) {
         </Show>
       </Show>
     </div>
+  );
+}
+/** Debits that may belong to a contract as well, which one press ties to it. */
+function Fitting(props: { c: Contract }) {
+  const { busy, run } = useBusy();
+  const list = () => state.bookings.filter((b) => props.c.fitting?.includes(b.id));
+  const tie = (b: Booking) => run(async () => {
+    const { name } = props.c;
+    if (await tell({ do: "tieDebit", name, booking: b.id })) sayDone(`Die Buchung vom ${shortDay(b.day)} zählt jetzt zu ${name}.`);
+  });
+  return (
+    <Show when={list().length}>
+      <div class="labelled"><h3 class="cap">Gehört das auch dazu?</h3>
+        <div class="rows">
+          <For each={list()}>{(b) => <Row name={nameOfBooking(b)} sub={`${shortDay(b.day)}, ${accountName(b.account)}`} tile={<BookingTile b={b} />} value={money(-(b.split?.sum ?? b.amount))} onClick={() => { if (!busy()) void tie(b); }} />}</For>
+        </div>
+        <p class="from">{tap()} die Buchung an, dann zählt sie zu diesem Vertrag. Wer die Buchung sieht, sieht dann auch den Vertrag.</p>
+      </div>
+    </Show>
   );
 }
 /** What a monthly contract took in the last months. */

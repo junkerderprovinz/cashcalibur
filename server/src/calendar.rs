@@ -87,6 +87,13 @@ pub fn is_missed(last: Date, day: i8, every: i32, today: Date) -> bool {
     after(last, day, every) < days_later(today, -GRACE)
 }
 
+/// Whether a day lies whole rounds before or after another of something that
+/// comes every few months.
+pub fn in_step(day: Date, known: Date, every: i32) -> bool {
+    let apart = months_between(known, day);
+    (apart - 1..=apart + 1).any(|n| n % every == 0 && days_between(months_later(known, n), day).abs() <= GRACE)
+}
+
 /// The month of the regular day a payment belongs to, which is the one before
 /// for a payment that is a few days late.
 pub fn month_due(paid: Date, day: i8) -> String {
@@ -142,6 +149,21 @@ mod tests {
         assert_eq!(month_due(date(2026, 12, 1), 31), "2026-11");
         assert_eq!(month_due(date(2026, 11, 1), 1), "2026-11");
         assert_eq!(month_due(date(2026, 11, 3), 5), "2026-11");
+    }
+
+    #[test]
+    fn a_day_is_in_step_when_whole_rounds_lie_between() {
+        let known = date(2026, 10, 31);
+        for (day, every, fits) in [
+            (date(2026, 12, 1), 1, true),
+            (date(2026, 9, 22), 1, true),
+            (date(2026, 12, 14), 1, false),
+            (date(2027, 1, 29), 3, true),
+            (date(2026, 11, 30), 3, false),
+            (date(2025, 10, 27), 12, true),
+        ] {
+            assert_eq!(in_step(day, known, every), fits, "{day} every {every}");
+        }
     }
 
     #[test]
