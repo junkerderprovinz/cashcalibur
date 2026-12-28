@@ -126,6 +126,12 @@ fn read(r: &Row) -> rusqlite::Result<Booking> {
 
 /// The bookings that changed after a revision, newest first.
 pub fn since(db: &Connection, rev: i64) -> Result<Vec<Booking>> {
+    let mut list = vec![];
+    each_since(db, rev, |b| list.push(b))?;
+    Ok(list)
+}
+
+pub fn each_since(db: &Connection, rev: i64, mut take: impl FnMut(Booking)) -> Result {
     // An account that is gone keeps its number, so that the page can say so.
     const HIDDEN: &str = "(SELECT id FROM account WHERE id NOT IN temp.visible)";
     let mut list = db.prepare(&format!(
@@ -143,8 +149,10 @@ pub fn since(db: &Connection, rev: i64) -> Result<Vec<Booking>> {
          LEFT JOIN temp.seen_contract k ON k.id = b.contract_id
          WHERE b.rev > ? AND b.account_id IN temp.visible ORDER BY b.day DESC, b.id DESC",
     ))?;
-    let list = list.query_map([rev], read)?;
-    Ok(list.collect::<rusqlite::Result<_>>()?)
+    for booking in list.query_map([rev], read)? {
+        take(booking?);
+    }
+    Ok(())
 }
 
 pub fn gone_since(db: &Connection, rev: i64) -> Result<Vec<Id>> {

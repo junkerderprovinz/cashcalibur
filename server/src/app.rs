@@ -245,7 +245,7 @@ impl App {
     }
 }
 
-fn scope(db: &Connection, who: &Who) -> Result {
+pub fn scope(db: &Connection, who: &Who) -> Result {
     who.must_still_be_in(db)?;
     see_as(db, who.person)
 }

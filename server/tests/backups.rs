@@ -452,6 +452,51 @@ fn with_database(file: &[u8], database: &[u8], after: &[u8]) -> Vec<u8> {
     [new.into_inner().unwrap().finish().unwrap(), after.to_vec()].concat()
 }
 
+/// A backup whose database went through some SQL.
+fn changed(file: &[u8], sql: &str) -> Vec<u8> {
+    let start = file.windows(2).position(|w| w == [0x1f, 0x8b]).unwrap();
+    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(&file[start..]));
+    let mut database = tar.entries().unwrap().map(Result::unwrap).find(|e| e.path().unwrap().to_str() == Some("coinrealm.db")).unwrap();
+    let mut bytes = vec![];
+    std::io::Read::read_to_end(&mut database, &mut bytes).unwrap();
+    let mut db = rusqlite::Connection::open_in_memory().unwrap();
+    db.deserialize_read_exact("main", bytes.as_slice(), bytes.len(), false).unwrap();
+    db.execute_batch(sql).unwrap();
+    with_database(file, &db.serialize("main").unwrap(), b"")
+}
+
+#[tokio::test]
+async fn a_backup_that_could_not_be_used_afterwards_changes_nothing() {
+    let client = household().await;
+    let file = copy(&client).await;
+    let before = client.state().await;
+    let kept = receipts(&client);
+    for sql in [
+        "UPDATE clock SET rev = 9223372036854775806",
+        "DELETE FROM clock",
+        "UPDATE sqlite_sequence SET seq = 9223372036854775807 WHERE name = 'booking'",
+        "UPDATE booking SET id = 9223372036854775807",
+        "UPDATE booking SET name = CAST(X'41ff42' AS TEXT)",
+        "UPDATE booking SET purpose = CAST(X'ff' AS TEXT)",
+        "UPDATE booking SET day = 'gestern'",
+        "UPDATE account SET stated_day = 'x', typed_day = 'x'",
+        "INSERT INTO pref VALUES (1, 'theme', '{')",
+        "INSERT OR REPLACE INTO setting VALUES ('ki', '{')",
+        "INSERT OR REPLACE INTO setting VALUES ('ki', '5')",
+        "INSERT OR REPLACE INTO setting VALUES ('rates', '5')",
+        "CREATE TABLE more (a)",
+        "CREATE TRIGGER more AFTER UPDATE ON clock BEGIN DELETE FROM booking; END",
+        "PRAGMA user_version = 3",
+    ] {
+        assert_eq!(restore(&client, "", &changed(&file, sql)).await, (StatusCode::UNPROCESSABLE_ENTITY, json!({ "error": "backup_broken" })), "{sql}");
+        assert_eq!(client.state().await, before, "{sql}");
+    }
+    assert_eq!(receipts(&client), kept);
+    client.act(json!({ "do": "ki", "patch": { "on": false } })).await;
+    assert_eq!(restore(&client, "", &changed(&file, "UPDATE clock SET rev = rev + 5")).await.0, StatusCode::OK);
+    named(&client.state().await["bookings"], "Kamera");
+}
+
 #[tokio::test]
 async fn bytes_behind_a_backup_make_no_room_for_a_larger_database() {
     let client = household().await;

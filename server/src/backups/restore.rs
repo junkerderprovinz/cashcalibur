@@ -9,23 +9,34 @@ use axum::http::header::SET_COOKIE;
 use axum::response::{AppendHeaders, IntoResponse, Response};
 use flate2::read::GzDecoder;
 use jiff::ZonedDateTime;
+use jiff::civil::Date;
 use rusqlite::backup::Backup;
+use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use tempfile::TempDir;
 
 use super::file::{self, BROKEN, Key};
 use super::{GUARDED, KEY, LAST, OPEN, OWN, SETTINGS, blocking, key, lock_with, seal_kept, staging, store};
-use crate::app::{App, DATABASE, KEY_FILE};
-use crate::auth::{self, Caller, Refusal};
+use crate::app::{App, DATABASE, KEY_FILE, scope};
+use crate::auth::{self, Caller, Refusal, Who};
 use crate::error::{Error, Result};
 use crate::secrets::{Vault, reseal};
-use crate::{db, goals, keybox, receipts, settings, undo, ways};
+use crate::{bookings, db, goals, keybox, pot, rates, receipts, settings, state, undo, ways};
 
 /// Several times what a hundred thousand bookings come to. It stays in memory.
 const LARGEST_DATABASE: u64 = 256 << 20;
 /// A real one takes seconds, a made up one could keep the server busy for good.
 const LONGEST_CHECK: Duration = Duration::from_secs(300);
+/// Leaves room to count on from, in the numbers of a browser too.
+const HIGHEST: i64 = 1 << 52;
+/// Never give a number twice, so they take nothing new after the highest there is.
+const COUNTED: [&str; 6] = ["account", "booking", "common", "goal", "person", "settlement"];
+const DAYS: [(&str, &str); 6] =
+    [("account", "first_day"), ("account", "stated_day"), ("account", "typed_day"), ("booking", "day"), ("booking", "was_stated_day"), ("settlement", "day")];
+/// What every state has in full, so that it has to fit into memory.
+const SHOWN_WHOLE: [&str; 9] = ["account", "category", "contract", "goal", "holding", "loan", "project", "rule", "rule_word"];
+const MOST_ROWS: usize = 50_000;
 
 /// Replaces everything with what is in a backup, after a backup of what was here.
 /// The answer names that one and whoever has lost a second factor, and signs the
@@ -117,7 +128,7 @@ fn unpack(app: &App, file: File, password: Option<&str>) -> Result<Unpacked> {
         (true, None) => return Err(BROKEN),
         (false, _) => None,
     };
-    let db = checked(found.database.ok_or(BROKEN)?, folder.path())?;
+    let db = checked(found.database.ok_or(BROKEN)?, folder.path(), app.today())?;
     // One sealed after it was made brings no password that its key could go with.
     let key = if auth::password_set(&db)? { key } else { None };
     Ok(Unpacked { db, vault, key, folder })
@@ -176,13 +187,14 @@ fn read_out(body: &mut impl Read, seal: &Vault, to: &Path) -> Result<Found> {
     Ok(found)
 }
 
-fn checked(mut db: Connection, folder: &Path) -> Result<Connection> {
+fn checked(mut db: Connection, folder: &Path, today: Date) -> Result<Connection> {
     let end = Instant::now() + LONGEST_CHECK;
     db.progress_handler(100_000, Some(move || Instant::now() > end))?;
     let mut db = db::unpacked(db).map_err(broken)?;
-    if !holds_together(&db, folder)? {
+    if !holds_together(&db, folder)? || !all_text_is_readable(&db)? {
         return Err(BROKEN);
     }
+    can_be_used(&mut db, today).map_err(broken)?;
     db.progress_handler(0, None::<fn() -> bool>)?;
     Ok(db)
 }
@@ -193,15 +205,59 @@ fn broken(why: impl std::fmt::Debug) -> Error {
 }
 
 fn holds_together(db: &Connection, folder: &Path) -> Result<bool> {
-    let odd = "SELECT EXISTS (SELECT 1 FROM pragma_foreign_key_check)
-                  OR EXISTS (SELECT 1 FROM rule WHERE id NOT IN (SELECT rule_id FROM rule_word))
-                  OR (SELECT group_concat(id) FROM person WHERE owner) IS NOT '1'";
-    if db.query_row(odd, [], |r| r.get(0)).map_err(broken)? {
+    let crowded: String = SHOWN_WHOLE.iter().map(|table| format!(" OR (SELECT count(*) FROM {table}) > {MOST_ROWS}")).collect();
+    let dated: String = DAYS.iter().map(|(table, day)| format!(" OR EXISTS (SELECT 1 FROM {table} WHERE {day} IS NOT date({day}))")).collect();
+    let spent: String = COUNTED.iter().map(|table| format!(" OR EXISTS (SELECT 1 FROM {table} WHERE id > ?1)")).collect();
+    let odd = format!(
+        "SELECT EXISTS (SELECT 1 FROM pragma_foreign_key_check)
+             OR EXISTS (SELECT 1 FROM rule WHERE id NOT IN (SELECT rule_id FROM rule_word))
+             OR (SELECT group_concat(id) FROM person WHERE owner) IS NOT '1'
+             OR (SELECT count(*) FROM clock WHERE rev BETWEEN 1 AND ?1) <> 1 OR (SELECT count(*) FROM clock) <> 1
+             OR EXISTS (SELECT 1 FROM person WHERE fresh_from > (SELECT rev FROM clock))
+             OR EXISTS (SELECT 1 FROM sqlite_sequence WHERE seq > ?1)
+             OR EXISTS (SELECT 1 FROM pref WHERE NOT json_valid(value))
+             OR EXISTS (SELECT 1 FROM setting WHERE NOT json_valid(value)){dated}{spent}{crowded}"
+    );
+    if db.query_row(&odd, [HIGHEST], |r| r.get(0)).map_err(broken)? {
         return Ok(false);
     }
     let mut read = db.prepare("SELECT receipt FROM booking WHERE receipt IS NOT NULL")?;
     let names = read.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>().map_err(broken)?;
     Ok(names.iter().all(|n| receipts::is_name(n) && folder.join(receipts::FOLDER).join(n).exists()))
+}
+
+/// SQLite takes any bytes for a text.
+fn all_text_is_readable(db: &Connection) -> Result<bool> {
+    let mut tables = db.prepare("SELECT name FROM main.sqlite_schema WHERE type = 'table'")?;
+    for table in tables.query_map([], |r| r.get::<_, String>(0))? {
+        let mut read = db.prepare(&format!("SELECT * FROM main.{}", table?))?;
+        let columns = read.column_count();
+        let mut rows = read.query([])?;
+        while let Some(r) = rows.next().map_err(broken)? {
+            for i in 0..columns {
+                if matches!(r.get_ref(i)?, ValueRef::Text(text) if std::str::from_utf8(text).is_err()) {
+                    return Ok(false);
+                }
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// Reads for everybody what the page shows, and does what follows every change.
+fn can_be_used(db: &mut Connection, today: Date) -> Result {
+    let rev = db.query_row("SELECT rev FROM clock", [], |r| r.get(0))?;
+    let people = db.prepare("SELECT id FROM person")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?;
+    for person in people {
+        let who = Who::of(db, person)?;
+        scope(db, &who)?;
+        state::of(db, &who, rev, today)?;
+        // One at a time, since there can be more than fit into memory.
+        bookings::each_since(db, -1, drop)?;
+    }
+    rates::at_hand(db)?;
+    let tx = db.transaction()?;
+    pot::share_debits(&tx, today)
 }
 
 /// Prepares the unpacked database and then lets it take the place of the live
@@ -390,13 +446,15 @@ fn keep_factors(live: &Connection, new: &Connection) -> Result {
 
 #[cfg(test)]
 mod tests {
+    use jiff::civil::date;
+
     use super::*;
 
     fn holding(sql: &str) -> Result<Connection> {
         let mut db = db::in_memory()?;
         db.pragma_update(None, "ignore_check_constraints", true)?;
         db.execute_batch(sql)?;
-        checked(db::of_bytes(&db.serialize("main")?)?, TempDir::new()?.path())
+        checked(db::of_bytes(&db.serialize("main")?)?, TempDir::new()?.path(), date(2026, 12, 22))
     }
 
     #[test]
