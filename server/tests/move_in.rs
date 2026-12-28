@@ -2001,3 +2001,16 @@ async fn a_day_nobody_can_mean_stays_behind_like_one_nobody_can_read() {
     assert_eq!(lines(&client).await, ["2026-12-01 Kiosk -500"]);
     assert_eq!(refused(&client, "tabelle", b"Datum;Name;Betrag\n0001-01-01;Unbekannt;-1,00\n").await, "days_unclear");
 }
+
+#[tokio::test]
+async fn a_typed_name_has_an_end_and_a_long_note_is_cut() {
+    let client = Client::new().await;
+    let file = format!("Datum;Name;Betrag;Notiz\n01.12.2026;Kiosk;-5,00;{}\n", "ä".repeat(30_000));
+    let called = |length: usize| json!({ "accounts": [{ "name": "", "to": null, "as": "a".repeat(length) }] });
+    let (_, answer) = client.upload("/move-in?from=tabelle", &[("choices", &called(201).to_string())], file.as_bytes()).await;
+    assert_eq!(answer, json!({ "error": "text_too_long" }));
+
+    take(&client, "tabelle", called(200), file.as_bytes()).await;
+    assert_eq!(client.account(&"a".repeat(200)).await["balance"], -500);
+    assert_eq!(client.booking("Kiosk").await["note"].as_str().unwrap().chars().count(), 20_000);
+}

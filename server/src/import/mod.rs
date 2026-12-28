@@ -28,6 +28,7 @@ use crate::error::{Error, Result};
 use crate::goals;
 use crate::ids::Id;
 use crate::intake::{self, Origin, Statement, Taken};
+use crate::limits::{self, LONGEST_NAME, cut};
 use crate::press::Press;
 use crate::rates;
 use crate::ways::converted;
@@ -71,9 +72,9 @@ fn read(file: File, columns: Option<Columns>) -> Result<Read> {
             unclear => return Ok(unclear),
         }
     };
-    if list.is_empty() {
     skipped += list.iter_mut().map(Statement::drop_odd_days).sum::<usize>();
     list.retain(|s| !s.entries.is_empty());
+    if list.is_empty() {
         return Err(Error::Invalid("file_empty"));
     }
     for currency in list.iter_mut().filter_map(|s| s.currency.as_mut()) {
@@ -215,9 +216,10 @@ pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, press:
                     let name = match first {
                         Some(first) => {
                             let name: String = db.query_row("SELECT name FROM account WHERE id = ?", [first], |r| r.get(0))?;
-                            format!("{name} {}", statement.iban.as_deref().map(ending).or(statement.title.as_deref()).unwrap_or_default())
+                            let ending = statement.iban.as_deref().map(ending).or(statement.title.as_deref()).unwrap_or_default();
+                            format!("{} {ending}", cut(&name, LONGEST_NAME.saturating_sub(ending.chars().count() + 1)))
                         }
-                        None => options.name.clone().unwrap_or_default(),
+                        None => limits::name(options.name.as_deref().unwrap_or_default())?.to_owned(),
                     };
                     rates::settle(db, [currency.as_str()].into_iter())?;
                     let id = accounts::add(db, &name, statement.iban.as_deref())?;

@@ -400,7 +400,7 @@ fn run(db: &Connection, from: &str, found: &Found, choices: &Choices) -> Result<
     let mut open = HashSet::new();
     for (row, Fresh { booking, sorted, .. }, account) in &added {
         if let Some(note) = &row.note {
-            db.execute("UPDATE booking SET note = coalesce(note, ?) WHERE id = ?", params![note, booking])?;
+            db.execute("UPDATE booking SET note = coalesce(note, ?) WHERE id = ?", params![limits::cut(note, limits::LONGEST_NOTE), booking])?;
         }
         if row.moved {
             db.execute("UPDATE booking SET aside = 1, category_id = coalesce(?, category_id) WHERE id = ?", params![moves, booking])?;
@@ -449,7 +449,7 @@ fn create(db: &Connection, from: &str, name: &str, iban: Option<&str>, currency:
     };
     rates::settle(db, [currency].into_iter())?;
     let called = match called {
-        Some(called) => called,
+        Some(called) => limits::name(&called)?.to_owned(),
         None if name.is_empty() => free_name(db, title)?,
         None => name.to_owned(),
     };

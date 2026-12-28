@@ -443,10 +443,16 @@ async fn many_bookings_of_one_day_and_amount_meet_by_their_payee() {
 }
 
 #[tokio::test]
-async fn a_name_without_end_is_cut() {
+async fn a_new_account_has_no_longer_name_than_any_other() {
     let c = Client::stranger();
-    c.file(&format!("name={}", "a".repeat(300)), &csv("", &["20.12.2026;Kiosk;-5,00;"])).await;
-    assert_eq!(c.state().await["accounts"][0]["name"].as_str().unwrap().len(), 200);
+    let file = ofx(&[("12344711", KIOSK), ("12340815", BAKER)]);
+    let (_, answer) = c.raw("POST", &format!("/import?name={}", "a".repeat(201)), file.clone().into_bytes()).await;
+    assert_eq!(serde_json::from_slice::<Value>(&answer).unwrap(), json!({ "error": "text_too_long" }));
+    assert_eq!(c.state().await["accounts"], json!([]));
+
+    c.file(&format!("name={}", "a".repeat(200)), file.as_bytes()).await;
+    let names: Vec<_> = balances(&c).await.into_iter().map(|(name, _)| name).collect();
+    assert_eq!(names, ["a".repeat(200), format!("{} 0815", "a".repeat(195))]);
 }
 
 #[tokio::test]
