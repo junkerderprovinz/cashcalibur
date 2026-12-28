@@ -429,3 +429,22 @@ async fn statements_whose_days_overlap_count_a_booking_once() {
     c.file("name=Giro", ofx(&[("4711", &kiosk), ("4711", &baker), ("4711", &both)]).as_bytes()).await;
     assert_eq!(lines(&c).await, ["2026-12-04 Baker -300", "2026-12-03 Kiosk -500"]);
 }
+
+#[tokio::test]
+async fn many_bookings_of_one_day_and_amount_meet_by_their_payee() {
+    let c = Client::stranger();
+    let table = |name: &str, lines: usize| format!("Buchungstag;Name;Betrag\n{}", format!("20.12.2026;{name};-5,00\n").repeat(lines));
+    c.file("name=Giro", table("Kiosk", 3000).as_bytes()).await;
+    let query = format!("account={}", c.account("Giro").await["id"].as_str().unwrap());
+    let done = c.file(&query, table("Baker", 3000).as_bytes()).await;
+    assert_eq!((&done["added"], &done["known"]), (&json!(3000), &json!(0)));
+    let done = c.file(&query, format!("{}{}", table("Kiosk", 3001), table("Baker", 3000)).as_bytes()).await;
+    assert_eq!((&done["added"], &done["known"]), (&json!(1), &json!(6000)));
+}
+
+#[tokio::test]
+async fn a_name_without_end_is_cut() {
+    let c = Client::stranger();
+    c.file(&format!("name={}", "a".repeat(300)), &csv("", &["20.12.2026;Kiosk;-5,00;"])).await;
+    assert_eq!(c.state().await["accounts"][0]["name"].as_str().unwrap().len(), 200);
+}

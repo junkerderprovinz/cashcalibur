@@ -267,10 +267,16 @@ impl Standing {
 fn explain(db: &Connection, account: Id, added: &[(Date, i64)]) -> Result<i64> {
     let mut read = db.prepare("SELECT id, day, amount FROM booking WHERE account_id = ? AND fix ORDER BY day, id")?;
     let corrections = read.query_map([account], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<(Id, Date, i64)>>>()?;
-    let mut explained = 0;
+    let mut added = added.to_vec();
+    added.sort_unstable();
+    let mut added = added.into_iter().peekable();
+    let (mut sum, mut explained) = (0, 0);
     for (id, day, off) in corrections {
-        let sum = added.iter().filter(|e| e.0 <= day).map(|e| e.1).sum::<i64>() - explained;
-        let part = if off < 0 { sum.clamp(off, 0) } else { sum.clamp(0, off) };
+        while let Some((_, amount)) = added.next_if(|e| e.0 <= day) {
+            sum += amount;
+        }
+        let left = sum - explained;
+        let part = if off < 0 { left.clamp(off, 0) } else { left.clamp(0, off) };
         if part == off {
             db.execute("DELETE FROM booking WHERE id = ?", [id])?;
         } else if part != 0 {
@@ -425,15 +431,20 @@ fn around(db: &Connection, account: Id, entries: &[Entry]) -> Result<Vec<Here>> 
 /// the other, unless a goal is already fed that way. Two people can both have
 /// the account they share, and then their own goes first.
 fn tie_transfers(db: &Connection) -> Result {
+    // The other account is looked up once for all bookings of an account that
+    // name the same number, as many can have that number.
     db.execute(
-        "UPDATE booking SET aside = 1, category_id = coalesce(?, category_id),
-                route_from = iif(amount < 0, account_id, t.other), route_to = iif(amount < 0, t.other, account_id)
-         FROM (SELECT b.id AS booking, o.id AS other, row_number() OVER (PARTITION BY b.id ORDER BY o.holder <> a.holder, o.id) AS nth
-               FROM temp.seen_booking b JOIN account a ON a.id = b.account_id JOIN account o ON o.iban = b.iban AND o.id <> a.id
-               WHERE b.route_from IS NULL AND o.id IN temp.visible AND o.id IN (SELECT account_id FROM temp.reach WHERE person_id = a.holder)
-                 AND (a.id IN (SELECT account_id FROM temp.reach WHERE person_id = o.holder)
-                      OR b.amount < 0 AND EXISTS (SELECT 1 FROM feed WHERE key LIKE '%|' || a.id || '>' || o.id))) t
-         WHERE t.booking = booking.id AND t.nth = 1",
+        "WITH named AS MATERIALIZED (
+             SELECT DISTINCT account_id, iban FROM temp.seen_booking WHERE route_from IS NULL AND iban IN (SELECT iban FROM account WHERE id IN temp.visible)),
+         met AS MATERIALIZED (
+             SELECT a.id, n.iban, o.id AS other, row_number() OVER (PARTITION BY a.id, n.iban ORDER BY o.holder <> a.holder, o.id) AS nth
+             FROM named n JOIN account a ON a.id = n.account_id JOIN account o ON o.iban = n.iban AND o.id <> a.id
+             WHERE o.id IN temp.visible AND o.id IN (SELECT account_id FROM temp.reach WHERE person_id = a.holder)
+               AND (a.id IN (SELECT account_id FROM temp.reach WHERE person_id = o.holder)
+                    OR EXISTS (SELECT 1 FROM feed WHERE key LIKE '%|' || a.id || '>' || o.id)))
+         UPDATE booking SET aside = 1, category_id = coalesce(?, category_id),
+                route_from = iif(amount < 0, account_id, met.other), route_to = iif(amount < 0, met.other, account_id)
+         FROM met WHERE met.id = booking.account_id AND met.iban = booking.iban AND met.nth = 1 AND booking.route_from IS NULL",
         [places::fixed(db, "move")?],
     )?;
     Ok(())

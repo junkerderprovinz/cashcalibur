@@ -8,11 +8,15 @@ use crate::app::show_accounts;
 use crate::calendar::{month, months_later};
 use crate::error::{Error, Result};
 use crate::ids::{Id, given};
+use crate::import::room::first;
 use crate::intake::{self, Origin, Statement};
 use crate::{bookings, contracts, goals, people, pot, rates, sorts};
 
 /// More accounts than one file can sensibly hold.
 pub const TOO_MANY: usize = 200;
+
+/// A file or another account may bring a name that fills pages.
+const LONGEST_NAME: usize = 200;
 
 /// The kind of an account `a`, guessed where nobody has said it.
 pub const KIND: &str = "coalesce(a.kind, CASE
@@ -119,7 +123,8 @@ pub fn add(db: &Connection, name: &str, iban: Option<&str>) -> Result<Id> {
     if name.trim().is_empty() {
         return Err(Error::Invalid("name_missing"));
     }
-    db.execute("INSERT INTO account (name, iban, holder) VALUES (?, ?, (SELECT person_id FROM temp.me))", params![name.trim(), iban])?;
+    let name = first(name.trim(), LONGEST_NAME);
+    db.execute("INSERT INTO account (name, iban, holder) VALUES (?, ?, (SELECT person_id FROM temp.me))", params![name, iban])?;
     let id = Id(db.last_insert_rowid());
     show_accounts(db)?;
     Ok(id)
