@@ -214,3 +214,75 @@ async fn another_secret_takes_its_place_only_after_it_went_off() {
     assert_eq!(owner.barred("POST", "me/totp", json!({})).await, no(409, "twoFactorOn"));
     assert_ne!(early, secret);
 }
+
+/// Makes every sign-in older than what a sensitive change accepts.
+fn age(c: &Client) {
+    c.app.db().execute("UPDATE session SET signed_at = '2026-01-01T00:00:00Z'", []).unwrap();
+}
+
+fn both(password: &str, code: &str) -> Value {
+    json!({ "password": password, "code": code })
+}
+
+#[tokio::test]
+async fn an_old_sign_in_wants_a_code_beside_the_password() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    let (secret, _) = guarded(&owner).await;
+    age(&owner);
+    let (status, answer) = owner.send("POST", "/signin/v1/me/totp/codes", json!({})).await;
+    assert_eq!((status.as_u16(), answer), (403, json!({ "error": "signInAgain", "askPassword": true, "askCode": true })));
+
+    assert_eq!(owner.barred("POST", "me/confirm", json!({ "password": OWNERS })).await, no(401, "wrongCode"));
+    assert_eq!(owner.barred("POST", "me/confirm", both(OWNERS, &totp(&secret, 9))).await, no(401, "wrongCode"));
+    assert_eq!(owner.signin("GET", "me", Value::Null).await["fresh"], false);
+
+    let next = totp(&secret, 1);
+    assert_eq!(owner.barred("POST", "me/confirm", both("nope", &next)).await, no(401, "wrongPassword"));
+    owner.signin("POST", "me/confirm", both(OWNERS, &next)).await;
+    owner.signin("POST", "me/totp/codes", json!({})).await;
+    age(&owner);
+    assert_eq!(owner.barred("POST", "me/confirm", both(OWNERS, &next)).await, no(401, "wrongCode"));
+}
+
+#[tokio::test]
+async fn a_recovery_code_confirms_an_old_sign_in_once() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    let (_, codes) = guarded(&owner).await;
+    age(&owner);
+    owner.signin("POST", "me/confirm", both(OWNERS, &codes[0])).await;
+    let me = owner.signin("GET", "me", Value::Null).await;
+    assert_eq!((&me["fresh"], &me["recoveryLeft"]), (&json!(true), &json!(9)));
+    age(&owner);
+    assert_eq!(owner.barred("POST", "me/confirm", both(OWNERS, &codes[0])).await, no(401, "wrongCode"));
+}
+
+#[tokio::test]
+async fn wrong_codes_beside_the_password_count_like_those_at_the_sign_in() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    let (secret, _) = guarded(&owner).await;
+    age(&owner);
+    for _ in 0..5 {
+        assert_eq!(owner.barred("POST", "me/confirm", both(OWNERS, &totp(&secret, 9))).await, no(401, "wrongCode"));
+    }
+    assert_eq!(owner.barred("POST", "me/confirm", both(OWNERS, &totp(&secret, 1))).await, no(429, "throttled"));
+    assert_eq!(owner.barred("DELETE", "me/totp", code(&totp(&secret, 1))).await, no(429, "throttled"));
+}
+
+#[tokio::test]
+async fn a_new_password_does_not_stand_in_for_the_code() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    guarded(&owner).await;
+    age(&owner);
+    owner.change_password(OWNERS, "another long password").await;
+    assert_eq!(owner.signin("GET", "me", Value::Null).await["fresh"], false);
+}
+
+#[tokio::test]
+async fn a_setup_begun_before_another_one_was_finished_does_not_replace_it() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    let early = owner.signin("POST", "me/totp", json!({})).await["secret"].as_str().unwrap().to_owned();
+    let begun = owner.cookie("coinrealm-setup").unwrap();
+    guarded(&owner).await;
+    owner.plant("coinrealm-setup", &begun);
+    assert_eq!(owner.barred("POST", "me/totp/confirm", code(&totp(&early, 1))).await, no(409, "twoFactorOn"));
+}

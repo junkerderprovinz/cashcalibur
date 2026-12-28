@@ -19,6 +19,8 @@ pub enum Refusal {
     /// The sign-in was too long ago for this.
     SignInAgain {
         ask_password: bool,
+        /// The person has a second factor, whose code goes with the password.
+        ask_code: bool,
     },
     Other(Error),
 }
@@ -38,8 +40,12 @@ impl IntoResponse for Refusal {
                 let body = Json(json!({ "error": "throttled", "retryAfter": seconds }));
                 (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, seconds.to_string())], body).into_response()
             }
-            Refusal::SignInAgain { ask_password } => {
-                (StatusCode::FORBIDDEN, Json(json!({ "error": "signInAgain", "askPassword": ask_password }))).into_response()
+            Refusal::SignInAgain { ask_password, ask_code } => {
+                let mut body = json!({ "error": "signInAgain", "askPassword": ask_password });
+                if ask_code {
+                    body["askCode"] = json!(true);
+                }
+                (StatusCode::FORBIDDEN, Json(body)).into_response()
             }
             Refusal::Other(e) => e.into_response(),
         }
