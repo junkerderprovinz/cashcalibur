@@ -162,9 +162,11 @@ impl<'a, I: Iterator<Item = &'a [u8]>> Texts<'a, I> {
         let runs = if flags & 8 == 0 { 0 } else { number(self.cut(2), 0)? * 4 };
         let more = if flags & 4 == 0 { 0 } else { long(self.cut(4), 0)? };
 
-        let (mut chars, mut width) = (length, 1 + usize::from(flags & 1));
+        let (mut chars, mut width, mut size) = (length, 1 + usize::from(flags & 1), 0);
         loop {
-            chars -= self.cut((self.left.len() / width).min(chars) * width).len() / width;
+            let text = self.cut((self.left.len() / width).min(chars) * width);
+            size += text.chunks(width).map(in_utf8).sum::<usize>();
+            chars -= text.len() / width;
             if chars == 0 {
                 break;
             }
@@ -180,7 +182,17 @@ impl<'a, I: Iterator<Item = &'a [u8]>> Texts<'a, I> {
             }
             behind -= self.cut(behind).len();
         }
-        Some(length)
+        Some(size)
+    }
+}
+
+/// The most a character takes in UTF-8. Half of a pair counts as a whole one,
+/// and a single byte may come from any code page.
+fn in_utf8(char: &[u8]) -> usize {
+    match char {
+        [_, 8..=0xff] | [0x80..=0xff] => 3,
+        [_, 1..=7] | [0x80..=0xff, _] => 2,
+        _ => 1,
     }
 }
 
@@ -253,6 +265,17 @@ mod tests {
         let shown = |cells| vec![(0..cells).map(|row| label(row, 0, 0)).collect::<Vec<_>>()];
         assert_eq!(refusal(&file(&long, &shown(20))), None);
         assert_eq!(refusal(&file(&long, &shown(5000))), Some("file_too_large"));
+    }
+
+    #[test]
+    fn a_text_counts_with_what_it_takes_in_utf8() {
+        let lengths = |flags: u8, chars: &[u8]| {
+            let length = (chars.len() / (1 + usize::from(flags))) as u16;
+            let list = [&length.to_le_bytes()[..], &[flags], chars].concat();
+            Texts { parts: std::iter::once(list.as_slice()), left: &[] }.lengths()
+        };
+        let wide = |text: &str| text.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>();
+        assert_eq!((lengths(0, b"B\xe4cker"), lengths(1, &wide("Bäcker 5 €"))), (Some(vec![8]), Some(vec![13])));
     }
 
     #[test]

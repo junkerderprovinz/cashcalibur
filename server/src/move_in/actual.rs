@@ -17,7 +17,9 @@ use crate::intake::Entry;
 const TABLES: [&str; 7] = ["accounts", "payees", "payee_mapping", "categories", "category_groups", "category_mapping", "transactions"];
 
 pub fn read(bytes: &[u8]) -> Result<Found> {
-    Budget::of(&database::open(&unpacked(bytes)?, &TABLES)?)?.found()
+    // Opening it makes a copy, so the unpacked file can go before it is read.
+    let db = database::open(&unpacked(bytes)?, &TABLES)?;
+    Budget::of(&db)?.found()
 }
 
 fn unpacked(bytes: &[u8]) -> Result<Vec<u8>> {

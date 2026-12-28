@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use super::apps::{Found, Row, first_named, label, payable};
 use crate::error::{Error, Result};
 use crate::import::dates::{self, Written};
-use crate::import::room::{MOST_ROWS, first, too_large};
+use crate::import::room::{MOST_DECODED, MOST_ROWS, first, too_large};
 use crate::import::{cents, decode, qif};
 use crate::intake::Entry;
 
@@ -20,7 +20,7 @@ const LONGEST_CATEGORY: usize = 500;
 const OPENINGS: [&str; 3] = ["opening balance", "eröffnungssaldo", "anfangssaldo"];
 
 pub fn read(bytes: &[u8]) -> Result<Found> {
-    let text = decode(bytes);
+    let text = decode(bytes, MOST_DECODED)?;
     let text = text.trim_start_matches('\u{feff}');
     if qif::begins(text) { File::of(text)?.found() } else { Err(Error::Invalid("file_unknown")) }
 }

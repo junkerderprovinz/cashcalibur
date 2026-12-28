@@ -12,7 +12,7 @@ use zip::ZipArchive;
 use super::xls;
 use crate::error::{Error, Result};
 use crate::import::dates::Written;
-use crate::import::room::{self, MOST_CELLS, Room, Table, too_large};
+use crate::import::room::{self, MOST_CELLS, MOST_DECODED, Room, Table, too_large};
 use crate::import::{cents, decode, in_cents};
 use crate::payee::without_umlauts;
 
@@ -231,7 +231,7 @@ pub fn tables(bytes: &[u8]) -> Result<Vec<Table>> {
     if bytes.starts_with(xls::BEGINNING) {
         return Ok(vec![xls::first_sheet(bytes)?.rows().map(|row| row.iter().map(text).collect()).collect()]);
     }
-    Ok(room::tables(&decode(bytes))?.into())
+    Ok(room::tables(&decode(bytes, MOST_DECODED)?)?.into())
 }
 
 /// Cuts a text whose cells have no quotes around them.

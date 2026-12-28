@@ -12,7 +12,7 @@ use super::apps::{Found, Opening, Purses, Row, first_named, label, payable};
 use super::json::{self, Cell};
 use super::sheet::{Line, Names, Opened, Sheet, cut};
 use crate::error::{Error, Result};
-use crate::import::room::MOST_CELLS;
+use crate::import::room::{MOST_CELLS, MOST_DECODED};
 use crate::import::{day, decimal, decode, iban};
 use crate::intake::Entry;
 
@@ -48,7 +48,7 @@ const NUMBER: Names = &["ownracctno"];
 
 pub fn read(bytes: &[u8]) -> Result<Found> {
     let unknown = || Error::Invalid("file_unknown");
-    let text = decode(bytes);
+    let text = decode(bytes, MOST_DECODED)?;
     match text.trim_start().chars().next() {
         Some('[') => {
             json::must_fit(bytes, MOST_CELLS / FIELDS.len())?;

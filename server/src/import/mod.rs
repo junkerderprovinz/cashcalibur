@@ -9,12 +9,14 @@ pub mod qif;
 pub mod room;
 mod table;
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
 use axum::extract::{Extension, Query, State};
+use encoding_rs::{CoderResult, Encoding, WINDOWS_1252};
 use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -29,7 +31,7 @@ use crate::intake::{self, Origin, Statement, Taken};
 use crate::press::Press;
 use crate::rates;
 use crate::ways::converted;
-use room::{Room, too_large};
+use room::{MOST_DECODED, Room, too_large};
 use table::{Columns, Unclear};
 
 pub const LARGEST: usize = 20 << 20;
@@ -51,7 +53,8 @@ enum Read {
 type File = std::result::Result<Bytes, BytesRejection>;
 
 fn read(file: File, columns: Option<Columns>) -> Result<Read> {
-    let text = decode(&file.map_err(|_| too_large())?);
+    let file = file.map_err(|_| too_large())?;
+    let text = decode(&file, MOST_DECODED)?;
     let mut room = Room::default();
     let (mut list, skipped) = if text.contains("<OFX>") || text.contains("<ofx>") {
         (ofx::read(&text, &mut room)?, 0)
@@ -112,14 +115,20 @@ fn called(statement: &Statement) -> Option<&str> {
     statement.iban.as_deref().or(statement.title.as_deref())
 }
 
-/// Text in UTF-8 or what German banks used before it.
-pub fn decode(bytes: &[u8]) -> String {
-    match encoding_rs::Encoding::for_bom(bytes) {
-        Some((encoding, _)) => encoding.decode(bytes).0.into_owned(),
-        None => match std::str::from_utf8(bytes) {
-            Ok(text) => text.to_owned(),
-            Err(_) => encoding_rs::WINDOWS_1252.decode(bytes).0.into_owned(),
-        },
+/// Text in UTF-8 or what German banks used before it, up to a size in UTF-8.
+pub fn decode(bytes: &[u8], most: usize) -> Result<Cow<'_, str>> {
+    let encoding = match (Encoding::for_bom(bytes), std::str::from_utf8(bytes)) {
+        (Some((encoding, _)), _) => encoding,
+        (None, Ok(text)) if text.len() > most => return Err(too_large()),
+        (None, Ok(text)) => return Ok(text.into()),
+        (None, Err(_)) => WINDOWS_1252,
+    };
+    let mut decoder = encoding.new_decoder_with_bom_removal();
+    let needed = decoder.max_utf8_buffer_length(bytes.len()).unwrap_or(most);
+    let mut text = String::with_capacity(needed.min(most));
+    match decoder.decode_to_string(bytes, &mut text, true).0 {
+        CoderResult::InputEmpty => Ok(text.into()),
+        CoderResult::OutputFull => Err(too_large()),
     }
 }
 
@@ -426,6 +435,6 @@ mod tests {
 
     #[test]
     fn old_files_come_in_the_windows_encoding() {
-        assert_eq!(decode(b"B\xe4ckerei"), "Bäckerei");
+        assert_eq!(decode(b"B\xe4ckerei", 100).unwrap(), "Bäckerei");
     }
 }

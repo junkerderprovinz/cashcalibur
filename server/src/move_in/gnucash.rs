@@ -20,7 +20,7 @@ use super::sheet::MOST_UNPACKED;
 use crate::error::{Error, Result};
 use crate::import::decode;
 use crate::import::node::{DEEPEST, Node};
-use crate::import::room::{MOST_ROWS, first, too_large};
+use crate::import::room::{MOST_DECODED, MOST_ROWS, first, too_large};
 use crate::intake::Entry;
 
 const TABLES: [&str; 5] = ["books", "commodities", "accounts", "transactions", "splits"];
@@ -35,19 +35,22 @@ const LONGEST_GROUP: usize = 500;
 const MOST_ACCOUNTS: usize = 20_000;
 
 pub fn read(bytes: &[u8]) -> Result<Found> {
-    let unknown = || Error::Invalid("file_unknown");
     if bytes.starts_with(database::BEGINNING) {
         return Book::of_database(&database::open(bytes, &TABLES)?)?.found();
     }
     if bytes.starts_with(&[0x1f, 0x8b]) {
-        let mut unpacked = vec![];
-        GzDecoder::new(bytes).take(MOST_UNPACKED + 1).read_to_end(&mut unpacked).map_err(|_| unknown())?;
-        if unpacked.len() as u64 > MOST_UNPACKED {
-            return Err(too_large());
-        }
-        return Book::of_xml(&decode(&unpacked))?.found();
+        return Book::of_xml(&unpacked(bytes, MOST_UNPACKED as usize)?)?.found();
     }
-    Book::of_xml(&decode(bytes))?.found()
+    Book::of_xml(&decode(bytes, MOST_DECODED)?)?.found()
+}
+
+fn unpacked(bytes: &[u8], most: usize) -> Result<String> {
+    let mut unpacked = vec![];
+    GzDecoder::new(bytes).take(most as u64 + 1).read_to_end(&mut unpacked).map_err(|_| Error::Invalid("file_unknown"))?;
+    if unpacked.len() > most {
+        return Err(too_large());
+    }
+    String::from_utf8(unpacked).or_else(|e| Ok(decode(e.as_bytes(), most)?.into_owned()))
 }
 
 #[derive(Default)]
@@ -498,6 +501,11 @@ fn day_of(text: &str) -> Option<Date> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
+
+    use flate2::Compression;
+    use flate2::write::GzEncoder;
+
     use super::*;
     use crate::import::room::Room;
 
@@ -514,6 +522,21 @@ mod tests {
             book.accounts.insert((*id).to_owned(), account);
         }
         book
+    }
+
+    #[test]
+    fn what_is_unpacked_has_to_fit_as_text_as_well() {
+        let unpacked = |bytes: &[u8]| {
+            let mut packed = GzEncoder::new(vec![], Compression::fast());
+            packed.write_all(bytes).unwrap();
+            unpacked(&packed.finish().unwrap(), 100)
+        };
+        assert_eq!(unpacked(&[b'a'; 100]).unwrap().len(), 100);
+        assert_eq!(unpacked(&[0x80; 30]).unwrap(), "€".repeat(30));
+        // Each of these bytes is a euro sign, which takes three in UTF-8.
+        for bytes in [[b'a'; 101].as_slice(), &[0x80; 40]] {
+            assert!(matches!(unpacked(bytes), Err(Error::Invalid("file_too_large"))));
+        }
     }
 
     #[test]

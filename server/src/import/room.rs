@@ -10,6 +10,9 @@ pub const MOST_ROWS: usize = 200_000;
 /// A hundred thousand bookings with forty columns each, cut in every way there is.
 pub const MOST_CELLS: usize = 6_000_000;
 
+/// An upload in an old encoding could turn into three times as much text.
+pub const MOST_DECODED: usize = 64 << 20;
+
 /// A kilobyte for each of the bookings.
 const MOST_TEXT: usize = MOST_ROWS << 10;
 

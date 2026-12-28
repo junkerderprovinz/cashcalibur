@@ -8,7 +8,7 @@ use super::sheet::{First, Line, Names, Opened, Sheet, Unclear, cut, sheets, tabl
 use super::{actual, cashew, gnucash, qif, supa, sure};
 use crate::calendar::days_later;
 use crate::error::{Error, Result};
-use crate::import::room::{Room, Table};
+use crate::import::room::{MOST_DECODED, Room, Table};
 use crate::import::{day, decimal, decode, iban};
 use crate::intake::Entry;
 use crate::rates;
@@ -574,7 +574,7 @@ fn ezbookkeeping(bytes: &[u8]) -> Result<Found> {
     const FIRST: (Names, Names) = (&["account"], &["account currency"]);
     const SECOND: (Names, Names) = (&["account2"], &["account2 currency"]);
     let unknown = || Error::Invalid("file_unknown");
-    let text = decode(bytes);
+    let text = decode(bytes, MOST_DECODED)?;
     // No cell is quoted. A mark within a text has become a space instead.
     let mark = if text.lines().next().is_some_and(|head| head.contains('\t')) { '\t' } else { ',' };
     let mut table = cut(&text, mark, |cell| cell.trim().to_owned())?;
