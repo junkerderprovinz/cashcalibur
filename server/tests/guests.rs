@@ -99,6 +99,18 @@ async fn nobody_owes_for_a_debit_that_the_payer_has_not_entered() {
 }
 
 #[tokio::test]
+async fn everybody_has_their_own_number_of_goals_on_a_shared_account() {
+    let [owner, mara, _] = flat().await;
+    let giro = owner.account("Giro").await["id"].clone();
+    let goal = |i: usize| json!({ "do": "putGoal", "goal": { "name": format!("Rad {i}"), "art": "rad", "target": 1, "monthly": 0, "account": giro } });
+    mara.act(json!({ "do": "all", "commands": (0..200).map(goal).collect::<Vec<_>>() })).await;
+    assert_eq!(mara.refused(goal(200)).await, "too_many");
+    owner.act(goal(200)).await;
+    owner.act(json!({ "do": "dropPerson", "person": mara.id().await })).await;
+    owner.act(goal(201)).await;
+}
+
+#[tokio::test]
 async fn a_rule_shows_only_the_words_that_fit_a_payee_its_maker_has_seen_too() {
     let [owner, mara, _] = flat().await;
     owner.import("Giro", &["01.12.2026;Kino am Ring;-10,00"]).await;

@@ -16,6 +16,10 @@ UPDATE project SET newest = (SELECT coalesce(max(id), 0) FROM booking);
 UPDATE rule SET newest = (SELECT coalesce(max(id), 0) FROM booking);
 CREATE INDEX contract_payee ON contract (payee_key);
 
+-- Whoever added a goal, which can lie on an account of somebody else.
+ALTER TABLE goal ADD COLUMN made_by INTEGER;
+UPDATE goal SET made_by = coalesce(person_id, (SELECT holder FROM account WHERE id = account_id));
+
 -- Bookings repeat the names of what they belong to, so one without an end would
 -- make every look at them too large. The number keeps two of them apart.
 UPDATE category SET name = substr(name, 1, 500) || ' ' || id WHERE length(name) > 1000;
