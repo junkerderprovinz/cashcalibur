@@ -10,7 +10,7 @@ use super::choices::{Choices, number_or_null, text_or_null};
 use super::day::{self, Day, bare};
 use super::money::Money;
 use super::plain::Plain;
-use super::{Model, Question, ask, confided, object};
+use super::{Model, Question, ask_for, confided, object};
 use crate::accounts::KIND;
 use crate::app::App;
 use crate::auth::Who;
@@ -156,7 +156,7 @@ pub async fn dictated(app: &App, who: &Who, sentence: &str) -> Result<Option<Dic
     };
     let (model, question, choices) = prepared;
     let sane = |u: &Understood| u.amount.is_none_or(|a| (0.01..1e7).contains(&a)) && (0..400).contains(&u.days_ago);
-    let Ok(more) = ask(app, &model, question, sane).await else {
+    let Ok(more) = ask_for(app, who, &model, question, sane).await else {
         // What was understood without the model still helps.
         return propose(&*confided(app, who)?, said, None, today).map(Some);
     };

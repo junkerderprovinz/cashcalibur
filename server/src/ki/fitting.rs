@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::choices::number_or_null;
 use super::plain::{DIGITS, Plain};
-use super::{Model, Question, Setup, ask, confided, object};
+use super::{Model, Question, Setup, ask_for, confided, object};
 use crate::app::App;
 use crate::auth::Who;
 use crate::categories::Hit;
@@ -100,7 +100,7 @@ pub async fn fitting(State(app): State<App>, Extension(who): Extension<Who>, Jso
         };
         (Model::kept(&app, &db)?, names, question)
     };
-    let found = ask(&app, &model, question, |_: &Found| true).await?;
+    let found = ask_for(&app, &who, &model, question, |_: &Found| true).await?;
     let db = confided(&app, &who)?;
     let was = places::top(&db, draft.was.as_deref().unwrap_or(&draft.name))?;
     let mut hits: Vec<Hit> = vec![];

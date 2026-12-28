@@ -64,6 +64,7 @@ const SENTENCES: Record<string, string> = {
   ki_unclear: "Darauf kam keine brauchbare Antwort. Frag bitte noch einmal.",
   ki_refused: "Darauf möchte die KI nicht antworten. Frag bitte anders.",
   question_missing: "Es fehlt noch deine Frage.",
+  question_too_long: "Die Frage ist zu lang. Fass sie bitte kürzer.",
   month_unknown: "Diesen Monat gibt es nicht.",
   secret_wrong: "Das API-Secret hat nicht die richtige Form. Kopier es bitte noch einmal vollständig.",
   address_wrong: "Diese Adresse stimmt so nicht.",

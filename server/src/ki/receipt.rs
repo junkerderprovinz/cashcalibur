@@ -1,16 +1,18 @@
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::{Extension, State};
+use axum::extract::{Extension, Query, State};
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::choices::{Choices, number_or_null, text_or_null};
-use super::{Model, Picture, Question, Setup, ask, confided, object};
+use super::{Model, Picture, Question, Setup, ask_for, confided, object};
 use crate::app::App;
 use crate::auth::Who;
+use crate::bookings;
 use crate::calendar::days_later;
 use crate::error::{Error, Result};
+use crate::ids::Id;
 use crate::places::Place;
 
 /// The services take pictures of up to about five megabytes.
@@ -50,10 +52,20 @@ struct Line {
     category: Option<usize>,
 }
 
-pub async fn read(State(app): State<App>, Extension(who): Extension<Who>, photo: Bytes) -> Result<Json<Receipt>> {
+#[derive(Deserialize)]
+pub struct Of {
+    /// The booking the photo hangs on. None for one that is yet to be made.
+    booking: Option<Id>,
+}
+
+pub async fn read(State(app): State<App>, Extension(who): Extension<Who>, Query(of): Query<Of>, photo: Bytes) -> Result<Json<Receipt>> {
     let (model, choices) = {
         let db = confided(&app, &who)?;
         Setup::with(&db, |s| s.receipts)?;
+        // Whoever holds its account may have kept the assistant away from it.
+        if let Some(booking) = of.booking {
+            bookings::must_see(&db, booking).map_err(|_| Error::Invalid("ki_off"))?;
+        }
         (Model::kept(&app, &db)?, Choices::read(&db)?)
     };
     let kind = kind(&photo).ok_or(Error::Invalid("picture_unknown"))?;
@@ -76,7 +88,7 @@ pub async fn read(State(app): State<App>, Extension(who): Extension<Who>, photo:
             "items": { "type": "array", "items": item },
         })),
     };
-    let read = ask(&app, &model, question, |r: &Read| (0.01..1e7).contains(&r.total)).await?;
+    let read = ask_for(&app, &who, &model, question, |r: &Read| (0.01..1e7).contains(&r.total)).await?;
     let place = |number: Option<usize>| number.and_then(|n| choices.place(n));
     let items: Vec<Item> = read.items.into_iter().map(|i| Item { name: i.name.trim().into(), amount: cents(i.amount), place: place(i.category) }).collect();
     let total = cents(read.total);

@@ -42,6 +42,7 @@ pub struct Inner {
     pub sign_in_turn: Arc<tokio::sync::Mutex<()>>,
     pub fints: ways::fints::Desk,
     pub claimed: ways::simplefin::Claimed,
+    pub asked: ki::Asked,
     /// Held while files in the data folder are written, copied or cleared away.
     pub files: tokio::sync::Mutex<()>,
     changed: broadcast::Sender<i64>,
@@ -99,6 +100,7 @@ impl App {
             sign_in_turn: Arc::default(),
             fints: ways::fints::Desk::default(),
             claimed: ways::simplefin::Claimed::default(),
+            asked: ki::Asked::default(),
             files: tokio::sync::Mutex::new(()),
             changed: broadcast::channel(16).0,
             sessions: watch::Sender::default(),

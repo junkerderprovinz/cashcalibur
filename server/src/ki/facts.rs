@@ -188,9 +188,10 @@ impl Facts {
             facts.sum(&format!("left on payday after paying {named}"), at_payday - wish);
         }
         facts.accounts(db)?;
-        facts.categories(db, today, question)?;
+        let asked = words(question);
+        facts.categories(db, today, &asked)?;
         facts.contracts(contracts, today);
-        facts.payees(db, today, question)?;
+        facts.payees(db, today, &asked)?;
         facts.goals(db, today)?;
         facts.latest(db)?;
         Ok(facts)
@@ -240,7 +241,7 @@ impl Facts {
         Ok(())
     }
 
-    fn categories(&mut self, db: &Connection, today: Date, question: &str) -> Result {
+    fn categories(&mut self, db: &Connection, today: Date, asked: &[String]) -> Result {
         let months = Months::read(db, today, today)?;
         for name in &months.names {
             let category = Some(name.clone());
@@ -266,7 +267,7 @@ impl Facts {
         let mut rows = subs.query([months_later(today.first_of_month(), -3), today])?;
         while let Some(r) = rows.next()? {
             let (name, category, amount): (String, String, i64) = (r.get(0)?, r.get(1)?, r.get(3)?);
-            if about(question, &name) {
+            if about(asked, &name) {
                 self.row("spent in a month", Row { kind: "month", name, amount, category: Some(category), month: r.get(2)? });
             }
         }
@@ -303,7 +304,7 @@ impl Facts {
     }
 
     /// Where the most went lately, and whom the question names.
-    fn payees(&mut self, db: &Connection, today: Date, question: &str) -> Result {
+    fn payees(&mut self, db: &Connection, today: Date, asked: &[String]) -> Result {
         let from = months_later(today.first_of_month(), -2);
         let since = self.basis.since.clone().max(Some(month(from)));
         let mut read = db.prepare(
@@ -315,7 +316,7 @@ impl Facts {
         while let Some(r) = rows.next()? {
             let name: String = r.get(0)?;
             place += 1;
-            if place <= 8 || about(question, &name) {
+            if place <= 8 || about(asked, &name) {
                 let row = Row { kind: "payee", name, amount: r.get(1)?, category: r.get(2)?, month: since.clone() };
                 self.row("paid there in total since the start of this month", row);
             }
@@ -390,8 +391,8 @@ impl Facts {
     }
 }
 
-/// Whether a question names something, by a word of more than two letters.
-fn about(question: &str, name: &str) -> bool {
-    let asked = words(question);
+/// Whether the words of a question name something, by one of more than two
+/// letters.
+fn about(asked: &[String], name: &str) -> bool {
     words(name).iter().any(|w| w.chars().count() > 2 && asked.contains(w))
 }

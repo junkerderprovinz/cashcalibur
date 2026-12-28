@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use super::entry::{self, Dictated, Entry};
 use super::facts::{Basis, Facts, Row};
 use super::plain::Plain;
-use super::{Model, Question, Setup, ask, confided, object};
+use super::{Model, Question, Setup, ask_for, confided, object};
 use crate::app::App;
 use crate::auth::Who;
 use crate::calendar::days_later;
@@ -19,6 +19,9 @@ use crate::error::{Error, Result};
 
 /// How long a text is kept for facts that have not changed.
 const KEPT: i32 = 60;
+
+/// How many letters a question may have, and what was said before it.
+const LONGEST: usize = 2000;
 
 #[derive(Serialize, Default)]
 pub struct Answer {
@@ -58,6 +61,9 @@ struct Said {
 
 pub async fn answer(State(app): State<App>, Extension(who): Extension<Who>, Json(asked): Json<Asked>) -> Result<Json<Answer>> {
     let setup = Setup::with(&*confided(&app, &who)?, |s| s.ask || s.entry)?;
+    if asked.question.chars().count() > LONGEST {
+        return Err(Error::Invalid("question_too_long"));
+    }
     if setup.entry {
         match entry::dictated(&app, &who, &asked.question).await? {
             Some(Dictated::Entry(entry)) => return Ok(Json(Answer { entry: Some(entry), ..Answer::default() })),
@@ -77,12 +83,13 @@ pub async fn answer(State(app): State<App>, Extension(who): Extension<Who>, Json
         let facts = Facts::all(&db, language.starts_with("de"), app.today(), &asked.question)?;
         let plain = Plain::new(&db)?;
         let before = &asked.before[asked.before.len().saturating_sub(4)..];
-        let before: Vec<Turn> = before.iter().map(|t| Turn { question: plain.text(&t.question, 7), text: plain.text(&t.text, 7) }).collect();
+        let said = |text: &str| plain.text(&text.chars().take(LONGEST).collect::<String>(), 7);
+        let before: Vec<Turn> = before.iter().map(|t| Turn { question: said(&t.question), text: said(&t.text) }).collect();
         let text = json!({ "facts": facts.shown(), "before": before, "question": plain.text(&asked.question, 7) });
         (Model::kept(&app, &db)?, facts, text)
     };
     let task = "Answer the question in at most three sentences. If the facts do not hold the answer, say so and name what you can be asked about.";
-    let said = say(&app, &model, &facts, &language, task, &text).await?;
+    let said = say(&app, &who, &model, &facts, &language, task, &text).await?;
     Ok(Json(done(facts, said)))
 }
 
@@ -113,7 +120,7 @@ pub async fn review(State(app): State<App>, Extension(who): Extension<Who>, Json
     let said = match known {
         Some(said) => serde_json::from_str(&said)?,
         None => {
-            let said = say(&app, &model, &facts, &language, task, &json!({ "facts": shown })).await?;
+            let said = say(&app, &who, &model, &facts, &language, task, &json!({ "facts": shown })).await?;
             let db = app.db();
             db.execute("DELETE FROM said WHERE day < ?", [days_later(app.today(), -KEPT)])?;
             db.execute("INSERT OR REPLACE INTO said VALUES (?, ?, ?)", params![key, app.today(), serde_json::to_string(&said)?])?;
@@ -127,7 +134,7 @@ fn done(facts: Facts, said: Said) -> Answer {
     Answer { text: Some(said.text), rows: facts.rows(&said.rows), from: facts.basis, ..Answer::default() }
 }
 
-async fn say(app: &App, model: &Model, facts: &Facts, language: &str, task: &str, text: &Value) -> Result<Said> {
+async fn say(app: &App, who: &Who, model: &Model, facts: &Facts, language: &str, task: &str, text: &Value) -> Result<Said> {
     let tongue = match language.get(..2) {
         Some("de") => "German, and address the user informally with du".to_owned(),
         Some("en") => "English".to_owned(),
@@ -144,5 +151,5 @@ async fn say(app: &App, model: &Model, facts: &Facts, language: &str, task: &str
     let shape = object(json!({ "text": { "type": "string" }, "rows": { "type": "array", "items": { "type": "integer" } } }));
     let question = Question { task, text: text.to_string(), picture: None, shape };
     let fits = |s: &Said| !s.text.trim().is_empty() && !s.text.contains("://") && facts.cover(&s.text);
-    ask(app, model, question, fits).await
+    ask_for(app, who, model, question, fits).await
 }

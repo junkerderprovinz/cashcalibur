@@ -17,7 +17,8 @@ use crate::calendar::months_later;
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::payee::words;
-use crate::projects;
+use crate::ways::RESTORED;
+use crate::{projects, settings};
 
 const BATCH: usize = 20;
 /// A fetch writes several times, and a user sorting by hand is faster anyway.
@@ -26,6 +27,8 @@ const SETTLE: Duration = Duration::from_secs(2);
 const AGAIN: Duration = Duration::from_secs(10 * 60);
 /// A note longer than this is no note.
 const LONGEST: usize = 60;
+/// How many letters of a name or purpose the model gets.
+const SHOWN: usize = 500;
 
 /// What banks write into a purpose without saying what was bought.
 const PAYMENT: &[&str] = &[
@@ -98,34 +101,48 @@ async fn look(app: &App) -> Result {
     };
     for person in people {
         let who = Who::of(&app.db(), person)?;
-        look_for(app, &who).await?;
+        // What a service has against the bookings of one says nothing about the others.
+        if let Err(e) = look_for(app, &who).await {
+            tracing::warn!("look at new bookings: {}", e.code());
+        }
     }
     Ok(())
 }
 
 async fn look_for(app: &App, who: &Who) -> Result {
+    // How many of a batch that was refused are still to be asked about alone.
+    let mut alone = 0;
     loop {
-        let (setup, model, choices, groups, question) = {
+        let (setup, model, choices, groups, question, restored) = {
             let db = confided(app, who)?;
             let setup = Setup::read(&db)?;
             if !setup.on || !(setup.sort || setup.notes) {
                 return Ok(());
             }
-            let groups = unseen(&db, &setup, &months_later(app.today(), -12).to_string())?;
+            let groups = unseen(&db, &setup, &months_later(app.today(), -12).to_string(), if alone > 0 { 1 } else { BATCH })?;
             if groups.is_empty() {
                 return Ok(());
             }
             let choices = Choices::read(&db)?;
             let question = question(&groups, &choices);
-            (setup, Model::kept(app, &db)?, choices, groups, question)
+            (setup, Model::kept(app, &db)?, choices, groups, question, settings::read::<i64>(&db, RESTORED)?)
         };
         let ideas = match ask(app, &model, question, |_: &Seen| true).await {
             Ok(seen) => seen.bookings,
             // Asking the same again would bring the same.
             Err(Error::Upstream("ki_unclear")) => vec![],
+            Err(Error::Upstream("ki_refused")) if groups.len() > 1 => {
+                alone = groups.len();
+                continue;
+            }
+            Err(Error::Upstream("ki_refused")) => vec![],
             Err(e) => return Err(e),
         };
-        app.write(who, |db| {
+        let same = app.write(who, |db| {
+            // A backup can have other bookings under these numbers.
+            if settings::read(db, RESTORED)? != restored {
+                return Ok(false);
+            }
             for group in &groups {
                 for id in &group.ids {
                     db.execute("UPDATE booking SET looked = 1 WHERE id = ?", [id])?;
@@ -135,16 +152,22 @@ async fn look_for(app: &App, who: &Who) -> Result {
                 let Some(group) = idea.number.checked_sub(1).and_then(|i| groups.get(i)) else { continue };
                 keep(db, &setup, group, &idea, idea.category.and_then(|n| choices.id(n)))?;
             }
-            Ok(())
+            Ok(true)
         })?;
+        if !same {
+            return Ok(());
+        }
+        alone = alone.saturating_sub(1);
     }
 }
 
 /// What nobody has looked at and is worth it: spending without a category,
-/// and purposes of the last year that could become a note.
-fn unseen(db: &Connection, setup: &Setup, year: &str) -> Result<Vec<Group>> {
+/// and purposes of the last year that could become a note. It comes from one
+/// account at a time, or the note of a booking could tell those who share its
+/// account of another one.
+fn unseen(db: &Connection, setup: &Setup, year: &str, most: usize) -> Result<Vec<Group>> {
     let mut read = db.prepare(
-        "SELECT id, name, purpose, ?1 AND category_id IS NULL AND amount < 0 FROM temp.seen_booking
+        "SELECT id, name, purpose, ?1 AND category_id IS NULL AND amount < 0, account_id FROM temp.seen_booking
          WHERE account_id IN (SELECT id FROM account WHERE holder = (SELECT person_id FROM temp.me)) AND NOT looked AND NOT fix AND route_from IS NULL
            AND (?1 AND category_id IS NULL AND amount < 0 OR ?2 AND purpose <> '' AND note IS NULL AND hint IS NULL AND day >= ?3)
          ORDER BY day DESC, id DESC",
@@ -152,14 +175,20 @@ fn unseen(db: &Connection, setup: &Setup, year: &str) -> Result<Vec<Group>> {
     let mut rows = read.query(params![setup.sort, setup.notes, year])?;
     let plain = Plain::new(db)?;
     let mut groups: Vec<Group> = vec![];
+    let mut account: Option<Id> = None;
     while let Some(r) = rows.next()? {
-        let (name, purpose) = (plain.text(&r.get::<_, String>(1)?, DIGITS), plain.text(&r.get::<_, String>(2)?, DIGITS));
+        if account.is_some_and(|a| Some(a) != r.get(4).ok()) {
+            continue;
+        }
+        let shown = |text: String| plain.text(&text, DIGITS).chars().take(SHOWN).collect::<String>();
+        let (name, purpose) = (shown(r.get(1)?), shown(r.get(2)?));
         if !r.get::<_, bool>(3)? && !says_something(&purpose, &name) {
             continue;
         }
+        account = Some(r.get(4)?);
         match groups.iter().position(|g| g.name == name && letters(&g.purpose) == letters(&purpose)) {
             Some(i) => groups[i].ids.push(r.get(0)?),
-            None if groups.len() < BATCH => groups.push(Group { ids: vec![r.get(0)?], name, purpose }),
+            None if groups.len() < most => groups.push(Group { ids: vec![r.get(0)?], name, purpose }),
             None => {}
         }
     }
