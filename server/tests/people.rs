@@ -256,10 +256,14 @@ async fn a_shared_contract_shows_everybody_the_price_they_see() {
     assert_eq!(price(&owner).await.0, 6000);
     assert_eq!(price(&mara).await, (json!(5500), Some(json!(-5500))));
 
-    let mut same = named(&mara.state().await["contracts"], "Musikschule");
-    same["remind"] = json!(true);
-    mara.act(json!({ "do": "putContract", "was": "Musikschule", "contract": same })).await;
-    assert_eq!(price(&owner).await.0, 6000, "saving what one was shown changes no price");
+    let save = async |who: &Client| {
+        let mut same = named(&who.state().await["contracts"], "Musikschule");
+        same["remind"] = json!(true);
+        json!({ "do": "putContract", "was": "Musikschule", "contract": same })
+    };
+    assert_eq!(mara.refused(save(&mara).await).await, "contract_hidden");
+    owner.act(save(&owner).await).await;
+    assert_eq!((price(&owner).await.0, price(&mara).await.0), (json!(6000), json!(5500)));
 }
 
 #[tokio::test]
@@ -669,6 +673,7 @@ async fn an_account_is_shared_with_each_person_separately() {
     let (owner, mara) = couple().await;
     let kim = owner.invites("Kim", &[]).await;
     let id = mara.act(json!({ "do": "addAccount", "name": "Haushalt", "balance": 70000, "shared": [owner.id().await] })).await;
+    owner.agree().await;
     let sees = async |who: &Client| who.state().await["accounts"].to_string().contains("Haushalt");
     assert_eq!((sees(&owner).await, sees(&kim).await), (true, false));
 
@@ -790,6 +795,7 @@ async fn sharing_with_somebody_who_is_not_there_is_refused() {
 async fn what_somebody_taken_out_has_held_goes_with_them() {
     let (owner, mara) = couple().await;
     mara.act(json!({ "do": "addAccount", "name": "Haushalt", "shared": ["1"] })).await;
+    owner.agree().await;
     mara.import("Haushalt", &["03.12.2026;Blumenladen;-5,00"]).await;
     let contract = |name: &str| json!({ "do": "putContract", "contract": { "name": name, "amount": 1000, "day": 1, "from": "2026-12" } });
     mara.act(contract("Kino am Ring")).await;
@@ -888,6 +894,7 @@ async fn a_payment_to_an_account_that_somebody_shares_is_no_transfer() {
 async fn a_move_finds_accounts_by_name_only_among_ones_own() {
     let (owner, mara) = couple().await;
     let shared = mara.act(json!({ "do": "addAccount", "name": "Tagesgeld", "shared": [owner.id().await] })).await;
+    owner.agree().await;
     let file = "Tag;Name;Betrag;Konto\n30.11.2026;Praxis;-10,00;Tagesgeld\n".as_bytes();
     let (_, seen) = owner.upload("/move-in/look?from=tabelle", &[], file).await;
     assert_eq!(seen["accounts"][0]["account"], Value::Null);
@@ -900,6 +907,7 @@ async fn a_move_finds_accounts_by_name_only_among_ones_own() {
 async fn an_archived_account_stays_there_when_somebody_else_adds_to_it() {
     let (owner, mara) = couple().await;
     let id = owner.act(json!({ "do": "addAccount", "name": "Haushalt", "shared": [mara.id().await] })).await;
+    mara.agree().await;
     owner.act(json!({ "do": "patchAccount", "id": id, "archived": true })).await;
     mara.file(&format!("account={}", id.as_str().unwrap()), &statement(IBAN, "Kiosk", "")).await;
     assert_eq!((owner.booking("Kiosk").await["account"].clone(), owner.account("Haushalt").await["archived"].clone()), (id, json!(true)));
@@ -1004,6 +1012,7 @@ async fn a_goal_stops_growing_with_an_account_that_is_no_longer_shared() {
     let (owner, mara) = couple().await;
     let giro = owner.account("Giro").await["id"].clone();
     let own = mara.act(json!({ "do": "addAccount", "name": "Eigenes", "shared": ["1"] })).await;
+    owner.agree().await;
     mara.act(goal(&own, json!([feed("Kino am Ring", &giro)]))).await;
     owner.import("Giro", &["10.12.2026;Kino am Ring;-10,00"]).await;
     assert_eq!(mara.state().await["goals"][0]["saved"], 1000);
