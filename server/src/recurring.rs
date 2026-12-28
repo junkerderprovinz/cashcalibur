@@ -5,11 +5,11 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashSet};
 
 use jiff::civil::Date;
-use rusqlite::{Connection, Params, params};
+use rusqlite::{Connection, Params};
 use serde::Serialize;
 
 use crate::calendar::{days_between, days_later, month, next_due};
-use crate::contracts::{Contract, FITS};
+use crate::contracts::{Contract, fits};
 use crate::error::Result;
 use crate::ids::Id;
 use crate::places::Place;
@@ -75,7 +75,7 @@ pub struct Expected {
     pub account: Option<Id>,
 }
 
-struct Seen {
+pub struct Seen {
     name: String,
     day: Date,
     amount: i64,
@@ -102,23 +102,27 @@ pub fn regular(db: &Connection, today: Date) -> Result<Vec<Candidate>> {
          ORDER BY day",
         [days_later(today, -400)],
     )?;
-    Ok(steady(groups, today))
+    Ok(steady(groups.iter().map(|(key, seen)| (key, seen.iter().collect())), today))
 }
 
-/// Every regular payment that belongs to no contract and fits a price, even if
-/// its payee takes other amounts besides.
-pub fn near(db: &Connection, price: i64, today: Date) -> Result<Vec<Candidate>> {
-    let sql = format!(
-        "SELECT b.payee_key, b.name, b.day, coalesce(b.split_sum, b.amount), b.category_id, b.account_id FROM spending b, (SELECT ?1 AS amount) c
-         WHERE {FITS} AND b.contract_id IS NULL AND b.day >= ?2 AND b.account_id IN temp.visible AND b.route_from IS NULL AND coalesce(b.split_of, b.id) = b.id
-         ORDER BY b.day"
-    );
-    Ok(steady(groups(db, &sql, params![price, days_later(today, -400)])?, today))
+/// The payments of the last year that belong to no contract, by their payee.
+pub fn loose(db: &Connection, today: Date) -> Result<BTreeMap<String, Vec<Seen>>> {
+    groups(
+        db,
+        "SELECT payee_key, name, day, coalesce(split_sum, amount), category_id, account_id FROM spending
+         WHERE contract_id IS NULL AND day >= ? AND account_id IN temp.visible AND route_from IS NULL AND coalesce(split_of, id) = id ORDER BY day",
+        [days_later(today, -400)],
+    )
 }
 
-fn steady(groups: BTreeMap<String, Vec<Seen>>, today: Date) -> Vec<Candidate> {
+/// Those of them that are regular and fit a price, even if their payee takes
+/// other amounts besides.
+pub fn near(loose: &BTreeMap<String, Vec<Seen>>, price: i64, today: Date) -> Vec<Candidate> {
+    steady(loose.iter().map(|(key, seen)| (key, seen.iter().filter(|s| fits(s.amount, price)).collect())), today)
+}
+
+fn steady<'a>(groups: impl Iterator<Item = (&'a String, Vec<&'a Seen>)>, today: Date) -> Vec<Candidate> {
     let mut regular: Vec<_> = groups
-        .into_iter()
         .filter_map(|(key, seen)| {
             let every = rhythm(&seen)?;
             let last = seen.last()?;
@@ -126,10 +130,10 @@ fn steady(groups: BTreeMap<String, Vec<Seen>>, today: Date) -> Vec<Candidate> {
             let steady = seen.iter().all(|s| (s.amount - last.amount).abs() * 4 <= last.amount.abs());
             let current = days_between(last.day, today) <= every * 31 + 10;
             (seen.len() >= enough && steady && current).then(|| Candidate {
-                key,
+                key: key.clone(),
                 name: last.name.clone(),
                 amount: -last.amount,
-                day: usual_day(&seen),
+                day: usual_day(seen.iter().copied()),
                 every,
                 since: seen[0].day,
                 category: last.category,
@@ -205,7 +209,7 @@ fn monthly(seen: Vec<Seen>) -> Option<(Seen, i8)> {
     if gaps.is_empty() || (all - kept.len()) * 3 > kept.len() || gaps.iter().any(|g| *g > LONGEST) || !(25..=36).contains(&middle(gaps.iter().copied())) {
         return None;
     }
-    let day = usual_day(&kept);
+    let day = usual_day(kept.iter());
     let amount = kept.iter().rev().map(|s| s.amount).find(|a| a * 2 <= usual * 3)?;
     Some((Seen { amount, ..kept.pop()? }, day))
 }
@@ -245,14 +249,14 @@ fn groups(db: &Connection, sql: &str, with: impl Params) -> Result<BTreeMap<Stri
 }
 
 /// Every how many months these come, if they come regularly at all.
-fn rhythm(seen: &[Seen]) -> Option<i32> {
+fn rhythm(seen: &[&Seen]) -> Option<i32> {
     let gaps = || seen.windows(2).map(|w| days_between(w[0].day, w[1].day));
     gaps().next()?;
     [(1, 25..=36), (3, 84..=98), (6, 174..=190), (12, 350..=380)].into_iter().find(|(_, days)| gaps().all(|g| days.contains(&g))).map(|(every, _)| every)
 }
 
-fn usual_day(seen: &[Seen]) -> i8 {
-    middle(seen.iter().map(|s| s.day.day()))
+fn usual_day<'a>(seen: impl Iterator<Item = &'a Seen>) -> i8 {
+    middle(seen.map(|s| s.day.day()))
 }
 
 fn middle<T: Copy + Ord>(list: impl Iterator<Item = T>) -> T {

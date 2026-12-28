@@ -14,34 +14,44 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 use rusqlite::{Connection, Row as Record};
 
-use super::apps::{Found, Label, MOST_ROWS, Row, first_named, label, numbered, payable};
-use super::database::{self, all, is_plain};
+use super::apps::{Found, Label, Row, first_named, label, numbered, payable};
+use super::database::{self, all, has};
 use super::sheet::MOST_UNPACKED;
 use crate::error::{Error, Result};
 use crate::import::decode;
 use crate::import::node::{DEEPEST, Node};
+use crate::import::room::{MOST_DECODED, MOST_ROWS, too_large};
 use crate::intake::Entry;
+use crate::limits::cut;
 
 const TABLES: [&str; 5] = ["books", "commodities", "accounts", "transactions", "splits"];
 
 /// The elements a booking may have, enough for thousands of splits.
 const MOST_NODES: usize = 100_000;
 
+/// A path of categories that can still be read.
+const LONGEST_GROUP: usize = 500;
+
+/// More than any chart of accounts has.
+const MOST_ACCOUNTS: usize = 20_000;
+
 pub fn read(bytes: &[u8]) -> Result<Found> {
-    let unknown = || Error::Invalid("file_unknown");
     if bytes.starts_with(database::BEGINNING) {
-        let db = database::open(bytes, &TABLES).map_err(|_| unknown())?;
-        return Book::of_database(&db).map_err(|_| unknown())?.found();
+        return Book::of_database(&database::open(bytes, &TABLES)?)?.found();
     }
     if bytes.starts_with(&[0x1f, 0x8b]) {
-        let mut unpacked = vec![];
-        GzDecoder::new(bytes).take(MOST_UNPACKED + 1).read_to_end(&mut unpacked).map_err(|_| unknown())?;
-        if unpacked.len() as u64 > MOST_UNPACKED {
-            return Err(Error::Invalid("file_too_large"));
-        }
-        return Book::of_xml(&decode(&unpacked))?.found();
+        return Book::of_xml(&unpacked(bytes, MOST_UNPACKED as usize)?)?.found();
     }
-    Book::of_xml(&decode(bytes))?.found()
+    Book::of_xml(&decode(bytes, MOST_DECODED)?)?.found()
+}
+
+fn unpacked(bytes: &[u8], most: usize) -> Result<String> {
+    let mut unpacked = vec![];
+    GzDecoder::new(bytes).take(most as u64 + 1).read_to_end(&mut unpacked).map_err(|_| Error::Invalid("file_unknown"))?;
+    if unpacked.len() > most {
+        return Err(too_large());
+    }
+    String::from_utf8(unpacked).or_else(|e| Ok(decode(e.as_bytes(), most)?.into_owned()))
 }
 
 #[derive(Default)]
@@ -96,7 +106,7 @@ impl Account {
 }
 
 fn currency(space: &str, code: &str) -> Option<String> {
-    matches!(space, "CURRENCY" | "ISO4217").then(|| code.to_owned())
+    matches!(space, "CURRENCY" | "ISO4217").then(|| cut(code, 20).to_owned())
 }
 
 /// A fraction in cents.
@@ -152,7 +162,7 @@ impl Book {
                     }
                     nodes += 1;
                     if nodes > MOST_NODES {
-                        return Err(Error::Invalid("file_too_large"));
+                        return Err(too_large());
                     }
                     if open.len() > 3 {
                         open.last_mut().ok_or_else(unknown)?.children.push(done);
@@ -160,12 +170,12 @@ impl Book {
                     }
                     nodes = 0;
                     if done.name == "account" {
-                        book.add_account(done.text("id").ok_or_else(unknown)?.to_owned(), account(&done));
+                        book.add_account(done.text("id").ok_or_else(unknown)?.to_owned(), account(&done))?;
                     } else {
                         let booking = booking(&done).ok_or_else(unknown)?;
                         splits += booking.splits.len();
                         if splits > MOST_ROWS {
-                            return Err(Error::Invalid("file_too_large"));
+                            return Err(too_large());
                         }
                         book.bookings.push(booking);
                     }
@@ -177,24 +187,34 @@ impl Book {
         }
     }
 
-    fn of_database(db: &Connection) -> rusqlite::Result<Book> {
+    fn of_database(db: &Connection) -> Result<Book> {
         let mut book = Book::default();
+        // Before the accounts are looked through again for each of them.
+        if all(db, "SELECT 1 FROM accounts", |_| Ok(()))?.len() > MOST_ACCOUNTS {
+            return Err(too_large());
+        }
+        let currencies: HashMap<String, Option<String>> =
+            all(db, "SELECT guid, namespace, mnemonic FROM commodities WHERE namespace IN ('CURRENCY', 'ISO4217')", |r| {
+                Ok((r.get(0)?, currency(&r.get::<_, String>(1)?, &r.get::<_, String>(2)?)))
+            })?
+            .into_iter()
+            .collect();
         let sql = "WITH RECURSIVE within (guid) AS (
                        SELECT root_account_guid FROM books UNION SELECT a.guid FROM accounts a JOIN within w ON a.parent_guid = w.guid
                    )
-                   SELECT a.guid, substr(a.name, 1, 200), a.account_type, a.parent_guid, ifnull(a.hidden, 0), ifnull(c.namespace, ''), ifnull(c.mnemonic, '')
-                   FROM accounts a LEFT JOIN commodities c ON c.guid = a.commodity_guid WHERE a.guid IN (SELECT guid FROM within) ORDER BY a.rowid";
+                   SELECT a.guid, substr(a.name, 1, 200), a.account_type, a.parent_guid, ifnull(a.hidden, 0), ifnull(a.commodity_guid, '')
+                   FROM accounts a WHERE a.guid IN (SELECT guid FROM within) ORDER BY a.rowid";
         let accounts = all(db, sql, |r| {
-            let currency = currency(&r.get::<_, String>(5)?, &r.get::<_, String>(6)?);
+            let currency = currencies.get(&r.get::<_, String>(5)?).cloned().flatten();
             Ok((r.get(0)?, Account { name: r.get(1)?, kind: r.get(2)?, currency, parent: r.get(3)?, hidden: r.get(4)?, opening: false }))
         })?;
         for (id, account) in accounts {
-            book.add_account(id, account);
+            book.add_account(id, account)?;
         }
 
         let mut days = HashMap::new();
         let mut notes = HashMap::new();
-        if is_plain(db, "slots")? {
+        if has(db, "slots")? {
             let sql = "SELECT obj_guid FROM slots WHERE name = 'equity-type' AND string_val = 'opening-balance'";
             for id in all(db, sql, |r| r.get::<_, String>(0))? {
                 if let Some(account) = book.accounts.get_mut(&id) {
@@ -217,11 +237,9 @@ impl Book {
             at.insert(id, book.bookings.len());
             book.bookings.push(Booking { day, name, note, splits: vec![] });
         }
-        let sql = format!(
-            "SELECT tx_guid, guid, account_guid, substr(ifnull(memo, ''), 1, 500), value_num, value_denom, quantity_num, quantity_denom FROM splits ORDER BY rowid LIMIT {}",
-            MOST_ROWS + 1
-        );
-        for (booking, split) in all(db, &sql, |r| {
+        let sql = "SELECT tx_guid, guid, account_guid, substr(ifnull(memo, ''), 1, 500), value_num, value_denom, quantity_num, quantity_denom
+                   FROM splits ORDER BY rowid";
+        for (booking, split) in all(db, sql, |r| {
             let broken = || rusqlite::Error::InvalidQuery;
             let (value, quantity) = (cents(r.get(4)?, r.get(5)?).ok_or_else(broken)?, cents(r.get(6)?, r.get(7)?).ok_or_else(broken)?);
             Ok((r.get::<_, String>(0)?, Split { id: r.get(1)?, account: r.get(2)?, memo: r.get(3)?, value, quantity }))
@@ -233,9 +251,13 @@ impl Book {
         Ok(book)
     }
 
-    fn add_account(&mut self, id: String, account: Account) {
+    fn add_account(&mut self, id: String, account: Account) -> Result {
+        if self.order.len() == MOST_ACCOUNTS {
+            return Err(too_large());
+        }
         self.order.push(id.clone());
         self.accounts.insert(id, account);
+        Ok(())
     }
 
     /// The names from the account up to the one below the root. None if they
@@ -283,13 +305,13 @@ impl Book {
         }
         path.reverse();
         let (name, group) = path.split_last()?;
-        label(&group.join(":"), name)
+        label(cut(&group.join(":"), LONGEST_GROUP), name)
     }
 
     fn found(mut self) -> Result<Found> {
         let unknown = || Error::Invalid("file_unknown");
         if self.bookings.iter().map(|b| b.splits.len()).sum::<usize>() > MOST_ROWS {
-            return Err(Error::Invalid("file_too_large"));
+            return Err(too_large());
         }
         for split in self.bookings.iter().flat_map(|b| &b.splits) {
             payable(split.value)?;
@@ -297,14 +319,13 @@ impl Book {
         }
         self.bookings.sort_by_key(|b| b.day);
         let names = self.names().ok_or_else(unknown)?;
-        let labels: HashMap<&str, Option<Label>> = self.accounts.keys().map(|id| (id.as_str(), self.label(id))).collect();
         if self.accounts.keys().any(|id| self.path(id).is_none()) {
             return Err(unknown());
         }
         let mut found = Found { closed: names.iter().filter(|(id, _)| self.accounts[**id].hidden).map(|(_, name)| name.clone()).collect(), ..Found::default() };
         let mut begun: HashSet<&str> = HashSet::new();
         for booking in &self.bookings {
-            Draft { book: &self, names: &names, labels: &labels, booking }.write(&mut found, &mut begun);
+            Draft { book: &self, names: &names, booking }.write(&mut found, &mut begun)?;
         }
         Ok(found)
     }
@@ -322,7 +343,6 @@ struct Purse<'a> {
 struct Draft<'a> {
     book: &'a Book,
     names: &'a HashMap<&'a str, String>,
-    labels: &'a HashMap<&'a str, Option<Label>>,
     booking: &'a Booking,
 }
 
@@ -332,7 +352,7 @@ impl<'a> Draft<'a> {
         self.booking.splits.iter().filter(move |s| book.accounts.get(&s.account).is_some_and(|a| a.role() == role))
     }
 
-    fn write(&self, found: &mut Found, begun: &mut HashSet<&'a str>) {
+    fn write(&self, found: &mut Found, begun: &mut HashSet<&'a str>) -> Result {
         found.trades += self.with(Role::Shares).count();
         let mut own: Vec<Purse> = vec![];
         let mut at: HashMap<&str, usize> = HashMap::new();
@@ -345,7 +365,7 @@ impl<'a> Draft<'a> {
             own[at].quantity += split.quantity;
         }
         // Nothing of what the accounts hold has changed.
-        let Some(most) = (0..own.len()).rev().max_by_key(|i| own[*i].value.abs()) else { return };
+        let Some(most) = (0..own.len()).rev().max_by_key(|i| own[*i].value.abs()) else { return Ok(()) };
         let first: HashSet<&str> = own.iter().map(|p| p.id).filter(|id| begun.insert(*id)).collect();
         let only_equity = self.with(Role::Equity).next().is_some() && self.with(Role::Category).chain(self.with(Role::Shares)).next().is_none();
         let one_way = own.iter().all(|p| p.quantity >= 0) || own.iter().all(|p| p.quantity <= 0);
@@ -357,21 +377,28 @@ impl<'a> Draft<'a> {
                     opening.amount += purse.quantity;
                     opening.currency.clone_from(&self.book.accounts[purse.id].currency);
                 } else {
-                    self.push(found, Row { moved: true, ..self.row(purse, purse.split, purse.quantity) });
+                    let row = Row { moved: true, ..self.row(purse, purse.split, purse.quantity) };
+                    found.make_room(&row)?;
+                    self.push(found, row);
                 }
             }
-            return;
+            return Ok(());
         }
 
         let payer = own.remove(most);
         let rate = if payer.value == 0 { 1.0 } else { payer.quantity as f64 / payer.value as f64 };
-        let mut rows = vec![];
+        let mut rows: Vec<Row> = vec![];
+        let mut keep = |found: &mut Found, row: Row| -> Result {
+            found.make_room(&row)?;
+            rows.push(row);
+            Ok(())
+        };
         let share = |split: &Split, value: i64| self.row(&payer, split, (-value as f64 * rate).round() as i64);
         for split in self.with(Role::Category) {
-            rows.push(Row { label: self.labels[split.account.as_str()].clone(), ..share(split, split.value) });
+            keep(found, Row { label: self.book.label(&split.account), ..share(split, split.value) })?;
         }
         for split in self.with(Role::Equity).chain(self.with(Role::Shares)) {
-            rows.push(Row { moved: true, ..share(split, split.value) });
+            keep(found, Row { moved: true, ..share(split, split.value) })?;
         }
         for other in &own {
             let named = |row: Row, name: &String| Row {
@@ -380,10 +407,11 @@ impl<'a> Draft<'a> {
                 entry: Entry { purpose: first_named([row.entry.purpose.as_str(), &row.entry.payee]).to_owned(), payee: name.clone(), ..row.entry },
                 ..row
             };
-            rows.push(named(share(other.split, other.value), &self.names[other.id]));
+            keep(found, named(share(other.split, other.value), &self.names[other.id]))?;
             let mut back = named(self.row(other, other.split, other.quantity), &self.names[payer.id]);
             // Both sides go by the same split.
             back.entry.reference = Some(format!("{}+", other.split.id));
+            found.make_room(&back)?;
             self.push(found, back);
         }
         // Whatever the others leave open, the account has to end up with what
@@ -391,11 +419,16 @@ impl<'a> Draft<'a> {
         let left = payer.quantity - rows.iter().map(|r| r.entry.amount).sum::<i64>();
         match rows.last_mut() {
             Some(last) if left.unsigned_abs() <= self.booking.splits.len() as u64 => last.entry.amount += left,
-            _ => rows.push(self.row(&payer, payer.split, left)),
+            _ => {
+                let rest = self.row(&payer, payer.split, left);
+                found.make_room(&rest)?;
+                rows.push(rest);
+            }
         }
         for row in rows {
             self.push(found, row);
         }
+        Ok(())
     }
 
     /// A row on the account of `purse` that tells about `split`.
@@ -432,7 +465,7 @@ fn account(node: &Node) -> Account {
     let text = |path| node.text(path).unwrap_or_default().to_owned();
     let slots = slots(node);
     Account {
-        name: text("name"),
+        name: cut(node.text("name").unwrap_or_default(), 200).to_owned(),
         kind: text("type"),
         currency: currency(&text("commodity/space"), &text("commodity/id")),
         parent: node.text("parent").map(str::to_owned),
@@ -446,12 +479,12 @@ fn booking(node: &Node) -> Option<Booking> {
         let text = |path| node.text(path).unwrap_or_default().to_owned();
         let quantity = fraction(node.text("quantity")?)?;
         let value = node.text("value").map_or(Some(quantity), fraction)?;
-        Some(Split { id: text("id"), account: text("account"), memo: text("memo"), value, quantity })
+        Some(Split { id: text("id"), account: text("account"), memo: cut(node.text("memo").unwrap_or_default(), 500).to_owned(), value, quantity })
     };
     Some(Booking {
         day: node.text("date-posted/date").and_then(day_of),
-        name: node.text("description").unwrap_or_default().to_owned(),
-        note: slots(node).get("notes").copied().unwrap_or_default().to_owned(),
+        name: cut(node.text("description").unwrap_or_default(), 500).to_owned(),
+        note: cut(slots(node).get("notes").copied().unwrap_or_default(), 5000).to_owned(),
         splits: node.at("splits").map_or(Some(vec![]), |splits| splits.all("split").map(split).collect())?,
     })
 }
@@ -465,4 +498,76 @@ fn slots(node: &Node) -> BTreeMap<&str, &str> {
 fn day_of(text: &str) -> Option<Date> {
     let digits: String = text.chars().filter(char::is_ascii_digit).take(8).collect();
     Date::strptime("%Y%m%d", digits).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use flate2::Compression;
+    use flate2::write::GzEncoder;
+
+    use super::*;
+    use crate::import::room::Room;
+
+    fn book(accounts: &[(&str, &str, &str, &str)]) -> Book {
+        let mut book = Book::default();
+        for (id, name, kind, parent) in accounts {
+            let account = Account {
+                name: (*name).to_owned(),
+                kind: (*kind).to_owned(),
+                currency: currency("CURRENCY", "EUR"),
+                parent: Some((*parent).to_owned()).filter(|p| !p.is_empty()),
+                ..Account::default()
+            };
+            book.accounts.insert((*id).to_owned(), account);
+        }
+        book
+    }
+
+    #[test]
+    fn what_is_unpacked_has_to_fit_as_text_as_well() {
+        let unpacked = |bytes: &[u8]| {
+            let mut packed = GzEncoder::new(vec![], Compression::fast());
+            packed.write_all(bytes).unwrap();
+            unpacked(&packed.finish().unwrap(), 100)
+        };
+        assert_eq!(unpacked(&[b'a'; 100]).unwrap().len(), 100);
+        assert_eq!(unpacked(&[0x80; 30]).unwrap(), "€".repeat(30));
+        // Each of these bytes is a euro sign, which takes three in UTF-8.
+        for bytes in [[b'a'; 101].as_slice(), &[0x80; 40]] {
+            assert!(matches!(unpacked(bytes), Err(Error::Invalid("file_too_large"))));
+        }
+    }
+
+    #[test]
+    fn a_booking_without_room_for_all_of_its_splits_leaves_none() {
+        let book = book(&[("giro", "Giro", "BANK", ""), ("food", "Essen", "EXPENSE", "")]);
+        let split = |account: &str, value| Split { id: String::new(), account: account.to_owned(), memo: String::new(), value, quantity: value };
+        let mut splits = vec![split("giro", -1000)];
+        splits.extend((0..10).map(|_| split("food", 100)));
+        let booking = Booking { day: day_of("20261201"), name: "Markt".to_owned(), note: "a".repeat(100), splits };
+        let names = HashMap::from([("giro", "Giro".to_owned())]);
+        let draft = Draft { book: &book, names: &names, booking: &booking };
+        let written = |text| {
+            let mut found = Found { room: Room::of(100, text), ..Found::default() };
+            (draft.write(&mut found, &mut HashSet::new()).is_ok(), found.rows.len())
+        };
+        assert_eq!((written(2000), written(1000)), ((true, 10), (false, 0)));
+    }
+
+    #[test]
+    fn a_category_far_down_and_a_code_without_end_are_cut() {
+        let long = "a".repeat(200);
+        let book = book(&[
+            ("root", "Root", "ROOT", ""),
+            ("a", &long, "EXPENSE", "root"),
+            ("b", &long, "EXPENSE", "a"),
+            ("c", &long, "EXPENSE", "b"),
+            ("d", "Essen", "EXPENSE", "c"),
+        ]);
+        let label = book.label("d").unwrap();
+        assert!(label.group.len() <= LONGEST_GROUP && label.name == "Essen", "{label:?}");
+        assert_eq!(currency("CURRENCY", &long).unwrap().len(), 20);
+    }
 }

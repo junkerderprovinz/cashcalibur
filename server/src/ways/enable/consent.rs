@@ -18,7 +18,8 @@ use crate::calendar::day_of;
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::secrets::{self, random};
-use crate::ways::{self, Delivered};
+use crate::settings;
+use crate::ways::{self, Delivered, RESTORED};
 
 /// Where a bank sends the browser back to.
 const RETURN: &str = "/api/enable/return";
@@ -174,7 +175,7 @@ pub async fn start(State(app): State<App>, Extension(who): Extension<Who>, Json(
         url: String,
     }
     let sent: Sent = service.post("/auth", &body).await?;
-    let db = app.db();
+    let db = app.read(&who)?;
     db.execute("DELETE FROM consent WHERE julianday(until) < julianday(?)", [now])?;
     db.execute("INSERT INTO consent VALUES (?, ?, ?, ?)", params![digest(&state), who.person, known, now + 1.hour()])?;
     Ok(Json(json!({ "url": sent.url })))
@@ -221,8 +222,11 @@ struct Granted {
 async fn arrive(app: &App, back: Back) -> Result<(String, Option<i64>)> {
     let failed = Error::Upstream("authorization_failed");
     let sql = "DELETE FROM consent WHERE state_hash = ?1 AND julianday(until) >= julianday(?2) RETURNING person_id, bank_id";
-    let known: Option<(i64, Option<Id>)> =
-        app.db().query_row(sql, params![digest(&back.state), Timestamp::now()], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+    let (known, restored): (Option<(i64, Option<Id>)>, Option<i64>) = {
+        let db = app.db();
+        let known = db.query_row(sql, params![digest(&back.state), Timestamp::now()], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        (known, settings::read(&db, RESTORED)?)
+    };
     let Some((person, known)) = known else { return Err(failed) };
     if let Some(error) = back.error {
         return Err(if error == "access_denied" { Error::Upstream("authorization_declined") } else { failed });
@@ -236,6 +240,10 @@ async fn arrive(app: &App, back: Back) -> Result<(String, Option<i64>)> {
     let access = Access { bank: session.aspsp, business: session.psu_type == "business", accounts: session.accounts };
     let who = Who::of(&app.db(), person)?;
     let (bank, name, known) = app.write(&who, |db| {
+        // A backup can have other people and banks behind the same numbers.
+        if settings::read::<i64>(db, RESTORED)? != restored {
+            return Err(failed);
+        }
         let (bank, name) = place(app, db, &who, known, &access)?;
         let mut new = false;
         for a in access.accounts.iter().filter(|a| a.uid.is_some()) {
@@ -260,7 +268,8 @@ async fn arrive(app: &App, back: Back) -> Result<(String, Option<i64>)> {
 /// The bank to renew, or the one that has these accounts already, or a new one.
 fn place(app: &App, db: &Connection, who: &Who, known: Option<Id>, access: &Access) -> Result<(Id, String)> {
     if let Some(id) = known {
-        return Ok((id, db.query_row("SELECT name FROM bank WHERE id = ?", [id], |r| r.get(0))?));
+        let sql = "SELECT name FROM bank WHERE id = ? AND holder = ? AND way = 'enable'";
+        return Ok((id, db.query_row(sql, params![id, who.person], |r| r.get(0))?));
     }
     let accounts: Vec<Delivered> =
         access.accounts.iter().map(|a| Delivered { reference: a.reference(), iban: a.iban().map(str::to_owned), ..Delivered::default() }).collect();

@@ -93,42 +93,45 @@ pub async fn read(Shared(app): Shared<App>, Extension(who): Extension<Who>, Quer
 }
 
 pub fn collect(app: &App, who: &Who, since: i64) -> Result<State> {
-    let today = app.today();
-    let db = app.read(who)?;
+    of(&*app.read(who)?, who, since, app.today())
+}
+
+/// The state out of a database that `app::scope` has prepared for this person.
+pub fn of(db: &Connection, who: &Who, since: i64, today: Date) -> Result<State> {
     let rev = db.query_row("SELECT rev FROM clock", [], |r| r.get(0))?;
     // The change this answers may have been about the name.
     let (name, fresh_from): (_, i64) = db.query_row("SELECT name, fresh_from FROM person WHERE id = ?", [who.person], |r| Ok((r.get(0)?, r.get(1)?)))?;
     // A restored backup can be behind what a client knows.
     let full = since <= 0 || since < fresh_from || since > rev;
     let since = if full { -1 } else { since };
-    let contracts = contracts::list(&db, today)?;
+    let contracts = contracts::list(db, today)?;
     Ok(State {
         rev,
         full,
         today,
-        currency: rates::main(&db)?,
+        currency: rates::main(db)?,
         person: Person { id: Id(who.person), name, owner: who.owner },
-        bookings: bookings::since(&db, since)?,
-        gone: if full { vec![] } else { bookings::gone_since(&db, since)? },
-        accounts: accounts::list(&db)?,
-        banks: banks(&db)?,
-        categories: categories::list(&db)?,
-        candidates: recurring::candidates(&db, today)?.into_iter().map(|c| c.into_contract(&db)).collect::<Result<_>>()?,
-        rules: rules::list(&db)?,
-        goals: goals::list(&db, today)?,
-        loans: loans::list(&db)?,
-        projects: projects::list(&db)?,
-        positions: shares::positions(&db, today)?,
-        coins: coins(&db)?,
-        upcoming: recurring::upcoming(&db, &contracts, today)?,
+        bookings: bookings::since(db, since)?,
+        gone: if full { vec![] } else { bookings::gone_since(db, since)? },
+        accounts: accounts::list(db)?,
+        banks: banks(db)?,
+        categories: categories::list(db)?,
+        candidates: recurring::candidates(db, today)?.into_iter().map(|c| c.into_contract(db)).collect::<Result<_>>()?,
+        rules: rules::list(db)?,
+        goals: goals::list(db, today)?,
+        loans: loans::list(db)?,
+        projects: projects::list(db)?,
+        positions: shares::positions(db, today)?,
+        coins: coins(db)?,
+        upcoming: recurring::upcoming(db, &contracts, today)?,
         contracts,
-        worth: accounts::worth(&db, today)?,
-        people: people::everybody(&db)?,
-        pot: pot::of(&db, who)?,
-        prefs: people::prefs(&db, who)?,
-        ki: people::ki(&db, who)?,
-        backups: if who.owner { Some(backups::settings(&db)?) } else { None },
-        locked: auth::password_set(&db)?,
+        worth: accounts::worth(db, today)?,
+        people: people::everybody(db)?,
+        pot: pot::of(db, who)?,
+        prefs: people::prefs(db, who)?,
+        ki: people::ki(db, who)?,
+        backups: if who.owner { Some(backups::settings(db)?) } else { None },
+        locked: auth::password_set(db)?,
     })
 }
 

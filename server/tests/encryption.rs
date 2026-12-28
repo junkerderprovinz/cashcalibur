@@ -226,6 +226,7 @@ async fn a_moved_folder_waits_for_the_password() {
     assert!(console.codes().is_empty());
 
     assert_eq!(open_with(&router, "ein falsches Wort").await, (StatusCode::FORBIDDEN, json!({ "error": "start_secret" })));
+    assert_eq!(open_with(&router, &"a".repeat(100 << 10)).await.0, StatusCode::PAYLOAD_TOO_LARGE);
     let stranger = ask(&router, "POST", "/api/start-secret", "http://elsewhere", json!({ "secret": WORD })).await;
     assert_eq!(stranger.0, StatusCode::UNAUTHORIZED);
     assert_eq!(open_with(&router, WORD).await, (StatusCode::OK, json!({})));
@@ -278,6 +279,28 @@ async fn an_ipv6_network_has_one_place() {
     let flood = (1..=8).map(|n| a_try_from([0x2001, 0xdb8, 1, 2, 0, 0, 0, n], "ein falsches Wort"));
     let (stranger, owner) = tokio::join!(at_once(&router, flood), send(&router, a_try_from([0x2001, 0xdb8, 1, 3, 0, 0, 0, 1], WORD)));
     assert_eq!((stranger, owner.0), ((1, 7), StatusCode::OK));
+}
+
+#[tokio::test(start_paused = true)]
+async fn whoever_keeps_sending_wrong_secrets_has_to_wait() {
+    let folder = folder_of("server-one").await;
+    let router = moved(folder.path());
+    for n in 1..=5 {
+        let guess = a_try_from([0x2001, 0xdb8, 1, n, 0, 0, 0, 1], "ein falsches Wort");
+        assert_eq!(send(&router, guess).await.0, StatusCode::FORBIDDEN, "{n}");
+    }
+    let next = router.clone().oneshot(a_try_from([0x2001, 0xdb8, 1, 6, 0, 0, 0, 1], WORD)).await.unwrap();
+    assert_eq!((next.status(), next.headers()["retry-after"].to_str().unwrap()), (StatusCode::TOO_MANY_REQUESTS, "1"));
+    assert_eq!(send(&router, a_try_from([0x2001, 0xdb8, 2, 1, 0, 0, 0, 1], WORD)).await.0, StatusCode::OK);
+}
+
+#[tokio::test(start_paused = true)]
+async fn strangers_leave_a_place_for_the_home_network() {
+    let folder = folder_of("server-one").await;
+    let router = moved(folder.path());
+    let flood = (1..=8).map(|host| a_try(host, "ein falsches Wort"));
+    let (strangers, owner) = tokio::join!(at_once(&router, flood), send(&router, a_try_from([192, 168, 1, 5], WORD)));
+    assert_eq!((strangers, owner.0), ((6, 2), StatusCode::OK));
 }
 
 #[tokio::test(start_paused = true)]
@@ -424,4 +447,17 @@ async fn new_codes_want_a_sign_in_from_moments_ago() {
     assert_eq!(client.send("POST", "/encryption/codes", Value::Null).await, (StatusCode::FORBIDDEN, again));
     client.signin("POST", "me/confirm", json!({ "password": WORD })).await;
     assert_eq!(client.ok("POST", "/encryption/codes", Value::Null).await["codes"].as_array().unwrap().len(), 5);
+}
+
+#[tokio::test]
+async fn new_codes_wait_for_a_password_that_is_being_set() {
+    let client = Client::on_disk().begun().await.locked(WORD).await;
+    let turn = client.app.sign_in_turn.lock().await;
+    let ended = async {
+        tokio::task::yield_now().await;
+        client.app.db().execute("DELETE FROM session", []).unwrap();
+        drop(turn);
+    };
+    let (answer, ()) = tokio::join!(client.send("POST", "/encryption/codes", Value::Null), ended);
+    assert_eq!((answer.0, client.app.keybox.state().codes), (StatusCode::UNAUTHORIZED, 0));
 }

@@ -1,3 +1,4 @@
+use std::io::Read;
 use std::path::Path;
 
 use anyhow::{Context, bail};
@@ -6,6 +7,7 @@ use rusqlite::functions::FunctionFlags;
 
 use crate::sorting::holds;
 use crate::sorts::guessed_kind;
+use crate::sums::Sum;
 use crate::undo;
 
 type Key = [u8; 32];
@@ -21,11 +23,14 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0008.sql"),
     include_str!("../migrations/0009.sql"),
     include_str!("../migrations/0010.sql"),
+    include_str!("../migrations/0011.sql"),
+    include_str!("../migrations/0012.sql"),
 ];
 
 /// Who is asking and what they may see, filled anew for every request. People
 /// see a contract or a collection when it touches a booking they see, or when it
-/// is their own, and somebody else's rule when it fits a booking they both see.
+/// is their own, and of somebody else's rule the words that fit a payee they both
+/// see. A payee that others have entered since the rule was made does not count.
 /// The price of a contract is the last one they see too, while its amount may
 /// come from a hidden account. Where a hidden contract has its name, it has a
 /// number behind it that only those get to read who see both.
@@ -48,11 +53,15 @@ const SCOPE: &str = "
            OR EXISTS (SELECT 1 FROM seen_booking b WHERE b.contract_id = c.id);
     CREATE TEMP VIEW seen_project AS SELECT p.* FROM project p, me
         WHERE p.made_by = me.person_id OR EXISTS (SELECT 1 FROM seen_booking b WHERE b.project_id = p.id);
-    CREATE TEMP VIEW seen_rule AS WITH payee AS MATERIALIZED (
-            SELECT DISTINCT fold(b.name) AS name, r.person_id FROM seen_booking b JOIN reach r ON r.account_id = b.account_id)
-        SELECT r.* FROM rule r, me
+    CREATE TEMP VIEW seen_word AS WITH payee AS MATERIALIZED (
+            SELECT fold(b.name) AS name, r.person_id, min(iif(coalesce(b.named_by, a.holder) = r.person_id, 0, b.id)) AS first
+            FROM seen_booking b JOIN account a ON a.id = b.account_id JOIN reach r ON r.account_id = b.account_id GROUP BY 1, 2),
+            payees AS MATERIALIZED (SELECT person_id, group_concat(name, char(10)) AS names FROM payee GROUP BY 1)
+        SELECT w.* FROM rule_word w JOIN rule r ON r.id = w.rule_id, me
         WHERE r.made_by = me.person_id
-           OR EXISTS (SELECT 1 FROM rule_word w JOIN payee ON payee.person_id = r.made_by AND holds(payee.name, w.key) WHERE w.rule_id = r.id);";
+           OR EXISTS (SELECT 1 FROM payees WHERE payees.person_id = r.made_by AND holds(payees.names, w.key))
+              AND EXISTS (SELECT 1 FROM payee WHERE payee.person_id = r.made_by AND payee.first <= r.newest AND holds(payee.name, w.key));
+    CREATE TEMP VIEW seen_rule AS SELECT r.* FROM rule r, me WHERE r.made_by = me.person_id OR r.id IN (SELECT rule_id FROM seen_word);";
 
 /// The database is encrypted with the key from its first page on, its
 /// write-ahead log included.
@@ -108,23 +117,50 @@ pub fn newest() -> i64 {
 
 /// A readable database in memory, from the bytes of its file.
 pub fn of_bytes(bytes: &[u8]) -> anyhow::Result<Connection> {
+    read_in(bytes, bytes.len())
+}
+
+pub fn read_in(file: impl Read, size: usize) -> anyhow::Result<Connection> {
     let mut db = Connection::open_in_memory()?;
-    db.deserialize_read_exact("main", bytes, bytes.len(), false)?;
+    db.deserialize_read_exact("main", file, size, false)?;
     Ok(db)
 }
 
-/// A database that came out of a backup, brought up to this version.
-pub fn unpacked(bytes: &[u8]) -> anyhow::Result<Connection> {
-    let db = of_bytes(bytes)?;
+/// A database that came out of a backup, brought up to this version. Triggers
+/// and views of its own would run during the migrations, so its schema has to be
+/// exactly the one its version had.
+pub fn unpacked(db: Connection) -> anyhow::Result<Connection> {
     db.pragma_update(None, "trusted_schema", false)?;
+    let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    if !(1..=newest()).contains(&version) || plan(&db)? != plan(&migrated(Connection::open_in_memory()?, version as usize)?)? {
+        bail!("the schema is not that of version {version}");
+    }
+    let whole: String = db.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+    if whole != "ok" {
+        bail!("{whole}");
+    }
     prepare(db)
+}
+
+fn plan(db: &Connection) -> rusqlite::Result<Vec<[Option<String>; 4]>> {
+    let mut read = db.prepare("SELECT type, name, tbl_name, sql FROM main.sqlite_schema ORDER BY name")?;
+    read.query_map([], |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?]))?.collect()
 }
 
 pub fn in_memory() -> anyhow::Result<Connection> {
     prepare(Connection::open_in_memory()?)
 }
 
-fn prepare(mut db: Connection) -> anyhow::Result<Connection> {
+fn prepare(db: Connection) -> anyhow::Result<Connection> {
+    let db = migrated(db, MIGRATIONS.len())?;
+    db.pragma_update(None, "foreign_keys", true)?;
+    db.execute_batch(SCOPE)?;
+    undo::prepare(&db)?;
+    db.set_prepared_statement_cache_capacity(64);
+    Ok(db)
+}
+
+fn migrated(mut db: Connection, to: usize) -> anyhow::Result<Connection> {
     // A migration may put a new table in the place of one that others refer to.
     db.pragma_update(None, "foreign_keys", false)?;
     // What is deleted would otherwise stay in the file until something takes its place.
@@ -132,22 +168,20 @@ fn prepare(mut db: Connection) -> anyhow::Result<Connection> {
     // SQLite only lowers ASCII, which would make a search miss every umlaut.
     let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
     db.create_scalar_function("fold", 1, flags, |c| Ok(c.get::<Option<String>>(0)?.map(|t| t.to_lowercase())))?;
-    db.create_scalar_function("holds", 2, flags, |c| Ok(holds(&c.get::<String>(0)?, &c.get::<String>(1)?)))?;
+    db.create_scalar_function("holds", 2, flags, |c| Ok(holds(c.get_raw(0).as_str()?, c.get_raw(1).as_str()?)))?;
     db.create_scalar_function("guessed_kind", 1, flags, |c| Ok(guessed_kind(&c.get::<String>(0)?)))?;
+    // The schema has views with sums, also where nothing in it is trusted.
+    db.create_aggregate_function("sum", 1, flags | FunctionFlags::SQLITE_INNOCUOUS, Sum)?;
     let done: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
     if done > newest() {
         bail!("the database was written by a newer version of CoinRealm");
     }
-    for (version, sql) in (1i64..).zip(MIGRATIONS).skip(done as usize) {
+    for (version, sql) in (1i64..).zip(&MIGRATIONS[..to]).skip(done as usize) {
         let tx = db.transaction()?;
         tx.execute_batch(sql).with_context(|| format!("migration {version}"))?;
         tx.pragma_update(None, "user_version", version)?;
         tx.commit()?;
     }
-    db.pragma_update(None, "foreign_keys", true)?;
-    db.execute_batch(SCOPE)?;
-    undo::prepare(&db)?;
-    db.set_prepared_statement_cache_capacity(64);
     Ok(db)
 }
 
@@ -186,6 +220,50 @@ mod tests {
         assert_eq!(rows, ["Tagesgeld sparen 500", "Kreditkarte giro kreditkarte -300", "Mein PayPal giro online 7", "Kreditkarte Bank giro 1", "Haushalt 2"]);
     }
 
+    fn of_version(version: usize) -> Connection {
+        let old = Connection::open_in_memory().unwrap();
+        old.execute_batch(&MIGRATIONS[..version].concat()).unwrap();
+        old.pragma_update(None, "user_version", version as i64).unwrap();
+        old.execute_batch(
+            "INSERT INTO account (name) VALUES ('Giro');
+             INSERT INTO booking (account_id, day, name, payee_key, amount) VALUES (1, '2026-12-01', 'Miete', 'miete', -89000);",
+        )
+        .unwrap();
+        old
+    }
+
+    #[test]
+    fn a_backup_of_every_earlier_version_opens() {
+        for version in 1..=MIGRATIONS.len() {
+            let new = unpacked(of_bytes(&readable(&mut of_version(version)).unwrap()).unwrap()).unwrap();
+            assert_eq!(new.query_row("SELECT name FROM booking", [], |r| r.get::<_, String>(0)).unwrap(), "Miete", "{version}");
+            assert_eq!(plan(&new).unwrap(), plan(&in_memory().unwrap()).unwrap(), "{version}");
+        }
+    }
+
+    #[test]
+    fn nothing_runs_on_a_backup_that_brings_a_schema_of_its_own() {
+        let endless = "CREATE TABLE more (a);
+             CREATE TRIGGER more AFTER UPDATE ON account BEGIN
+                 INSERT INTO more WITH RECURSIVE n(a) AS (SELECT 1 UNION ALL SELECT a + 1 FROM n) SELECT a FROM n;
+             END;";
+        for sql in [
+            endless,
+            "CREATE VIEW more AS SELECT 1",
+            "CREATE INDEX more ON booking (name)",
+            "DROP INDEX booking_day",
+            "PRAGMA user_version = 0",
+            "PRAGMA user_version = -1",
+        ] {
+            let mut old = of_version(1);
+            old.execute_batch(sql).unwrap();
+            let version: i64 = old.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+            let db = of_bytes(&readable(&mut old).unwrap()).unwrap();
+            db.pragma_update(None, "user_version", version).unwrap();
+            assert!(unpacked(db).is_err(), "{sql}");
+        }
+    }
+
     #[test]
     fn a_contract_from_before_it_could_have_a_term_is_kept() {
         let mut old = Connection::open_in_memory().unwrap();
@@ -196,7 +274,7 @@ mod tests {
             [],
         )
         .unwrap();
-        let new = unpacked(&readable(&mut old).unwrap()).unwrap();
+        let new = unpacked(of_bytes(&readable(&mut old).unwrap()).unwrap()).unwrap();
         let kept = new.query_row("SELECT name, notice, every, start, term FROM contract", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)));
         assert_eq!(kept.unwrap(), ("Strom".to_owned(), "Jederzeit".to_owned(), 24, None::<String>, None::<i32>));
     }
@@ -276,6 +354,92 @@ mod tests {
         assert_eq!(db.query_row("SELECT count(*) FROM feed", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
     }
 
+    /// A database from before a migration, with these rows, brought up to date.
+    fn migrated(to: &str, rows: &str) -> Connection {
+        let db = Connection::open_in_memory().unwrap();
+        let older = MIGRATIONS.iter().take_while(|m| **m != to);
+        db.execute_batch(&older.clone().copied().collect::<String>()).unwrap();
+        db.pragma_update(None, "user_version", older.count() as i64).unwrap();
+        db.execute_batch(rows).unwrap();
+        let db = prepare(db).unwrap();
+        assert_eq!(db.query_row("PRAGMA foreign_key_check", [], |_| Ok(())).optional().unwrap(), None);
+        db
+    }
+
+    #[test]
+    fn a_connected_bank_keeps_its_access_and_its_number_goes_to_no_other() {
+        let db = migrated(
+            include_str!("../migrations/0011.sql"),
+            "INSERT INTO bank VALUES (4, 1, 'Nordbank', 'enable', x'0102', '2027-03-01', '2026-12-01', 'service_down', '2026-12-02', 1, 2);
+             INSERT INTO account (name, bank_id) VALUES ('Giro', 4);
+             INSERT INTO no_account VALUES (4, 'alt');
+             INSERT INTO consent VALUES (x'03', 1, 4, '2026-12-03');",
+        );
+        let read = |sql: &str| db.query_row(sql, [], |r| r.get::<_, String>(0)).unwrap();
+        let row = "SELECT concat_ws(' ', id, holder, name, way, hex(access), valid_until, synced_at, trouble, due_at, loading, refusals) FROM bank";
+        assert_eq!(read(row), "4 1 Nordbank enable 0102 2027-03-01 2026-12-01 service_down 2026-12-02 1 2");
+        assert_eq!(read("SELECT concat_ws(' ', a.bank_id, n.bank_id, c.bank_id) FROM account a, no_account n, consent c"), "4 4 4");
+
+        db.execute_batch("DELETE FROM bank; INSERT INTO bank (name, way) VALUES ('Südbank', 'fints')").unwrap();
+        assert_eq!(read("SELECT id || '' FROM bank"), "5");
+        assert_eq!(read("SELECT (SELECT count(*) FROM no_account) || (SELECT count(*) FROM consent) || (SELECT count(bank_id) FROM account)"), "000");
+    }
+
+    #[test]
+    fn rules_collections_and_contracts_stay_as_they_are_and_give_no_number_twice() {
+        let db = migrated(
+            include_str!("../migrations/0011.sql"),
+            "INSERT INTO category (id, name, hue) VALUES (2, 'Freizeit', '1');
+             INSERT INTO rule VALUES (7, 2, 'ki', 1);
+             INSERT INTO rule_word VALUES (7, 'kino', 'Kino', 0);
+             INSERT INTO project (id, name, art, first, last, budget, words, early, made_by) VALUES (5, 'Radtour', 'reisen', '2026-05-01', '2026-05-09', 900, '[\"Rad\"]', 1, 1);
+             INSERT INTO contract (id, name, alias, payee_key, amount, typed, typed_after, day, every, since, until, category_id, saving_from, notice, remind, remind_in,
+                                   remind_from, papers, made_by, start, term)
+             VALUES (6, 'Strom', 'Licht', 'strom', -900, -800, 3, 5, 48, '2026-01', '2027-01', 2, '2026-02', 'bald', 1, '2026-10', '2026-09', 'Akte', 1, '2025-12-01', 24);
+             INSERT INTO standing VALUES (3, 6, 1, '2026-06-01', 12);
+             INSERT INTO standing_portion VALUES (3, 1, 2);
+             INSERT INTO account (id, name) VALUES (1, 'Giro');
+             INSERT INTO booking (account_id, day, name, payee_key, amount, contract_id, project_id) VALUES (1, '2026-06-05', 'Strom', 'strom', -900, 6, 5);",
+        );
+        let read = |sql: &str| db.query_row(sql, [], |r| r.get::<_, String>(0)).unwrap();
+        assert_eq!(read("SELECT concat_ws(' ', id, category_id, by, made_by, word) FROM rule JOIN rule_word ON rule_id = id"), "7 2 ki 1 Kino");
+        let project = "SELECT concat_ws(' ', id, name, art, first, last, budget, words, early, made_by) FROM project";
+        assert_eq!(read(project), "5 Radtour reisen 2026-05-01 2026-05-09 900 [\"Rad\"] 1 1");
+        let contract =
+            "SELECT concat_ws(' ', id, name, alias, payee_key, amount, typed, typed_after, day, every, since, until, category_id, saving_from, notice, remind,
+                                         remind_in, remind_from, papers, made_by, start, term) FROM contract";
+        assert_eq!(read(contract), "6 Strom Licht strom -900 -800 3 5 48 2026-01 2027-01 2 2026-02 bald 1 2026-10 2026-09 Akte 1 2025-12-01 24");
+        assert_eq!(
+            read("SELECT concat_ws(' ', id, contract_id, payer_id, since, seen, weight) FROM standing JOIN standing_portion ON standing_id = id"),
+            "3 6 1 2026-06-01 12 2"
+        );
+        assert_eq!(read("SELECT concat_ws(' ', contract_id, project_id) FROM booking"), "6 5");
+
+        db.execute_batch(
+            "UPDATE clock SET rev = rev + 1; UPDATE contract SET name = 'Ökostrom';
+             DELETE FROM rule; DELETE FROM project; INSERT INTO rule (category_id, by) VALUES (2, 'du');
+             INSERT INTO project (name, art, first, last) VALUES ('Neu', 'reisen', '2026-05-01', '2026-05-09');",
+        )
+        .unwrap();
+        assert_eq!(read("SELECT iif(rev = (SELECT rev FROM clock), 'new', 'old') FROM booking"), "new", "a new name reaches the clients");
+        assert_eq!(read("SELECT rule.id || ' ' || project.id FROM rule, project"), "8 6");
+    }
+
+    #[test]
+    fn names_from_before_they_had_an_end_are_shortened_and_stay_apart() {
+        let long = "x".repeat(5000);
+        let rows = format!(
+            "INSERT INTO category (id, name) VALUES (1, '{long}'), (2, '{long}'), (3, substr('{long}', 1, 600));
+             INSERT INTO account (name, holder) VALUES ('{long}', 1), ('{long}y', 1);
+             INSERT INTO contract (name, alias, payee_key, amount, day, since, made_by) VALUES ('{long}', '{long}', 'strom', 1, 1, '2026-01', 1);"
+        );
+        let db = migrated(include_str!("../migrations/0012.sql"), &rows);
+        let read = |sql: &str| db.query_row(sql, [], |r| r.get::<_, String>(0)).unwrap();
+        assert_eq!(read("SELECT group_concat(length(name) ORDER BY id) FROM category"), "502,502,600");
+        assert_eq!(read("SELECT count(DISTINCT name) || '-' || max(length(name)) FROM account"), "2-502");
+        assert_eq!(read("SELECT length(name) || '-' || length(alias) FROM contract"), "502-502");
+    }
+
     #[test]
     fn a_database_goes_from_encrypted_to_readable_and_back() {
         let folder = TempDir::new().unwrap();
@@ -284,7 +448,7 @@ mod tests {
 
         let bytes = readable(&mut db).unwrap();
         assert!(bytes.starts_with(b"SQLite format 3") && holds(&bytes, "Sparschwein"));
-        let mut plain = unpacked(&bytes).unwrap();
+        let mut plain = unpacked(of_bytes(&bytes).unwrap()).unwrap();
         assert_eq!(account(&plain), "Sparschwein");
 
         let path = folder.path().join("b.db");
@@ -330,7 +494,7 @@ mod tests {
         assert_eq!(read("SELECT group_concat(name || made_by) FROM contract"), "Strom1,Rad2");
         assert_eq!(read("SELECT group_concat(assisted) FROM person"), "1,0");
         assert_eq!(read("SELECT word FROM rule_word WHERE rule_id = 3"), "Kino");
-        assert_eq!(read("SELECT group_concat(name) FROM booking"), "Kino,Bar");
+        assert_eq!(read("SELECT group_concat(name ORDER BY id) FROM booking"), "Kino,Bar");
         assert_eq!(db.query_row("PRAGMA foreign_key_check", [], |_| Ok(())).optional().unwrap(), None);
 
         db.execute_batch("DELETE FROM bank; DELETE FROM person WHERE id = 1").unwrap();

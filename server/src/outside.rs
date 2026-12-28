@@ -1,14 +1,18 @@
 //! The one door to services on the internet.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::time::Duration;
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
-use reqwest::redirect::Policy;
+use reqwest::redirect::{Attempt, Policy};
 use reqwest::{Client, Method, RequestBuilder, Response, StatusCode, Url};
 use serde::de::DeserializeOwned;
 
 use crate::error::{Error, Result};
+
+/// The most an answer may hold, which is far above twenty years of bookings in
+/// one piece.
+const LARGEST: usize = 64 << 20;
 
 pub struct Outside {
     client: Client,
@@ -22,7 +26,9 @@ impl Default for Outside {
         let client = || Client::builder().timeout(Duration::from_secs(60)).user_agent("CoinRealm");
         // A proxy would look names up itself, past the resolver.
         let guarded = client().dns_resolver(PublicOnly).redirect(Policy::none()).no_proxy().build();
-        Outside { client: client().build().unwrap_or_default(), guarded: guarded.expect("a client that loads no files"), instead: None }
+        // Keys go along in headers that reqwest would hand on to another host.
+        let same_host = Policy::custom(|to| if stays(&to) { Policy::default().redirect(to) } else { to.stop() });
+        Outside { client: client().redirect(same_host).build().unwrap_or_default(), guarded: guarded.expect("a client that loads no files"), instead: None }
     }
 }
 
@@ -61,6 +67,14 @@ impl Outside {
         let done = to.set_host(instead.host_str()).is_ok() && to.set_port(instead.port()).is_ok() && to.set_scheme(instead.scheme()).is_ok();
         if done { to.into() } else { url.to_owned() }
     }
+}
+
+/// Whether a redirect leads on within the same service, at most from HTTP to
+/// HTTPS.
+fn stays(to: &Attempt) -> bool {
+    let Some(from) = to.previous().last() else { return false };
+    let safer = from.scheme() == "http" && to.url().scheme() == "https" && from.host_str() == to.url().host_str();
+    safer || from.origin() == to.url().origin()
 }
 
 /// Endings that only mean something in the network around the server.
@@ -102,7 +116,7 @@ impl Resolve for PublicOnly {
 fn is_public(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => is_public_v4(ip),
-        IpAddr::V6(ip) => ip.to_ipv4_mapped().map_or_else(|| is_public_v6(ip), is_public_v4),
+        IpAddr::V6(ip) => ip.to_ipv4_mapped().map_or_else(|| is_public_v6(ip) && !is_beside(ip), is_public_v4),
     }
 }
 
@@ -124,6 +138,22 @@ fn is_public_v6(ip: Ipv6Addr) -> bool {
         [0x2001, 0 | 0xdb8, ..] | [0x2002, ..] => false,
         [first, ..] => first & 0xe000 == 0x2000,
     }
+}
+
+/// Whether a device has its address from the same line as this server. The
+/// router shields it from the internet but not from here.
+fn is_beside(ip: Ipv6Addr) -> bool {
+    // Connecting sends nothing and only picks the address to send from.
+    let own = UdpSocket::bind((Ipv6Addr::UNSPECIFIED, 0)).and_then(|socket| {
+        socket.connect((ip, 443))?;
+        socket.local_addr()
+    });
+    matches!(own, Ok(SocketAddr::V6(own)) if on_one_line(*own.ip(), ip))
+}
+
+/// A line gets a prefix of 56 bits, which a router divides among its networks.
+fn on_one_line(a: Ipv6Addr, b: Ipv6Addr) -> bool {
+    a.to_bits() >> 72 == b.to_bits() >> 72
 }
 
 /// Sends a request and sorts what can go wrong into what the user can do about
@@ -162,18 +192,44 @@ pub async fn json<T: DeserializeOwned>(request: RequestBuilder) -> Result<T> {
 }
 
 pub async fn read<T: DeserializeOwned>(response: Response) -> Result<T> {
-    response.json().await.map_err(|e| {
-        tracing::warn!("{}", e.without_url());
+    read_within(response, LARGEST).await
+}
+
+pub async fn read_within<T: DeserializeOwned>(response: Response, largest: usize) -> Result<T> {
+    let answer = bytes(response, largest).await?;
+    serde_json::from_slice(&answer).map_err(|e| {
+        tracing::warn!("{e}");
         Error::Upstream("service_unclear")
     })
 }
 
 pub async fn text(request: RequestBuilder) -> Result<String> {
-    send(request).await?.text().await.map_err(|_| Error::Upstream("service_down"))
+    let answer = bytes(send(request).await?, LARGEST).await?;
+    Ok(String::from_utf8_lossy(&answer).into_owned())
+}
+
+/// Reads an answer that must not be larger than this many bytes.
+pub async fn bytes(mut response: Response, largest: usize) -> Result<Vec<u8>> {
+    let mut all = vec![];
+    while let Some(part) = response.chunk().await.map_err(|_| Error::Upstream("service_down"))? {
+        if part.len() > largest - all.len() {
+            tracing::warn!("{} sent more than {largest} bytes", response.url().host_str().unwrap_or_default());
+            return Err(Error::Upstream("service_unclear"));
+        }
+        all.extend_from_slice(&part);
+    }
+    Ok(all)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use axum::Router;
+    use axum::response::{IntoResponse, Redirect};
+    use axum::routing::get;
+
     use super::*;
 
     #[test]
@@ -212,5 +268,45 @@ mod tests {
     #[tokio::test]
     async fn a_name_that_leads_home_is_not_connected() {
         assert!(PublicOnly.resolve("localhost".parse().unwrap()).await.is_err());
+    }
+
+    #[test]
+    fn an_address_from_the_line_of_this_server_is_not_the_internet() {
+        let same = |a: &str, b: &str| on_one_line(a.parse().unwrap(), b.parse().unwrap());
+        assert!(same("2003:e1:1234:5600::5", "2003:e1:1234:5600:aaaa::9"));
+        assert!(same("2003:e1:1234:5600::5", "2003:e1:1234:5677::9"), "another network behind the same router");
+        assert!(!same("2003:e1:1234:5600::5", "2003:e1:1234:5700::9"));
+    }
+
+    /// A service that answers every path with this.
+    async fn service(answer: impl IntoResponse + Clone + Send + Sync + 'static) -> (String, Arc<AtomicUsize>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let asked = Arc::new(AtomicUsize::new(0));
+        let count = asked.clone();
+        let answers = move || {
+            count.fetch_add(1, Ordering::Relaxed);
+            async move { answer.clone() }
+        };
+        let router = Router::new().route("/moved", get(|| async { Redirect::temporary("/") })).fallback(answers);
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        (url, asked)
+    }
+
+    #[tokio::test]
+    async fn a_redirect_does_not_take_a_key_to_another_host() {
+        let (other, asked) = service("a secret of the house").await;
+        let (first, _) = service(Redirect::temporary(&other)).await;
+        let answer = send(Outside::default().get(&first).header("x-api-key", "mine")).await;
+        assert_eq!((answer.unwrap_err().code(), asked.load(Ordering::Relaxed)), ("service_down", 0));
+        assert!(send(Outside::default().get(&format!("{other}/moved"))).await.is_ok(), "within one service it may");
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_is_too_large_is_not_read_to_the_end() {
+        let (url, _) = service("four".repeat(1000)).await;
+        let read = async |largest| bytes(send(Outside::default().get(&url)).await?, largest).await.map(|all| all.len());
+        assert_eq!(read(4000).await.unwrap(), 4000);
+        assert_eq!(read(3999).await.unwrap_err().code(), "service_unclear");
     }
 }

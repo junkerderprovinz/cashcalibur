@@ -5,7 +5,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::civil::Date;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use crate::accounts;
@@ -17,8 +17,10 @@ use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::places;
 
-/// What a booking `b` comes to once refunds are taken off.
-const LEFT: &str = "max(0, -b.amount - coalesce((SELECT sum(amount) FROM booking WHERE refund_of = b.id), 0))";
+/// What a booking `b` comes to once refunds are taken off, as far as whoever has
+/// paid sees them.
+const LEFT: &str = "max(0, -b.amount - coalesce((SELECT sum(amount) FROM booking WHERE refund_of = b.id AND account_id IN (
+    SELECT account_id FROM temp.reach WHERE person_id = (SELECT holder FROM account WHERE id = b.account_id))), 0))";
 
 /// Whether a booking `b` is money spent.
 const SPENT: &str = "b.amount < 0 AND b.route_from IS NULL AND NOT b.fix
@@ -256,6 +258,32 @@ fn must_pay(db: &Connection, name: &str) -> Result<i64> {
     Ok(contract)
 }
 
+/// What others bear of the debits of a contract is up to whoever pays them.
+pub fn must_not_be_split(db: &Connection, contract: i64) -> Result {
+    let sql = "SELECT EXISTS (SELECT 1 FROM standing s JOIN standing_portion p ON p.standing_id = s.id
+                              WHERE s.contract_id = ? AND s.payer_id <> (SELECT person_id FROM temp.me) AND p.person_id <> s.payer_id)";
+    if db.query_row(sql, [contract], |r| r.get(0))? { Err(Error::HolderOnly) } else { Ok(()) }
+}
+
+/// The same for an expense they share, however it was divided and whatever came
+/// back of it.
+pub fn must_not_be_shared(db: &Connection, booking: Id) -> Result {
+    let sql = "SELECT account_id FROM booking b WHERE id = ?1 AND EXISTS (
+                   SELECT 1 FROM common c JOIN booking o ON o.id = c.booking_id WHERE o.id = b.id OR o.split_of = b.split_of
+                       OR o.id = b.refund_of AND o.account_id IN temp.visible)";
+    match db.query_row(sql, [booking], |r| r.get(0)).optional()? {
+        Some(account) => accounts::must_hold(db, account),
+        None => Ok(()),
+    }
+}
+
+/// Keeps an expense they share on the accounts of whoever has paid it.
+pub fn must_stay_with_payer(db: &Connection, booking: Id, to: Id) -> Result {
+    let sql = "SELECT EXISTS (SELECT 1 FROM common c JOIN booking o ON o.id = c.booking_id JOIN booking b ON b.id = ?1
+                              WHERE o.id = b.id OR o.split_of = b.split_of)";
+    if db.query_row(sql, [booking], |r| r.get(0))? { accounts::must_hold(db, to) } else { Ok(()) }
+}
+
 /// How this person has the debits of a contract shared, at its current price.
 pub fn of_contract(db: &Connection, contract: i64, price: i64) -> Result<Option<Vec<Portion>>> {
     let mut read = db.prepare_cached(
@@ -391,10 +419,15 @@ pub fn settled_with(db: &Connection, who: &Who, id: Id, booking: Id) -> Result {
     Ok(())
 }
 
-/// Takes a settlement back and lets its booking count as it did.
+/// Takes a settlement back and lets its booking count as it did, unless somebody
+/// has said since where it belongs.
 pub fn unsettle(db: &Connection, who: &Who, id: Id) -> Result {
     db.query_row("SELECT 1 FROM settlement WHERE id = ? AND ? IN (from_id, to_id)", params![id, who.person], |_| Ok(()))?;
-    db.execute("UPDATE booking SET aside = s.was_aside, category_id = s.was_category_id FROM settlement s WHERE s.id = ? AND booking.id = s.booking_id", [id])?;
+    db.execute(
+        "UPDATE booking SET aside = booking.aside AND s.was_aside, category_id = s.was_category_id FROM settlement s
+         WHERE s.id = ?1 AND booking.id = s.booking_id AND booking.category_id IS coalesce(?2, s.was_category_id)",
+        params![id, places::fixed(db, "move")?],
+    )?;
     db.execute("DELETE FROM settlement WHERE id = ?", [id])?;
     Ok(())
 }

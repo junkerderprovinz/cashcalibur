@@ -14,8 +14,9 @@ use serde_json::json;
 use super::caller::Caller;
 use super::limits::Key;
 use super::login::{must_be_locked, welcome};
-use super::password::{check, hint, in_turn, store, taken};
-use super::refusal::{Answer, Body, refuse};
+use super::password::{check, hint, store, taken};
+use super::refusal::{Answer, Body, Refusal, refuse};
+use super::turn::{Place, in_turn};
 use super::{OWNER, code, crockford, forget_factors, typed};
 use crate::app::App;
 use crate::error::Result;
@@ -67,14 +68,11 @@ pub struct Reset {
 pub async fn reset(State(app): State<App>, caller: Caller, Body(given): Body<Reset>) -> Answer {
     must_be_locked(&app.db())?;
     check(&given.password)?;
-    in_turn(&app, move |app| {
-        let tries = [Key::reset(caller.origin)];
-        app.door.limits.check(&tries)?;
-        if !app.door.resets.has(&typed(&given.code)) {
-            app.door.limits.count(&tries);
-            return refuse(StatusCode::UNAUTHORIZED, "resetRefused");
-        }
-        if taken(app, OWNER, &given.password)? {
+    must_have(&app, &caller, &given.code)?;
+    in_turn(&app, Place::find(&app, &caller)?, move |app| {
+        // Another request may have used it up in the meantime.
+        must_have(app, &caller, &given.code)?;
+        if taken(app, OWNER, &given.password, Key::ChoosingByCode(OWNER))? {
             return refuse(StatusCode::CONFLICT, "passwordTaken");
         }
         let reply = store(app, OWNER, &given.password, |tx| {
@@ -90,6 +88,18 @@ pub async fn reset(State(app): State<App>, caller: Caller, Body(given): Body<Res
         Ok(reply)
     })
     .await
+}
+
+/// Wrong codes wait, and the right one does not. It is too long to guess, and
+/// strangers must not keep the owner from using it.
+fn must_have(app: &App, caller: &Caller, code: &str) -> Result<(), Refusal> {
+    if app.door.resets.has(&typed(code)) {
+        return Ok(());
+    }
+    let tries = [Key::reset(caller.origin)];
+    app.door.limits.check(&tries)?;
+    app.door.limits.count(&tries);
+    refuse(StatusCode::UNAUTHORIZED, "resetRefused")
 }
 
 fn passkeys(db: &Connection) -> Result<i64> {

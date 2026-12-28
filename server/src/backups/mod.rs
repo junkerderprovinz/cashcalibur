@@ -4,6 +4,7 @@ mod file;
 mod pack;
 mod restore;
 
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{BufReader, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -25,7 +26,8 @@ use tokio::io::AsyncWriteExt;
 use tokio_util::io::{ReaderStream, StreamReader};
 
 use crate::app::App;
-use crate::auth::{self, Caller, Who};
+use crate::auth::{self, Caller, Refusal, Who};
+use crate::disk::Filler;
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::{people, push, secrets, settings as stored};
@@ -39,6 +41,9 @@ const SETTINGS: &str = "backups";
 const LAST: &str = "backups_last";
 /// The receipts by name that could not be read for the last backup.
 const LOST: &str = "backups_lost";
+const OPEN: &str = "backups_open";
+/// In a backup: the people whose second factor it leaves out.
+const GUARDED: &str = "backups_guarded";
 const STAGING: &str = "staging-";
 const NAME: &str = "coinrealm-%Y-%m-%d-%H%M%S.backup";
 /// How a backup is called while it is being written.
@@ -117,12 +122,36 @@ struct Last {
     trouble: Option<String>,
 }
 
+/// Where backups may lie that were made without a password.
+#[derive(Serialize, Deserialize, Default)]
+struct Open {
+    /// As the plan names them.
+    folders: BTreeSet<String>,
+    /// The last try to seal them failed.
+    failed: bool,
+}
+
+impl Open {
+    fn read(db: &Connection) -> Result<Open> {
+        Ok(match stored::read(db, OPEN)? {
+            Some(open) => open,
+            None => Open::default().with_those_in_use(db)?,
+        })
+    }
+
+    fn with_those_in_use(mut self, db: &Connection) -> Result<Open> {
+        self.folders.extend([String::new(), settings(db)?.plan.folder]);
+        Ok(self)
+    }
+}
+
 pub fn settings(db: &Connection) -> Result<Settings> {
     Ok(stored::read(db, SETTINGS)?.unwrap_or_default())
 }
 
 pub fn change(app: &App, db: &Connection, who: &Who, patch: Map<String, Value>) -> Result {
     who.must_own()?;
+    let before = settings(db)?.plan.folder;
     people::merge(db, SETTINGS, patch)?;
     let new: Settings = stored::read(db, SETTINGS).map_err(|_| Error::Invalid("backups_plan"))?.unwrap_or_default();
     new.plan.time()?;
@@ -135,18 +164,31 @@ pub fn change(app: &App, db: &Connection, who: &Who, patch: Map<String, Value>) 
     if new.carry && !auth::password_set(db)? {
         return Err(Error::Invalid("password_first"));
     }
+    if new.plan.folder != before && !auth::password_set(db)? {
+        let mut open = Open::read(db)?;
+        open.folders.insert(before);
+        stored::write(db, OPEN, &open)?;
+    }
     stored::write(db, SETTINGS, &new)
 }
 
 /// Follows the owner's password, of which only a hash is kept.
 pub fn lock_with(app: &App, db: &Connection, key: Option<&Key>) -> Result {
     match key {
-        Some(key) => app.vault.write(db, KEY, key),
+        Some(key) => {
+            app.vault.write(db, KEY, key)?;
+            look_again(db)
+        }
         None => {
             secrets::forget(db, KEY)?;
             stored::write(db, SETTINGS, &Settings { carry: false, ..settings(db)? })
         }
     }
+}
+
+/// Has the folders in use searched for readable backups once more.
+fn look_again(db: &Connection) -> Result {
+    stored::write(db, OPEN, &Open::read(db)?.with_those_in_use(db)?)
 }
 
 /// Read while holding `App::files` for anything that is kept, so that `seal_kept`
@@ -156,32 +198,66 @@ fn key(app: &App) -> Result<Option<Key>> {
 }
 
 /// Seals the backups from before there was a password, which would lie readable
-/// beside everything it locks. The next automatic backup makes up for a failure.
+/// beside everything it locks. The next round of chores makes up for a failure.
 pub fn seal_kept(app: &App) {
-    let _files = app.files.blocking_lock();
-    let sealed = || -> Result {
-        let plan = settings(&app.db())?.plan;
-        let key = key(app)?;
-        if let Some(key) = key.filter(|_| app.dir.is_some()) {
-            seal_open(&app.folder(SETTINGS)?, &key)?;
-            seal_open(&plan.folder(app)?, &key)?;
-        }
-        Ok(())
-    };
-    if let Err(e) = sealed() {
+    if let Err(e) = seal_folders(app) {
         tracing::error!("seal the backups from before the password: {}", e.code());
     }
 }
 
-fn seal_open(folder: &Path, key: &Key) -> Result {
-    clear_unfinished(folder)?;
-    for open in kept(folder)?.into_iter().filter(|k| k.lock.is_none()) {
-        let path = folder.join(open.name);
-        let mut file = unfinished(folder)?;
-        file::seal(BufReader::new(File::open(&path)?), file.as_file_mut(), key)?;
-        file.as_file().sync_all()?;
-        file.persist(path)?;
+fn seal_folders(app: &App) -> Result {
+    let _files = app.files.blocking_lock();
+    let Some(key) = key(app)?.filter(|_| app.dir.is_some()) else { return Ok(()) };
+    let Open { folders, failed: before } = Open::read(&app.db())?;
+    let (mut done, mut failed) = (vec![], false);
+    for name in folders {
+        let folder = if name.is_empty() { app.folder(SETTINGS) } else { Ok(PathBuf::from(&name)) };
+        match folder.and_then(|folder| seal_open(&folder, &key)) {
+            Ok(true) => done.push(name),
+            // A share may be away for a while.
+            Ok(false) => {}
+            Err(e) => {
+                tracing::error!("seal the backups in {}: {e:?}", if name.is_empty() { SETTINGS } else { &name });
+                failed = true;
+            }
+        }
     }
+    if done.is_empty() && failed == before {
+        return Ok(());
+    }
+    let db = app.db();
+    let mut open = Open::read(&db)?;
+    open.folders.retain(|name| !done.contains(name));
+    stored::write(&db, OPEN, &Open { failed, ..open })
+}
+
+/// Seals what lies readable in a folder, and as much of it as possible where
+/// something fails. False if the folder is not there.
+fn seal_open(folder: &Path, key: &Key) -> Result<bool> {
+    if !folder.exists() {
+        return Ok(false);
+    }
+    clear_unfinished(folder)?;
+    let mut done = Ok(true);
+    for name in names(folder)? {
+        if let Err(e) = seal_one(folder, &name, key) {
+            done = Err(e);
+        }
+    }
+    done
+}
+
+fn seal_one(folder: &Path, name: &str, key: &Key) -> Result {
+    let path = folder.join(name);
+    let mut open = File::open(&path)?;
+    if !file::head(&mut BufReader::new(&open)).is_ok_and(|(head, _)| head.lock.is_none()) {
+        return Ok(());
+    }
+    open.rewind()?;
+    let mut sealed = unfinished(folder)?;
+    file::seal(BufReader::new(open), sealed.as_file_mut(), key)?;
+    sealed.as_file().sync_all()?;
+    sealed.persist(path)?;
     Ok(())
 }
 
@@ -249,20 +325,28 @@ struct Kept {
     access: bool,
 }
 
-/// The backups in a folder, newest first. Anything else in it is left alone.
+/// What is called like a backup in a folder. Anything else in it is left alone.
+fn names(folder: &Path) -> Result<Vec<String>> {
+    let mut list = vec![];
+    for entry in std::fs::read_dir(folder)? {
+        let Ok(name) = entry?.file_name().into_string() else { continue };
+        if DateTime::strptime(NAME, &name).is_ok() {
+            list.push(name);
+        }
+    }
+    Ok(list)
+}
+
+/// The backups in a folder, newest first.
 fn kept(folder: &Path) -> Result<Vec<Kept>> {
     let mut list = vec![];
     if !folder.exists() {
         return Ok(list);
     }
-    for entry in std::fs::read_dir(folder)? {
-        let entry = entry?;
-        let Ok(name) = entry.file_name().into_string() else { continue };
-        if DateTime::strptime(NAME, &name).is_err() {
-            continue;
-        }
-        if let Ok((head, _)) = file::head(&mut BufReader::new(File::open(entry.path())?)) {
-            list.push(Kept { name, at: head.made, size: entry.metadata()?.len(), sealed: head.lock.is_some(), lock: head.lock, access: head.access });
+    for name in names(folder)? {
+        let file = File::open(folder.join(&name))?;
+        if let Ok((head, _)) = file::head(&mut BufReader::new(&file)) {
+            list.push(Kept { name, at: head.made, size: file.metadata()?.len(), sealed: head.lock.is_some(), lock: head.lock, access: head.access });
         }
     }
     list.sort_by(|a, b| b.name.cmp(&a.name));
@@ -271,12 +355,13 @@ fn kept(folder: &Path) -> Result<Vec<Kept>> {
 
 pub async fn list(State(app): State<App>, Extension(who): Extension<Who>) -> Result<Json<Value>> {
     who.must_own()?;
-    let (settings, last, lost, sealed) = {
+    let (settings, last, lost, sealed, open) = {
         let db = app.db();
-        (settings(&db)?, stored::read::<Last>(&db, LAST)?, lost(&db)?, auth::password_set(&db)?)
+        (settings(&db)?, stored::read::<Last>(&db, LAST)?, lost(&db)?, auth::password_set(&db)?, Open::read(&db)?)
     };
     let folder = settings.plan.folder(&app);
     let trouble = folder.as_ref().err().map(|e| e.code().to_owned()).or(last.and_then(|l| l.trouble));
+    let trouble = trouble.or((sealed && open.failed).then(|| "backups_unsealed".to_owned()));
     let list = folder.map_or(Ok(vec![]), |f| kept(&f))?;
     Ok(Json(json!({ "plan": settings.plan, "carry": settings.carry, "sealed": sealed, "trouble": trouble, "lost": lost, "list": list })))
 }
@@ -349,6 +434,9 @@ fn store(app: &App, now: DateTime, key: Option<&Key>) -> Result<(String, i64)> {
     clear_unfinished(&folder)?;
     let mut file = unfinished(&folder)?;
     let rev = pack::write(app, file.as_file_mut(), Timestamp::now(), key)?;
+    if let Some(space) = app.space(&folder) {
+        space.must_take(0, Filler::Backup)?;
+    }
     let mut at = now;
     while folder.join(name(at)).exists() {
         at = at.checked_add(1.second())?;
@@ -376,13 +464,15 @@ fn opens(folder: &Path, key: Option<&Key>) -> Result<bool> {
     }))
 }
 
-/// Makes the backup that is due by the plan, unless nothing has changed.
+/// Makes the backup that is due by the plan, unless nothing has changed. Backups
+/// that still have to be sealed do not wait for the plan.
 pub async fn back_up(app: &App, now: DateTime) -> Result {
     let app = app.clone();
     if app.dir.is_none() {
         return Ok(());
     }
     blocking(move || {
+        seal_kept(&app);
         let (plan, last, rev) = {
             let db = app.db();
             (settings(&db)?.plan, stored::read::<Last>(&db, LAST)?, db.query_row("SELECT rev FROM clock", [], |r| r.get::<_, i64>(0))?)
@@ -400,6 +490,8 @@ pub async fn back_up(app: &App, now: DateTime) -> Result {
         if now < due {
             return Ok(());
         }
+        // Somebody may have put an older one back into the folder.
+        look_again(&app.db())?;
         seal_kept(&app);
         let _files = app.files.blocking_lock();
         let key = key(&app)?;
@@ -429,14 +521,14 @@ pub async fn restore_kept(
     Named(name): Named<String>,
     caller: Caller,
     Json(given): Json<Password>,
-) -> Result<Response> {
+) -> Result<Response, Refusal> {
     who.must_own()?;
     let file = File::open(find(&app, &name)?)?;
-    restore::run(app, file, given.password, &caller).await
+    restore::run(app, file, given.password, caller).await
 }
 
 /// Takes a form with the password, if there is one, before the file.
-pub async fn restore_upload(State(app): State<App>, Extension(who): Extension<Who>, caller: Caller, mut form: Multipart) -> Result<Response> {
+pub async fn restore_upload(State(app): State<App>, Extension(who): Extension<Who>, caller: Caller, mut form: Multipart) -> Result<Response, Refusal> {
     who.must_own()?;
     let mut password = None;
     let broken = |_| Error::Invalid("form_unclear");
@@ -450,12 +542,12 @@ pub async fn restore_upload(State(app): State<App>, Extension(who): Extension<Wh
                 out.flush().await?;
                 let mut file = out.into_std().await;
                 file.seek(SeekFrom::Start(0))?;
-                return restore::run(app, file, password, &caller).await;
+                return restore::run(app, file, password, caller).await;
             }
             _ => {}
         }
     }
-    Err(Error::Invalid("form_unclear"))
+    Err(Error::Invalid("form_unclear").into())
 }
 
 #[cfg(test)]

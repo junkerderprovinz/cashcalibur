@@ -6,7 +6,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
-use axum::extract::{ConnectInfo, Request, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{Next, from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
@@ -18,7 +18,7 @@ use serde_json::json;
 use tower::ServiceExt;
 use tower_http::compression::CompressionLayer;
 
-use crate::auth::{self, Source, block};
+use crate::auth::{self, Key, Limits, Refusal, Source, block};
 use crate::error::Result;
 use crate::keybox::Keybox;
 use crate::web;
@@ -36,6 +36,7 @@ struct Door {
     /// The app, once the key is open.
     app: OnceLock<Router>,
     turn: tokio::sync::Mutex<()>,
+    limits: Limits,
     /// The networks the tries come from that wait or have their turn.
     tries: Mutex<Vec<IpAddr>>,
 }
@@ -55,17 +56,21 @@ pub fn router(keybox: Arc<Keybox>, proxies: &str, start: impl Fn() -> anyhow::Re
         start: Box::new(start),
         app: OnceLock::new(),
         turn: tokio::sync::Mutex::default(),
+        limits: Limits::default(),
         tries: Mutex::default(),
     });
     let locked = || async { refuse(StatusCode::LOCKED, "start_locked") };
     let session = || async { Json(json!({ "fresh": false, "locked": true, "signedIn": false, "waitsForKey": true })) };
-    let api = Router::new().route("/session", get(session).fallback(locked)).route("/start-secret", post(take).fallback(locked)).fallback(locked);
+    let api = Router::new()
+        .route("/session", get(session).fallback(locked))
+        .route("/start-secret", post(take).fallback(locked).layer(DefaultBodyLimit::max(auth::LARGEST)))
+        .fallback(locked);
     Ok(Router::new()
         .nest("/api", api)
         .route("/health", get(|| async { "ok" }))
         .fallback(web::serve)
         .layer(from_fn(auth::same_site))
-        .layer(CompressionLayer::new())
+        .layer(CompressionLayer::new().no_br())
         .layer(from_fn_with_state(door.clone(), pass_on))
         .with_state(door))
 }
@@ -84,11 +89,15 @@ struct Try {
 
 async fn take(State(door): State<Arc<Door>>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap, Json(given): Json<Try>) -> Result<Response> {
     let source = Source::of(&door.proxies, peer, &headers);
+    let tries = [Key::start(source.address)];
+    if let Err(Refusal::Throttled(wait)) = door.limits.check(&tries) {
+        return Ok(busy(wait));
+    }
     // Those who share an address share its places. The last one stays for others.
     let most = if source.shared { WAITING } else { 1 };
-    let Some(place) = Place::find(door, block(source.address), most) else {
-        return Ok(([(header::RETRY_AFTER, WAITING.to_string())], refuse(StatusCode::TOO_MANY_REQUESTS, "start_busy")).into_response());
-    };
+    // One more is for the home network, however many strangers there are.
+    let all = WAITING + 1 + usize::from(!source.shared && at_home(source.address));
+    let Some(place) = Place::find(door, block(source.address), most, all) else { return Ok(busy(PAUSE * WAITING as u32)) };
     // Whoever hangs up early does not cut the pause short.
     tokio::spawn(async move {
         let _turn = place.door.turn.lock().await;
@@ -96,17 +105,25 @@ async fn take(State(door): State<Arc<Door>>, ConnectInfo(peer): ConnectInfo<Sock
         if tokio::task::spawn_blocking(move || opening.open(&given.secret)).await?? {
             return Ok(Json(json!({})).into_response());
         }
+        place.door.limits.count(&tries);
         tokio::time::sleep(PAUSE).await;
         Ok(refuse(StatusCode::FORBIDDEN, "start_secret"))
     })
     .await?
 }
 
+fn at_home(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => ip.is_private() || ip.is_loopback() || ip.is_link_local(),
+        IpAddr::V6(ip) => ip.is_unique_local() || ip.is_loopback() || ip.is_unicast_link_local(),
+    }
+}
+
 impl Place {
-    /// None if all places are taken or the address already has `most` of them.
-    fn find(door: Arc<Door>, address: IpAddr, most: usize) -> Option<Place> {
+    /// None if `all` places are taken or the address already has `most` of them.
+    fn find(door: Arc<Door>, address: IpAddr, most: usize, all: usize) -> Option<Place> {
         let mut tries = door.tries();
-        if tries.len() > WAITING || tries.iter().filter(|a| **a == address).count() >= most {
+        if tries.len() >= all || tries.iter().filter(|a| **a == address).count() >= most {
             return None;
         }
         tries.push(address);
@@ -138,6 +155,11 @@ impl Door {
         }
         Ok(true)
     }
+}
+
+fn busy(wait: Duration) -> Response {
+    let seconds = wait.as_secs_f64().ceil().to_string();
+    ([(header::RETRY_AFTER, seconds)], refuse(StatusCode::TOO_MANY_REQUESTS, "start_busy")).into_response()
 }
 
 fn refuse(status: StatusCode, code: &str) -> Response {

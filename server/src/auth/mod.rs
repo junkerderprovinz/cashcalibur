@@ -12,6 +12,7 @@ mod password;
 mod refusal;
 mod reset;
 mod session;
+mod turn;
 
 use std::net::IpAddr;
 
@@ -34,7 +35,7 @@ use crate::secrets::random;
 pub use caller::{Caller, Source, proxies};
 pub use code::KEY as RECOVERY_KEY;
 pub use invitation::{accept, invite, look};
-pub use limits::block;
+pub use limits::{Key, Limits, block};
 pub use me::ASK;
 pub use refusal::Refusal;
 use session::find;
@@ -42,14 +43,16 @@ pub use session::{enter, is_in, must_be_fresh, sweep};
 
 const NAME: &str = "CoinRealm";
 const OWNER: i64 = 1;
-const LARGEST: usize = 64 << 10;
+/// The most a body may have where nobody has signed in yet.
+pub const LARGEST: usize = 64 << 10;
 
 /// What only lives in memory: wrong tries, and codes that count once.
 #[derive(Default)]
 pub struct Door {
-    limits: limits::Limits,
+    limits: Limits,
     answered: passkeys::Answered,
     resets: reset::Codes,
+    waiting: turn::Waiting,
 }
 
 /// The person behind a request.
@@ -58,16 +61,35 @@ pub struct Who {
     pub person: i64,
     pub name: String,
     pub owner: bool,
+    by: By,
+}
+
+/// What lets somebody in.
+#[derive(Debug, Clone)]
+enum By {
+    App,
+    NoPassword,
+    Session(Vec<u8>),
 }
 
 impl Who {
     /// Stands for the app itself, as in a scheduled fetch.
     pub fn owner() -> Who {
-        Who { person: OWNER, name: String::new(), owner: true }
+        Who { person: OWNER, name: String::new(), owner: true, by: By::App }
     }
 
     pub fn of(db: &Connection, person: i64) -> Result<Who> {
-        Ok(db.query_row("SELECT name, owner FROM person WHERE id = ?", [person], |r| Ok(Who { person, name: r.get(0)?, owner: r.get(1)? }))?)
+        Ok(db.query_row("SELECT name, owner FROM person WHERE id = ?", [person], |r| Ok(Who { person, name: r.get(0)?, owner: r.get(1)?, by: By::App }))?)
+    }
+
+    /// A request may hold its body back until long after it was let in.
+    pub fn must_still_be_in(&self, db: &Connection) -> Result {
+        let is_in = match &self.by {
+            By::App => true,
+            By::NoPassword => !password_set(db)?,
+            By::Session(token_hash) => session::lives(db, token_hash)?,
+        };
+        if is_in { Ok(()) } else { Err(Error::SignedOut) }
     }
 
     pub fn must_own(&self) -> Result {
@@ -143,6 +165,11 @@ pub async fn status(State(app): State<App>, caller: Caller) -> Result<Json<Statu
 }
 
 pub async fn require(State(app): State<App>, caller: Caller, mut request: Request, next: Next) -> Result<Response> {
+    // A picture on another website is enough to send one of these, and some of
+    // them cost a lot of work.
+    if !from_here(request.headers()) {
+        return Err(Error::SignedOut);
+    }
     let found = find(&app, &app.db(), &caller)?.ok_or(Error::SignedOut)?;
     request.extensions_mut().insert(found.who);
     Ok(next.run(request).await)
@@ -173,7 +200,9 @@ fn at_home(app: &App, caller: &Caller) -> bool {
     let Some(host) = caller.header("host") else { return true };
     let Ok(host) = host.to_lowercase().parse::<Authority>() else { return false };
     let host = host.host().trim_end_matches('.');
-    host.trim_matches(['[', ']']).parse::<IpAddr>().is_ok() || inside(host) || app.hosts.iter().any(|h| h == host)
+    // Providers hand names below .arpa to their customers, all but this one.
+    let given_out = host.ends_with(".arpa") && !host.ends_with(".home.arpa");
+    host.trim_matches(['[', ']']).parse::<IpAddr>().is_ok() || inside(host) && !given_out || app.hosts.iter().any(|h| h == host)
 }
 
 pub fn password_set(db: &Connection) -> Result<bool> {

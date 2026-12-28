@@ -393,6 +393,64 @@ async fn addresses_inside_the_network_are_turned_down() {
 }
 
 #[tokio::test]
+async fn a_key_that_no_browser_can_have_is_turned_down() {
+    let client = Client::new().await;
+    let mut subscription = Browser { key: PrivateKey::generate(&ECDH_P256).unwrap(), path: "/x".into() }.subscription();
+    subscription["keys"]["p256dh"] = json!(BASE64.encode([&[4][..], &[1; 64]].concat()));
+    let (status, answer) = client.send("PUT", "/push", subscription).await;
+    assert_eq!((status, &answer["error"]), (StatusCode::UNPROCESSABLE_ENTITY, &json!("subscription_unclear")));
+}
+
+#[tokio::test]
+async fn a_broken_device_holds_up_no_other() {
+    let fake = Fake::start().await;
+    for name in ["mine", "theirs"] {
+        fake.answer(&format!("POST /send/{name}"), json!({}));
+    }
+    let client = Client::with(&fake).begun().await.locked("ein langes Wort").await;
+    let kim = client.invites("Kim", &["Giro"]).await;
+    let broken = "INSERT INTO push (endpoint, person_id, browser, secret) VALUES ('https://push.example.org/send/broken', 1, x'04', x'07')";
+    client.app.db().execute(broken, []).unwrap();
+    let mine = Browser::on(&client, "mine").await;
+    let theirs = Browser::on(&kim, "theirs").await;
+    for who in [&client, &kim] {
+        who.act(json!({ "do": "limit", "category": "Lebensmittel", "limit": 20000 })).await;
+    }
+    client.import("Giro", &["01.12.2026;Bio-Eck Supermarkt;-500,00"]).await;
+    tell(&client).await;
+    assert_eq!((mine.asked(&fake).len(), theirs.asked(&fake).len()), (1, 1));
+}
+
+#[tokio::test]
+async fn a_person_has_a_limited_number_of_devices_and_the_newest_stay() {
+    let client = Client::new().await;
+    let first = Browser::on(&client, "0").await;
+    for n in 1..=20 {
+        Browser::on(&client, &n.to_string()).await;
+    }
+    assert_eq!(devices(&client), 20);
+    let there: bool = client.app.db().query_row("SELECT EXISTS (SELECT 1 FROM push WHERE endpoint = ?)", [first.endpoint()], |r| r.get(0)).unwrap();
+    assert!(!there);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_push_service_that_never_answers_holds_up_a_round_only_for_a_while() {
+    let fake = Fake::start().await;
+    let client = Client::with(&fake).begun().await;
+    for n in 0..5 {
+        Browser::on(&client, &n.to_string()).await;
+    }
+    for n in 0..12 {
+        let contract = json!({ "name": format!("Vertrag {n}"), "amount": 1000, "day": 5, "from": "2026-01", "remind": true, "remindIn": "14", "notice": "Zum Jahresende" });
+        client.act(json!({ "do": "putContract", "contract": contract })).await;
+    }
+    let _silent = fake.hold().await;
+    let start = tokio::time::Instant::now();
+    tell(&client).await;
+    assert!(start.elapsed() < std::time::Duration::from_secs(90), "{:?}", start.elapsed());
+}
+
+#[tokio::test]
 async fn a_reminder_nobody_can_pick_comes_after_three_months_and_holds_up_no_other() {
     let fake = Fake::start().await;
     fake.answer("POST /send/phone", json!({}));
@@ -442,20 +500,22 @@ async fn a_new_password_forgets_devices_without_a_session() {
 }
 
 #[tokio::test]
-async fn a_new_password_keeps_the_messages_of_the_device_that_set_it() {
+async fn a_new_password_leaves_messages_only_to_devices_that_sign_up_again() {
     let fake = Fake::start().await;
-    for name in ["mine", "other"] {
+    for name in ["mine", "theirs"] {
         fake.answer(&format!("POST /send/{name}"), json!({}));
     }
     let client = Client::with(&fake).begun().await.locked("ein langes Wort").await;
-    let tablet = client.sign_in("ein langes Wort").await;
-    let mine = Browser::on(&client, "mine").await;
-    let other = Browser::on(&tablet, "other").await;
+    Browser::on(&client, "mine").await;
+    let theirs = Browser::on(&client.copy(), "theirs").await;
+    client.signin("POST", "me/confirm", json!({ "password": "ein langes Wort" })).await;
+    assert_eq!(devices(&client), 2, "they only go with a revocation");
     client.change_password("ein langes Wort", "ein neues Wort").await;
-    client.signin("POST", "login", json!({ "password": "ein neues Wort" })).await;
+    assert_eq!(devices(&client), 0);
+    let mine = Browser::on(&client, "mine").await;
     client.import("Giro", &["01.12.2026;Bio-Eck Supermarkt;-500,00"]).await;
     tell(&client).await;
-    assert_eq!((mine.asked(&fake).len(), other.asked(&fake).len()), (1, 0));
+    assert_eq!((mine.asked(&fake).len(), theirs.asked(&fake).len()), (1, 0));
 }
 
 #[tokio::test]

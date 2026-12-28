@@ -1,6 +1,7 @@
 use std::fs::File;
 use std::io::{BufReader, Read, Write, copy, sink};
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use axum::Json;
@@ -8,25 +9,54 @@ use axum::http::header::SET_COOKIE;
 use axum::response::{AppendHeaders, IntoResponse, Response};
 use flate2::read::GzDecoder;
 use jiff::ZonedDateTime;
+use jiff::civil::Date;
 use rusqlite::backup::Backup;
+use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OptionalExtension, params};
+use serde::Serialize;
 use tempfile::TempDir;
 
 use super::file::{self, BROKEN, Key};
-use super::{KEY, LAST, OWN, SETTINGS, blocking, key, seal_kept, staging, store};
-use crate::app::{App, DATABASE, KEY_FILE};
-use crate::auth::{self, Caller};
+use super::{GUARDED, KEY, LAST, OPEN, OWN, SETTINGS, blocking, key, lock_with, seal_kept, staging, store};
+use crate::app::{App, DATABASE, KEY_FILE, scope};
+use crate::auth::{self, Caller, Refusal, Who};
 use crate::error::{Error, Result};
 use crate::secrets::{Vault, reseal};
-use crate::{db, goals, keybox, receipts, settings, undo, ways};
+use crate::{bookings, db, goals, keybox, pot, rates, receipts, settings, state, undo, ways};
+
+/// Several times what a hundred thousand bookings come to. It stays in memory.
+const LARGEST_DATABASE: u64 = 256 << 20;
+/// A real one takes seconds, a made up one could keep the server busy for good.
+const LONGEST_CHECK: Duration = Duration::from_secs(300);
+/// Leaves room to count on from, in the numbers of a browser too.
+const HIGHEST: i64 = 1 << 52;
+/// Never give a number twice, so they take nothing new after the highest there is.
+const COUNTED: [&str; 6] = ["account", "booking", "common", "goal", "person", "settlement"];
+const DAYS: [(&str, &str); 6] =
+    [("account", "first_day"), ("account", "stated_day"), ("account", "typed_day"), ("booking", "day"), ("booking", "was_stated_day"), ("settlement", "day")];
+/// What every state has in full, so that it has to fit into memory.
+const SHOWN_WHOLE: [&str; 9] = ["account", "category", "contract", "goal", "holding", "loan", "project", "rule", "rule_word"];
+const MOST_ROWS: usize = 50_000;
 
 /// Replaces everything with what is in a backup, after a backup of what was here.
-/// The answer names that one, and signs the owner in where a password came along.
-pub async fn run(app: App, file: File, password: Option<String>, caller: &Caller) -> Result<Response> {
-    let _turn = app.sign_in_turn.lock().await;
+/// The answer names that one and whoever has lost a second factor, and signs the
+/// owner in where a password came along.
+/// Goes on to the end even if the caller hangs up, since a password that has
+/// arrived must not leave older backups readable.
+pub async fn run(app: App, file: File, password: Option<String>, caller: Caller) -> Result<Response, Refusal> {
+    let turn = app.sign_in_turn.clone().lock_owned().await;
+    tokio::spawn(async move {
+        let _turn = turn;
+        auth::must_be_fresh(&app, &caller)?;
+        Ok(replace(app, file, password, &caller).await?)
+    })
+    .await?
+}
+
+async fn replace(app: App, file: File, password: Option<String>, caller: &Caller) -> Result<Response> {
     let session = caller.session();
     let inner = app.clone();
-    let (taken, before) = blocking(move || {
+    let (taken, before, unguarded) = blocking(move || {
         let unpacked = unpack(&inner, file, password.as_deref())?;
         let _files = inner.files.blocking_lock();
         // Without a password here the one of the backup comes along.
@@ -35,11 +65,14 @@ pub async fn run(app: App, file: File, password: Option<String>, caller: &Caller
         let used = "SELECT EXISTS (SELECT 1 FROM category) OR EXISTS (SELECT 1 FROM account)";
         let used: bool = inner.db().query_row(used, [], |r| r.get(0))?;
         let before = if used { Some(keep_first(&inner, key.as_ref())?) } else { None };
-        if let Some(password) = &taken {
-            inner.keybox.announce(1, password)?;
+        let coming = taken.as_ref().map(|password| inner.keybox.announce(1, password)).transpose()?;
+        let done = put_in_place(&inner, unpacked, session);
+        if let Some(coming) = coming.filter(|_| done.is_err())
+            && let Err(e) = inner.keybox.withdraw(1, &coming)
+        {
+            tracing::error!("take the password of a backup off the key: {e:?}");
         }
-        put_in_place(&inner, unpacked, session)?;
-        Ok((taken, before))
+        Ok((taken, before, done?))
     })
     .await?;
     if let Some(password) = &taken {
@@ -50,7 +83,7 @@ pub async fn run(app: App, file: File, password: Option<String>, caller: &Caller
     keybox::password_gone(&app).await;
     receipts::tidy(&app).await?;
     let cookies = if taken.is_some() { auth::enter(&app, &app.db(), 1, "password", caller)? } else { vec![] };
-    Ok((AppendHeaders(cookies.into_iter().map(|c| (SET_COOKIE, c))), Json(serde_json::json!({ "before": before }))).into_response())
+    Ok((AppendHeaders(cookies.into_iter().map(|c| (SET_COOKIE, c))), Json(serde_json::json!({ "before": before, "unguarded": unguarded }))).into_response())
 }
 
 /// Lets no older backup go for it, since that may be the next one to try.
@@ -95,7 +128,7 @@ fn unpack(app: &App, file: File, password: Option<&str>) -> Result<Unpacked> {
         (true, None) => return Err(BROKEN),
         (false, _) => None,
     };
-    let db = checked(&found.database, folder.path())?;
+    let db = checked(found.database.ok_or(BROKEN)?, folder.path(), app.today())?;
     // One sealed after it was made brings no password that its key could go with.
     let key = if auth::password_set(&db)? { key } else { None };
     Ok(Unpacked { db, vault, key, folder })
@@ -105,7 +138,7 @@ fn unpack(app: &App, file: File, password: Option<&str>) -> Result<Unpacked> {
 /// memory.
 #[derive(Default)]
 struct Found {
-    database: Vec<u8>,
+    database: Option<Connection>,
     key: Option<Vec<u8>>,
 }
 
@@ -122,9 +155,21 @@ fn read_out(body: &mut impl Read, seal: &Vault, to: &Path) -> Result<Found> {
     std::fs::create_dir(to.join(receipts::FOLDER))?;
     let mut found = Found::default();
     let mut tar = tar::Archive::new(body);
-    for entry in tar.entries().map_err(|_| BROKEN)? {
+    // Raw, since tar would read a long name into memory whatever its length.
+    for entry in tar.entries().map_err(|_| BROKEN)?.raw(true) {
         let mut entry = entry.map_err(|_| BROKEN)?;
         let name = String::from_utf8(entry.path_bytes().into_owned()).map_err(|_| BROKEN)?;
+        let size = entry.size();
+        if size > if name == DATABASE { LARGEST_DATABASE } else { receipts::LARGEST as u64 } {
+            return Err(Error::Invalid("backup_too_large"));
+        }
+        if name == DATABASE {
+            if found.database.is_some() {
+                return Err(BROKEN);
+            }
+            found.database = Some(db::read_in(&mut entry, size as usize).map_err(|_| BROKEN)?);
+            continue;
+        }
         let mut bytes = vec![];
         entry.read_to_end(&mut bytes).map_err(|_| BROKEN)?;
         match name.strip_prefix(receipts::FOLDER).and_then(|n| n.strip_prefix('/')) {
@@ -133,7 +178,6 @@ fn read_out(body: &mut impl Read, seal: &Vault, to: &Path) -> Result<Found> {
                 file.write_all(&seal.seal_bytes(&bytes, receipt.as_bytes())?)?;
                 file.sync_all()?;
             }
-            None if name == DATABASE => found.database = bytes,
             None if name == KEY_FILE => found.key = Some(bytes),
             _ => return Err(BROKEN),
         }
@@ -143,35 +187,82 @@ fn read_out(body: &mut impl Read, seal: &Vault, to: &Path) -> Result<Found> {
     Ok(found)
 }
 
-fn checked(database: &[u8], folder: &Path) -> Result<Connection> {
-    let db = db::unpacked(database).map_err(|_| BROKEN)?;
-    let sound = |sql: &str| db.query_row(sql, [], |r| r.get::<_, String>(0)).optional().map_err(|_| BROKEN);
-    let whole = sound("PRAGMA integrity_check")?.as_deref() == Some("ok") && sound("PRAGMA foreign_key_check")?.is_none();
-    if !whole || plan_of(&db)? != plan_of(&db::in_memory()?)? {
+fn checked(mut db: Connection, folder: &Path, today: Date) -> Result<Connection> {
+    let end = Instant::now() + LONGEST_CHECK;
+    db.progress_handler(100_000, Some(move || Instant::now() > end))?;
+    let mut db = db::unpacked(db).map_err(broken)?;
+    if !holds_together(&db, folder)? || !all_text_is_readable(&db)? {
         return Err(BROKEN);
     }
-    let odd = "SELECT EXISTS (SELECT 1 FROM rule WHERE id NOT IN (SELECT rule_id FROM rule_word))
-                  OR (SELECT group_concat(id) FROM person WHERE owner) IS NOT '1'";
-    if db.query_row(odd, [], |r| r.get(0))? {
-        return Err(BROKEN);
-    }
-    let mut read = db.prepare("SELECT receipt FROM booking WHERE receipt IS NOT NULL")?;
-    let names = read.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
-    if !names.iter().all(|n| receipts::is_name(n) && folder.join(receipts::FOLDER).join(n).exists()) {
-        return Err(BROKEN);
-    }
-    drop(read);
+    can_be_used(&mut db, today).map_err(broken)?;
+    db.progress_handler(0, None::<fn() -> bool>)?;
     Ok(db)
 }
 
-fn plan_of(db: &Connection) -> Result<Vec<(String, Option<String>)>> {
-    let mut read = db.prepare("SELECT name, sql FROM main.sqlite_schema ORDER BY name")?;
-    Ok(read.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
+fn broken(why: impl std::fmt::Debug) -> Error {
+    tracing::warn!("turn down a backup: {why:?}");
+    BROKEN
+}
+
+fn holds_together(db: &Connection, folder: &Path) -> Result<bool> {
+    let crowded: String = SHOWN_WHOLE.iter().map(|table| format!(" OR (SELECT count(*) FROM {table}) > {MOST_ROWS}")).collect();
+    let dated: String = DAYS.iter().map(|(table, day)| format!(" OR EXISTS (SELECT 1 FROM {table} WHERE {day} IS NOT date({day}))")).collect();
+    let spent: String = COUNTED.iter().map(|table| format!(" OR EXISTS (SELECT 1 FROM {table} WHERE id > ?1)")).collect();
+    let odd = format!(
+        "SELECT EXISTS (SELECT 1 FROM pragma_foreign_key_check)
+             OR EXISTS (SELECT 1 FROM rule WHERE id NOT IN (SELECT rule_id FROM rule_word))
+             OR (SELECT group_concat(id) FROM person WHERE owner) IS NOT '1'
+             OR (SELECT count(*) FROM clock WHERE rev BETWEEN 1 AND ?1) <> 1 OR (SELECT count(*) FROM clock) <> 1
+             OR EXISTS (SELECT 1 FROM person WHERE fresh_from > (SELECT rev FROM clock))
+             OR EXISTS (SELECT 1 FROM sqlite_sequence WHERE seq > ?1)
+             OR EXISTS (SELECT 1 FROM pref WHERE NOT json_valid(value))
+             OR EXISTS (SELECT 1 FROM setting WHERE NOT json_valid(value)){dated}{spent}{crowded}"
+    );
+    if db.query_row(&odd, [HIGHEST], |r| r.get(0)).map_err(broken)? {
+        return Ok(false);
+    }
+    let mut read = db.prepare("SELECT receipt FROM booking WHERE receipt IS NOT NULL")?;
+    let names = read.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>().map_err(broken)?;
+    Ok(names.iter().all(|n| receipts::is_name(n) && folder.join(receipts::FOLDER).join(n).exists()))
+}
+
+/// SQLite takes any bytes for a text.
+fn all_text_is_readable(db: &Connection) -> Result<bool> {
+    let mut tables = db.prepare("SELECT name FROM main.sqlite_schema WHERE type = 'table'")?;
+    for table in tables.query_map([], |r| r.get::<_, String>(0))? {
+        let mut read = db.prepare(&format!("SELECT * FROM main.{}", table?))?;
+        let columns = read.column_count();
+        let mut rows = read.query([])?;
+        while let Some(r) = rows.next().map_err(broken)? {
+            for i in 0..columns {
+                if matches!(r.get_ref(i)?, ValueRef::Text(text) if std::str::from_utf8(text).is_err()) {
+                    return Ok(false);
+                }
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// Reads for everybody what the page shows, and does what follows every change.
+fn can_be_used(db: &mut Connection, today: Date) -> Result {
+    let rev = db.query_row("SELECT rev FROM clock", [], |r| r.get(0))?;
+    let people = db.prepare("SELECT id FROM person")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?;
+    for person in people {
+        let who = Who::of(db, person)?;
+        scope(db, &who)?;
+        state::of(db, &who, rev, today)?;
+        // One at a time, since there can be more than fit into memory.
+        bookings::each_since(db, -1, drop)?;
+    }
+    rates::at_hand(db)?;
+    let tx = db.transaction()?;
+    pot::share_debits(&tx, today)
 }
 
 /// Prepares the unpacked database and then lets it take the place of the live
 /// one in a single step, so a crash leaves either the old or the new.
-fn put_in_place(app: &App, unpacked: Unpacked, session: Option<Vec<u8>>) -> Result {
+fn put_in_place(app: &App, unpacked: Unpacked, session: Option<Vec<u8>>) -> Result<Vec<Unguarded>> {
     let Unpacked { db: mut new, vault, key, folder } = unpacked;
     let mut live = app.db();
     let row = "SELECT token_hash, person_id, via, created, seen, signed_at, address, agent FROM session WHERE token_hash = ? AND person_id = 1";
@@ -183,7 +274,8 @@ fn put_in_place(app: &App, unpacked: Unpacked, session: Option<Vec<u8>>) -> Resu
     let tx = new.transaction()?;
     take_access(app, &live, &tx, vault.as_ref())?;
     ways::start_over(app, &tx)?;
-    keep_own(app, &live, &tx, key.as_ref())?;
+    let unguarded = keep_own(app, &live, &tx, key.as_ref())?;
+    count_on(&live, &tx)?;
     tx.execute_batch("DELETE FROM session; DELETE FROM invitation; DELETE FROM consent; DELETE FROM push;")?;
     if let Some(session) = session {
         tx.execute("INSERT INTO session VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rusqlite::params_from_iter(session))?;
@@ -206,6 +298,20 @@ fn put_in_place(app: &App, unpacked: Unpacked, session: Option<Vec<u8>>) -> Resu
     drop(new);
     undo::forget_all(&live)?;
     app.announce(rev);
+    Ok(unguarded)
+}
+
+/// A number that was given here must not come up again after a restore of an
+/// older backup, or a later one would take what is new for what it holds.
+fn count_on(live: &Connection, new: &Connection) -> Result {
+    let mut read = live.prepare("SELECT name, seq FROM sqlite_sequence")?;
+    let mut rows = read.query([])?;
+    while let Some(r) = rows.next()? {
+        let (table, last): (String, i64) = (r.get(0)?, r.get(1)?);
+        if new.execute("UPDATE sqlite_sequence SET seq = max(seq, ?2) WHERE name = ?1", params![table, last])? == 0 {
+            new.execute("INSERT INTO sqlite_sequence VALUES (?, ?)", params![table, last])?;
+        }
+    }
     Ok(())
 }
 
@@ -245,7 +351,7 @@ fn setting(db: &Connection, name: &str) -> Result<Option<String>> {
 
 /// What belongs to this server and not to the data stays: the passwords and all
 /// that goes with them, the plan for backups and the keys only this server uses.
-fn keep_own(app: &App, live: &Connection, new: &Connection, key: Option<&Key>) -> Result {
+fn keep_own(app: &App, live: &Connection, new: &Connection, key: Option<&Key>) -> Result<Vec<Unguarded>> {
     for name in OWN {
         new.execute("DELETE FROM secret WHERE key = ?", [name])?;
         let here: Option<Vec<u8>> = live.query_row("SELECT value FROM secret WHERE key = ?", [name], |r| r.get(0)).optional()?;
@@ -253,22 +359,46 @@ fn keep_own(app: &App, live: &Connection, new: &Connection, key: Option<&Key>) -
             new.execute("INSERT INTO secret VALUES (?, ?)", params![name, here])?;
         }
     }
-    for name in [SETTINGS, LAST, auth::ASK] {
+    for name in [SETTINGS, LAST, OPEN, auth::ASK] {
         new.execute("DELETE FROM setting WHERE key = ?", [name])?;
         if let Some(here) = setting(live, name)? {
             new.execute("INSERT INTO setting VALUES (?, ?)", params![name, here])?;
         }
     }
     let password: Option<String> = live.query_row("SELECT password FROM person WHERE owner", [], |r| r.get(0))?;
+    let guarded: Vec<i64> = settings::read(new, GUARDED)?.unwrap_or_default();
+    new.execute("DELETE FROM setting WHERE key = ?", [GUARDED])?;
     match key {
         // The backup's own password, which its reader has just proven to know.
-        Some(key) if password.is_none() => app.vault.write(new, KEY, key)?,
+        Some(key) if password.is_none() => {
+            lock_with(app, new, Some(key))?;
+            // Somebody was taken out here and must not come back in.
+            if live.query_row("SELECT seq > (SELECT max(id) FROM person) FROM sqlite_sequence WHERE name = 'person'", [], |r| r.get(0))? {
+                new.execute("UPDATE person SET password = NULL WHERE NOT owner", [])?;
+            }
+            keep_factors(live, new)?;
+            unguarded(new, &guarded)
+        }
         _ => {
             new.execute("UPDATE person SET password = ? WHERE owner", [password])?;
             keep_people(live, new)?;
+            keep_factors(live, new)?;
+            Ok(vec![])
         }
     }
-    keep_factors(live, new)
+}
+
+/// Somebody who had a second factor and gets in with the password alone.
+#[derive(Serialize)]
+struct Unguarded {
+    name: String,
+    owner: bool,
+}
+
+fn unguarded(new: &Connection, guarded: &[i64]) -> Result<Vec<Unguarded>> {
+    let mut read = new.prepare("SELECT name, owner FROM person WHERE password IS NOT NULL AND id IN (SELECT value FROM json_each(?)) ORDER BY id")?;
+    let list = read.query_map([serde_json::to_string(guarded)?], |r| Ok(Unguarded { name: r.get(0)?, owner: r.get(1)? }))?;
+    Ok(list.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Everybody signs in with the password of today, sees no account or goal that
@@ -316,13 +446,15 @@ fn keep_factors(live: &Connection, new: &Connection) -> Result {
 
 #[cfg(test)]
 mod tests {
+    use jiff::civil::date;
+
     use super::*;
 
     fn holding(sql: &str) -> Result<Connection> {
         let mut db = db::in_memory()?;
         db.pragma_update(None, "ignore_check_constraints", true)?;
         db.execute_batch(sql)?;
-        checked(&db.serialize("main")?, TempDir::new()?.path())
+        checked(db::of_bytes(&db.serialize("main")?)?, TempDir::new()?.path(), date(2026, 12, 22))
     }
 
     #[test]

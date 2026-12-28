@@ -96,10 +96,10 @@ async function check(answer: Response) {
   if (answer.headers.get("content-type")?.includes("html")) throw new Refused("offline");
 }
 
-/** Fetches a file whole, under the name the server gives it. */
-export async function load(path: string): Promise<{ name: string; file: Blob }> {
+/** Fetches a file whole, under the name the server gives it. One that is made first takes a POST, which other websites cannot send. */
+export async function load(path: string, method: "GET" | "POST" = "GET"): Promise<{ name: string; file: Blob }> {
   const lost = () => { throw new Refused("offline"); };
-  const answer = await reach(`/api/${path}`).catch(lost);
+  const answer = await reach(`/api/${path}`, { method }).catch(lost);
   await check(answer);
   const name = answer.headers.get("content-disposition")?.match(/filename="(.+)"/)?.[1] ?? path;
   return { name, file: await answer.blob().catch(lost) };

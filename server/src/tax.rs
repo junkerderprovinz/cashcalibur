@@ -3,6 +3,8 @@
 
 use std::collections::HashMap;
 use std::io::{self, BufWriter, Write};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use axum::body::{Body, Bytes};
 use axum::extract::{Extension, Query, State};
@@ -12,7 +14,9 @@ use futures_util::stream;
 use jiff::ZonedDateTime;
 use rusqlite::{Connection, params};
 use serde::Deserialize;
-use tokio::sync::mpsc;
+use tokio::runtime::Handle;
+use tokio::sync::{OwnedMutexGuard, mpsc};
+use tokio::time::timeout;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
@@ -28,6 +32,19 @@ const RECEIPTS: &str = "Belege";
 /// Windows gives up on paths beyond some length.
 const LONGEST: usize = 60;
 const CHUNK: usize = 64 << 10;
+/// How long a download may stand still.
+const PATIENCE: Duration = Duration::from_secs(30);
+
+/// Packs one folder at a time for each person, since every one takes a thread.
+#[derive(Default)]
+pub struct Folders(Mutex<HashMap<i64, Arc<tokio::sync::Mutex<()>>>>);
+
+impl Folders {
+    async fn turn(&self, person: i64) -> OwnedMutexGuard<()> {
+        let turn = self.0.lock().unwrap_or_else(PoisonError::into_inner).entry(person).or_default().clone();
+        turn.lock_owned().await
+    }
+}
 
 /// Marks a category or a subcategory for this person. Changes nothing for a
 /// client that does not say.
@@ -111,13 +128,14 @@ pub struct Year {
 /// The list, the sums and the receipts of a year in one file. The receipts are
 /// readable in it, so it goes out as it is made and never touches the disk.
 pub async fn folder(State(app): State<App>, Extension(who): Extension<Who>, Query(Year { year }): Query<Year>) -> Result<Response> {
+    let turn = app.folders.turn(who.person).await;
     let entries = entries(&*app.read(&who)?, year)?;
     let (out, parts) = mpsc::channel(4);
     tokio::task::spawn_blocking(move || {
-        if let Err(e) = pack(&app, &entries, Outlet(out.clone())) {
+        let _turn = turn;
+        let outlet = Outlet(out);
+        if let Err(e) = pack(&app, &entries, &outlet).and_then(|()| Ok(outlet.send(None)?)) {
             tracing::warn!("the folder for the tax return broke off: {}", e.code());
-            // Ends the download as a failed one, since half a file looks whole.
-            let _ = out.blocking_send(Err(io::Error::other(e.code())));
         }
     });
     let headers = [
@@ -126,16 +144,31 @@ pub async fn folder(State(app): State<App>, Extension(who): Extension<Who>, Quer
         (header::CACHE_CONTROL, "private, no-store".to_owned()),
         (header::CONTENT_ENCODING, "identity".to_owned()),
     ];
-    let body = stream::unfold(parts, |mut parts| async move { parts.recv().await.map(|part| (part, parts)) });
+    let body = stream::unfold(Some(parts), |parts| async move {
+        let mut parts = parts?;
+        match parts.recv().await {
+            Some(part) => part.map(|part| (Ok(part), Some(parts))),
+            // Ends the download as a failed one, since half a file looks whole.
+            None => Some((Err(io::Error::from(io::ErrorKind::UnexpectedEof)), None)),
+        }
+    });
     Ok((AppendHeaders(headers), Body::from_stream(body)).into_response())
 }
 
-/// Hands on what is written to it to whoever downloads.
-struct Outlet(mpsc::Sender<io::Result<Bytes>>);
+/// Hands on what is written to it to whoever downloads. Nothing comes after the
+/// last part.
+struct Outlet(mpsc::Sender<Option<Bytes>>);
 
-impl Write for Outlet {
+impl Outlet {
+    fn send(&self, part: Option<Bytes>) -> io::Result<()> {
+        let sent = Handle::current().block_on(timeout(PATIENCE, self.0.send(part)));
+        sent.map_err(|_| io::ErrorKind::TimedOut)?.map_err(|_| io::ErrorKind::BrokenPipe.into())
+    }
+}
+
+impl Write for &Outlet {
     fn write(&mut self, part: &[u8]) -> io::Result<usize> {
-        self.0.blocking_send(Ok(Bytes::copy_from_slice(part))).map_err(|_| io::ErrorKind::BrokenPipe)?;
+        self.send(Some(Bytes::copy_from_slice(part)))?;
         Ok(part.len())
     }
 

@@ -661,3 +661,118 @@ async fn a_setup_token_does_not_lead_into_the_home_network() {
     assert_eq!(connect("https://bridge.test/claim/demo").await, json!({ "error": "access_refused" }));
     assert_eq!(fake.asked().len(), 1);
 }
+
+#[tokio::test]
+async fn a_bank_that_never_answers_holds_up_only_whoever_has_it() {
+    let (c, fake) = connected().await;
+    let owner = c.locked("correct horse").await;
+    let mara = owner.invites("Mara", &[]).await;
+    fake.answer("POST /claim/other", json!("https://user:pass@other.test/other"));
+    fake.answer("GET /other/accounts", json!({ "errlist": [], "connections": [], "accounts": [plain("b1", "Other", json!([]))] }));
+    connect_with(&mara, OTHER).await;
+    fake.stall("GET /simplefin/accounts");
+    fake.answer(
+        "GET /other/accounts",
+        json!({ "errlist": [], "connections": [], "accounts": [plain("b1", "Other", json!([])), plain("b2", "Holiday", json!([]))] }),
+    );
+    c.app.db().execute("UPDATE bank SET due_at = NULL", []).unwrap();
+    let work = tokio::spawn(coinrealm::clockwork::run(c.app.clone()));
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    work.abort();
+    let state = mara.state().await;
+    assert!(state["accounts"].as_array().unwrap().iter().any(|a| a["name"] == "Holiday"), "{}", state["accounts"]);
+}
+
+#[tokio::test]
+async fn a_fetch_that_is_under_way_never_ends_up_at_the_bank_of_somebody_else() {
+    let (c, fake) = connected().await;
+    let owner = c.locked("correct horse").await;
+    let mara = owner.invites("Mara", &[]).await;
+    for refused in [false, true] {
+        if refused {
+            fake.refuse("GET /simplefin/accounts", 500);
+        }
+        let (held, asked) = (fake.hold().await, fake.asked().len());
+        let late = owner.send("POST", "/banks/SimpleFIN/fetch", json!({}));
+        let meanwhile = async {
+            while fake.asked().len() == asked {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            // As after a restore, in which the number belongs to another bank.
+            let sql = "UPDATE bank SET holder = (SELECT id FROM person WHERE name = 'Mara'), name = 'Nordbank', synced_at = NULL";
+            c.app.db().execute(sql, []).unwrap();
+            drop(held);
+        };
+        let ((status, _), ()) = tokio::join!(late, meanwhile);
+        assert_eq!(status, 404);
+        let state = mara.state().await;
+        assert_eq!((&state["accounts"], &state["banks"][0]["trouble"], &state["banks"][0]["synced"]), (&json!([]), &Value::Null, &Value::Null));
+        c.app.db().execute("UPDATE bank SET holder = 1, name = 'SimpleFIN'", []).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_bank_with_hundreds_of_accounts_is_turned_down() {
+    let fake = Fake::start().await;
+    fake.answer("POST /claim/demo", json!("https://user:pass@bridge.test/simplefin"));
+    let accounts = |count: i64| (0..count).map(|n| plain(&n.to_string(), "Konto", json!([]))).collect::<Vec<_>>();
+    fake.answer("GET /simplefin/accounts", json!({ "errlist": [], "connections": [], "accounts": accounts(201) }));
+    let c = Client::with(&fake).begun().await;
+    assert_eq!(connect_with(&c, "aHR0cHM6Ly9icmlkZ2UudGVzdC9jbGFpbS9kZW1v").await, (502, json!("service_unclear")));
+    fake.answer("GET /simplefin/accounts", json!({ "errlist": [], "connections": [], "accounts": accounts(100) }));
+    connect(&c).await;
+}
+
+#[tokio::test]
+async fn an_access_far_longer_than_an_address_is_turned_down() {
+    let fake = Fake::start().await;
+    fake.answer("POST /claim/demo", json!(format!("https://user:pass@bridge.test/{}", "x".repeat(10_000))));
+    let c = Client::with(&fake).begun().await;
+    assert_eq!(connect_with(&c, "aHR0cHM6Ly9icmlkZ2UudGVzdC9jbGFpbS9kZW1v").await, (502, json!("service_unclear")));
+}
+
+#[tokio::test]
+async fn a_currency_that_is_none_does_not_become_the_main_one() {
+    let fake = Fake::start().await;
+    fake.answer("POST /claim/demo", json!("https://user:pass@bridge.test/simplefin"));
+    let mut account = plain("a1", "Konto", json!([]));
+    account["currency"] = json!("https://points.example");
+    fake.answer("GET /simplefin/accounts", json!({ "errlist": [], "connections": [], "accounts": [account] }));
+    let c = Client::with(&fake);
+    c.act(json!({ "do": "start", "categories": common::categories() })).await;
+    connect(&c).await;
+    let state = c.state().await;
+    assert_eq!((&state["currency"], &state["banks"][0]["trouble"]), (&json!("EUR"), &json!("currency_unknown")));
+}
+
+#[tokio::test]
+async fn a_connection_from_before_a_restore_is_dropped() {
+    let (c, fake) = connected().await;
+    c.act(json!({ "do": "dropBank", "name": "SimpleFIN" })).await;
+    let (held, asked) = (fake.hold().await, fake.asked().len());
+    let meanwhile = async {
+        while fake.asked().len() == asked {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        c.app.db().execute("INSERT OR REPLACE INTO setting VALUES ('restored', '5')", []).unwrap();
+        drop(held);
+    };
+    let (answer, ()) = tokio::join!(connect_with(&c, "aHR0cHM6Ly9icmlkZ2UudGVzdC9jbGFpbS9kZW1v"), meanwhile);
+    assert_eq!(answer, (404, json!("not_found")));
+    assert_eq!(c.state().await["banks"], json!([]));
+}
+
+#[tokio::test]
+async fn a_name_as_long_as_a_book_is_not_repeated_for_every_account() {
+    let fake = Fake::start().await;
+    let c = Client::with(&fake).begun().await;
+    fake.answer("POST /claim/other", json!("https://user:pass@other.test/other"));
+    let connections = json!([{ "conn_id": "c1", "name": "B".repeat(50_000) }, { "conn_id": "c2", "name": "Other" }]);
+    let list = json!([{ "id": "x", "posted": day(4), "amount": "-10.00", "description": "D".repeat(50_000) }]);
+    let accounts = [plain("a1", "Checking", list), plain("a2", &"S".repeat(50_000), json!([]))];
+    fake.answer("GET /other/accounts", json!({ "errlist": [], "connections": connections, "accounts": accounts }));
+    connect_with(&c, OTHER).await;
+    let state = c.state().await;
+    let longest = |list: &Value, field: &str| list.as_array().unwrap().iter().map(|a| a[field].as_str().unwrap().len()).max();
+    assert_eq!((longest(&state["accounts"], "name"), longest(&state["bookings"], "name")), (Some(200), Some(2000)));
+}

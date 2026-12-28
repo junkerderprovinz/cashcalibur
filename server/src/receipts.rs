@@ -14,9 +14,10 @@ use serde_json::Value;
 use tokio::io::AsyncWriteExt;
 
 use crate::app::App;
-use crate::auth::Who;
+use crate::auth::{self, Caller, Who};
 use crate::bookings;
 use crate::commands::Answer;
+use crate::disk::Filler;
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::secrets::random;
@@ -50,21 +51,31 @@ pub fn is_name(name: &str) -> bool {
 pub async fn put(
     State(app): State<App>,
     Extension(who): Extension<Who>,
+    caller: Caller,
     Path(id): Path<Id>,
     Query(known): Query<Since>,
     file: std::result::Result<Bytes, BytesRejection>,
 ) -> Result<Json<Answer>> {
     let file = file.map_err(|_| Error::Invalid("file_too_large"))?;
+    if !auth::is_in(&app, &caller) {
+        return Err(Error::SignedOut);
+    }
     let ending = ending(&file).ok_or(Error::Invalid("receipt_unknown"))?;
     let name = format!("{}.{ending}", hex::encode(random::<16>()?));
     {
         let _files = app.files.lock().await;
         bookings::must_see(&*app.read(&who)?, id)?;
-        let mut out = tokio::fs::File::create(app.folder(FOLDER)?.join(&name)).await?;
-        out.write_all(&app.vault.seal_bytes(&file, name.as_bytes())?).await?;
+        let folder = app.folder(FOLDER)?;
+        if let Some(space) = app.space(&folder) {
+            space.must_take(file.len() as u64, Filler::of(&who))?;
+        }
+        let path = folder.join(&name);
         // The booking names it only once it would outlast a power cut.
-        out.sync_all().await?;
-        name_it(&app, &who, id, Some(&name))?;
+        let kept = write(&path, &app.vault.seal_bytes(&file, name.as_bytes())?).await.and_then(|()| name_it(&app, &who, id, Some(&name)));
+        if kept.is_err() {
+            let _ = tokio::fs::remove_file(&path).await;
+        }
+        kept?;
     }
     tidy(&app).await?;
     Answer::new(&app, &who, known.since, Value::Null)
@@ -74,6 +85,13 @@ pub async fn remove(State(app): State<App>, Extension(who): Extension<Who>, Path
     let undo = name_it(&app, &who, id, None)?;
     tidy(&app).await?;
     Answer::undoable(&app, &who, known.since, Value::Null, undo)
+}
+
+async fn write(path: &std::path::Path, bytes: &[u8]) -> Result {
+    let mut out = tokio::fs::File::create(path).await?;
+    out.write_all(bytes).await?;
+    out.sync_all().await?;
+    Ok(())
 }
 
 fn name_it(app: &App, who: &Who, id: Id, name: Option<&str>) -> Result<Option<String>> {

@@ -7,6 +7,7 @@ mod sign_in;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -23,15 +24,15 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Delivered, Delivery, Holding, Reach};
+use super::{Delivered, Delivery, Holding, POSITIONS, Reach, in_time};
 use crate::app::App;
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::import::cents;
 use crate::intake::{Entry, Statement};
 use crate::{outside, settings};
-use sign_in::User;
 pub use sign_in::{Desk, about, answer, product, start, stop};
+use sign_in::{LIFE, User};
 
 /// The registration number every FinTS client has to name.
 const PRODUCT: &str = "fintsProduct";
@@ -62,7 +63,7 @@ impl Access {
         let product = registration(&app.db())?.ok_or(Error::Invalid("product_missing"))?;
         let config = BankConfig::new(&self.name, &self.code, &self.bic, &self.address).with_profile(fints_client::banks::profile_by_blz(&self.code));
         let now = app.today().to_datetime(ZonedDateTime::now().time());
-        Ok(BankClient::new(config, ProductId::new(product)).with_transport(Arc::new(Line(app.clone()))).with_now(now))
+        Ok(BankClient::new(config, ProductId::new(product)).with_transport(Arc::new(Line::new(app))).with_now(now))
     }
 
     fn credentials(&self) -> Credentials {
@@ -77,16 +78,36 @@ fn registration(db: &Connection) -> Result<Option<String>> {
     }
 }
 
+/// What a bank may send in one go, since a user can have typed any address.
+const LARGEST: usize = 128 << 20;
+/// What every answer counts for at least, so that a list without an end has one.
+const SMALLEST: usize = 32 << 10;
+
 /// Carries messages to the bank through the one door outside.
-struct Line(App);
+struct Line {
+    app: App,
+    left: AtomicUsize,
+}
+
+impl Line {
+    fn new(app: &App) -> Line {
+        Line { app: app.clone(), left: AtomicUsize::new(LARGEST) }
+    }
+
+    fn spend(&self, size: usize) {
+        self.left.store(self.left.load(Ordering::Relaxed).saturating_sub(size.max(SMALLEST)), Ordering::Relaxed);
+    }
+}
 
 impl Transport for Line {
     fn send<'a>(&'a self, url: &'a str, message: &'a [u8]) -> BoxFuture<'a, fints_client::Result<Vec<u8>>> {
         Box::pin(async move {
             let io = |e: Error| FinTSError::transport(TransportKind::Io, e.code());
-            let request = self.0.outside.typed(reqwest::Method::POST, url).map_err(io)?.header(CONTENT_TYPE, "text/plain").body(BASE64.encode(message));
-            let mut text = outside::text(request).await.map_err(io)?;
-            text.retain(|c| !c.is_whitespace());
+            let request = self.app.outside.typed(reqwest::Method::POST, url).map_err(io)?.header(CONTENT_TYPE, "text/plain").body(BASE64.encode(message));
+            let answer = outside::send(request).await.map_err(io)?;
+            let mut text = outside::bytes(answer, self.left.load(Ordering::Relaxed)).await.map_err(io)?;
+            self.spend(text.len());
+            text.retain(|b| !b.is_ascii_whitespace());
             BASE64.decode(text).map_err(|_| FinTSError::InvalidResponse("not base64".into()))
         })
     }
@@ -111,7 +132,7 @@ pub fn same_login(app: &App, db: &Connection, bank: Id, access: &Value) -> Resul
 pub async fn fetch(app: &App, access: &Value, reach: &Reach) -> Result<Delivery> {
     let access: Access = serde_json::from_value(access.clone())?;
     let state = access.state.as_deref().and_then(|s| SessionState::from_json(s).ok()).ok_or(Error::Upstream("confirm_needed"))?;
-    read(app, access, &state, reach, None).await
+    in_time(LIFE, read(app, access, &state, reach, None)).await
 }
 
 async fn read(app: &App, mut access: Access, state: &SessionState, reach: &Reach, user: Option<&mut User>) -> Result<Delivery> {
@@ -218,6 +239,9 @@ impl Talk<'_> {
         }
         let step = jobs::holdings(&mut self.dialog, &info.account().map_err(refused)?, None).await;
         let Some(Completed { value, notices }) = self.allowed(step).await? else { return Ok(None) };
+        if value.len() > POSITIONS {
+            return Err(Error::Upstream("service_unclear"));
+        }
         let empty = notices.iter().any(|n| n.kind() == Some(Kind::NotAvailable));
         // The order of the list says nothing about the depot itself.
         let currencies: BTreeSet<&str> = value.iter().filter_map(currency_of).collect();
@@ -366,4 +390,28 @@ fn holdings<'a>(list: impl Iterator<Item = &'a SecurityHolding>, currency: &str)
         paid: s.cost.map(|c| c / s.pieces),
     };
     sums.into_iter().map(holding).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::Router;
+    use jiff::civil::date;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn a_bank_has_only_so_much_to_say_in_one_go() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let router = Router::new().fallback(|| async { BASE64.encode("more") });
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let line = Line::new(&App::in_memory(|| date(2026, 12, 22)).unwrap().instead(&url));
+        let send = async || line.send("https://fints.example.com/", b"next").await;
+        assert_eq!(send().await.unwrap(), b"more");
+        for _ in 0..LARGEST / SMALLEST - 2 {
+            line.spend(1);
+        }
+        assert!(send().await.is_ok());
+        assert!(send().await.is_err());
+    }
 }

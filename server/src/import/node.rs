@@ -1,3 +1,14 @@
+use super::room::too_large;
+use crate::error::Result;
+
+/// More than a file of the largest size has, since every element takes many
+/// times its own size in memory.
+const MOST_TAGS: usize = 2_500_000;
+
+pub fn must_fit(text: &str) -> Result {
+    if text.matches('<').count() > MOST_TAGS { Err(too_large()) } else { Ok(()) }
+}
+
 /// No statement nests deeper, and dropping the elements takes a step on the
 /// stack for each.
 pub const DEEPEST: usize = 64;

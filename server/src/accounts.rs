@@ -1,18 +1,21 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use crate::app::show_accounts;
-use crate::calendar::{month, months_later};
+use crate::calendar::{days_later, month, months_later};
 use crate::error::{Error, Result};
 use crate::ids::{Id, given};
 use crate::intake::{self, Origin, Statement};
-use crate::{bookings, contracts, goals, people, pot, rates, sorts};
+use crate::{bookings, contracts, goals, limits, people, pot, rates, sorts};
 
 /// More accounts than one file can sensibly hold.
 pub const TOO_MANY: usize = 200;
+
+/// How many days before the bank somebody may have entered a payment.
+const EARLY: i32 = 4;
 
 /// The kind of an account `a`, guessed where nobody has said it.
 pub const KIND: &str = "coalesce(a.kind, CASE
@@ -105,7 +108,7 @@ pub struct New {
 pub fn create(db: &Connection, new: New, today: Date) -> Result<Id> {
     rates::settle(db, ["EUR"].into_iter())?;
     let kind = new.sort.as_deref().map(sorts::kind_of).transpose()?;
-    let id = add(db, &new.name, None)?;
+    let id = add(db, limits::name(&new.name)?, None)?;
     let typed = (new.balance != 0).then_some(today);
     db.execute(
         "UPDATE account SET opening = ?, typed_day = ?, bank_name = ?, kind = ?, sort = ?, art = ? WHERE id = ?",
@@ -116,10 +119,8 @@ pub fn create(db: &Connection, new: New, today: Date) -> Result<Id> {
 }
 
 pub fn add(db: &Connection, name: &str, iban: Option<&str>) -> Result<Id> {
-    if name.trim().is_empty() {
-        return Err(Error::Invalid("name_missing"));
-    }
-    db.execute("INSERT INTO account (name, iban, holder) VALUES (?, ?, (SELECT person_id FROM temp.me))", params![name.trim(), iban])?;
+    let sql = "INSERT INTO account (name, iban, holder) VALUES (?, ?, (SELECT person_id FROM temp.me))";
+    db.execute(sql, params![limits::name(limits::cut(name.trim(), limits::LONGEST_NAME))?, iban])?;
     let id = Id(db.last_insert_rowid());
     show_accounts(db)?;
     Ok(id)
@@ -140,8 +141,8 @@ pub struct Change {
 
 pub fn change(db: &Connection, new: Change) -> Result {
     must_hold(db, new.id)?;
-    if let Some(name) = new.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
-        db.execute("UPDATE account SET name = ? WHERE id = ?", params![name, new.id])?;
+    if let Some(name) = new.name.filter(|n| !n.trim().is_empty()) {
+        db.execute("UPDATE account SET name = ? WHERE id = ?", params![limits::name(&name)?, new.id])?;
     }
     if let Some(kind) = new.kind {
         db.execute("UPDATE account SET kind = ?, sort = NULL WHERE id = ?", params![kind, new.id])?;
@@ -161,8 +162,8 @@ pub fn change(db: &Connection, new: Change) -> Result {
     Ok(())
 }
 
-/// `contracts` takes those along that only this account was debited for, except
-/// that of a loan and those that have ended, which count nowhere.
+/// `contracts` takes this person's own along that only this account was debited
+/// for, except that of a loan and those that have ended, which count nowhere.
 pub fn remove(db: &Connection, id: Id, contracts: bool, today: Date) -> Result {
     must_hold(db, id)?;
     let bank: Option<Id> = db.query_row("SELECT bank_id FROM account WHERE id = ?", [id], |r| r.get(0))?;
@@ -179,6 +180,7 @@ pub fn remove(db: &Connection, id: Id, contracts: bool, today: Date) -> Result {
     if contracts {
         db.execute(
             "DELETE FROM contract WHERE id IN (SELECT contract_id FROM booking WHERE account_id = ?1) AND (until IS NULL OR until >= ?2)
+               AND made_by = (SELECT person_id FROM temp.me)
                AND NOT EXISTS (SELECT 1 FROM booking WHERE contract_id = contract.id AND account_id <> ?1)
                AND NOT EXISTS (SELECT 1 FROM loan WHERE contract_id = contract.id)",
             params![id, month(today)],
@@ -194,9 +196,9 @@ pub fn remove(db: &Connection, id: Id, contracts: bool, today: Date) -> Result {
 }
 
 /// Takes an account out of the archive, since what goes into it there would not
-/// be seen anywhere.
+/// be seen anywhere. That is up to whoever holds it.
 pub fn bring_back(db: &Connection, id: Id) -> Result {
-    db.execute("UPDATE account SET archived = 0 WHERE id = ?", [id])?;
+    db.execute("UPDATE account SET archived = 0 WHERE id = ? AND holder = (SELECT person_id FROM temp.me)", [id])?;
     Ok(())
 }
 
@@ -252,6 +254,7 @@ pub fn join(db: &Connection, id: Id, by_hand: Id) -> Result {
     )?;
     db.execute("DELETE FROM account WHERE id = ?", [id])?;
     goals::untie_unseen(db)?;
+    people::let_go(db, "b.account_id = ?", [by_hand])?;
     show_accounts(db)?;
     // Its transfers and contracts are tied anew.
     intake::take(db, by_hand, &Statement::default(), &Origin::Bank)?;
@@ -265,25 +268,84 @@ pub fn join(db: &Connection, id: Id, by_hand: Id) -> Result {
     }
 }
 
+/// What a booking of the bank and the one kept by hand for it have in common:
+/// the day, whether it was entered by hand, the payee as long as that matters,
+/// and the amount. One in another currency has two of them, told apart by the
+/// flag.
+type Spot = (Date, bool, Option<String>, (Option<String>, bool, i64));
+
+struct One {
+    id: Id,
+    day: Date,
+    payee: String,
+    amount: i64,
+    raw: Option<i64>,
+    currency: Option<String>,
+    own: bool,
+}
+
+impl One {
+    fn foreign(&self) -> Option<String> {
+        self.currency.clone().filter(|_| self.raw.is_some())
+    }
+
+    /// Its amount towards one kept in this currency.
+    fn towards(&self, currency: &Option<String>) -> Option<(Option<String>, bool, i64)> {
+        let same = currency.is_some() && *currency == self.currency;
+        Some((currency.clone(), same, if same { self.raw? } else { self.amount }))
+    }
+}
+
 /// Every booking of the bank with the one that was there for it, each only
-/// once. What was entered by hand can be a few days early.
+/// once. What was entered by hand can be a few days early. The nearest go
+/// first, and those of the same payee before all others.
 fn pairs(db: &Connection, id: Id, by_hand: Id) -> Result<Vec<(Id, Id)>> {
     let mut read = db.prepare(
-        "SELECT b.id, h.id FROM booking b JOIN booking h ON h.account_id = ?2 AND h.day BETWEEN date(b.day, '-4 days') AND date(b.day, '+4 days')
-         WHERE b.account_id = ?1 AND (b.split_of IS NULL OR b.split_of = b.id)
-           AND NOT h.fix AND (h.split_of IS NULL OR h.split_of = h.id) AND (h.own OR h.day = b.day)
-           AND iif(h.raw IS NOT NULL AND h.currency = b.currency, h.raw = b.raw, coalesce(h.split_sum, h.amount) = coalesce(b.split_sum, b.amount))
-         ORDER BY h.payee_key <> b.payee_key, abs(julianday(h.day) - julianday(b.day)), b.day, b.id, h.id",
+        "SELECT id, day, payee_key, coalesce(split_sum, amount), raw, currency, own, fix FROM booking
+         WHERE account_id = ? AND (split_of IS NULL OR split_of = id) ORDER BY day, id",
     )?;
-    let mut pairs = read.query_map([id, by_hand], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(Id, Id)>>>()?;
-    let mut paired = HashSet::new();
-    pairs.retain(|(booking, known)| {
-        let free = !paired.contains(booking) && !paired.contains(known);
-        if free {
-            paired.extend([*booking, *known]);
+    let mut all = |account: Id, fixed: bool| -> Result<Vec<One>> {
+        let mut rows = read.query([account])?;
+        let mut list = vec![];
+        while let Some(r) = rows.next()? {
+            if fixed || !r.get(7)? {
+                list.push(One { id: r.get(0)?, day: r.get(1)?, payee: r.get(2)?, amount: r.get(3)?, raw: r.get(4)?, currency: r.get(5)?, own: r.get(6)? });
+            }
         }
-        free
-    });
+        Ok(list)
+    };
+    let (mut of_bank, known) = (all(id, true)?, all(by_hand, false)?);
+    let currencies: HashSet<Option<String>> = known.iter().map(One::foreign).collect();
+    let (mut pairs, mut taken) = (vec![], HashSet::new());
+    for same_payee in [true, false] {
+        let payee = |one: &One| same_payee.then(|| one.payee.clone());
+        let mut waiting: HashMap<Spot, VecDeque<Id>> = HashMap::new();
+        for one in known.iter().filter(|one| !taken.contains(&one.id)) {
+            let amounts = [Some((one.foreign(), false, one.amount)), one.raw.map(|raw| (one.foreign(), true, raw))];
+            for amount in amounts.into_iter().flatten() {
+                waiting.entry((one.day, one.own, payee(one), amount)).or_default().push_back(one.id);
+            }
+        }
+        for apart in 0..=EARLY {
+            let days = if apart == 0 { [(0, true), (0, false)] } else { [(-apart, true), (apart, true)] };
+            of_bank.retain(|one| {
+                let mut next: Option<Id> = None;
+                for amount in currencies.iter().filter_map(|c| one.towards(c)) {
+                    for (days, own) in days {
+                        let Some(list) = waiting.get_mut(&(days_later(one.day, days), own, payee(one), amount.clone())) else { continue };
+                        while list.front().is_some_and(|known| taken.contains(known)) {
+                            list.pop_front();
+                        }
+                        next = next.into_iter().chain(list.front().copied()).min();
+                    }
+                }
+                let Some(known) = next else { return true };
+                taken.insert(known);
+                pairs.push((one.id, known));
+                false
+            });
+        }
+    }
     Ok(pairs)
 }
 
@@ -315,7 +377,7 @@ fn absorb(db: &Connection, booking: Id, known: Id) -> Result {
     // Moving it to the account of the bank keeps it from being found twice.
     db.execute(
         "UPDATE booking SET (account_id, day, name, payee_key, purpose, iban, raw, currency, nameless, bank_ref)
-             = (SELECT account_id, day, name, payee_key, purpose, iban, raw, currency, nameless, bank_ref FROM booking b WHERE b.id = ?1),
+             = (SELECT account_id, day, name, payee_key, purpose, iban, raw, currency, nameless, bank_ref FROM booking b WHERE b.id = ?1), named_by = (SELECT person_id FROM temp.me),
                 category_id = coalesce(category_id, (SELECT category_id FROM booking b WHERE b.id = ?1)), own = 0, source = NULL
          WHERE id = ?2 OR split_of = ?2",
         [booking, known],

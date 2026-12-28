@@ -8,7 +8,14 @@ use crate::ids::{Id, given};
 use crate::payee::Payee;
 use crate::places::{self, Place};
 use crate::sorting::{Sorter, learn};
-use crate::{contracts, goals, people, pot, projects, tax};
+use crate::{contracts, goals, limits, people, pot, projects, tax};
+
+/// Who has named a booking `b`: whoever typed it or read it in, and for older
+/// ones whoever holds the account.
+pub const NAMER: &str = "coalesce(b.named_by, (SELECT holder FROM account WHERE id = b.account_id))";
+
+/// The parts one purchase can have.
+const MOST_PARTS: i64 = 100;
 
 /// Fields a client reads as absent are left out, which keeps years of
 /// bookings small.
@@ -126,6 +133,12 @@ fn read(r: &Row) -> rusqlite::Result<Booking> {
 
 /// The bookings that changed after a revision, newest first.
 pub fn since(db: &Connection, rev: i64) -> Result<Vec<Booking>> {
+    let mut list = vec![];
+    each_since(db, rev, |b| list.push(b))?;
+    Ok(list)
+}
+
+pub fn each_since(db: &Connection, rev: i64, mut take: impl FnMut(Booking)) -> Result {
     // An account that is gone keeps its number, so that the page can say so.
     const HIDDEN: &str = "(SELECT id FROM account WHERE id NOT IN temp.visible)";
     let mut list = db.prepare(&format!(
@@ -143,8 +156,10 @@ pub fn since(db: &Connection, rev: i64) -> Result<Vec<Booking>> {
          LEFT JOIN temp.seen_contract k ON k.id = b.contract_id
          WHERE b.rev > ? AND b.account_id IN temp.visible ORDER BY b.day DESC, b.id DESC",
     ))?;
-    let list = list.query_map([rev], read)?;
-    Ok(list.collect::<rusqlite::Result<_>>()?)
+    for booking in list.query_map([rev], read)? {
+        take(booking?);
+    }
+    Ok(())
 }
 
 pub fn gone_since(db: &Connection, rev: i64) -> Result<Vec<Id>> {
@@ -172,18 +187,17 @@ pub struct New {
 
 pub fn add(db: &Connection, new: New, today: Date) -> Result<Id> {
     accounts::must_see(db, new.account)?;
-    let name = new.name.trim();
-    if name.is_empty() {
-        return Err(Error::Invalid("name_missing"));
-    }
+    let name = limits::name(&new.name)?;
+    let day = limits::day(new.day.unwrap_or(today))?;
     let category = match places::optional(db, new.category, new.sub)? {
         None => Sorter::new(db)?.place(name, "", new.amount),
         known => known,
     };
     let contract = new.contract.map(|c| contracts::find(db, &c)).transpose()?;
     db.execute(
-        "INSERT INTO booking (account_id, day, name, payee_key, amount, category_id, contract_id, note, own) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)",
-        params![new.account, new.day.unwrap_or(today), name, Payee::of(name, "").key, new.amount, category, contract, new.note],
+        "INSERT INTO booking (account_id, day, name, payee_key, amount, category_id, contract_id, note, own, named_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, (SELECT person_id FROM temp.me))",
+        params![new.account, day, name, Payee::of(name, "").key, new.amount, category, contract, new.note],
     )?;
     let id = Id(db.last_insert_rowid());
     match contract {
@@ -232,11 +246,18 @@ pub fn change(db: &Connection, new: Change) -> Result {
         db.execute("UPDATE booking SET aside = ? WHERE id = ?", params![aside, id])?;
     }
     if let Some(fix) = new.fix {
+        // Only stating a balance makes a correction.
+        if fix {
+            return Err(Error::Invalid("command_unknown"));
+        }
         db.execute("UPDATE booking SET fix = ? WHERE id = ?", params![fix, id])?;
     }
     if let Some(project) = new.project {
         let project = if project.is_empty() { None } else { Some(projects::find(db, &project)?) };
         db.execute("UPDATE booking SET project_id = ?1, no_project = ?1 IS NULL WHERE id = ?2", params![project, id])?;
+    }
+    if let Some(Some(guarantee)) = new.guarantee {
+        limits::day(guarantee)?;
     }
     if let Some(guarantee) = new.guarantee
         && db.execute("UPDATE booking SET guarantee = ? WHERE id = ? AND receipt IS NOT NULL", params![guarantee, id])? == 0
@@ -279,18 +300,20 @@ pub fn edit(db: &Connection, new: Edit) -> Result {
         return Err(Error::Invalid("correction_fixed"));
     }
     accounts::must_see(db, new.account)?;
-    let name = new.name.trim();
-    if name.is_empty() {
-        return Err(Error::Invalid("name_missing"));
-    }
+    let name = limits::name(&new.name)?;
+    limits::day(new.day)?;
     if new.amount <= 0 {
         return Err(Error::Invalid("amount_missing"));
     }
     let payee = Payee::of(name, "").key;
-    let sql = "SELECT account_id, amount, split_of, refund_of, (SELECT coalesce(sum(amount), 0) FROM booking WHERE refund_of = ?1), name <> ?2,
+    let sql = "SELECT account_id, amount, split_of, refund_of, (SELECT coalesce(sum(amount), 0) FROM temp.seen_booking WHERE refund_of = ?1), name <> ?2,
                       payee_key = ?3, coalesce(split_sum, amount) FROM booking WHERE id = ?1";
     let (left, was, whole, purchase, back, renamed, same_payee, sum): (Id, i64, Option<Id>, Option<Id>, i64, bool, bool, i64) =
         db.query_row(sql, params![id, name, payee], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)))?;
+    if left != new.account || new.amount != was.abs() {
+        pot::must_not_be_shared(db, id)?;
+        pot::must_stay_with_payer(db, id, new.account)?;
+    }
     unsettle(db, id, 1)?;
     if new.amount != was.abs() {
         if whole.is_some() {
@@ -305,6 +328,9 @@ pub fn edit(db: &Connection, new: Edit) -> Result {
             return Err(Error::Invalid("refund_too_much"));
         }
         db.execute("UPDATE booking SET amount = ? WHERE id = ?", params![was.signum() * new.amount, id])?;
+    }
+    if renamed || new.amount != was.abs() {
+        db.execute("UPDATE booking SET named_by = (SELECT person_id FROM temp.me) WHERE id = ? OR split_of = ?", params![id, whole])?;
     }
     // On the very day of a balance only its bookings from before are in it.
     db.execute(
@@ -326,7 +352,11 @@ pub fn edit(db: &Connection, new: Edit) -> Result {
     }
     unsettle(db, id, -1)?;
     drop_empty_corrections(db)?;
-    contracts::link(db)
+    contracts::link(db)?;
+    if left == new.account {
+        return Ok(());
+    }
+    people::let_go(db, "(b.id = ?1 OR b.split_of = ?2)", params![id, whole])
 }
 
 /// Takes a booking out of the balance that was stated while it was there, so
@@ -359,6 +389,7 @@ fn must_be_own(db: &Connection, id: Id) -> Result {
 
 pub fn remove(db: &Connection, id: Id) -> Result {
     must_be_own(db, id)?;
+    pot::must_not_be_shared(db, id)?;
     unsettle(db, id, 1)?;
     let sql = "SELECT contract_id, coalesce(split_sum, amount) FROM booking WHERE id = (SELECT coalesce(split_of, id) FROM booking WHERE id = ?)";
     let (contract, amount) = db.query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
@@ -376,7 +407,7 @@ pub fn sort(db: &Connection, id: Id, place: &Place, always: bool) -> Result {
     must_see(db, id)?;
     let category = place.id(db)?;
     let sql = "SELECT name, contract_id, route_from IS NOT NULL OR fix, idea_id IS ? FROM booking WHERE id = ?";
-    let (name, contract, moved, agreed): (String, Option<Id>, bool, bool) =
+    let (name, contract, moved, agreed): (String, Option<i64>, bool, bool) =
         db.query_row(sql, params![category, id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
     if !always || moved || name.is_empty() {
         sort_many(db, &[id], place)?;
@@ -387,10 +418,12 @@ pub fn sort(db: &Connection, id: Id, place: &Place, always: bool) -> Result {
     left_in(db, &[id], category)?;
     match contract {
         Some(contract) => {
-            db.execute("UPDATE contract SET category_id = ? WHERE id = ?", params![category, contract])?;
+            if db.execute("UPDATE contract SET category_id = ?1 WHERE id = ?2 AND category_id IS NOT ?1", params![category, contract])? > 0 {
+                pot::must_not_be_split(db, contract)?;
+            }
             Ok(())
         }
-        None => learn(db, &[name], category, if agreed { "ki" } else { "du" }),
+        None => learn(db, &[(vec![name], category)], if agreed { "ki" } else { "du" }),
     }
 }
 
@@ -428,12 +461,17 @@ pub struct Part {
 /// first part alone, or it would see two debits.
 pub fn split(db: &Connection, id: Id, parts: &[Part]) -> Result {
     must_see(db, id)?;
-    let amount: i64 = db.query_row("SELECT amount FROM booking WHERE id = ?", [id], |r| r.get(0))?;
+    pot::must_not_be_shared(db, id)?;
+    let sql = "SELECT amount, (SELECT count(*) FROM booking o WHERE o.split_of = b.split_of) FROM booking b WHERE id = ?";
+    let (amount, there): (i64, i64) = db.query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    if there.max(1) + parts.len() as i64 > MOST_PARTS {
+        return Err(Error::Invalid("too_many"));
+    }
     let taken: i64 = parts.iter().map(|p| p.amount).sum();
     if parts.iter().any(|p| p.amount <= 0) || taken >= amount.abs() {
         return Err(Error::Invalid("split_too_much"));
     }
-    let back: i64 = db.query_row("SELECT coalesce(sum(amount), 0) FROM booking WHERE refund_of = ?", [id], |r| r.get(0))?;
+    let back: i64 = db.query_row("SELECT coalesce(sum(amount), 0) FROM temp.seen_booking WHERE refund_of = ?", [id], |r| r.get(0))?;
     if amount.abs() - taken < back {
         return Err(Error::Invalid("split_refunded"));
     }
@@ -444,9 +482,9 @@ pub fn split(db: &Connection, id: Id, parts: &[Part]) -> Result {
     for part in parts {
         db.execute(
             "INSERT INTO booking (account_id, day, name, payee_key, purpose, iban, raw, currency, own, settled, source, aside, project_id, no_project,
-                                  split_of, split_sum, amount, category_id)
+                                  named_by, split_of, split_sum, amount, category_id)
              SELECT account_id, day, name, payee_key, purpose, iban, raw, currency, own, settled, source, aside, project_id, no_project,
-                    split_of, split_sum, ?, ? FROM booking WHERE id = ?",
+                    named_by, split_of, split_sum, ?, ? FROM booking WHERE id = ?",
             params![amount.signum() * part.amount, part.place.id(db)?, id],
         )?;
     }
@@ -455,6 +493,7 @@ pub fn split(db: &Connection, id: Id, parts: &[Part]) -> Result {
 
 pub fn join(db: &Connection, id: Id) -> Result {
     must_see(db, id)?;
+    pot::must_not_be_shared(db, id)?;
     let whole: Id = db.query_row("SELECT split_of FROM booking WHERE id = ? AND split_of IS NOT NULL", [id], |r| r.get(0))?;
     db.execute("UPDATE booking SET refund_of = ?1 WHERE refund_of IN (SELECT id FROM booking WHERE split_of = ?1)", [whole])?;
     hand_on_receipt(db, whole, whole)?;
@@ -465,7 +504,7 @@ pub fn join(db: &Connection, id: Id) -> Result {
 
 /// What was paid for a purchase and has not come back with any other booking.
 fn left_to_refund(db: &Connection, purchase: Id, but: Id) -> Result<i64> {
-    let sql = "SELECT -amount - coalesce((SELECT sum(amount) FROM booking WHERE refund_of = ?1 AND id <> ?2), 0) FROM booking WHERE id = ?1";
+    let sql = "SELECT -amount - coalesce((SELECT sum(amount) FROM temp.seen_booking WHERE refund_of = ?1 AND id <> ?2), 0) FROM booking WHERE id = ?1";
     Ok(db.query_row(sql, [purchase, but], |r| r.get(0))?)
 }
 
@@ -473,6 +512,8 @@ fn left_to_refund(db: &Connection, purchase: Id, but: Id) -> Result<i64> {
 pub fn link_refund(db: &Connection, id: Id, to: Id) -> Result {
     must_see(db, id)?;
     must_see(db, to)?;
+    pot::must_not_be_shared(db, id)?;
+    pot::must_not_be_shared(db, to)?;
     let back: i64 = db.query_row("SELECT amount FROM booking WHERE id = ?", [id], |r| r.get(0))?;
     if back <= 0 || back > left_to_refund(db, to, id)? {
         return Err(Error::Invalid("refund_too_much"));
@@ -485,6 +526,7 @@ pub fn link_refund(db: &Connection, id: Id, to: Id) -> Result {
 /// Also answers with no when the app asks whether something is a refund.
 pub fn unlink_refund(db: &Connection, id: Id) -> Result {
     must_see(db, id)?;
+    pot::must_not_be_shared(db, id)?;
     db.execute(
         "UPDATE booking SET category_id = iif(refund_of IS NULL, category_id, was_category_id), aside = iif(refund_of IS NULL, aside, 0),
                 was_category_id = NULL, refund_of = NULL, no_refund = 1

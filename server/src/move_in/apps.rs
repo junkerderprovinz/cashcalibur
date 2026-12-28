@@ -4,16 +4,14 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use jiff::civil::{Date, date};
 
-use super::sheet::{First, Line, Names, Opened, Sheet, Unclear, sheets, tables};
+use super::sheet::{First, Line, Names, Opened, Sheet, Unclear, cut, sheets, tables};
 use super::{actual, cashew, gnucash, qif, supa, sure};
 use crate::calendar::days_later;
 use crate::error::{Error, Result};
+use crate::import::room::{MOST_DECODED, Room, Table};
 use crate::import::{day, decimal, decode, iban};
 use crate::intake::Entry;
 use crate::rates;
-
-/// More than anybody books in a life.
-pub const MOST_ROWS: usize = 200_000;
 
 /// A category as the other app calls it, with the one above it if there is.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -47,6 +45,23 @@ pub struct Found {
     pub trades: usize,
     /// Accounts that are only kept for their past.
     pub closed: HashSet<String>,
+    pub room: Room,
+}
+
+impl Found {
+    pub fn add(&mut self, row: Row) -> Result {
+        self.make_room(&row)?;
+        self.rows.push(row);
+        Ok(())
+    }
+
+    /// Counts a row that is only added with the rest of its booking.
+    pub fn make_room(&mut self, row: &Row) -> Result {
+        let maybe = [&row.iban, &row.currency, &row.note, &row.other].into_iter().flatten().map(String::len).sum::<usize>();
+        let label = row.label.as_ref().map_or(0, |l| l.group.len() + l.name.len());
+        self.room.take(0, row.account.len() + maybe + label)?;
+        self.room.entry(&row.entry)
+    }
 }
 
 /// What an account held before its first booking.
@@ -184,7 +199,7 @@ fn finanzguru(bytes: &[u8], today: Date) -> Result<Found> {
         {
             found.balances.entry(account.clone()).or_insert((day, balance));
         }
-        found.rows.push(Row {
+        found.add(Row {
             iban: iban(line.get(&["referenzkonto"])),
             currency: line.some(&["waehrung"]),
             entry: Entry {
@@ -201,7 +216,7 @@ fn finanzguru(bytes: &[u8], today: Date) -> Result<Found> {
             moved: line.get(&["analyse-umbuchung"]).eq_ignore_ascii_case("ja"),
             account,
             ..Row::default()
-        });
+        })?;
     }
     Ok(found)
 }
@@ -221,7 +236,7 @@ fn wallet(bytes: &[u8]) -> Result<Found> {
         };
         let (category, note) = (line.get(&["category"]), line.get(&["note"]));
         let payee = first_named([line.get(&["payee"]), note, category]);
-        found.rows.push(Row {
+        found.add(Row {
             account: line.get(&["account"]).to_owned(),
             currency: line.some(&["currency"]),
             entry: Entry { day, payee: payee.to_owned(), amount, ..Entry::default() },
@@ -229,7 +244,7 @@ fn wallet(bytes: &[u8]) -> Result<Found> {
             note: Some(note).filter(|n| *n != payee && !n.is_empty()).map(str::to_owned),
             moved: line.get(&["transfer"]).eq_ignore_ascii_case("true"),
             ..Row::default()
-        });
+        })?;
     }
     Ok(found)
 }
@@ -247,7 +262,7 @@ fn ynab(bytes: &[u8]) -> Result<Found> {
             continue;
         }
         let other = payee.strip_prefix("Transfer : ").map(str::to_owned);
-        found.rows.push(Row {
+        found.add(Row {
             account,
             entry: Entry { day, payee: other.as_deref().unwrap_or(payee).to_owned(), amount, ..Entry::default() },
             label: label(line.get(&["category group"]), line.get(&["category"])),
@@ -255,7 +270,7 @@ fn ynab(bytes: &[u8]) -> Result<Found> {
             moved: other.is_some(),
             other,
             ..Row::default()
-        });
+        })?;
     }
     Ok(found)
 }
@@ -269,7 +284,7 @@ fn moneymoney(bytes: &[u8]) -> Result<Found> {
         let (Some(day), Some(amount)) = (days.of(&line), line.cents(&["betrag", "amount"])) else { continue };
         let category = line.get(&["kategorie", "category"]);
         let (group, name) = category.rsplit_once('\\').unwrap_or(("", category));
-        found.rows.push(Row {
+        found.add(Row {
             currency: line.some(&["waehrung", "currency"]),
             entry: Entry {
                 day,
@@ -282,7 +297,7 @@ fn moneymoney(bytes: &[u8]) -> Result<Found> {
             label: label(group, name),
             note: line.some(&["notiz", "note", "comment"]),
             ..Row::default()
-        });
+        })?;
     }
     Ok(found)
 }
@@ -294,7 +309,7 @@ fn outbank(bytes: &[u8]) -> Result<Found> {
     for line in sheet.rows() {
         let (Some(day), Some(amount)) = (days.of(&line), line.cents(&["amount"])) else { continue };
         let account = line.get(&["account"]);
-        found.rows.push(Row {
+        found.add(Row {
             account: account.to_owned(),
             iban: iban(account),
             currency: line.some(&["currency"]),
@@ -309,7 +324,7 @@ fn outbank(bytes: &[u8]) -> Result<Found> {
             label: label(line.get(&["category"]), line.get(&["subcategory"])),
             note: line.some(&["note"]),
             ..Row::default()
-        });
+        })?;
     }
     Ok(found)
 }
@@ -321,7 +336,7 @@ fn monarch(bytes: &[u8]) -> Result<Found> {
     for line in sheet.rows() {
         let (Some(day), Some(amount)) = (days.of(&line), line.cents(&["amount"])) else { continue };
         let category = line.get(&["category"]);
-        found.rows.push(Row {
+        found.add(Row {
             account: line.get(&["account"]).to_owned(),
             entry: Entry {
                 day,
@@ -335,7 +350,7 @@ fn monarch(bytes: &[u8]) -> Result<Found> {
             note: line.some(&["notes"]),
             moved: matches!(category, "Transfer" | "Credit Card Payment"),
             ..Row::default()
-        });
+        })?;
     }
     Ok(found)
 }
@@ -352,14 +367,14 @@ fn securo(bytes: &[u8]) -> Result<Found> {
         let amount = if line.get(&["type"]) == "debit" { -amount.abs() } else { amount.abs() };
         let purpose = line.get(&["description"]);
         let payee = first_named([line.get(&["payee_name"]), line.get(&["payee"]), purpose]);
-        found.rows.push(Row {
+        found.add(Row {
             account: line.get(&["account"]).to_owned(),
             currency: line.some(&["currency"]),
             entry: Entry { day, payee: payee.to_owned(), purpose: purpose.to_owned(), amount, ..Entry::default() },
             label: label("", line.get(&["category"])),
             note: line.some(&["notes"]),
             ..Row::default()
-        });
+        })?;
     }
     Ok(found)
 }
@@ -402,14 +417,14 @@ fn firefly(bytes: &[u8]) -> Result<Found> {
             *opening = Opening { amount: opening.amount + entry.amount, iban, currency };
         };
         match line.get(&["type"]) {
-            "Withdrawal" => found.rows.push(side(true)),
-            "Deposit" => found.rows.push(side(false)),
+            "Withdrawal" => found.add(side(true))?,
+            "Deposit" => found.add(side(false))?,
             "Transfer" => {
-                found.rows.push(Row { moved: true, other: Some(destination.to_owned()), ..side(true) });
-                found.rows.push(Row { moved: true, other: Some(source.to_owned()), ..side(false) });
+                found.add(Row { moved: true, other: Some(destination.to_owned()), ..side(true) })?;
+                found.add(Row { moved: true, other: Some(source.to_owned()), ..side(false) })?;
             }
             "Opening balance" => opening(!ours(&["destination_type"])),
-            "Reconciliation" => found.rows.push(Row { moved: true, ..side(!ours(&["destination_type"])) }),
+            "Reconciliation" => found.add(Row { moved: true, ..side(!ours(&["destination_type"])) })?,
             _ => {}
         }
     }
@@ -429,7 +444,7 @@ fn finanzblick(bytes: &[u8]) -> Result<Found> {
         if line.get(&["splitbuchung"]).eq_ignore_ascii_case("true") {
             parts.entry((account.to_owned(), day, payee.to_owned())).or_default().push(payable(amount)?);
         }
-        found.rows.push(Row {
+        found.add(Row {
             account: account.to_owned(),
             iban: iban(account),
             entry: Entry { day, payee: payee.to_owned(), purpose: purpose.to_owned(), iban: iban(line.get(&["iban"])), amount, ..Entry::default() },
@@ -437,7 +452,7 @@ fn finanzblick(bytes: &[u8]) -> Result<Found> {
             note: line.some(&["notiz"]),
             moved: line.get(&["umbuchung"]).eq_ignore_ascii_case("true"),
             ..Row::default()
-        });
+        })?;
     }
     // The whole has a line of its own, marked as divided or not.
     let mut wholes: HashMap<_, i64> = HashMap::new();
@@ -470,6 +485,8 @@ fn money_manager(bytes: &[u8]) -> Result<Found> {
     let both_sides = sheet.rows().any(|line| matches!(kind(&line).as_str(), "transfer in" | "eingehender transfer"));
     let mut found = Found::default();
     let mut in_main = vec![];
+    // It is called after its currency.
+    let main_column = sheet.left_of(KIND).and_then(|(name, column)| Some((rates::code(name)?, column)));
     for line in sheet.rows() {
         let (Some(day), Some(amount)) = (days.of(&line), line.cents(&["amount"])) else { continue };
         let kind = kind(&line);
@@ -497,11 +514,11 @@ fn money_manager(bytes: &[u8]) -> Result<Found> {
             other: moved.then(|| other.to_owned()),
             ..Row::default()
         };
-        let main = line.left_of(KIND).and_then(|(name, amount)| Some((rates::code(name)?, amount)));
-        found.rows.push(side(account, category, sign * payable(amount)?));
+        let main = main_column.as_ref().and_then(|(currency, column)| Some((currency.clone(), line.cents_at(*column)?)));
+        found.add(side(account, category, sign * payable(amount)?))?;
         in_main.push(main.clone().map(|(currency, amount)| (currency, sign * amount)));
         if moved && !both_sides {
-            found.rows.push(side(category, account, amount));
+            found.add(side(category, account, amount))?;
             in_main.push(main);
         }
     }
@@ -539,7 +556,7 @@ fn monefy(bytes: &[u8]) -> Result<Found> {
         let other = named("To '").or_else(|| named("From '"));
         let description = line.get(&["description"]);
         let payee = other.unwrap_or(first_named([description, category]));
-        found.rows.push(Row {
+        found.add(Row {
             account,
             currency,
             entry: Entry { day, payee: payee.to_owned(), amount, ..Entry::default() },
@@ -548,7 +565,7 @@ fn monefy(bytes: &[u8]) -> Result<Found> {
             moved: other.is_some(),
             other: other.map(str::to_owned),
             ..Row::default()
-        });
+        })?;
     }
     Ok(found)
 }
@@ -557,12 +574,12 @@ fn ezbookkeeping(bytes: &[u8]) -> Result<Found> {
     const FIRST: (Names, Names) = (&["account"], &["account currency"]);
     const SECOND: (Names, Names) = (&["account2"], &["account2 currency"]);
     let unknown = || Error::Invalid("file_unknown");
-    let text = decode(bytes);
+    let text = decode(bytes, MOST_DECODED)?;
     // No cell is quoted. A mark within a text has become a space instead.
     let mark = if text.lines().next().is_some_and(|head| head.contains('\t')) { '\t' } else { ',' };
-    let table: Vec<Vec<String>> = text.lines().map(|line| line.split(mark).map(|cell| cell.trim().to_owned()).collect()).collect();
+    let mut table = cut(&text, mark, |cell| cell.trim().to_owned())?;
     let needed: [Names; 6] = [&["time"], &["type"], &["account"], &["account currency"], &["amount"], &["account2 amount"]];
-    let sheet = Sheet::headed(&table, &needed).ok_or_else(unknown)?;
+    let sheet = Sheet::headed(&mut table, &needed).ok_or_else(unknown)?;
     let lines: Vec<Line> = sheet.rows().filter(|line| !line.is_blank()).collect();
     let named = lines.iter().flat_map(|line| [FIRST, SECOND].map(|(name, currency)| (line.get(name).to_owned(), line.get(currency).to_owned())));
     let purses = Purses::of(named.filter(|(name, _)| !name.is_empty()));
@@ -588,18 +605,18 @@ fn ezbookkeeping(bytes: &[u8]) -> Result<Found> {
             // One below zero is money that came back.
             "Expense" => -first,
             "Transfer" => {
-                found.rows.extend(both_sides(day, side(FIRST, -first), side(SECOND, amount(&["account2 amount"])?), text));
+                both_sides(day, side(FIRST, -first), side(SECOND, amount(&["account2 amount"])?), text).into_iter().try_for_each(|row| found.add(row))?;
                 continue;
             }
             _ => return Err(unknown()),
         };
-        found.rows.push(Row {
+        found.add(Row {
             account,
             currency,
             entry: Entry { day, payee: first_named([text, sub, category]).to_owned(), amount, ..Entry::default() },
             label: label(category, if sub == category { "" } else { sub }),
             ..Row::default()
-        });
+        })?;
     }
     Ok(found)
 }
@@ -664,17 +681,17 @@ fn one_money(bytes: &[u8], today: Date) -> Result<Found> {
         };
         let note = line.get(&["note"]);
         if *kind == Kind::Transfer {
-            found.rows.extend(both_sides(day, (account, currency, amount), side(other, 1)?, note));
+            both_sides(day, (account, currency, amount), side(other, 1)?, note).into_iter().try_for_each(|row| found.add(row))?;
             continue;
         }
         let (group, name) = nested(line.get(other[0]));
-        found.rows.push(Row {
+        found.add(Row {
             account,
             currency,
             entry: Entry { day, payee: first_named([note, name]).to_owned(), amount, ..Entry::default() },
             label: label(group, name),
             ..Row::default()
-        });
+        })?;
     }
 
     let day = stated(&found.rows, today);
@@ -742,10 +759,10 @@ fn money_tracker(bytes: &[u8]) -> Result<Found> {
         return Err(unknown());
     }
     let sheets: [_; 3] = sheets(bytes, 4)?.try_into().map_err(|_| unknown())?;
-    let placed = |(rows, columns): (Vec<Vec<String>>, &[&str])| {
+    let placed = |(mut rows, columns): (Table, &[&str])| {
         // A title comes first, then the names of the columns.
         let head = rows.get(1).filter(|head| head.iter().filter(|cell| !cell.is_empty()).count() >= columns.len());
-        head.is_some().then(|| Sheet::placed(columns, rows[2..].to_vec())).ok_or_else(unknown)
+        head.is_some().then(|| Sheet::placed(columns, rows.split_off(2))).ok_or_else(unknown)
     };
     let [spent, earned, moved] = sheets;
     let (spent, earned, moved) = (placed((spent, &BOOKED))?, placed((earned, &BOOKED))?, placed((moved, &MOVED))?);
@@ -783,13 +800,13 @@ fn money_tracker(bytes: &[u8]) -> Result<Found> {
             };
             let (account, currency, amount) = side(&line, line.get(&["account"]), own(&line), sign)?;
             let category = line.get(&["category"]);
-            found.rows.push(Row {
+            found.add(Row {
                 account,
                 currency,
                 entry: Entry { day, payee: first_named([line.get(&["note"]), category]).to_owned(), amount, ..Entry::default() },
                 label: label("", category),
                 ..Row::default()
-            });
+            })?;
         }
     }
     let days = moved.days(DAY, First::Day);
@@ -799,7 +816,7 @@ fn money_tracker(bytes: &[u8]) -> Result<Found> {
             continue;
         };
         let out = side(&line, line.get(&["from"]), (&["amount"], &["currency"]), -1)?;
-        found.rows.extend(both_sides(day, out, side(&line, line.get(&["to"]), back(&line), 1)?, line.get(&["note"])));
+        both_sides(day, out, side(&line, line.get(&["to"]), back(&line), 1)?, line.get(&["note"])).into_iter().try_for_each(|row| found.add(row))?;
     }
     Ok(found)
 }
@@ -846,5 +863,7 @@ fn table(bytes: &[u8], picked: Option<&HashMap<String, usize>>) -> Result<Read> 
         })
     };
     let undated = sheet.rows().filter(|line| days.of(line).is_none() && line.cents(AMOUNT).is_some_and(|amount| amount != 0)).count();
-    Ok(Read::Found(Found { rows: sheet.rows().filter_map(row).collect(), undated, ..Found::default() }))
+    let mut found = Found { undated, ..Found::default() };
+    sheet.rows().filter_map(row).try_for_each(|row| found.add(row))?;
+    Ok(Read::Found(found))
 }

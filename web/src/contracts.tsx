@@ -12,12 +12,12 @@ import { ContractPotRow } from "./pot.tsx";
 import { hearNews } from "./push.ts";
 import { RHYTHMS, dayOpen, foundRhythm, monthAfter, nextDebit, over, rhythmOf } from "./rhythm.ts";
 import { state } from "./state.ts";
-import { close, closeWithout, held, open, patchContract, placeOf, sayDone, tell } from "./store.ts";
+import { close, closeWithout, held, lastDebit, open, patchContract, placeOf, sayDone, tell } from "./store.ts";
 import { Action, CategoryTile, Drop, Facts, Hero, Row, SheetFrame, Shut, Switch, Tile, accountName, useWidth } from "./ui.tsx";
 
 const monthly = (c: Contract) => (c.every ?? 1) === 1;
 /** The month a contract without a next debit ends in, or took its last one where nobody has cancelled it. */
-const lastMonth = (c: Contract) => c.until ?? state.bookings.find((b) => b.contract === c.name)!.day.slice(0, 7);
+const lastMonth = (c: Contract) => c.until ?? lastDebit(c.name)!.day.slice(0, 7);
 /** "Alle 2 Monate" as it stands within a sentence. */
 const inside = (rhythm: string) => rhythm[0].toLowerCase() + rhythm.slice(1);
 /** A debit that is more than a year away needs its year. */

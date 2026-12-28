@@ -5,7 +5,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
-use crate::import;
+use crate::import::{self, room::MOST_DECODED};
 
 /// Made from the list of bank codes the Bundesbank publishes, which has no
 /// FinTS addresses. Those only come with a product registration.
@@ -53,7 +53,7 @@ impl Banks {
         let mut banks = parse(SHIPPED)?;
         let own = dir.map(|d| std::fs::read(d.join(OWN)));
         if let Some(Ok(own)) = own {
-            for bank in parse(&import::decode(&own))?.into_iter().filter(|b| !b.address.is_empty()) {
+            for bank in parse(&import::decode(&own, MOST_DECODED)?)?.into_iter().filter(|b| !b.address.is_empty()) {
                 match banks.iter_mut().find(|b| b.code == bank.code) {
                     Some(known) if known.address.is_empty() => known.address = bank.address,
                     Some(_) => {}

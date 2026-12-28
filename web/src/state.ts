@@ -192,9 +192,9 @@ const PATIENCE = 8000;
 /** How long to wait where the server still has the old day after midnight. */
 const LATER = 10 * 60_000;
 const toMidnight = () => new Date().setHours(24, 0, 5, 0) - Date.now();
-/** Hears about changes from other devices and catches up when the app comes back to the front. `unheard` is told once if the server does not answer then. */
-export function listen(unheard: () => void) {
-  let news: EventSource | undefined, late = 0, rest = 0, doubt = 0, night = 0;
+/** Hears about changes from other devices and catches up when the app comes back to the front. `unheard` is told once if the server does not answer then, and `back` whenever the news come again after a break. */
+export function listen(unheard: () => void, back: () => void) {
+  let news: EventSource | undefined, late = 0, rest = 0, doubt = 0, night = 0, broken = false;
   const open = () => {
     const source = new EventSource("/api/events");
     news = source;
@@ -205,8 +205,13 @@ export function listen(unheard: () => void) {
       if (asking) told = Math.max(told, rev);
       else void sync();
     };
-    source.onopen = () => void sync();
+    source.onopen = () => {
+      void sync();
+      if (broken) back();
+      broken = false;
+    };
     source.onerror = () => {
+      broken = true;
       // The news end with the session, and only asking tells that apart from a break.
       void sync();
       // Browsers come back after a break by themselves, but not after a proxy has answered for a server that is down.
@@ -219,9 +224,9 @@ export function listen(unheard: () => void) {
     clearTimeout(doubt);
     if (document.hidden) { rest = setTimeout(close, REST); return; }
     if (!news) open();
-    const back = Date.now();
+    const since = Date.now();
     void sync();
-    doubt = setTimeout(() => { if (heard < back) unheard(); }, PATIENCE);
+    doubt = setTimeout(() => { if (heard < since) unheard(); }, PATIENCE);
   };
   open();
   // The server only tells of changes, and midnight is none.

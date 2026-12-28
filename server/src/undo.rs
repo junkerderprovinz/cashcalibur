@@ -38,6 +38,11 @@ const BESIDE: [&str; 5] = ["rev", "looked", "idea_id", "hint", "hint_art"];
 
 const SECONDS: i64 = 600;
 
+/// How many changes of one person are kept, and how many characters in all.
+/// They lie in memory.
+const MOST: i64 = 20;
+const LARGEST: i64 = 32 << 20;
+
 const CHANGED: Error = Error::Invalid("undo_changed");
 
 /// The conditions over the columns of a table that the statements here are put
@@ -86,7 +91,7 @@ fn texts(db: &Connection, sql: &str, of: &str) -> rusqlite::Result<Vec<String>> 
 /// rows once more.
 pub fn prepare(db: &Connection) -> rusqlite::Result<()> {
     db.execute_batch(
-        "CREATE TEMP TABLE undo (id INTEGER PRIMARY KEY, token TEXT NOT NULL, person_id INTEGER NOT NULL, at INTEGER NOT NULL DEFAULT (unixepoch()));
+        "CREATE TEMP TABLE undo (id INTEGER PRIMARY KEY, token TEXT NOT NULL, person_id INTEGER NOT NULL, at INTEGER NOT NULL DEFAULT (unixepoch()), size INTEGER NOT NULL DEFAULT 0);
          CREATE TEMP TABLE undo_sees (undo INTEGER, account_id INTEGER);
          CREATE TEMP TABLE recording (undo INTEGER);",
     )?;
@@ -127,7 +132,8 @@ pub fn record(db: &Connection, who: &Who) -> Result<String> {
 }
 
 /// Keeps what the change has made of the rows, once nothing follows any more.
-/// One that reaches into what somebody else has saved cannot be taken back.
+/// One that reaches into what somebody else has saved cannot be taken back, nor
+/// one that is too large to be kept.
 pub fn finish(db: &Connection) -> Result {
     if !db.query_row("SELECT EXISTS (SELECT 1 FROM temp.recording)", [], |r| r.get(0))? {
         return Ok(());
@@ -135,7 +141,18 @@ pub fn finish(db: &Connection) -> Result {
     if reaches_others(db)? {
         forget(db, "id IN (SELECT undo FROM temp.recording)")?;
     }
-    for shape in Shape::all(db)? {
+    let shapes = Shape::all(db)?;
+    for Shape { table, columns, .. } in &shapes {
+        let size = columns.iter().map(|c| format!("coalesce(length(\"{c}\"), 0)")).collect::<Vec<_>>().join(" + ");
+        let sql = format!(
+            "UPDATE temp.undo SET size = size + (SELECT coalesce(sum({size}), 0) FROM temp.was_{table} WHERE undo = id) WHERE id IN (SELECT undo FROM temp.recording)"
+        );
+        db.execute(&sql, [])?;
+    }
+    let kept =
+        "SELECT id, row_number() OVER newest AS nth, total(size) OVER newest AS size FROM temp.undo WINDOW newest AS (PARTITION BY person_id ORDER BY id DESC)";
+    forget(db, &format!("id IN (SELECT id FROM ({kept}) WHERE nth > {MOST} OR size > {LARGEST})"))?;
+    for shape in shapes {
         let (table, same) = (shape.table, shape.same("w", "t"));
         db.execute(
             &format!("INSERT INTO temp.now_{table} SELECT w.undo, t.* FROM temp.was_{table} w JOIN temp.recording USING (undo) JOIN main.{table} t ON {same}"),
@@ -202,6 +219,26 @@ pub fn take_back(db: &Connection, who: &Who, token: &str) -> Result {
     let hidden = "SELECT EXISTS (SELECT 1 FROM temp.undo_sees WHERE undo = ? AND account_id IN (SELECT id FROM account) AND account_id NOT IN temp.visible)";
     if db.query_row(hidden, [id], |r| r.get(0))? {
         return Err(CHANGED);
+    }
+    // What has gone out of sight since is not theirs to change.
+    let moved = "SELECT EXISTS (SELECT 1 FROM temp.was_booking w JOIN booking b ON b.id = w.id JOIN temp.undo_sees s ON s.undo = w.undo AND s.account_id = w.account_id
+                                WHERE w.undo = ?1 AND b.account_id NOT IN temp.visible)
+                     OR EXISTS (SELECT 1 FROM temp.was_goal w JOIN goal g ON g.id = w.id JOIN temp.undo_sees s ON s.undo = w.undo AND s.account_id = w.account_id
+                                WHERE w.undo = ?1 AND g.account_id NOT IN temp.visible)";
+    if db.query_row(moved, [id], |r| r.get(0))? {
+        return Err(CHANGED);
+    }
+    if !who.owner {
+        // The owner may also change what is hidden, such as by deleting a category.
+        for table in ["contract", "project", "rule"] {
+            must_not(
+                db,
+                &format!(
+                    "SELECT 1 FROM temp.was_{table} w JOIN {table} t ON t.id = w.id WHERE w.undo = ? AND w.existed AND t.id NOT IN (SELECT id FROM temp.seen_{table})"
+                ),
+                id,
+            )?;
+        }
     }
     let shapes = Shape::all(db)?;
     for shape in &shapes {

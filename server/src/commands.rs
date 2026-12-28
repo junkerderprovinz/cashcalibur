@@ -1,7 +1,7 @@
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, State};
-use rusqlite::Connection;
+use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -12,7 +12,7 @@ use crate::ids::Id;
 use crate::places::Place;
 use crate::press::Press;
 use crate::state;
-use crate::{accounts, backups, bookings, categories, contracts, goals, keybox, loans, people, pot, projects, receipts, rules, undo, ways};
+use crate::{accounts, backups, bookings, categories, contracts, goals, keybox, limits, loans, people, pot, projects, receipts, rules, undo, ways};
 
 #[derive(Deserialize)]
 pub struct Request {
@@ -248,15 +248,29 @@ enum Command {
 }
 
 impl Command {
-    /// Whether it lets somebody else see something.
-    fn shares(&self) -> bool {
-        match self {
+    /// Whether it lets somebody else see something, or a service outside.
+    fn shares(&self, app: &App, who: &Who) -> Result<bool> {
+        Ok(match self {
             Command::Invite { .. } | Command::InviteAgain { .. } | Command::Share { .. } | Command::ShareGoal { .. } => true,
+            Command::PutCommon { .. } | Command::PutCommonContract { .. } => true,
+            Command::Ki { patch } => ["service", "address", "key"].iter().any(|k| patch.get(*k).is_some_and(says)),
             Command::AddAccount(new) => !new.shared.is_empty(),
             Command::PutGoal { goal } => !goal.shared.is_empty(),
-            Command::All { commands } => commands.iter().any(Command::shares),
+            // Whoever sees the one kept by hand sees what the bank has from then on.
+            Command::JoinAccount { with, .. } => {
+                let sql = "SELECT EXISTS (SELECT 1 FROM sees s JOIN account a ON a.id = s.account_id WHERE a.id = ? AND a.holder = ?)";
+                app.db().query_row(sql, params![with, who.person], |r| r.get(0))?
+            }
+            Command::All { commands } => {
+                for command in commands {
+                    if command.shares(app, who)? {
+                        return Ok(true);
+                    }
+                }
+                false
+            }
             _ => false,
-        }
+        })
     }
 
     /// Whether a slip of the finger does this and it can be taken back.
@@ -273,15 +287,27 @@ impl Command {
     }
 }
 
+/// Whether a setting is more than emptied.
+fn says(value: &Value) -> bool {
+    value.as_str().is_some_and(|text| !text.is_empty())
+}
+
 pub async fn run(
     State(app): State<App>,
     Extension(who): Extension<Who>,
     caller: Caller,
     press: Press,
-    request: std::result::Result<Json<Request>, JsonRejection>,
+    request: std::result::Result<Json<Value>, JsonRejection>,
 ) -> Result<Json<Answer>, Refusal> {
-    let Json(request) = request.map_err(|_| Error::Invalid("command_unknown"))?;
-    if request.command.shares() {
+    let unknown = Error::Invalid("command_unknown");
+    let Ok(Json(request)) = request else { return Err(unknown.into()) };
+    limits::check(&request["command"])?;
+    let request: Request = serde_json::from_value(request).map_err(|_| unknown)?;
+    // Somebody may have been signed out while the request was on its way.
+    if !auth::is_in(&app, &caller) {
+        return Err(Error::SignedOut.into());
+    }
+    if request.command.shares(&app, &who)? {
         auth::must_be_fresh(&app, &caller)?;
     }
     let (result, fewer, dropped, undo) = press.count(&app, &who, |db| {

@@ -5,7 +5,7 @@ import { count, currencySign, euros, money, monthName, relativeDay, shortDay } f
 import { monthRange } from "./periods.ts";
 import { monthAfter, rhythmOf } from "./rhythm.ts";
 import { state, type Sheet } from "./state.ts";
-import { free, inMonth, kindOf, payday, spentOn, usual } from "./store.ts";
+import { MANY, free, inMonth, isAlone, kindOf, payday, spentOn, usual } from "./store.ts";
 
 export const questions = () => ["Reicht mein Geld bis zum Gehalt?", "Was ist teurer geworden?", "Wo kann ich sparen?", `Kann ich mir 300 ${currencySign()} leisten?`, `Trag 12 ${currencySign()} beim Bäcker ein`];
 
@@ -86,13 +86,15 @@ export interface Find { id: string; art: string; name: string; sub: string; to: 
 /** Price rises, double payments and larger sums at a new place, until the user closes them. */
 export function finds(): Find[] {
   const list = inMonth(thisMonth()).filter((b) => b.amount < 0 && !b.contract && !b.route && !b.split && !b.fix);
-  const twice = list.filter((b, i) => list.findIndex((x) => x.name === b.name && x.day === b.day && x.amount === b.amount) < i);
+  const keyOf = (b: Booking) => `${b.day}|${b.amount}|${b.name}`;
+  const same = Map.groupBy(list, keyOf);
+  const twice = list.filter((b) => same.get(keyOf(b))![0] !== b);
   // In the first weeks every place is a new one.
-  const fresh = finished().length ? list.filter((b) => b.amount <= -40 && !b.project && !kindOf(b.category) && !state.bookings.some((x) => x.name === b.name && x.id !== b.id)) : [];
+  const fresh = finished().length ? list.filter((b) => b.amount <= -40 && !b.project && !kindOf(b.category) && isAlone(b)) : [];
   const dearer = state.contracts.filter((c) => c.before && c.before.amount < c.amount && c.before.until >= monthAfter(thisMonth(), -3));
   return [
     ...dearer.map((c): Find => ({ id: `teurer-${c.name}`, art: "z-diagramm", name: `${c.name} ist teurer geworden`, sub: `${money(c.amount - c.before!.amount)} mehr ${rhythmOf(c)[2]}`, to: { kind: "contract", id: c.name } })),
     ...twice.map((b): Find => ({ id: `doppelt-${b.id}`, art: "beleg", name: `Zweimal ${b.name}?`, sub: `Zweimal ${money(-b.amount)} am ${shortDay(b.day)}`, to: { kind: "booking", id: b.id } })),
     ...fresh.map((b): Find => ({ id: `neu-${b.id}`, art: "z-stern", name: `Zum ersten Mal ${b.name}`, sub: `${money(-b.amount)} am ${shortDay(b.day)}`, to: { kind: "booking", id: b.id } })),
-  ].filter((f) => !state.seen.includes(f.id));
+  ].filter((f) => !state.seen.includes(f.id)).slice(0, MANY);
 }

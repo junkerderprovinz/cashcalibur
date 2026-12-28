@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use anyhow::{Context, bail};
 use axum::extract::DefaultBodyLimit;
 use axum::http::{Extensions, HeaderMap, StatusCode, Version};
-use axum::routing::{get, post, put};
+use axum::routing::{get, post};
 use axum::{Router, middleware};
 use ipnet::IpNet;
 use jiff::civil::Date;
@@ -14,8 +14,10 @@ use tower_http::compression::CompressionLayer;
 use tower_http::compression::predicate::{DefaultPredicate, Predicate};
 
 use crate::auth::{self, Who};
+use crate::disk::{Filler, Space};
 use crate::error::{Error, Result};
 use crate::keybox::{self, Keybox};
+use crate::load::{self, Load};
 use crate::outside::Outside;
 use crate::patience::Late;
 use crate::secrets::Vault;
@@ -38,10 +40,15 @@ pub struct Inner {
     pub hosts: Vec<String>,
     pub proxies: Vec<IpNet>,
     pub door: auth::Door,
+    pub load: Load,
+    /// What stands in for the disk in a test.
+    disk: Option<Box<dyn Fn() -> Space + Send + Sync>>,
     /// Password checks run one at a time, so guessing in parallel gains nothing.
     pub sign_in_turn: Arc<tokio::sync::Mutex<()>>,
     pub fints: ways::fints::Desk,
     pub claimed: ways::simplefin::Claimed,
+    pub asked: ki::Asked,
+    pub folders: tax::Folders,
     /// Held while files in the data folder are written, copied or cleared away.
     pub files: tokio::sync::Mutex<()>,
     changed: broadcast::Sender<i64>,
@@ -96,9 +103,13 @@ impl App {
             hosts: vec![],
             proxies: vec![],
             door: auth::Door::default(),
+            load: Load::default(),
+            disk: None,
             sign_in_turn: Arc::default(),
             fints: ways::fints::Desk::default(),
             claimed: ways::simplefin::Claimed::default(),
+            asked: ki::Asked::default(),
+            folders: tax::Folders::default(),
             files: tokio::sync::Mutex::new(()),
             changed: broadcast::channel(16).0,
             sessions: watch::Sender::default(),
@@ -110,6 +121,22 @@ impl App {
     pub fn instead(mut self, url: &str) -> App {
         if let Some(inner) = Arc::get_mut(&mut self.0) {
             inner.outside = Outside::instead(url);
+        }
+        self
+    }
+
+    /// Limits for tests, which are far smaller than the usual ones.
+    pub fn holding(mut self, limits: load::Limits) -> App {
+        if let Some(inner) = Arc::get_mut(&mut self.0) {
+            inner.load = Load::new(limits);
+        }
+        self
+    }
+
+    /// Takes the word of `space` for how full the disk is, for tests.
+    pub fn on_a_disk(mut self, space: impl Fn() -> Space + Send + Sync + 'static) -> App {
+        if let Some(inner) = Arc::get_mut(&mut self.0) {
+            inner.disk = Some(Box::new(space));
         }
         self
     }
@@ -144,6 +171,11 @@ impl App {
         Ok(folder)
     }
 
+    /// How full the disk of a folder is, where that can be told.
+    pub fn space(&self, folder: &Path) -> Option<Space> {
+        self.disk.as_ref().map_or_else(|| Space::of(folder), |disk| Some(disk()))
+    }
+
     /// The database for work that belongs to no person, such as signing in.
     pub fn db(&self) -> MutexGuard<'_, Connection> {
         self.db.lock().unwrap_or_else(|e| e.into_inner())
@@ -162,9 +194,13 @@ impl App {
         scope(&db, who)?;
         let tx = db.transaction()?;
         let rev: i64 = tx.query_row("UPDATE clock SET rev = rev + 1 RETURNING rev", [], |r| r.get(0))?;
+        let before = size(&tx)?;
         let out = change(&tx)?;
         pot::share_debits(&tx, self.today())?;
         undo::finish(&tx)?;
+        if let Some(space) = self.dir.as_ref().and_then(|dir| self.space(dir)) {
+            space.must_grow(size(&tx)?.saturating_sub(before), Filler::of(who))?;
+        }
         tx.commit()?;
         self.announce(rev);
         Ok(out)
@@ -191,13 +227,18 @@ impl App {
     }
 
     pub fn router(self) -> Router {
+        let turn = middleware::from_fn_with_state(self.clone(), load::in_turn);
         let open = Router::new()
             .route("/session", get(auth::status))
             .route("/invitation", post(auth::accept))
             .route("/invitation/look", post(auth::look))
-            .route("/enable/return", get(ways::enable::back));
+            .route("/enable/return", get(ways::enable::back))
+            .layer(DefaultBodyLimit::max(auth::LARGEST));
+        let restore = Router::new()
+            .route("/backups/restore", post(backups::restore_upload).layer(DefaultBodyLimit::disable()))
+            .route_layer(middleware::from_fn_with_state(self.clone(), load::hold_stream));
         let closed = Router::new()
-            .route("/state", get(state::read))
+            .route("/state", get(state::read).layer(turn.clone()))
             .route("/events", get(state::events))
             .route("/do", post(commands::run))
             .route("/banks", post(ways::connect).layer(middleware::from_fn(patience::keep)))
@@ -209,23 +250,27 @@ impl App {
             .route("/enable/start", post(ways::enable::start))
             .route("/import/look", post(import::look).layer(DefaultBodyLimit::max(import::LARGEST)))
             .route("/import", post(import::take).layer(DefaultBodyLimit::max(import::LARGEST)))
-            .route("/bookings/{id}/receipt", put(receipts::put).get(receipts::show).delete(receipts::remove).layer(DefaultBodyLimit::max(receipts::LARGEST)))
+            .route(
+                "/bookings/{id}/receipt",
+                get(receipts::show).layer(turn.clone()).put(receipts::put).delete(receipts::remove).layer(DefaultBodyLimit::max(receipts::LARGEST)),
+            )
             .route("/people/{id}/photo", get(people::photo))
             .route("/push", get(push::key).put(push::subscribe).delete(push::unsubscribe))
             .route("/move-in/look", post(move_in::look).layer(DefaultBodyLimit::max(move_in::LARGEST)))
             .route("/move-in", post(move_in::take).layer(DefaultBodyLimit::max(move_in::LARGEST)))
-            .route("/backup", get(backups::fresh))
+            .route("/backup", post(backups::fresh))
             .route("/backups", get(backups::list).post(backups::keep))
-            .route("/backups/restore", post(backups::restore_upload).layer(DefaultBodyLimit::disable()))
             .route("/backups/{name}", get(backups::fetch).delete(backups::remove))
             .route("/backups/{name}/restore", post(backups::restore_kept))
             .route("/encryption", get(keybox::look))
             .route("/encryption/codes", post(keybox::renew_codes))
             .route("/version", get(about::version).post(about::look))
             .route("/report", get(about::report))
-            .route("/export.csv", get(export::table))
+            .route("/export.csv", get(export::table).layer(turn))
             .route("/tax.zip", get(tax::folder))
             .nest("/ki", ki::routes())
+            .route_layer(middleware::from_fn_with_state(self.clone(), load::hold))
+            .merge(restore)
             .route_layer(middleware::from_fn_with_state(self.clone(), auth::require));
         let gone = || async { Error::NotFound };
         let ready = |_: StatusCode, _: Version, _: &HeaderMap, about: &Extensions| about.get::<Late>().is_none();
@@ -234,12 +279,20 @@ impl App {
             .route("/health", get(|| async { "ok" }))
             .fallback(web::serve)
             .layer(middleware::from_fn(auth::same_site))
-            .layer(CompressionLayer::new().compress_when(DefaultPredicate::new().and(ready)))
+            .layer(CompressionLayer::new().no_br().compress_when(DefaultPredicate::new().and(ready)))
             .with_state(self)
     }
 }
 
-fn scope(db: &Connection, who: &Who) -> Result {
+/// How large the file of the database is, or will be once a change is through.
+fn size(db: &Connection) -> Result<u64> {
+    // An encrypted database tells its page size as text, which only the product turns into a number.
+    let bytes: i64 = db.query_row("SELECT page_count * page_size FROM pragma_page_count, pragma_page_size", [], |r| r.get(0))?;
+    Ok(bytes as u64)
+}
+
+pub fn scope(db: &Connection, who: &Who) -> Result {
+    who.must_still_be_in(db)?;
     see_as(db, who.person)
 }
 

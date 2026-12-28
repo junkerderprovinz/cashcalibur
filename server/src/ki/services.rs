@@ -19,6 +19,9 @@ const PATIENCE: Duration = Duration::from_secs(300);
 /// off what goes beyond.
 const ROOM: u32 = 16_384;
 
+/// The most that is read of the reason for a refusal.
+const REASON: usize = 1 << 20;
+
 const CLAUDE_VERSION: &str = "2026-10-21";
 const CLAUDE_MODEL: &str = "claude-opus-5-6";
 
@@ -142,7 +145,7 @@ impl Line {
             _ => format!("{}/models", self.base),
         };
         let response = key_taken(outside::reach(self.signed(outside.get(&url))).await?).await?;
-        let answer: Value = self.accept(response)?.json().await.map_err(|_| Error::Upstream("service_unclear"))?;
+        let answer: Value = outside::read(self.accept(response)?).await?;
         let list = ["data", "models"].iter().find_map(|k| answer[k].as_array()).or(answer.as_array()).ok_or(Error::Upstream("service_unclear"))?;
         let listed = list.iter().filter_map(|m| {
             let id = m["id"].as_str().or(m["name"].as_str())?;
@@ -157,7 +160,8 @@ impl Line {
     /// same machine reads them. The smallest is the likeliest to fit into its
     /// memory.
     async fn seeing(&self, outside: &Outside, model: &str) -> Result<String> {
-        let list = match outside::reach(self.signed(outside.get(&format!("{}/tags", self.base)))).await?.json::<Value>().await {
+        let response = outside::reach(self.signed(outside.get(&format!("{}/tags", self.base)))).await?;
+        let list = match outside::read::<Value>(response).await {
             Ok(mut answer) => answer["models"].take(),
             Err(_) => Value::Null,
         };
@@ -189,7 +193,7 @@ impl Line {
         if refused(&response) && question.picture.is_some() {
             return Err(Error::Upstream("model_blind"));
         }
-        let answer: Value = self.accept(response)?.json().await.map_err(|_| Error::Upstream("service_unclear"))?;
+        let answer: Value = outside::read(self.accept(response)?).await?;
         self.written(&answer)
     }
 
@@ -240,14 +244,18 @@ impl Line {
     }
 }
 
-/// Grok and Gemini answer a wrong key like any other bad request.
+/// Grok and Gemini answer a wrong key like any other bad request, and Azure
+/// does so when its filter holds a question back.
 async fn key_taken(response: Response) -> Result<Response> {
     if response.status() != StatusCode::BAD_REQUEST {
         return Ok(response);
     }
-    let said = response.text().await.unwrap_or_default();
+    let said = String::from_utf8_lossy(&outside::bytes(response, REASON).await.unwrap_or_default()).into_owned();
     if said.to_lowercase().contains("api key") {
         return Err(Error::Upstream("access_refused"));
+    }
+    if said.contains("content_filter") {
+        return Err(Error::Upstream("ki_refused"));
     }
     Ok(Response::from(axum::http::Response::builder().status(StatusCode::BAD_REQUEST).body(said).unwrap_or_default()))
 }

@@ -8,8 +8,8 @@ use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension};
 use zip::ZipArchive;
 
-use super::apps::{Found, Label, MOST_ROWS, Row, first_named, numbered, payable};
-use super::database::{self, all, is_plain};
+use super::apps::{Found, Label, Row, first_named, numbered, payable};
+use super::database::{self, all, has};
 use super::sheet::must_fit;
 use crate::error::{Error, Result};
 use crate::intake::Entry;
@@ -17,9 +17,9 @@ use crate::intake::Entry;
 const TABLES: [&str; 7] = ["accounts", "payees", "payee_mapping", "categories", "category_groups", "category_mapping", "transactions"];
 
 pub fn read(bytes: &[u8]) -> Result<Found> {
-    let db = database::open(&unpacked(bytes)?, &TABLES).map_err(|_| Error::Invalid("file_unknown"))?;
-    let budget = Budget::of(&db).map_err(|_| Error::Invalid("file_unknown"))?;
-    if budget.bookings.len() > MOST_ROWS { Err(Error::Invalid("file_too_large")) } else { budget.found() }
+    // Opening it makes a copy, so the unpacked file can go before it is read.
+    let db = database::open(&unpacked(bytes)?, &TABLES)?;
+    Budget::of(&db)?.found()
 }
 
 fn unpacked(bytes: &[u8]) -> Result<Vec<u8>> {
@@ -63,12 +63,12 @@ struct Budget {
 }
 
 impl Budget {
-    fn of(db: &Connection) -> rusqlite::Result<Budget> {
+    fn of(db: &Connection) -> Result<Budget> {
         let mut budget =
             Budget { currency: None, accounts: HashMap::new(), closed: HashSet::new(), payees: HashMap::new(), labels: HashMap::new(), bookings: vec![] };
-        if is_plain(db, "preferences")? {
+        if has(db, "preferences")? {
             let sql = "SELECT substr(value, 1, 200) FROM preferences WHERE id = 'defaultCurrencyCode' AND value <> ''";
-            budget.currency = db.query_row(sql, [], |r| r.get(0)).optional()?;
+            budget.currency = db.query_row(sql, [], |r| r.get(0)).optional().map_err(database::unknown)?;
         }
 
         let sql = "SELECT id, substr(ifnull(name, ''), 1, 200), ifnull(closed, 0) FROM accounts WHERE ifnull(tombstone, 0) = 0 ORDER BY closed, rowid";
@@ -81,7 +81,7 @@ impl Budget {
             budget.accounts.insert(id, free);
         }
 
-        let sql = "SELECT id, substr(ifnull(name, ''), 1, 200), transfer_acct FROM payees WHERE ifnull(tombstone, 0) = 0";
+        let sql = "SELECT id, substr(ifnull(name, ''), 1, 200), substr(transfer_acct, 1, 200) FROM payees WHERE ifnull(tombstone, 0) = 0";
         budget.payees = all(db, sql, |r| Ok((r.get(0)?, Payee { name: r.get(1)?, account: r.get(2)? })))?.into_iter().collect();
         merged(db, "SELECT id, targetId FROM payee_mapping WHERE targetId <> id", &mut budget.payees)?;
 
@@ -96,13 +96,11 @@ impl Budget {
         .collect();
         merged(db, "SELECT id, transferId FROM category_mapping WHERE transferId <> id", &mut budget.labels)?;
 
-        let sql = format!(
-            "SELECT id, ifnull(isParent, 0), iif(ifnull(isChild, 0), ifnull(parent_id, ''), NULL), acct, category, description, ifnull(imported_description, ''),
-                    notes, CAST(round(ifnull(amount, 0)) AS INTEGER), CAST(date AS INTEGER), ifnull(starting_balance_flag, 0)
-             FROM transactions WHERE ifnull(tombstone, 0) = 0 AND acct IS NOT NULL AND date IS NOT NULL ORDER BY date, rowid LIMIT {}",
-            MOST_ROWS + 1
-        );
-        budget.bookings = all(db, &sql, |r| {
+        let sql = "SELECT id, ifnull(isParent, 0), iif(ifnull(isChild, 0), ifnull(parent_id, ''), NULL), acct, category, description,
+                    substr(ifnull(imported_description, ''), 1, 500), substr(notes, 1, 5000), CAST(round(ifnull(amount, 0)) AS INTEGER), CAST(date AS INTEGER),
+                    ifnull(starting_balance_flag, 0)
+             FROM transactions WHERE ifnull(tombstone, 0) = 0 AND acct IS NOT NULL AND date IS NOT NULL ORDER BY date, rowid";
+        budget.bookings = all(db, sql, |r| {
             Ok(Booking {
                 id: r.get(0)?,
                 whole: r.get(1)?,
@@ -164,7 +162,7 @@ impl Budget {
             let note = booking.note.as_deref().unwrap_or_default();
             let named = [other.map_or("", String::as_str), payee.map_or("", |p| &p.name), imported, note];
             let name = first_named(named.into_iter().chain(label.map(|l| l.name.as_str())));
-            found.rows.push(Row {
+            found.add(Row {
                 account: account.clone(),
                 currency: self.currency.clone(),
                 entry: Entry {
@@ -180,14 +178,14 @@ impl Budget {
                 moved: payee.is_some_and(|p| p.account.is_some()),
                 other: other.cloned(),
                 ..Row::default()
-            });
+            })?;
         }
         Ok(found)
     }
 }
 
 /// Lets what was merged into another go by the other's name.
-fn merged<T: Clone>(db: &Connection, sql: &str, known: &mut HashMap<String, T>) -> rusqlite::Result<()> {
+fn merged<T: Clone>(db: &Connection, sql: &str, known: &mut HashMap<String, T>) -> Result {
     for (id, target) in all(db, sql, |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
         match known.get(&target).cloned() {
             Some(target) => known.insert(id, target),

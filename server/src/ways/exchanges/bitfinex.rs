@@ -17,7 +17,7 @@ pub async fn balances(outside: &Outside, login: &Login) -> Result<Amounts> {
         .body("{}");
     let response = outside::reach(request).await?;
     let status = response.status();
-    let answer: Value = response.json().await.unwrap_or_default();
+    let answer: Value = outside::read(response).await.unwrap_or_default();
     if status == 500 {
         return Err(refusal(&answer));
     }

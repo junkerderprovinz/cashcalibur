@@ -1,17 +1,23 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::bookings::NAMER;
 use crate::calendar::{days_between, first_due, is_missed, month, month_due, months_between, next_due};
 use crate::error::{Error, Result};
 use crate::ids::Id;
+use crate::limits;
 use crate::payee::Payee;
 use crate::places::{self, Place};
 use crate::pot::{self, Portion};
 use crate::recurring::{self, Candidate};
+
+/// How many contracts one person can have, and how many of them for one payee.
+const MOST: i64 = 1000;
+const MOST_ALIKE: i64 = 50;
 
 /// `amount` is what one debit takes, `every` how many months lie between two,
 /// `from` the month of the first.
@@ -90,6 +96,8 @@ pub fn list(db: &Connection, today: Date) -> Result<Vec<Contract>> {
         let (category, sub) = place.map_or((None, None), |p| (Some(p.category), p.sub));
         let papers: Option<String> = r.get(13)?;
         let (amount, day, every, from, until): (i64, i8, i32, String, Option<String>) = (r.get(2)?, r.get(3)?, r.get(7)?, r.get(5)?, r.get(6)?);
+        let from = if limits::month(&from).is_ok() { from } else { month(today) };
+        let until = until.filter(|end| limits::end(end).is_ok());
         let reserve: Option<Date> = r.get(8)?;
         let last = last_debit(db, id)?;
         let due = match &last {
@@ -171,7 +179,15 @@ pub fn change(db: &Connection, contract: i64, every: i32) -> Result<Option<Chang
         .query_map([contract], |r| Ok(Paid { id: r.get(0)?, day: r.get(1)?, amount: r.get(2)?, price: (r.get(3)?, r.get(4)?) }))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let Some(now) = paid.first() else { return Ok(None) };
-    let around = |here: &Paid, other: &Paid| paid.iter().any(|p| p.price == other.price && days_between(p.day, here.day).abs() < every * 15);
+    let mut days: HashMap<_, Vec<Date>> = HashMap::new();
+    for p in &paid {
+        days.entry(&p.price).or_default().push(p.day);
+    }
+    let around = |here: &Paid, other: &Paid| {
+        let days = &days[&other.price];
+        let later = days.partition_point(|day| *day > here.day);
+        days[later.saturating_sub(1)..].iter().take(2).any(|day| days_between(*day, here.day).abs() < every * 15)
+    };
     let Some(last) = paid.iter().position(|p| p.price != now.price && !around(now, p) && !around(p, now)) else { return Ok(None) };
     let before = Before { amount: paid[last].amount, until: month(paid[last].day) };
     Ok(paid[..last].iter().rfind(|p| p.price == now.price).map(|first| Change { id: first.id, day: first.day, amount: now.amount, before }))
@@ -184,14 +200,22 @@ pub fn find(db: &Connection, name: &str) -> Result<i64> {
 
 pub fn put(db: &Connection, was: Option<&str>, new: Contract, today: Date) -> Result {
     let old = was.map(|was| find(db, was)).transpose()?;
-    if new.name.trim().is_empty() {
-        return Err(Error::Invalid("name_missing"));
+    // One that came from the bank can be longer than a typed one.
+    if was != Some(new.name.as_str()) {
+        limits::name(&new.name)?;
     }
+    limits::month(&new.from)?;
+    new.until.as_deref().map_or(Ok(()), limits::end)?;
+    new.start.map(limits::day).transpose()?;
     free(db, &new.name, old)?;
     let category = places::optional(db, new.category, new.sub)?;
     let amount = new.amount.abs();
     let id = match old {
         Some(id) => {
+            let same = "SELECT (price, until, category_id) IS (?, ?, ?) FROM temp.seen_contract WHERE id = ?";
+            if !db.query_row(same, params![amount, new.until, category, id], |r| r.get(0))? {
+                pot::must_not_be_split(db, id)?;
+            }
             rename(db, id, &new.name)?;
             id
         }
@@ -250,9 +274,22 @@ pub fn free(db: &Connection, name: &str, but: Option<i64>) -> Result {
     if db.query_row(taken, params![name.trim(), but], |r| r.get(0))? { Err(Error::Invalid("name_taken")) } else { Ok(()) }
 }
 
-/// A contract with nothing but its name, for the caller to fill in.
+/// A contract with nothing but its name, for the caller to fill in. The debits
+/// there are that others have entered only belong to it if none is this
+/// person's own.
 pub fn add(db: &Connection, name: &str, payee_key: &str) -> Result<i64> {
-    db.execute("INSERT INTO contract (name, payee_key, amount, day, since, made_by) VALUES ('', ?, 0, 1, '', (SELECT person_id FROM temp.me))", [payee_key])?;
+    let sql = "SELECT count(*) >= ? OR coalesce(sum(payee_key = ?), 0) >= ? FROM contract WHERE made_by = (SELECT person_id FROM temp.me)";
+    if db.query_row(sql, params![MOST, payee_key, MOST_ALIKE], |r| r.get(0))? {
+        return Err(Error::Invalid("too_many"));
+    }
+    db.execute(
+        &format!(
+            "INSERT INTO contract (name, payee_key, amount, day, since, made_by, newest) SELECT '', ?1, 0, 1, '', person_id,
+                 iif(EXISTS (SELECT 1 FROM temp.seen_booking b WHERE b.payee_key = ?1 AND {NAMER} = person_id), 0, (SELECT coalesce(max(id), 0) FROM booking))
+             FROM temp.me"
+        ),
+        [payee_key],
+    )?;
     let id = db.last_insert_rowid();
     rename(db, id, name)?;
     db.execute("DELETE FROM no_contract WHERE payee_key = ? AND person_id = (SELECT person_id FROM temp.me)", [payee_key])?;
@@ -267,15 +304,25 @@ pub fn rename(db: &Connection, id: i64, name: &str) -> Result {
     if db.query_row("SELECT EXISTS (SELECT 1 FROM temp.seen_contract WHERE id = ? AND shown = ?)", params![id, name], |r| r.get(0))? {
         return Ok(());
     }
-    let mut taken = db.prepare("SELECT EXISTS (SELECT 1 FROM contract WHERE fold(name) = fold(?) AND id <> ?)")?;
+    // A number that only the app has given makes way for a name somebody typed.
+    let numbered = "SELECT id, alias FROM contract WHERE fold(name) = fold(?) AND id <> ? AND alias IS NOT NULL";
+    if let Some((other, alias)) = db.query_row(numbered, params![name, id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))).optional()? {
+        db.execute("UPDATE contract SET name = ? WHERE id = ?", params![unused(db, &alias, None)?, other])?;
+    }
+    db.execute("UPDATE contract SET name = ?1, alias = nullif(?2, ?1) WHERE id = ?3", params![unused(db, name, Some(id))?, name, id])?;
+    Ok(())
+}
+
+/// The name itself, or with the first number behind it that is free.
+fn unused(db: &Connection, name: &str, but: Option<i64>) -> Result<String> {
+    let mut taken = db.prepare("SELECT EXISTS (SELECT 1 FROM contract WHERE fold(name) = fold(?) AND id IS NOT ?)")?;
     let mut free = name.to_owned();
     let mut number = 1;
-    while taken.query_row(params![free, id], |r| r.get(0))? {
+    while taken.query_row(params![free, but], |r| r.get(0))? {
         number += 1;
         free = format!("{name} {number}");
     }
-    db.execute("UPDATE contract SET name = ?1, alias = nullif(?2, ?1) WHERE id = ?3", params![free, name, id])?;
-    Ok(())
+    Ok(free)
 }
 
 pub fn remove(db: &Connection, name: &str) -> Result {
@@ -287,8 +334,23 @@ pub fn remove(db: &Connection, name: &str) -> Result {
          WHERE c.id = ?",
         [id],
     )?;
+    delete(db, id)
+}
+
+pub fn delete(db: &Connection, id: i64) -> Result {
+    may_go(db, id)?;
     db.execute("DELETE FROM contract WHERE id = ?", [id])?;
     Ok(())
+}
+
+/// Whether this person may delete a contract they see. One that somebody else
+/// has made can have debits they know nothing of.
+pub fn may_go(db: &Connection, id: i64) -> Result {
+    pot::must_not_be_split(db, id)?;
+    let hides = "SELECT made_by IS NOT (SELECT person_id FROM temp.me)
+                        AND EXISTS (SELECT 1 FROM booking WHERE contract_id = contract.id AND account_id NOT IN temp.visible)
+                 FROM contract WHERE id = ?";
+    if db.query_row(hides, [id], |r| r.get(0))? { Err(Error::Invalid("contract_hidden")) } else { Ok(()) }
 }
 
 fn candidate(db: &Connection, name: &str, today: Date) -> Result<Candidate> {
@@ -300,7 +362,7 @@ pub fn take(db: &Connection, name: &str, today: Date) -> Result {
     free(db, &found.name, None)?;
     let id = add(db, &found.name, &found.key)?;
     db.execute(
-        "UPDATE contract SET amount = ?, day = ?, every = ?, since = ?, category_id = ? WHERE id = ?",
+        "UPDATE contract SET amount = ?, day = ?, every = ?, since = ?, category_id = ?, newest = (SELECT coalesce(max(id), 0) FROM booking) WHERE id = ?",
         params![found.amount, found.day, found.every, month(found.since), found.category, id],
     )?;
     link(db)
@@ -311,39 +373,88 @@ pub fn decline(db: &Connection, name: &str, today: Date) -> Result {
     Ok(())
 }
 
-/// Whether what a booking took is near enough to the price of a contract.
-pub const FITS: &str = "abs(coalesce(b.split_sum, b.amount) + c.amount) * 100 <= c.amount * 40";
+/// Whether what a booking `b` took is near enough to the price of a contract `c`.
+const FITS: &str = "abs(coalesce(b.split_sum, b.amount) + c.amount) * 100 <= c.amount * 40";
+
+/// The same for a booking of this amount.
+pub fn fits(amount: i64, price: i64) -> bool {
+    (amount + price).abs() * 100 <= price * 40
+}
 
 /// What the latest payment took, or what somebody has typed since.
 const PRICE: &str = "coalesce((SELECT -coalesce(b.split_sum, b.amount) FROM booking b
          WHERE b.contract_id = contract.id AND (typed_after IS NULL OR b.id > typed_after) ORDER BY b.day DESC, b.id DESC LIMIT 1), typed, amount)";
 
+/// A contract that debits of its payee can belong to.
+struct Open {
+    id: i64,
+    amount: i64,
+    day: i8,
+    until: Option<String>,
+    maker: Option<Id>,
+    newest: Id,
+}
+
+/// A booking that belongs to no contract so far.
+struct Loose {
+    id: Id,
+    day: Date,
+    amount: i64,
+    account: Id,
+    moved: bool,
+    namer: Id,
+}
+
 /// Ties bookings to the contract of their payee, leaving out those whose
 /// amount is too far off, and takes over the latest price. A divided booking
 /// counts with its whole sum and stands on its first part. Everybody only ties
 /// what they see, and nothing they do not see is tied to a contract of theirs,
-/// or a guess would tell them about the rest. A move between own
-/// accounts belongs to a contract that was paid from there before. Of several
-/// contracts the one paid from the same account goes first, and one that was
-/// only paid from others last.
+/// or a guess would tell them about the rest. What somebody else has entered is
+/// only tied where the contract was paid from that account before, or was made
+/// for it, since everybody who sees the booking sees its contract from then on.
+/// A move between own accounts belongs to a contract that was paid from there
+/// before. Of several contracts the one paid from the same account goes first,
+/// and one that was only paid from others last.
 pub fn link(db: &Connection) -> Result {
+    let mut read = db.prepare("SELECT payee_key, id, amount, day, until, made_by, newest FROM contract")?;
+    let mut rows = read.query([])?;
+    let mut contracts: HashMap<String, Vec<Open>> = HashMap::new();
+    while let Some(r) = rows.next()? {
+        let open = Open { id: r.get(1)?, amount: r.get(2)?, day: r.get(3)?, until: r.get(4)?, maker: r.get(5)?, newest: r.get(6)? };
+        contracts.entry(r.get(0)?).or_default().push(open);
+    }
+    let mut read = db.prepare("SELECT person_id, account_id FROM temp.reach")?;
+    let reach = read.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<HashSet<(Id, Id)>>>()?;
+    let mut read = db.prepare("SELECT DISTINCT contract_id, account_id FROM booking WHERE contract_id IS NOT NULL")?;
+    let paid = read.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<HashSet<(i64, Id)>>>()?;
+    let known: HashSet<i64> = paid.iter().map(|(contract, _)| *contract).collect();
+
     let mut read = db.prepare(&format!(
-        "SELECT b.id, b.day, c.id, c.day, c.until FROM booking b JOIN contract c ON c.payee_key = b.payee_key
-         WHERE b.contract_id IS NULL AND {FITS}
-           AND (b.route_from IS NULL OR EXISTS (SELECT 1 FROM booking p WHERE p.contract_id = c.id AND p.account_id = b.account_id))
-           AND (b.split_of IS NULL OR b.split_of = b.id)
-           AND b.account_id IN temp.visible
-           AND b.account_id IN (SELECT account_id FROM temp.reach WHERE person_id = c.made_by)
-         ORDER BY b.id, coalesce((SELECT max(p.account_id = b.account_id) FROM booking p WHERE p.contract_id = c.id), 0.5) DESC,
-                  abs(coalesce(b.split_sum, b.amount) + c.amount), c.id"
+        "SELECT b.payee_key, b.id, b.day, coalesce(b.split_sum, b.amount), b.account_id, b.route_from IS NOT NULL, {NAMER} FROM temp.seen_booking b
+         WHERE b.contract_id IS NULL AND (b.split_of IS NULL OR b.split_of = b.id) AND b.payee_key IN (SELECT payee_key FROM contract)"
     ))?;
-    let found = read.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
-    let mut tie = db.prepare("UPDATE booking SET contract_id = ? WHERE id = ? AND contract_id IS NULL")?;
-    let mut tied = BTreeSet::new();
-    for (booking, day, contract, due, until) in found.collect::<rusqlite::Result<Vec<(Id, Date, i64, i8, Option<String>)>>>()? {
-        if until.is_none_or(|until| month_due(day, due) <= until) && tie.execute(params![contract, booking])? > 0 {
-            tied.insert(contract);
+    let mut rows = read.query([])?;
+    let mut found = vec![];
+    while let Some(r) = rows.next()? {
+        let Some(open) = contracts.get(r.get_ref(0)?.as_str()?) else { continue };
+        let b = Loose { id: r.get(1)?, day: r.get(2)?, amount: r.get(3)?, account: r.get(4)?, moved: r.get(5)?, namer: r.get(6)? };
+        let pays = |c: &Open| paid.contains(&(c.id, b.account));
+        let takes = |c: &&Open| {
+            fits(b.amount, c.amount)
+                && c.maker.is_some_and(|maker| reach.contains(&(maker, b.account)) && (maker == b.namer || b.id <= c.newest || pays(c)))
+                && (!b.moved || pays(c))
+                && c.until.as_ref().is_none_or(|until| month_due(b.day, c.day) <= *until)
+        };
+        let rank = |c: &&Open| (if pays(c) { 0 } else { 1 + i32::from(known.contains(&c.id)) }, (b.amount + c.amount).abs(), c.id);
+        if let Some(contract) = open.iter().filter(takes).min_by_key(rank) {
+            found.push((b.id, contract.id));
         }
+    }
+    let mut tie = db.prepare("UPDATE booking SET contract_id = ? WHERE id = ?")?;
+    let mut tied = BTreeSet::new();
+    for (booking, contract) in found {
+        tie.execute(params![contract, booking])?;
+        tied.insert(contract);
     }
     for id in tied {
         db.execute(
@@ -415,7 +526,7 @@ pub fn unite(db: &Connection, first: i64, second: i64) -> Result {
     settle_price(db, Some(stays))
 }
 
-fn settle_price(db: &Connection, contract: Option<i64>) -> Result {
+pub fn settle_price(db: &Connection, contract: Option<i64>) -> Result {
     db.execute(&format!("UPDATE contract SET amount = {PRICE} WHERE id = ?"), [contract])?;
     Ok(())
 }

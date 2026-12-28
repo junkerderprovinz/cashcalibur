@@ -5,11 +5,12 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use common::{Client, Console};
 use passkey_authenticator::{Authenticator, UiHint, UserCheck, UserValidationMethod};
-use passkey_client::DefaultClientData;
+use passkey_client::{DefaultClientData, DefaultClientDataWithCustomHash};
 use passkey_types::Passkey;
 use passkey_types::ctap2::{Aaguid, Ctap2Error};
 use reqwest::Url;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 const OWNERS: &str = "correct horse battery";
 const HOST: &str = "money.example";
@@ -201,6 +202,24 @@ async fn a_proxy_may_keep_the_port_of_the_address_to_itself() {
 }
 
 #[tokio::test]
+async fn a_passkey_used_in_a_frame_of_another_website_is_turned_down() {
+    let owner = owner().await;
+    let mut phone = phone();
+    add(&owner, &mut phone, "Telefon").await;
+    for (framed, status) in [(true, 401), (false, 200)] {
+        let guest = owner.guest();
+        let (_, options) = https(&guest, "POST", "login/passkey/options", json!({})).await;
+        let said =
+            json!({ "type": "webauthn.get", "challenge": options["publicKey"]["challenge"], "origin": format!("https://{HOST}"), "crossOrigin": framed });
+        let said = said.to_string();
+        let hash = DefaultClientDataWithCustomHash(Sha256::digest(&said).to_vec());
+        let mut signed = json!(phone.authenticate(&origin(), serde_json::from_value(options).unwrap(), hash).await.unwrap());
+        signed["response"]["clientDataJSON"] = json!(URL_SAFE_NO_PAD.encode(said));
+        assert_eq!(https(&guest, "POST", "login/passkey", signed).await.0, status, "{framed}");
+    }
+}
+
+#[tokio::test]
 async fn a_long_name_for_a_new_passkey_is_cut() {
     let owner = owner().await;
     add(&owner, &mut phone(), &format!(" {}", "ä".repeat(86))).await;
@@ -218,6 +237,16 @@ async fn a_new_passkey_wants_a_sign_in_from_moments_ago() {
     let again = (403, json!({ "error": "signInAgain", "askPassword": true }));
     assert_eq!(https(&owner, "POST", "me/passkeys/options", json!({})).await, again);
     assert_eq!(https(&owner, "POST", "me/passkeys", json!({ "name": "x", "credential": credential })).await, again);
+}
+
+#[tokio::test]
+async fn a_passkey_goes_only_after_a_sign_in_from_moments_ago() {
+    let owner = owner().await;
+    let path = format!("me/passkeys/{}", add(&owner, &mut phone(), "Telefon").await);
+    owner.app.db().execute("UPDATE session SET signed_at = '2026-01-01T00:00:00Z'", []).unwrap();
+    assert_eq!(https(&owner, "DELETE", &path, json!({})).await, (403, json!({ "error": "signInAgain", "askPassword": true })));
+    https(&owner, "POST", "me/confirm", json!({ "password": OWNERS })).await;
+    assert_eq!(https(&owner, "DELETE", &path, json!({})).await, (200, json!({})));
 }
 
 #[tokio::test]
@@ -286,4 +315,21 @@ async fn a_reset_takes_the_owners_passkeys_and_leaves_the_partners() {
     assert_eq!(https(&guest, "POST", "login/passkey", answer).await, no(401, "passkeyUnknown"));
     let answer = signed(&guest, &mut hers).await;
     assert_eq!(https(&guest, "POST", "login/passkey", answer).await.0, 200);
+}
+
+#[tokio::test]
+async fn a_passkey_that_goes_takes_the_sessions_it_opened_along() {
+    let owner = owner().await;
+    let mut phone = phone();
+    let path = format!("me/passkeys/{}", add(&owner, &mut phone, "Telefon").await);
+    let (lost, tablet) = (owner.guest(), owner.guest());
+    let answer = signed(&lost, &mut phone).await;
+    assert_eq!(https(&lost, "POST", "login/passkey", answer).await.0, 200);
+    https(&tablet, "POST", "login", json!({ "password": OWNERS })).await;
+    assert_eq!(https(&owner, "DELETE", &path, json!({})).await.0, 200);
+    let mut still_in = vec![];
+    for device in [&lost, &tablet, &owner] {
+        still_in.push(https(device, "GET", "me", Value::Null).await.0 == 200);
+    }
+    assert_eq!(still_in, [false, true, true]);
 }

@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use super::{Delivered, Delivery, Holding, Reach, day_in, secret, standing};
+use super::{Delivered, Delivery, Holding, Pages, Reach, day_in, secret, standing};
 use crate::calendar::{day_of, days_later};
 use crate::error::Result;
 use crate::import::in_cents;
@@ -205,7 +205,9 @@ fn depot(item: &str, bank: String, investments: Vec<Investment>) -> Option<Deliv
 async fn all<T: DeserializeOwned>(outside: &Outside, key: &str, path: &str, query: &[(&str, String)]) -> Result<Vec<T>> {
     let mut page: Page<T> = outside::json(outside.get(&format!("{API}{path}")).query(query).header("X-API-KEY", key)).await?;
     let mut list = page.results;
+    let mut pages = Pages::default();
     while let Some(next) = page.next {
+        pages.turn(list.len(), &next)?;
         page = outside::json(outside.get(&format!("{API}{path}{next}")).header("X-API-KEY", key)).await?;
         list.extend(page.results);
     }

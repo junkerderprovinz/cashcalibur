@@ -200,9 +200,14 @@ impl Client {
     /// A request during which every session ends: it is let in, and its body
     /// arrives when nobody is signed in any more.
     pub async fn ending(&self, method: &str, path: &str, kind: &str, body: Vec<u8>) -> StatusCode {
+        self.meanwhile("DELETE FROM session", method, path, kind, body).await
+    }
+
+    /// A request whose body arrives after this change to the database.
+    pub async fn meanwhile(&self, sql: &'static str, method: &str, path: &str, kind: &str, body: Vec<u8>) -> StatusCode {
         let app = self.app.clone();
         let late = futures_util::stream::once(async move {
-            app.db().execute("DELETE FROM session", []).unwrap();
+            app.db().execute(sql, []).unwrap();
             Ok::<_, std::convert::Infallible>(body)
         });
         self.answer(method, path, &[("content-type", kind)], Body::from_stream(late)).await.status()
@@ -215,7 +220,12 @@ impl Client {
         News(answer.into_body())
     }
 
-    async fn answer(&self, method: &str, path: &str, headers: &[(&str, &str)], body: Body) -> Response {
+    /// An answer of which nothing has been read so far.
+    pub async fn opened(&self, path: &str) -> Response {
+        self.answer("GET", path, &[], Body::empty()).await
+    }
+
+    pub async fn answer(&self, method: &str, path: &str, headers: &[(&str, &str)], body: Body) -> Response {
         let mut request = Request::builder().method(method).uri(format!("/api{path}"));
         for (name, value) in headers {
             request = request.header(*name, *value);
@@ -432,6 +442,7 @@ type Reply = (u16, Vec<u8>);
 struct Told {
     answers: Mutex<HashMap<String, Vec<Reply>>>,
     asked: Mutex<Vec<Asked>>,
+    stalled: Mutex<Vec<String>>,
     held: Arc<tokio::sync::Mutex<()>>,
 }
 
@@ -502,6 +513,11 @@ impl Fake {
         self.told.held.clone().lock_owned().await
     }
 
+    /// Never answers this, by method and path.
+    pub fn stall(&self, what: &str) {
+        self.told.stalled.lock().unwrap().push(what.to_owned());
+    }
+
     pub fn asked(&self) -> Vec<Asked> {
         self.told.asked.lock().unwrap().clone()
     }
@@ -520,6 +536,9 @@ async fn play(State(told): State<Arc<Told>>, request: Request<Body>) -> Response
     let query = head.uri.query().unwrap_or_default().to_owned();
     let answer = told.answer(&what, &query);
     told.asked.lock().unwrap().push(Asked { what: what.clone(), query, authorization, headers: head.headers, body, bytes });
+    if told.stalled.lock().unwrap().contains(&what) {
+        return std::future::pending().await;
+    }
     drop(told.held.lock().await);
     let (status, text) = answer.unwrap_or_else(|| (404, format!("nobody told the fake about {what}").into_bytes()));
     (StatusCode::from_u16(status).unwrap(), [(header::CONTENT_TYPE, "application/json")], text).into_response()

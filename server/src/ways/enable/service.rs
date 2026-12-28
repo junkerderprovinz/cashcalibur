@@ -59,7 +59,7 @@ impl<'a> Service<'a> {
         if status.is_success() {
             return outside::read(response).await;
         }
-        let said = response.json::<Refusal>().await.ok().and_then(|r| r.error).unwrap_or_default();
+        let said = outside::read::<Refusal>(response).await.ok().and_then(|r| r.error).unwrap_or_default();
         tracing::warn!("Enable Banking answered {status} {said}");
         Err(match said.as_str() {
             "EXPIRED_SESSION" | "CLOSED_SESSION" | "REVOKED_SESSION" | "SESSION_DOES_NOT_EXIST" => Error::Upstream("access_expired"),

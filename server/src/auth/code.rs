@@ -12,9 +12,9 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::json;
 
-use super::caller::Cookie;
+use super::caller::{Caller, Cookie};
 use super::limits::Key;
-use super::refusal::{Answer, Body, Reply, refuse};
+use super::refusal::{Answer, Body, Refusal, Reply, refuse};
 use super::session::Member;
 use super::{NAME, crockford, typed};
 use crate::app::App;
@@ -24,6 +24,7 @@ use crate::secrets::random;
 /// The secret that recovery codes are written down with.
 pub const KEY: &str = "recovery_key";
 const RECOVERY_CODES: usize = 10;
+const DIGITS: usize = 6;
 const STEP: i64 = 30;
 /// The secret of an app that has not shown its first code yet.
 const PENDING: Cookie = Cookie { name: "coinrealm-setup", path: "/api/signin/v1/me/totp", seconds: 10 * 60 };
@@ -65,10 +66,16 @@ fn mac(app: &App, db: &Connection, code: &str) -> Result<Vec<u8>> {
     Ok(hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, &key), code.as_bytes()).as_ref().to_vec())
 }
 
+/// Whose count a wrong code goes to. A recovery code is too long to guess, so it
+/// still gets its owner in when somebody else has used up the tries.
+pub fn tries(app: &App, db: &Connection, person: i64, caller: &Caller, code: &str) -> Result<Vec<Key>> {
+    Ok(if typed(code).len() == DIGITS { vec![Key::code(person, caller.known(app, db)?)] } else { vec![] })
+}
+
 /// Whether a code is right, which uses it up.
 pub fn spend(app: &App, db: &Connection, person: i64, code: &str) -> Result<bool> {
     let code = typed(code);
-    if code.len() != 6 {
+    if code.len() != DIGITS {
         return Ok(db.execute("DELETE FROM recovery_code WHERE person_id = ? AND mac = ?", params![person, mac(app, db, &code)?])? > 0);
     }
     let sealed: Option<Vec<u8>> = db.query_row("SELECT secret FROM second_factor WHERE person_id = ?", [person], |r| r.get(0)).optional()?;
@@ -91,8 +98,18 @@ fn new_codes(app: &App, db: &Connection, person: i64) -> Result<Vec<String>> {
     Ok(codes)
 }
 
+/// It only goes off with one of its codes, so another secret cannot take its
+/// place without one either.
+fn must_be_off(db: &Connection, person: i64) -> Result<(), Refusal> {
+    if is_on(db, person)? { refuse(StatusCode::CONFLICT, "twoFactorOn") } else { Ok(()) }
+}
+
 pub async fn set_up(State(app): State<App>, member: Member) -> Answer {
-    member.session.must_be_fresh(&app.db())?;
+    {
+        let db = app.db();
+        member.session.must_be_fresh(&db)?;
+        must_be_off(&db, member.who.person)?;
+    }
     let secret: Secret = random()?;
     let shown = BASE32_NOPAD.encode(&secret);
     let mut uri = Url::parse("otpauth://totp")?;
@@ -115,8 +132,9 @@ pub async fn confirm(State(app): State<App>, member: Member, Body(given): Body<C
     let Some(step) = step_of(&secret, &typed(&given.code)) else { return refuse(StatusCode::UNAUTHORIZED, "wrongCode") };
     let mut db = app.db();
     let tx = db.transaction()?;
+    must_be_off(&tx, person)?;
     let (cookie, _) = member.end_others(&app, &tx)?;
-    tx.execute("INSERT OR REPLACE INTO second_factor VALUES (?, ?, ?)", params![person, app.vault.seal(&secret)?, step])?;
+    tx.execute("INSERT INTO second_factor VALUES (?, ?, ?)", params![person, app.vault.seal(&secret)?, step])?;
     let codes = new_codes(&app, &tx, person)?;
     tx.commit()?;
     Ok(Reply { body: json!({ "codes": codes }), cookies: vec![cookie, PENDING.clear(&member.caller)] })
@@ -142,7 +160,7 @@ pub async fn turn_off(State(app): State<App>, member: Member, Body(given): Body<
     if !is_on(&tx, person)? {
         return Ok(json!({}).into());
     }
-    let tries = [Key::code(person, member.caller.known(&app))];
+    let tries = tries(&app, &tx, person, &member.caller, &given.code)?;
     app.door.limits.check(&tries)?;
     if !spend(&app, &tx, person, &given.code)? {
         app.door.limits.count(&tries);

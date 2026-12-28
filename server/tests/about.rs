@@ -61,3 +61,13 @@ async fn a_report_says_what_went_wrong_and_nothing_about_the_money() {
         assert!(!report.contains(hidden), "{hidden} stands in {report}");
     }
 }
+
+#[tokio::test]
+async fn a_report_leaves_out_the_connections_of_the_others() {
+    let c = Client::new().await.locked("correct horse battery").await;
+    c.invites("Mara", &[]).await;
+    c.app.db().execute("INSERT INTO bank (name, way, holder) VALUES ('Nordbank', 'fints', 1), ('Hafenbank', 'monobank', 2)", []).unwrap();
+    let report = c.ok("GET", "/report", Value::Null).await;
+    let report = report.as_str().unwrap();
+    assert!(report.contains("fints: ok") && !report.contains("monobank"), "{report}");
+}

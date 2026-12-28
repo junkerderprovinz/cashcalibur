@@ -312,6 +312,19 @@ async fn the_export_disarms_formulas() {
 }
 
 #[tokio::test]
+async fn the_export_holds_every_booking_once_and_the_newest_first() {
+    let c = Client::new().await;
+    let lines: Vec<String> = (0..5002).map(|i| format!("{:02}.11.2026;Laden {i};-1,00", 1 + i % 28)).collect();
+    c.import("Giro", &lines.iter().map(String::as_str).collect::<Vec<_>>()).await;
+    let (_, table) = c.raw("GET", "/export.csv", vec![]).await;
+    let table = String::from_utf8(table).unwrap();
+    let days: Vec<&str> = table.lines().skip(1).map(|line| &line[..10]).collect();
+    let names: std::collections::BTreeSet<&str> = table.lines().skip(1).map(|line| line.split(';').nth(1).unwrap()).collect();
+    assert_eq!((days.len(), names.len()), (5002, 5002));
+    assert!(days.is_sorted_by(|a, b| a >= b));
+}
+
+#[tokio::test]
 async fn an_amount_nobody_has_is_turned_down() {
     let c = Client::new().await;
     let giro = c.account("Giro").await["id"].clone();

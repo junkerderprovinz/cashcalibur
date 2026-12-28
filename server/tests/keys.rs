@@ -606,3 +606,52 @@ async fn shares_priced_in_pence_and_in_a_currency_without_a_rate_do_not_stop_a_d
     assert_eq!((&named(&state["accounts"], "Depot")["balance"], booked(&c).await), (&json!(10000), pairs(&[("Dividend SAP AG", 200)])));
     assert_eq!(state["banks"][0]["trouble"], "currency_unknown");
 }
+
+/// Connects and returns the code it is refused with.
+async fn turned_down(fake: &Fake, way: &str, fields: Value) -> Value {
+    let c = Client::with(fake).begun().await;
+    let body = json!({ "since": 0, "way": way, "name": "Bank", "fields": fields });
+    let sent = tokio::time::timeout(std::time::Duration::from_secs(20), c.send("POST", "/banks", body)).await;
+    sent.expect("an end").1["error"].clone()
+}
+
+#[tokio::test]
+async fn a_list_whose_pages_go_round_in_circles_is_turned_down() {
+    let fake = outside().await;
+    fake.answer("GET /v1/accounts", json!({ "items": [] }));
+    fake.answer("GET /v1/transactions", json!({ "items": [], "cursor": { "next": "again" } }));
+    assert_eq!(turned_down(&fake, "akahu", json!({ "app": "a", "user": "u" })).await, "service_unclear");
+
+    fake.answer("POST /auth", json!({ "apiKey": "k" }));
+    fake.answer("GET /items/i", json!({ "id": "i", "status": "UPDATED", "connector": { "name": "Banco" } }));
+    fake.answer("GET /accounts", json!({ "results": [], "next": "?after=again" }));
+    assert_eq!(turned_down(&fake, "pluggy", json!({ "client": "a", "secret": "b", "item": "i" })).await, "service_unclear");
+
+    let next = "https://api.up.com.au/api/v1/accounts?page%5Bafter%5D=again";
+    fake.answer("GET /api/v1/accounts", json!({ "data": [], "links": { "next": next } }));
+    assert_eq!(turned_down(&fake, "up", json!({ "token": "t" })).await, "service_unclear");
+}
+
+#[tokio::test]
+async fn the_next_page_never_takes_a_token_to_another_host() {
+    let fake = outside().await;
+    for next in
+        ["https://elsewhere.example/api/v1/accounts?after=1", "http://api.up.com.au/api/v1/accounts?after=1", "https://api.up.com.au/api/v1.elsewhere.example/"]
+    {
+        let asked = fake.asked().len();
+        fake.answer("GET /api/v1/accounts", json!({ "data": [], "links": { "next": next } }));
+        assert_eq!(turned_down(&fake, "up", json!({ "token": "t" })).await, "service_unclear", "{next}");
+        assert_eq!(fake.asked().len(), asked + 1);
+    }
+}
+
+#[tokio::test]
+async fn a_broker_that_always_has_more_is_turned_down() {
+    let fake = outside().await;
+    broker(&fake, true, json!({ "amount": 900, "currency": "EUR" }));
+    let booking = json!({ "type": "FEE", "date": "2026-12-04", "amount": "-1" });
+    for account in ["Cash", "Spare"] {
+        fake.answer(&format!("GET /accounts/{account}/transactions"), json!({ "data": vec![booking.clone(); 5000], "pagination": { "total": 1_000_000_000 } }));
+    }
+    assert_eq!(turned_down(&fake, "snaptrade", json!({ "client": "PERS-1", "key": "secret" })).await, "service_unclear");
+}

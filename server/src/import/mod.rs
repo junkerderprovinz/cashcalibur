@@ -6,14 +6,17 @@ mod mt940;
 pub mod node;
 mod ofx;
 pub mod qif;
+pub mod room;
 mod table;
 
-use std::collections::BTreeSet;
+use std::borrow::Cow;
+use std::collections::{BTreeSet, HashMap};
 
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
 use axum::extract::{Extension, Query, State};
+use encoding_rs::{CoderResult, Encoding, WINDOWS_1252};
 use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -22,14 +25,20 @@ use crate::accounts;
 use crate::app::App;
 use crate::auth::Who;
 use crate::error::{Error, Result};
+use crate::goals;
 use crate::ids::Id;
 use crate::intake::{self, Origin, Statement, Taken};
 use crate::press::Press;
 use crate::rates;
 use crate::ways::converted;
+use room::{MOST_DECODED, Room, too_large};
 use table::{Columns, Unclear};
 
 pub const LARGEST: usize = 20 << 20;
+
+/// Statements that are left when those of one account are put together. Every
+/// one goes through the bookings of its account.
+const MOST_STATEMENTS: usize = 1000;
 
 enum Read {
     Statements {
@@ -44,17 +53,19 @@ enum Read {
 type File = std::result::Result<Bytes, BytesRejection>;
 
 fn read(file: File, columns: Option<Columns>) -> Result<Read> {
-    let text = decode(&file.map_err(|_| Error::Invalid("file_too_large"))?);
-    let (list, skipped) = if text.contains("<OFX>") || text.contains("<ofx>") {
-        (ofx::read(&text)?, 0)
+    let file = file.map_err(|_| too_large())?;
+    let text = decode(&file, MOST_DECODED)?;
+    let mut room = Room::default();
+    let (mut list, skipped) = if text.contains("<OFX>") || text.contains("<ofx>") {
+        (ofx::read(&text, &mut room)?, 0)
     } else if qif::begins(&text) {
-        (qif::read(&text)?, 0)
+        (qif::read(&text, &mut room)?, 0)
     } else if text.trim_start().starts_with('<') {
-        (camt::read(&text)?, 0)
+        (camt::read(&text, &mut room)?, 0)
     } else if text.contains(":61:") && text.contains(":20:") {
-        (mt940::read(&text), 0)
+        (mt940::read(&text, &mut room)?, 0)
     } else {
-        match table::read(&text, columns)? {
+        match table::read(&text, columns, &mut room)? {
             Read::Statements { list, skipped } => (list, skipped),
             unclear => return Ok(unclear),
         }
@@ -62,9 +73,41 @@ fn read(file: File, columns: Option<Columns>) -> Result<Read> {
     if list.is_empty() {
         return Err(Error::Invalid("file_empty"));
     }
-    // Some banks write a statement for every day.
-    let accounts: BTreeSet<_> = list.iter().map(called).collect();
-    if accounts.len() > accounts::TOO_MANY { Err(Error::Invalid("accounts_too_many")) } else { Ok(Read::Statements { list, skipped }) }
+    for currency in list.iter_mut().filter_map(|s| s.currency.as_mut()) {
+        *currency = rates::code(currency).ok_or(Error::Invalid("currency_unknown"))?;
+    }
+    if list.iter().map(called).collect::<BTreeSet<_>>().len() > accounts::TOO_MANY {
+        return Err(Error::Invalid("accounts_too_many"));
+    }
+    Ok(Read::Statements { list: together(list)?, skipped })
+}
+
+/// Some banks write a statement for every day. Those of one account become a
+/// single one as long as their days do not overlap, since two that do may both
+/// have the same booking.
+fn together(list: Vec<Statement>) -> Result<Vec<Statement>> {
+    type Called = (Option<String>, Option<String>, Option<String>);
+    let mut joined: Vec<(Statement, Date, Date)> = vec![];
+    let mut of: HashMap<Called, Vec<usize>> = HashMap::new();
+    for statement in list {
+        let days = || statement.entries.iter().map(|e| e.day);
+        let (Some(first), Some(last)) = (days().min(), days().max()) else { continue };
+        let same = of.entry((statement.iban.clone(), statement.title.clone(), statement.currency.clone())).or_default();
+        match same.iter().find(|at| last < joined[**at].1 || joined[**at].2 < first) {
+            Some(at) => {
+                let (whole, from, to) = &mut joined[*at];
+                (*from, *to) = (first.min(*from), last.max(*to));
+                whole.balance = whole.balance.into_iter().chain(statement.balance).max_by_key(|b| b.0);
+                whole.entries.extend(statement.entries);
+            }
+            None if joined.len() == MOST_STATEMENTS => return Err(too_large()),
+            None => {
+                same.push(joined.len());
+                joined.push((statement, first, last));
+            }
+        }
+    }
+    Ok(joined.into_iter().map(|(statement, ..)| statement).collect())
 }
 
 /// What tells the accounts in one file apart.
@@ -72,14 +115,20 @@ fn called(statement: &Statement) -> Option<&str> {
     statement.iban.as_deref().or(statement.title.as_deref())
 }
 
-/// Text in UTF-8 or what German banks used before it.
-pub fn decode(bytes: &[u8]) -> String {
-    match encoding_rs::Encoding::for_bom(bytes) {
-        Some((encoding, _)) => encoding.decode(bytes).0.into_owned(),
-        None => match std::str::from_utf8(bytes) {
-            Ok(text) => text.to_owned(),
-            Err(_) => encoding_rs::WINDOWS_1252.decode(bytes).0.into_owned(),
-        },
+/// Text in UTF-8 or what German banks used before it, up to a size in UTF-8.
+pub fn decode(bytes: &[u8], most: usize) -> Result<Cow<'_, str>> {
+    let encoding = match (Encoding::for_bom(bytes), std::str::from_utf8(bytes)) {
+        (Some((encoding, _)), _) => encoding,
+        (None, Ok(text)) if text.len() > most => return Err(too_large()),
+        (None, Ok(text)) => return Ok(text.into()),
+        (None, Err(_)) => WINDOWS_1252,
+    };
+    let mut decoder = encoding.new_decoder_with_bom_removal();
+    let needed = decoder.max_utf8_buffer_length(bytes.len()).unwrap_or(most);
+    let mut text = String::with_capacity(needed.min(most));
+    match decoder.decode_to_string(bytes, &mut text, true).0 {
+        CoderResult::InputEmpty => Ok(text.into()),
+        CoderResult::OutputFull => Err(too_large()),
     }
 }
 
@@ -110,13 +159,14 @@ impl Options {
 
 /// Says what is in a file without taking anything over.
 pub async fn look(State(app): State<App>, Extension(who): Extension<Who>, Query(options): Query<Options>, file: File) -> Result<Json<Look>> {
-    let (list, skipped) = match read(file, options.columns()?)? {
+    let columns = options.columns()?;
+    let (list, skipped) = match tokio::task::spawn_blocking(move || read(file, columns)).await?? {
         Read::Statements { list, skipped } => (list, skipped),
         Read::Unclear(unclear) => return Ok(Json(Look { unclear: Some(unclear), ..Look::default() })),
     };
     let days = || list.iter().flat_map(|s| s.entries.iter().map(|e| e.day));
     let db = app.read(&who)?;
-    let account = list.first().and_then(|s| s.iban.as_deref()).map(|iban| owner(&db, iban)).transpose()?.flatten();
+    let account = list.first().and_then(|s| s.iban.as_deref()).map(|iban| owner(&db, iban, options.account)).transpose()?.flatten();
     Ok(Json(Look { count: days().count(), from: days().min(), to: days().max(), skipped, account, unclear: None }))
 }
 
@@ -128,7 +178,8 @@ pub struct Done {
 }
 
 pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, press: Press, Query(options): Query<Options>, file: File) -> Result<Json<Done>> {
-    let Read::Statements { list, .. } = read(file, options.columns()?)? else { return Err(Error::Invalid("columns_unknown")) };
+    let columns = options.columns()?;
+    let Read::Statements { list, .. } = tokio::task::spawn_blocking(move || read(file, columns)).await?? else { return Err(Error::Invalid("columns_unknown")) };
     have_rates(&app, &list).await?;
     let done = press.count(&app, &who, |db| {
         if let Some(account) = options.account {
@@ -136,9 +187,10 @@ pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, press:
         }
         let leading = called(&list[0]).map(str::to_owned);
         let mut done: Option<Done> = None;
+        let before = goals::Before::of(db)?;
         for statement in list {
             let first = options.account.or(done.as_ref().map(|d| d.account));
-            let by_iban = statement.iban.as_deref().map(|iban| owner(db, iban)).transpose()?.flatten();
+            let by_iban = statement.iban.as_deref().map(|iban| owner(db, iban, options.account)).transpose()?.flatten();
             let known = match (by_iban, first, &statement.title) {
                 (None, Some(first), Some(title)) => went_to(db, first, title)?,
                 _ => by_iban,
@@ -181,12 +233,16 @@ pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, press:
                 let sql = "INSERT OR IGNORE INTO moved_in SELECT person_id, ?, ?, ? FROM temp.me";
                 db.execute(sql, params![source(first.unwrap_or(account)), title, account])?;
             }
-            let taken = intake::take(db, account, &converted(statement, &currency, rates::factor(db, &currency)?), &Origin::File)?;
+            let taken = intake::enter(db, account, &converted(statement, &currency, rates::factor(db, &currency)?), &Origin::File)?;
             let done = done.get_or_insert(Done { account, taken: Taken::default() });
             done.taken.added += taken.added;
             done.taken.known += taken.known;
+            done.taken.fresh.extend(taken.fresh);
+            done.taken.feeding.extend(taken.feeding);
         }
-        done.ok_or(Error::Invalid("file_empty"))
+        let done = done.ok_or(Error::Invalid("file_empty"))?;
+        intake::finish(db, &before, &done.taken)?;
+        Ok(done)
     })?;
     Ok(Json(done))
 }
@@ -229,10 +285,11 @@ fn went_to(db: &Connection, first: Id, title: &str) -> Result<Option<Id>> {
     Ok(db.query_row(sql, params![source(first), title], |r| r.get(0)).optional()?)
 }
 
-fn owner(db: &Connection, iban: &str) -> Result<Option<Id>> {
-    // Two people can both have the account they share.
-    let sql = "SELECT id FROM account WHERE iban = ? AND id IN temp.visible ORDER BY holder <> (SELECT person_id FROM temp.me) LIMIT 1";
-    Ok(db.query_row(sql, [iban], |r| r.get(0)).optional()?)
+/// The account with this number. Anybody can share one under any IBAN, so that
+/// of somebody else only counts if it is the one the user has chosen.
+fn owner(db: &Connection, iban: &str, chosen: Option<Id>) -> Result<Option<Id>> {
+    let sql = "SELECT id FROM account WHERE iban = ?1 AND id IN temp.visible AND (id IS ?2 OR holder = (SELECT person_id FROM temp.me)) ORDER BY id IS NOT ?2 LIMIT 1";
+    Ok(db.query_row(sql, params![iban, chosen], |r| r.get(0)).optional()?)
 }
 
 /// Some formats only have the national number, which is a part of the IBAN.
@@ -314,6 +371,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_statement_for_every_day_is_one_for_all_of_them() {
+        let entry = |day| crate::intake::Entry { day, ..Default::default() };
+        let of = |days: &[i32]| {
+            let entries: Vec<_> = days.iter().map(|d| entry(crate::calendar::days_later(Date::constant(2016, 1, 1), *d))).collect();
+            Statement { balance: entries.last().map(|e| (e.day, e.day.year().into())), entries, ..Statement::default() }
+        };
+        let list = together((0..3000).map(|day| of(&[day])).collect()).unwrap();
+        assert_eq!((list.len(), list[0].entries.len(), list[0].balance), (1, 3000, Some((Date::constant(2024, 3, 18), 2024))));
+
+        let list = together(vec![of(&[1, 4]), of(&[3, 5]), of(&[7])]).unwrap();
+        assert_eq!(list.iter().map(|s| s.entries.len()).collect::<Vec<_>>(), [3, 2]);
+        assert!(matches!(together((0..=MOST_STATEMENTS).map(|_| of(&[1])).collect()), Err(Error::Invalid("file_too_large"))));
+    }
+
+    #[test]
     fn amounts_in_either_notation() {
         for (text, expected) in
             [("1.234,56 €", 123456), ("-1,234.56", -123456), ("12,5", 1250), ("1.234", 123400), ("46,82-", -4682), ("\u{2212}7", -700), ("0,05", 5)]
@@ -363,6 +435,6 @@ mod tests {
 
     #[test]
     fn old_files_come_in_the_windows_encoding() {
-        assert_eq!(decode(b"B\xe4ckerei"), "Bäckerei");
+        assert_eq!(decode(b"B\xe4ckerei", 100).unwrap(), "Bäckerei");
     }
 }

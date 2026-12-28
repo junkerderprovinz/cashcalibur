@@ -34,7 +34,7 @@ async fn household() -> Client {
 }
 
 async fn copy(client: &Client) -> Vec<u8> {
-    let (status, bytes) = client.raw("GET", "/backup", vec![]).await;
+    let (status, bytes) = client.raw("POST", "/backup", vec![]).await;
     assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&bytes));
     bytes
 }
@@ -84,6 +84,15 @@ async fn a_backup_brings_everything_back() {
 }
 
 #[tokio::test]
+async fn another_website_cannot_have_a_backup_made() {
+    let client = household().await;
+    let elsewhere = [("host", "192.168.1.5:4480"), ("origin", "http://elsewhere.example")];
+    assert_eq!(client.asking("POST", "/backup", &elsewhere, vec![]).await.0, StatusCode::UNAUTHORIZED);
+    // A picture on its page could ask this way without saying where it stands.
+    assert_eq!(client.raw("GET", "/backup", vec![]).await.0, StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[tokio::test]
 async fn a_backup_moves_to_another_server() {
     let client = household().await;
     client.change_password("", WORD).await;
@@ -95,7 +104,7 @@ async fn a_backup_moves_to_another_server() {
     assert_eq!(turned_down(&other, "ein falsches Wort", &file).await, "wrong_password");
     assert_eq!(other.ok("GET", "/session", Value::Null).await["fresh"], true);
 
-    assert_eq!(restore(&other, WORD, &file).await, (StatusCode::OK, json!({ "before": null })));
+    assert_eq!(restore(&other, WORD, &file).await, (StatusCode::OK, json!({ "before": null, "unguarded": [] })));
     assert_eq!(other.guest().raw("GET", "/state", vec![]).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(other.booking("Kamera").await["receipt"], true);
     assert_eq!(receipts(&other), 1);
@@ -212,7 +221,7 @@ async fn restoring_signs_the_others_out() {
     let phone = client.sign_in(WORD).await;
     let code = client.act(json!({ "do": "invite", "name": "Kim", "sees": [] })).await["code"].clone();
     let kim = client.accept(&code, "ein anderes Wort").await;
-    for (method, path) in [("GET", "/backup"), ("GET", "/backups"), ("POST", "/backups")] {
+    for (method, path) in [("POST", "/backup"), ("GET", "/backups"), ("POST", "/backups")] {
         assert_eq!(kim.raw(method, path, vec![]).await.0, StatusCode::FORBIDDEN);
     }
     let file = copy(&client).await;
@@ -422,6 +431,80 @@ async fn a_backup_that_swells_without_end_is_turned_down() {
     assert_eq!(turned_down(&client, "", &packed.finish().unwrap()).await, "backup_too_large");
 }
 
+/// A backup with another database in it, and `after` behind its end.
+fn with_database(file: &[u8], database: &[u8], after: &[u8]) -> Vec<u8> {
+    let start = file.windows(2).position(|w| w == [0x1f, 0x8b]).unwrap();
+    let mut old = tar::Archive::new(flate2::read::GzDecoder::new(&file[start..]));
+    let mut new = tar::Builder::new(flate2::write::GzEncoder::new(file[..start].to_vec(), flate2::Compression::fast()));
+    for entry in old.entries().unwrap() {
+        let mut entry = entry.unwrap();
+        let name = entry.path().unwrap().to_str().unwrap().to_owned();
+        let mut bytes = vec![];
+        std::io::Read::read_to_end(&mut entry, &mut bytes).unwrap();
+        if name == "coinrealm.db" {
+            bytes = database.to_vec();
+        }
+        let mut head = tar::Header::new_gnu();
+        head.set_size(bytes.len() as u64);
+        head.set_mode(0o600);
+        new.append_data(&mut head, name, bytes.as_slice()).unwrap();
+    }
+    [new.into_inner().unwrap().finish().unwrap(), after.to_vec()].concat()
+}
+
+/// A backup whose database went through some SQL.
+fn changed(file: &[u8], sql: &str) -> Vec<u8> {
+    let start = file.windows(2).position(|w| w == [0x1f, 0x8b]).unwrap();
+    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(&file[start..]));
+    let mut database = tar.entries().unwrap().map(Result::unwrap).find(|e| e.path().unwrap().to_str() == Some("coinrealm.db")).unwrap();
+    let mut bytes = vec![];
+    std::io::Read::read_to_end(&mut database, &mut bytes).unwrap();
+    let mut db = rusqlite::Connection::open_in_memory().unwrap();
+    db.deserialize_read_exact("main", bytes.as_slice(), bytes.len(), false).unwrap();
+    db.execute_batch(sql).unwrap();
+    with_database(file, &db.serialize("main").unwrap(), b"")
+}
+
+#[tokio::test]
+async fn a_backup_that_could_not_be_used_afterwards_changes_nothing() {
+    let client = household().await;
+    let file = copy(&client).await;
+    let before = client.state().await;
+    let kept = receipts(&client);
+    for sql in [
+        "UPDATE clock SET rev = 9223372036854775806",
+        "DELETE FROM clock",
+        "UPDATE sqlite_sequence SET seq = 9223372036854775807 WHERE name = 'booking'",
+        "UPDATE booking SET id = 9223372036854775807",
+        "UPDATE booking SET name = CAST(X'41ff42' AS TEXT)",
+        "UPDATE booking SET purpose = CAST(X'ff' AS TEXT)",
+        "UPDATE booking SET day = 'gestern'",
+        "UPDATE account SET stated_day = 'x', typed_day = 'x'",
+        "INSERT INTO pref VALUES (1, 'theme', '{')",
+        "INSERT OR REPLACE INTO setting VALUES ('ki', '{')",
+        "INSERT OR REPLACE INTO setting VALUES ('ki', '5')",
+        "INSERT OR REPLACE INTO setting VALUES ('rates', '5')",
+        "CREATE TABLE more (a)",
+        "CREATE TRIGGER more AFTER UPDATE ON clock BEGIN DELETE FROM booking; END",
+        "PRAGMA user_version = 3",
+    ] {
+        assert_eq!(restore(&client, "", &changed(&file, sql)).await, (StatusCode::UNPROCESSABLE_ENTITY, json!({ "error": "backup_broken" })), "{sql}");
+        assert_eq!(client.state().await, before, "{sql}");
+    }
+    assert_eq!(receipts(&client), kept);
+    client.act(json!({ "do": "ki", "patch": { "on": false } })).await;
+    assert_eq!(restore(&client, "", &changed(&file, "UPDATE clock SET rev = rev + 5")).await.0, StatusCode::OK);
+    named(&client.state().await["bookings"], "Kamera");
+}
+
+#[tokio::test]
+async fn bytes_behind_a_backup_make_no_room_for_a_larger_database() {
+    let client = household().await;
+    let file = copy(&client).await;
+    let swollen = with_database(&file, &vec![0; 300 << 20], &vec![7; 8 << 20]);
+    assert_eq!(turned_down(&client, "", &swollen).await, "backup_too_large");
+}
+
 #[tokio::test]
 async fn an_old_copy_neither_drops_the_second_factor_nor_brings_one_along() {
     let client = household().await;
@@ -439,7 +522,8 @@ async fn an_old_copy_neither_drops_the_second_factor_nor_brings_one_along() {
     phone.signin("POST", "login/totp", json!({ "code": totp(&secret, 1) })).await;
 
     let moved = Client::on_disk();
-    assert_eq!(restore(&moved, WORD, &after).await.0, StatusCode::OK);
+    let (_, answer) = restore(&moved, WORD, &after).await;
+    assert_eq!(answer["unguarded"], json!([{ "name": "", "owner": true }]));
     assert_eq!(moved.signin("GET", "me", Value::Null).await["twoFactor"], false);
 }
 
@@ -510,6 +594,96 @@ async fn a_first_password_seals_the_backups_from_before() {
     assert_eq!(other.booking("Kamera").await["receipt"], true);
     keep(&other).await;
     assert_eq!(kept(&other).await[0]["sealed"], false, "no password came along");
+}
+
+/// Sends the backups to another folder.
+async fn move_to(client: &Client, folder: &std::path::Path) {
+    client.act(json!({ "do": "backups", "patch": { "plan": { "folder": folder } } })).await;
+}
+
+async fn trouble(client: &Client) -> Value {
+    client.ok("GET", "/backups", Value::Null).await["trouble"].clone()
+}
+
+#[tokio::test]
+async fn a_first_password_seals_the_backups_in_every_folder_there_was() {
+    let client = household().await;
+    let [first, second, third] = ["first", "second", "third"].map(|name| folder(&client).join(name));
+    for folder in [&first, &second, &third] {
+        move_to(&client, folder).await;
+        keep(&client).await;
+    }
+    // A share that is not there on the day of the password.
+    let away = folder(&client).join("away");
+    std::fs::rename(&second, &away).unwrap();
+    client.change_password("", WORD).await;
+    assert!(!readable(&first) && !readable(&third));
+    assert_eq!(trouble(&client).await, Value::Null);
+
+    std::fs::rename(&away, &second).unwrap();
+    look(&client, datetime(2026, 12, 1, 12, 0, 0, 0)).await;
+    assert!(!readable(&second));
+}
+
+#[tokio::test]
+async fn backups_that_could_not_be_sealed_are_named_and_tried_again_without_a_plan() {
+    let client = household().await;
+    client.act(json!({ "do": "backups", "patch": { "plan": { "on": false } } })).await;
+    keep(&client).await;
+    let elsewhere = folder(&client).join("elsewhere");
+    move_to(&client, &elsewhere).await;
+    keep(&client).await;
+    let (backups, aside) = (folder(&client).join("backups"), folder(&client).join("aside"));
+    std::fs::rename(&backups, &aside).unwrap();
+    std::fs::write(&backups, "in the way").unwrap();
+    client.change_password("", WORD).await;
+    assert!(!readable(&elsewhere), "one folder does not hold up the other");
+    assert_eq!(trouble(&client).await, "backups_unsealed");
+
+    std::fs::remove_file(&backups).unwrap();
+    std::fs::rename(&aside, &backups).unwrap();
+    look(&client, datetime(2026, 12, 1, 12, 0, 0, 0)).await;
+    assert!(!readable(&backups));
+    assert_eq!(trouble(&client).await, Value::Null);
+}
+
+#[tokio::test]
+async fn readable_backups_beside_a_password_are_sealed_after_an_update() {
+    let client = household().await;
+    client.act(json!({ "do": "backups", "patch": { "plan": { "on": false } } })).await;
+    let file = folder(&client).join("backups").join(keep(&client).await);
+    let open = std::fs::read(&file).unwrap();
+    client.change_password("", WORD).await;
+    std::fs::write(&file, open).unwrap();
+    client.app.db().execute("DELETE FROM setting WHERE key = 'backups_open'", []).unwrap();
+
+    look(&client, datetime(2026, 12, 1, 12, 0, 0, 0)).await;
+    assert!(!readable(&folder(&client).join("backups")));
+    let other = Client::on_disk();
+    assert_eq!(restore(&other, WORD, &std::fs::read(&file).unwrap()).await.0, StatusCode::OK);
+    assert_eq!(other.booking("Kamera").await["receipt"], true);
+}
+
+#[tokio::test]
+async fn a_restore_seals_everything_even_if_nobody_waits_for_it() {
+    let client = household().await;
+    client.change_password("", WORD).await;
+    let file = copy(&client).await;
+
+    let other = household().await;
+    keep(&other).await;
+    let locked = || other.app.db().query_row("SELECT password IS NOT NULL FROM person WHERE owner", [], |r| r.get::<_, bool>(0)).unwrap();
+    let hangs_up = async {
+        while !locked() {
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+    };
+    tokio::select! {
+        _ = restore(&other, WORD, &file) => panic!("the restore was over too soon"),
+        () = hangs_up => {}
+    }
+    let _done = tokio::time::timeout(std::time::Duration::from_secs(30), other.app.sign_in_turn.lock()).await.unwrap();
+    assert!(!readable(&folder(&other).join("backups")));
 }
 
 #[tokio::test]
@@ -760,4 +934,43 @@ async fn a_bank_that_was_still_loading_starts_over_after_a_restore() {
     let end = |statement: &str| statement.rsplit('/').next().unwrap().parse::<i64>().unwrap();
     assert_eq!(asked.iter().filter(|a| a.ends_with("client-info")).count(), 2);
     assert!(end(asked.last().unwrap()) >= end(&asked[1]), "the newest month comes first again");
+}
+
+#[tokio::test]
+async fn whoever_was_taken_out_stays_out_after_the_password_was_gone_for_a_while() {
+    let client = household().await;
+    client.change_password("", WORD).await;
+    let code = client.act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await["code"].clone();
+    client.accept(&code, "mara mag meer").await;
+    let file = copy(&client).await;
+    client.act(json!({ "do": "dropPerson", "person": "2" })).await;
+    client.remove_password(WORD).await;
+
+    assert_eq!(restore(&client, WORD, &file).await.0, StatusCode::OK);
+    assert_eq!(client.guest().barred("POST", "login", json!({ "password": "mara mag meer" })).await, (401, "wrongPassword".into()));
+    assert_eq!(client.state().await["people"][1]["joined"], false);
+}
+
+#[tokio::test]
+async fn a_restore_gives_no_number_a_second_time() {
+    let client = household().await;
+    let old = copy(&client).await;
+    let savings = client.act(json!({ "do": "addAccount", "name": "Tagesgeld" })).await;
+    assert_eq!(restore(&client, "", &old).await.0, StatusCode::OK);
+    let new = client.act(json!({ "do": "addAccount", "name": "Urlaub" })).await;
+    assert!(new.as_str().unwrap().parse::<i64>().unwrap() > savings.as_str().unwrap().parse::<i64>().unwrap(), "{new} after {savings}");
+}
+
+#[tokio::test]
+async fn a_restore_wants_a_sign_in_from_moments_ago() {
+    let client = household().await;
+    client.change_password("", WORD).await;
+    let file = copy(&client).await;
+    let name = keep(&client).await;
+    client.app.db().execute("UPDATE session SET signed_at = '2026-01-01T00:00:00Z'", []).unwrap();
+    let again = (StatusCode::FORBIDDEN, json!({ "error": "signInAgain", "askPassword": true }));
+    assert_eq!(restore(&client, "", &file).await, again);
+    assert_eq!(client.send("POST", &format!("/backups/{name}/restore"), json!({})).await, again);
+    client.signin("POST", "me/confirm", json!({ "password": WORD })).await;
+    assert_eq!(restore(&client, "", &file).await.0, StatusCode::OK);
 }

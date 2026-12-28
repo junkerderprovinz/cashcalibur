@@ -142,6 +142,17 @@ pub async fn refresh_shares(app: &App) -> Result {
     })
 }
 
+/// A file has the trades of one minute and takes a few hundred kilobytes.
+const PACKED: usize = 16 << 20;
+const UNPACKED: u64 = 128 << 20;
+
+/// A small file can hold any amount of text, so more than `largest` is an error.
+fn unpacked(packed: &[u8], largest: u64) -> Result<String> {
+    let mut text = String::new();
+    let read = GzDecoder::new(packed).take(largest + 1).read_to_string(&mut text);
+    if read.is_ok_and(|size| size as u64 <= largest) { Ok(text) } else { Err(Error::Upstream("service_unclear")) }
+}
+
 /// The last price of each wanted share in the file that ends at a moment.
 async fn trades(app: &App, end: Timestamp, wanted: &HashSet<String>) -> Result<HashMap<String, f64>> {
     let url = format!("{TRADES}/posttrade.{}.mund.csv.gz", end.strftime("%Y%m%d.%H.%M"));
@@ -150,9 +161,7 @@ async fn trades(app: &App, end: Timestamp, wanted: &HashSet<String>) -> Result<H
     if response.status().as_u16() == 404 {
         return Ok(HashMap::new());
     }
-    let packed = response.error_for_status().map_err(|_| Error::Upstream("service_down"))?.bytes().await.map_err(|_| Error::Upstream("service_down"))?;
-    let mut text = String::new();
-    GzDecoder::new(&packed[..]).read_to_string(&mut text).map_err(|_| Error::Upstream("service_unclear"))?;
+    let text = unpacked(&outside::bytes(outside::accept(response)?, PACKED).await?, UNPACKED)?;
     let mut last: HashMap<String, (String, f64)> = HashMap::new();
     for line in text.lines() {
         let mut parts = line.split(',');
@@ -162,4 +171,23 @@ async fn trades(app: &App, end: Timestamp, wanted: &HashSet<String>) -> Result<H
         }
     }
     Ok(last.into_iter().map(|(isin, (_, price))| (isin, price)).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use flate2::Compression;
+    use flate2::write::GzEncoder;
+
+    use super::*;
+
+    #[test]
+    fn a_small_file_that_unpacks_to_too_much_is_turned_down() {
+        let mut packed = GzEncoder::new(vec![], Compression::best());
+        packed.write_all(&[b'x'; 100_000]).unwrap();
+        let packed = packed.finish().unwrap();
+        assert_eq!(unpacked(&packed, 100_000).unwrap().len(), 100_000);
+        assert_eq!(unpacked(&packed, 99_999).unwrap_err().code(), "service_unclear");
+    }
 }

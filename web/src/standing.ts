@@ -12,10 +12,9 @@ const OFTEN = 3;
 const OVERDUE = 41;
 
 export function standing(): Standing[] {
-  const groups = new Map<string, Booking[]>();
   // A goal cannot lie on an account one does not see.
   const goesAside = (b: Booking) => (b.route ? b.route[1] !== null : kindOf(b.category) === "save");
-  for (const b of state.bookings) if (b.amount < 0 && goesAside(b)) groups.set(keyOf(b), [...(groups.get(keyOf(b)) ?? []), b]);
+  const groups = Map.groupBy(state.bookings.filter((b) => b.amount < 0 && goesAside(b)), keyOf);
   return [...groups].flatMap(([key, list]) => {
     const b = list[0];
     const alike = finished().filter((m) => list.some((x) => x.day.startsWith(m) && x.amount === b.amount));
