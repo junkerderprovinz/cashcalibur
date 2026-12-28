@@ -420,7 +420,9 @@ fn around(db: &Connection, account: Id, entries: &[Entry]) -> Result<Vec<Here>> 
 /// Money between two accounts known here is no spending. The second account
 /// may have come later, so this looks at the older bookings as well. Everybody
 /// only ties what they see, or a guess would tell them about the rest, and
-/// whoever holds the one account has to see the other. Two people can both have
+/// whoever holds the one account has to see the other. Anybody can share an
+/// account under any IBAN, so between two people both have to see the account of
+/// the other, unless a goal is already fed that way. Two people can both have
 /// the account they share, and then their own goes first.
 fn tie_transfers(db: &Connection) -> Result {
     db.execute(
@@ -428,7 +430,9 @@ fn tie_transfers(db: &Connection) -> Result {
                 route_from = iif(amount < 0, account_id, t.other), route_to = iif(amount < 0, t.other, account_id)
          FROM (SELECT b.id AS booking, o.id AS other, row_number() OVER (PARTITION BY b.id ORDER BY o.holder <> a.holder, o.id) AS nth
                FROM temp.seen_booking b JOIN account a ON a.id = b.account_id JOIN account o ON o.iban = b.iban AND o.id <> a.id
-               WHERE b.route_from IS NULL AND o.id IN temp.visible AND o.id IN (SELECT account_id FROM temp.reach WHERE person_id = a.holder)) t
+               WHERE b.route_from IS NULL AND o.id IN temp.visible AND o.id IN (SELECT account_id FROM temp.reach WHERE person_id = a.holder)
+                 AND (a.id IN (SELECT account_id FROM temp.reach WHERE person_id = o.holder)
+                      OR b.amount < 0 AND EXISTS (SELECT 1 FROM feed WHERE key LIKE '%|' || a.id || '>' || o.id))) t
          WHERE t.booking = booking.id AND t.nth = 1",
         [places::fixed(db, "move")?],
     )?;

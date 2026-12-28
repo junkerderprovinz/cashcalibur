@@ -233,7 +233,8 @@ fn taker(db: &Connection, id: Id) -> Result<Id> {
 
 /// The account that has most of what the file holds from the same time, for a
 /// file that does not name one. Two exports of one app call a payee the same,
-/// so there the names have to agree as well.
+/// so there the names have to agree as well. Those of others are left to be
+/// chosen.
 fn recognised(db: &Connection, from: &str, found: &Found) -> Result<Option<Id>> {
     let mut read = db.prepare(
         "SELECT day, coalesce(raw, split_sum, amount), iif(source = ?1, payee_key, '') FROM booking
@@ -241,7 +242,7 @@ fn recognised(db: &Connection, from: &str, found: &Found) -> Result<Option<Id>> 
     )?;
     let entries: Vec<_> = found.rows.iter().filter(|r| r.account.is_empty()).map(|r| (&r.entry, Payee::of(&r.entry.payee, &r.entry.purpose).key)).collect();
     let mut best = (0, None);
-    for id in db.prepare("SELECT account_id FROM temp.visible ORDER BY account_id")?.query_map([], |r| r.get(0))? {
+    for id in db.prepare("SELECT id FROM account WHERE holder = (SELECT person_id FROM temp.me) ORDER BY id")?.query_map([], |r| r.get(0))? {
         let id: Id = id?;
         let mut here: HashMap<(Date, i64, String), usize> = HashMap::new();
         for booking in read.query_map(params![from, id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))? {
@@ -276,13 +277,14 @@ fn went_to(db: &Connection, from: &str, name: &str) -> Result<Option<Id>> {
 }
 
 /// Knows an account by where it went the last time, then by its IBAN or name.
+/// Both can be made up by whoever shares one, so only the user's own count.
 fn place_of(db: &Connection, from: &str, name: &str, iban: Option<&str>) -> Result<Option<Id>> {
     let known = went_to(db, from, name)?;
     if known.is_some() {
         return Ok(known);
     }
-    let sql = "SELECT id FROM account WHERE id IN temp.visible AND (iban = ?2 OR fold(name) = fold(?1) AND (iban IS NULL OR ?2 IS NULL))
-               ORDER BY iban IS NOT ?2, holder <> (SELECT person_id FROM temp.me) LIMIT 1";
+    let sql = "SELECT id FROM account WHERE holder = (SELECT person_id FROM temp.me) AND (iban = ?2 OR fold(name) = fold(?1) AND (iban IS NULL OR ?2 IS NULL))
+               ORDER BY iban IS NOT ?2 LIMIT 1";
     Ok(db.query_row(sql, params![name, iban], |r| r.get(0)).optional()?)
 }
 

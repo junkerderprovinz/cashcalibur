@@ -157,7 +157,7 @@ pub async fn look(State(app): State<App>, Extension(who): Extension<Who>, Query(
     };
     let days = || list.iter().flat_map(|s| s.entries.iter().map(|e| e.day));
     let db = app.read(&who)?;
-    let account = list.first().and_then(|s| s.iban.as_deref()).map(|iban| owner(&db, iban)).transpose()?.flatten();
+    let account = list.first().and_then(|s| s.iban.as_deref()).map(|iban| owner(&db, iban, options.account)).transpose()?.flatten();
     Ok(Json(Look { count: days().count(), from: days().min(), to: days().max(), skipped, account, unclear: None }))
 }
 
@@ -181,7 +181,7 @@ pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, press:
         let before = goals::Before::of(db)?;
         for statement in list {
             let first = options.account.or(done.as_ref().map(|d| d.account));
-            let by_iban = statement.iban.as_deref().map(|iban| owner(db, iban)).transpose()?.flatten();
+            let by_iban = statement.iban.as_deref().map(|iban| owner(db, iban, options.account)).transpose()?.flatten();
             let known = match (by_iban, first, &statement.title) {
                 (None, Some(first), Some(title)) => went_to(db, first, title)?,
                 _ => by_iban,
@@ -276,10 +276,11 @@ fn went_to(db: &Connection, first: Id, title: &str) -> Result<Option<Id>> {
     Ok(db.query_row(sql, params![source(first), title], |r| r.get(0)).optional()?)
 }
 
-fn owner(db: &Connection, iban: &str) -> Result<Option<Id>> {
-    // Two people can both have the account they share.
-    let sql = "SELECT id FROM account WHERE iban = ? AND id IN temp.visible ORDER BY holder <> (SELECT person_id FROM temp.me) LIMIT 1";
-    Ok(db.query_row(sql, [iban], |r| r.get(0)).optional()?)
+/// The account with this number. Anybody can share one under any IBAN, so that
+/// of somebody else only counts if it is the one the user has chosen.
+fn owner(db: &Connection, iban: &str, chosen: Option<Id>) -> Result<Option<Id>> {
+    let sql = "SELECT id FROM account WHERE iban = ?1 AND id IN temp.visible AND (id IS ?2 OR holder = (SELECT person_id FROM temp.me)) ORDER BY id IS NOT ?2 LIMIT 1";
+    Ok(db.query_row(sql, params![iban, chosen], |r| r.get(0)).optional()?)
 }
 
 /// Some formats only have the national number, which is a part of the IBAN.

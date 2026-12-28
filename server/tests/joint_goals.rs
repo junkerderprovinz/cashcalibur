@@ -255,7 +255,10 @@ async fn what_bookings_have_added_so_far_goes_to_whoever_paid_it() {
         let file = format!("Datum;Name;Betrag;IBAN\n{day};Rate;-100,00;{iban}\n");
         mara.file(&format!("account={}", own.as_str().unwrap()), file.as_bytes()).await;
     };
+    mara.share("Sparbuch Mara", &[&lina]).await;
     debit("03.10.2026").await;
+    // What feeds a goal goes on when the account is private again.
+    mara.share("Sparbuch Mara", &[]).await;
     let key = format!("Rate|{}>{}", own.as_str().unwrap(), giro.as_str().unwrap());
     let mut seen = goal(&mara).await;
     (seen["feeds"], seen["monthly"]) = (json!([{ "key": key, "amount": 10_000 }]), json!(10_000));

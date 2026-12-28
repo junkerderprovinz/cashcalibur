@@ -338,11 +338,8 @@ pub fn must_see(db: &Connection, id: Id) -> Result {
 /// there for them.
 pub fn must_hold(db: &Connection, id: Id) -> Result {
     must_see(db, id)?;
-    if is_held(db, id)? { Ok(()) } else { Err(Error::HolderOnly) }
-}
-
-pub fn is_held(db: &Connection, id: Id) -> Result<bool> {
-    Ok(db.query_row("SELECT holder = (SELECT person_id FROM temp.me) FROM account WHERE id = ?", [id], |r| r.get(0))?)
+    let mine = db.query_row("SELECT holder = (SELECT person_id FROM temp.me) FROM account WHERE id = ?", [id], |r| r.get(0))?;
+    if mine { Ok(()) } else { Err(Error::HolderOnly) }
 }
 
 /// Brings an account in line with what is really there today and leaves a

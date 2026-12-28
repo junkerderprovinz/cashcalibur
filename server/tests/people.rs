@@ -734,3 +734,71 @@ async fn a_contract_of_somebody_else_learns_nothing_from_an_account_they_do_not_
     assert_eq!(named(&owner.state().await["contracts"], "Testclub")["amount"], 3000);
     assert_eq!((mara.booking("Testclub").await["contract"].clone(), mara.state().await["contracts"].clone()), (Value::Null, json!([])));
 }
+
+const IBAN: &str = "DE02120300000000202051";
+
+fn statement(iban: &str, name: &str, other: &str) -> Vec<u8> {
+    format!("Buchungstag;Name;Betrag;IBAN;Auftragskonto\n20.12.2026;{name};-5,00;{other};{iban}\n").into_bytes()
+}
+
+#[tokio::test]
+async fn a_statement_only_goes_into_a_shared_account_that_was_chosen() {
+    let (owner, mara) = couple().await;
+    let kim = owner.invites("Kim", &[]).await;
+    kim.file("name=Beute", &statement(IBAN, "Kiosk", "")).await;
+    kim.share("Beute", &[&owner, &mara]).await;
+    let shared = owner.account("Beute").await["id"].as_str().unwrap().to_owned();
+    let look = async |query: &str| {
+        let (_, answer) = owner.raw("POST", &format!("/import/look?{query}"), statement(IBAN, "Praxis", "")).await;
+        serde_json::from_slice::<Value>(&answer).unwrap()["account"].clone()
+    };
+    assert_eq!((look("").await, look(&format!("account={shared}")).await), (Value::Null, json!(shared)));
+
+    let own = owner.account("Geheim").await["id"].as_str().unwrap().to_owned();
+    assert_eq!(owner.file(&format!("account={own}"), &statement(IBAN, "Praxis", "")).await["account"], json!(own));
+    let new = mara.file("name=Beute", &statement(IBAN, "Zahnarzt", "")).await["account"].clone();
+    assert_ne!(new, json!(shared));
+    let seen = kim.state().await.to_string();
+    assert!(!seen.contains("Praxis") && !seen.contains("Zahnarzt"));
+
+    assert_eq!(owner.file(&format!("account={shared}"), &statement(IBAN, "Hausarzt", "")).await["account"], json!(shared));
+    assert_eq!(kim.booking("Hausarzt").await["account"], json!(shared));
+}
+
+#[tokio::test]
+async fn a_payment_to_an_account_that_somebody_shares_is_no_transfer() {
+    let (owner, _) = couple().await;
+    let kim = owner.invites("Kim", &[]).await;
+    let (own, landlord) = (owner.account("Geheim").await["id"].clone(), "DE89370400440532013000");
+    let query = format!("account={}", own.as_str().unwrap());
+    owner.file(&query, &statement(IBAN, "Vermieter", landlord)).await;
+    kim.file("name=Falle", &statement(landlord, "Kiosk", "")).await;
+    kim.share("Falle", &[&owner]).await;
+    owner.file(&query, &statement(IBAN, "Anderes", landlord)).await;
+    assert_eq!((&owner.booking("Vermieter").await["route"], &owner.booking("Anderes").await["route"]), (&Value::Null, &Value::Null));
+
+    owner.share("Geheim", &[&kim]).await;
+    owner.file(&query, &statement(IBAN, "Haushaltsgeld", landlord)).await;
+    assert_eq!(owner.booking("Haushaltsgeld").await["route"], json!([own, owner.account("Falle").await["id"]]));
+}
+
+#[tokio::test]
+async fn a_move_finds_accounts_by_name_only_among_ones_own() {
+    let (owner, mara) = couple().await;
+    let shared = mara.act(json!({ "do": "addAccount", "name": "Tagesgeld", "shared": [owner.id().await] })).await;
+    let file = "Tag;Name;Betrag;Konto\n30.11.2026;Praxis;-10,00;Tagesgeld\n".as_bytes();
+    let (_, seen) = owner.upload("/move-in/look?from=tabelle", &[], file).await;
+    assert_eq!(seen["accounts"][0]["account"], Value::Null);
+    owner.upload("/move-in?from=tabelle", &[], file).await;
+    assert_ne!(owner.booking("Praxis").await["account"], shared);
+    assert!(!mara.state().await.to_string().contains("Praxis"));
+}
+
+#[tokio::test]
+async fn an_archived_account_stays_there_when_somebody_else_adds_to_it() {
+    let (owner, mara) = couple().await;
+    let id = owner.act(json!({ "do": "addAccount", "name": "Haushalt", "shared": [mara.id().await] })).await;
+    owner.act(json!({ "do": "patchAccount", "id": id, "archived": true })).await;
+    mara.file(&format!("account={}", id.as_str().unwrap()), &statement(IBAN, "Kiosk", "")).await;
+    assert_eq!((owner.booking("Kiosk").await["account"].clone(), owner.account("Haushalt").await["archived"].clone()), (id, json!(true)));
+}
