@@ -8,6 +8,7 @@ use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
 use crate::accounts::set_balance;
+use crate::bookings::NAMER;
 use crate::calendar::days_later;
 use crate::error::Result;
 use crate::ids::Id;
@@ -118,7 +119,8 @@ pub fn enter(db: &Connection, account: Id, statement: &Statement, origin: &Origi
                 }
                 db.execute(
                     "UPDATE booking SET own = 0, source = ?1, day = ?2, name = ?3, payee_key = ?4, purpose = ?5, iban = ?6, raw = ?7, currency = ?8, nameless = ?9,
-                            bank_ref = ?10, category_id = coalesce(category_id, ?11), named_by = (SELECT person_id FROM temp.me)
+                            bank_ref = ?10, category_id = coalesce(category_id, ?11), named_by = (SELECT person_id FROM temp.me),
+                            named_at = (SELECT rev FROM clock)
                      WHERE id = ?12 OR split_of = ?12",
                     params![
                         source,
@@ -135,7 +137,7 @@ pub fn enter(db: &Connection, account: Id, statement: &Statement, origin: &Origi
                         here.id
                     ],
                 )?;
-                renamed.push((here.id, &payee.key));
+                renamed.push((here.id, here.namer, &payee.key));
                 if !here.own {
                     taken.known += 1;
                     continue;
@@ -144,8 +146,8 @@ pub fn enter(db: &Connection, account: Id, statement: &Statement, origin: &Origi
             }
             Met::Nobody => {
                 db.execute(
-                    "INSERT INTO booking (account_id, day, name, payee_key, purpose, iban, amount, raw, currency, nameless, category_id, bank_ref, source, named_by)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT person_id FROM temp.me))",
+                    "INSERT INTO booking (account_id, day, name, payee_key, purpose, iban, amount, raw, currency, nameless, category_id, bank_ref, source, named_by, named_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT person_id FROM temp.me), (SELECT rev FROM clock))",
                     params![
                         account,
                         entry.day,
@@ -171,7 +173,10 @@ pub fn enter(db: &Connection, account: Id, statement: &Statement, origin: &Origi
         taken.fresh.push(Fresh { entry: i, booking, sorted });
         taken.added += 1;
     }
-    for (booking, key) in renamed {
+    for (booking, namer, key) in renamed {
+        if !contracts::may_follow(db, booking, namer)? {
+            continue;
+        }
         // The bank may call the other side of a contract differently, unless it
         // already sends bookings under the name the contract has.
         db.execute(
@@ -307,6 +312,7 @@ struct Here {
     own: bool,
     from_app: bool,
     sorted: bool,
+    namer: Id,
 }
 
 /// Bookings that no entry has met yet, in the order of their days, found by
@@ -404,10 +410,10 @@ fn meet(db: &Connection, account: Id, entries: &[Entry], payees: &[Payee], app: 
 fn around(db: &Connection, account: Id, entries: &[Entry]) -> Result<Vec<Here>> {
     let days = || entries.iter().map(|e| e.day);
     let (Some(first), Some(last)) = (days().min(), days().max()) else { return Ok(vec![]) };
-    let mut read = db.prepare(
-        "SELECT id, day, coalesce(raw, split_sum, amount), payee_key, bank_ref, nameless, own, source IS NOT NULL, category_id IS NOT NULL FROM booking
+    let mut read = db.prepare(&format!(
+        "SELECT id, day, coalesce(raw, split_sum, amount), payee_key, bank_ref, nameless, own, source IS NOT NULL, category_id IS NOT NULL, {NAMER} FROM booking b
          WHERE account_id = ? AND day BETWEEN ? AND ? AND NOT fix AND (split_of IS NULL OR split_of = id) ORDER BY day, id",
-    )?;
+    ))?;
     let list = read.query_map(params![account, days_later(first, -LATE), days_later(last, LATE)], |r| {
         Ok(Here {
             id: r.get(0)?,
@@ -419,6 +425,7 @@ fn around(db: &Connection, account: Id, entries: &[Entry]) -> Result<Vec<Here>> 
             own: r.get(6)?,
             from_app: r.get(7)?,
             sorted: r.get(8)?,
+            namer: r.get(9)?,
         })
     })?;
     Ok(list.collect::<rusqlite::Result<_>>()?)

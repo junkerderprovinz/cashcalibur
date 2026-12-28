@@ -50,7 +50,7 @@ pub fn put(db: &Connection, words: &[String], place: &Place, old: bool, was: Opt
     let category = place.id(db)?;
     let known = was.map(|was| find(db, was)).transpose()?;
     if let Some(rule) = known {
-        let sql = "UPDATE rule SET category_id = ?, by = 'du', made_by = (SELECT person_id FROM temp.me), newest = (SELECT coalesce(max(id), 0) FROM booking)
+        let sql = "UPDATE rule SET category_id = ?, by = 'du', made_by = (SELECT person_id FROM temp.me), chosen_at = (SELECT rev FROM clock)
                    WHERE id = ? AND NOT EXISTS (SELECT 1 FROM rule_word WHERE rule_id = rule.id AND (rule_id, key) NOT IN (SELECT rule_id, key FROM temp.seen_word))";
         if db.execute(sql, params![category, rule])? > 0 {
             db.execute("DELETE FROM rule_word WHERE rule_id = ?", [rule])?;

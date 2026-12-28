@@ -17,7 +17,7 @@ fn all(client: &Client) -> BTreeMap<String, Vec<Vec<Cell>>> {
     let names = |sql: &str| db.prepare(sql).unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect::<Vec<String>>();
     let mut tables = BTreeMap::new();
     for table in names("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT IN ('clock', 'gone', 'press', 'session', 'sqlite_sequence')") {
-        let columns = names(&format!("SELECT '\"' || name || '\"' FROM pragma_table_info('{table}') WHERE name <> 'rev'")).join(", ");
+        let columns = names(&format!("SELECT '\"' || name || '\"' FROM pragma_table_info('{table}') WHERE name NOT IN ('rev', 'named_at')")).join(", ");
         let mut read = db.prepare(&format!("SELECT {columns} FROM {table} ORDER BY {columns}")).unwrap();
         let count = read.column_count();
         let rows = read.query_map([], |r| (0..count).map(|i| r.get(i)).collect()).unwrap().map(Result::unwrap).collect();

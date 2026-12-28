@@ -30,7 +30,7 @@ const MIGRATIONS: &[&str] = &[
 /// Who is asking and what they may see, filled anew for every request. People
 /// see a contract or a collection when it touches a booking they see, or when it
 /// is their own, and of somebody else's rule the words that fit a payee they both
-/// see. A payee that others have entered since the rule was made does not count.
+/// see. A payee that others have named since the rule was made does not count.
 /// The price of a contract is the last one they see too, while its amount may
 /// come from a hidden account. Where a hidden contract has its name, it has a
 /// number behind it that only those get to read who see both.
@@ -54,13 +54,13 @@ const SCOPE: &str = "
     CREATE TEMP VIEW seen_project AS SELECT p.* FROM project p, me
         WHERE p.made_by = me.person_id OR EXISTS (SELECT 1 FROM seen_booking b WHERE b.project_id = p.id);
     CREATE TEMP VIEW seen_word AS WITH payee AS MATERIALIZED (
-            SELECT fold(b.name) AS name, r.person_id, min(iif(coalesce(b.named_by, a.holder) = r.person_id, 0, b.id)) AS first
+            SELECT fold(b.name) AS name, r.person_id, min(iif(coalesce(b.named_by, a.holder) = r.person_id, 0, b.named_at)) AS first
             FROM seen_booking b JOIN account a ON a.id = b.account_id JOIN reach r ON r.account_id = b.account_id GROUP BY 1, 2),
             payees AS MATERIALIZED (SELECT person_id, group_concat(name, char(10)) AS names FROM payee GROUP BY 1)
         SELECT w.* FROM rule_word w JOIN rule r ON r.id = w.rule_id, me
         WHERE r.made_by = me.person_id
            OR EXISTS (SELECT 1 FROM payees WHERE payees.person_id = r.made_by AND holds(payees.names, w.key))
-              AND EXISTS (SELECT 1 FROM payee WHERE payee.person_id = r.made_by AND payee.first <= r.newest AND holds(payee.name, w.key));
+              AND EXISTS (SELECT 1 FROM payee WHERE payee.person_id = r.made_by AND payee.first <= r.chosen_at AND holds(payee.name, w.key));
     CREATE TEMP VIEW seen_rule AS SELECT r.* FROM rule r, me WHERE r.made_by = me.person_id OR r.id IN (SELECT rule_id FROM seen_word);";
 
 /// The database is encrypted with the key from its first page on, its
@@ -191,6 +191,8 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::ids::Id;
+    use crate::{contracts, projects};
 
     const KEY: Key = [7; 32];
 
@@ -423,6 +425,33 @@ mod tests {
         .unwrap();
         assert_eq!(read("SELECT iif(rev = (SELECT rev FROM clock), 'new', 'old') FROM booking"), "new", "a new name reaches the clients");
         assert_eq!(read("SELECT rule.id || ' ' || project.id FROM rule, project"), "8 6");
+    }
+
+    #[test]
+    fn a_booking_from_before_its_author_was_known_keeps_belonging_to_what_was_there() {
+        let db = migrated(
+            include_str!("../migrations/0011.sql"),
+            "UPDATE clock SET rev = 40;
+             INSERT INTO person (id, name) VALUES (2, 'Mara');
+             INSERT INTO account (id, name, holder) VALUES (1, 'Giro', 1), (2, 'Maras Konto', 2);
+             INSERT INTO sees VALUES (2, 1), (1, 2);
+             INSERT INTO booking (account_id, day, name, payee_key, amount) VALUES (2, '2026-12-01', 'Kino am Ring', 'kino am ring', -1000);
+             INSERT INTO category (id, name, hue) VALUES (2, 'Freizeit', '1');
+             INSERT INTO rule (id, category_id, by, made_by) VALUES (7, 2, 'du', 1);
+             INSERT INTO rule_word (rule_id, key, word, position) VALUES (7, 'kino', 'Kino', 0), (7, 'oper', 'Oper', 1);
+             INSERT INTO contract (name, payee_key, amount, day, since, made_by) VALUES ('Kino', 'kino am ring', 1000, 1, '2026-12', 1);
+             INSERT INTO project (name, art, first, last, words, made_by) VALUES ('Stadt', 'reisen', '2026-12-01', '2026-12-31', '[\"Kino\"]', 1);
+             INSERT INTO goal (id, account_id, name, art, target, person_id, joint_id) VALUES (3, 2, 'Rad', 'rad', 1, NULL, NULL), (4, 2, 'Sofa', 'sofa', 1, 1, 4);",
+        );
+        let read = |sql: &str| db.query_row(sql, [], |r| r.get::<_, String>(0)).unwrap();
+        db.execute_batch("INSERT INTO temp.me VALUES (1); INSERT INTO temp.visible VALUES (1), (2);").unwrap();
+        projects::gather(&db, Id(1)).unwrap();
+        contracts::link(&db).unwrap();
+        assert_eq!(read("SELECT contract_id || ' ' || project_id FROM booking"), "1 1");
+        assert_eq!(read("SELECT group_concat(made_by ORDER BY id) FROM goal"), "2,1");
+
+        db.execute_batch("UPDATE temp.me SET person_id = 2;").unwrap();
+        assert_eq!(read("SELECT group_concat(word) FROM temp.seen_word"), "Kino");
     }
 
     #[test]

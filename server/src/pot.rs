@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::accounts;
 use crate::auth::Who;
-use crate::bookings;
+use crate::bookings::{self, NAMER};
 use crate::calendar::days_later;
 use crate::contracts;
 use crate::error::{Error, Result};
@@ -298,12 +298,13 @@ pub fn of_contract(db: &Connection, contract: i64, price: i64) -> Result<Option<
     Ok(Some(list.iter().zip(split(price, &weights, contract)).map(|(p, amount)| Portion { person: p.0, amount }).collect()))
 }
 
-/// Shares the new debits of the contracts that are shared.
+/// Shares the new debits of the contracts that are shared, once whoever pays them
+/// has entered them. What others enter on that account would make people owe for it.
 pub fn share_debits(db: &Connection, today: Date) -> Result {
     let mut read = db.prepare_cached(&format!(
         "SELECT s.id, b.id, {LEFT} FROM standing s JOIN booking b ON b.contract_id = s.contract_id AND b.id > s.seen AND b.day > s.since
              JOIN account a ON a.id = b.account_id AND a.holder = s.payer_id
-         WHERE {SPENT} AND NOT EXISTS (SELECT 1 FROM common WHERE booking_id = b.id)
+         WHERE {SPENT} AND {NAMER} = s.payer_id AND NOT EXISTS (SELECT 1 FROM common WHERE booking_id = b.id)
            AND EXISTS (SELECT 1 FROM standing_portion WHERE standing_id = s.id AND person_id <> s.payer_id)"
     ))?;
     let new = read.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<(i64, Id, i64)>>>()?;
@@ -314,7 +315,8 @@ pub fn share_debits(db: &Connection, today: Date) -> Result {
         db.execute(sql, params![common, standing])?;
         spread(db, common, booking, left)?;
     }
-    db.execute("UPDATE standing SET seen = max(seen, coalesce((SELECT max(id) FROM booking WHERE contract_id = standing.contract_id), 0))", [])?;
+    let seen = format!("SELECT max(b.id) FROM booking b WHERE b.contract_id = standing.contract_id AND {NAMER} = standing.payer_id");
+    db.execute(&format!("UPDATE standing SET seen = max(seen, coalesce(({seen}), 0))"), [])?;
     Ok(())
 }
 

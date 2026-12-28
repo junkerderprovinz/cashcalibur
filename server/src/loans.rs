@@ -146,9 +146,13 @@ pub fn put(db: &Connection, loan: Loan, now: Option<Now>, debit: Option<Pick>) -
         "UPDATE loan SET contract_id = ?, name = ?, art = ?, sum = ?, rate = ?, pay = ?, since = ?, extras = ? WHERE id = ?",
         params![contract, name, loan.art, loan.sum, loan.rate, loan.pay, loan.from, serde_json::to_string(&loan.extras)?, id],
     )?;
-    if let Some((contract, debit)) = contract.zip(debit) {
+    let mine = "SELECT made_by IS (SELECT person_id FROM temp.me) FROM contract WHERE id = ?";
+    // One that somebody else has made goes on with the payee they know it by.
+    if let Some((contract, debit)) = contract.zip(debit)
+        && db.query_row(mine, [contract], |r| r.get(0))?
+    {
         tie(db, contract, &debit.known)?;
-        db.execute("UPDATE contract SET newest = (SELECT coalesce(max(id), 0) FROM booking) WHERE id = ?", [contract])?;
+        db.execute("UPDATE contract SET chosen_at = (SELECT rev FROM clock) WHERE id = ?", [contract])?;
     }
     contracts::link(db)?;
     meet_debits(db)?;

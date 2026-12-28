@@ -34,7 +34,7 @@ const TABLES: [&str; 21] = [
 
 /// What the app fills in by itself and so says nothing about somebody having
 /// changed a booking.
-const BESIDE: [&str; 5] = ["rev", "looked", "idea_id", "hint", "hint_art"];
+const BESIDE: [&str; 6] = ["rev", "named_at", "looked", "idea_id", "hint", "hint_art"];
 
 const SECONDS: i64 = 600;
 
@@ -252,6 +252,12 @@ pub fn take_back(db: &Connection, who: &Who, token: &str) -> Result {
     for shape in &shapes {
         must_not(db, &strayed(shape), id)?;
     }
+    // A name that comes back is as new as any other to what was made in between.
+    db.execute(
+        "UPDATE booking SET named_at = (SELECT rev FROM clock) FROM temp.was_booking w LEFT JOIN temp.now_booking n ON n.undo = w.undo AND n.id = w.id
+         WHERE w.undo = ? AND w.existed AND booking.id = w.id AND n.named_at IS NOT w.named_at",
+        [id],
+    )?;
     // A goal can have become a common one since.
     let differs = "SELECT EXISTS (SELECT 1 FROM goal g JOIN goal j ON j.id = g.joint_id WHERE (g.name, g.art, g.target) <> (j.name, j.art, j.target))";
     if reaches_others(db)? || db.query_row(differs, [], |r| r.get(0))? {
