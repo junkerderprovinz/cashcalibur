@@ -774,5 +774,5 @@ async fn a_name_as_long_as_a_book_is_not_repeated_for_every_account() {
     connect_with(&c, OTHER).await;
     let state = c.state().await;
     let longest = |list: &Value, field: &str| list.as_array().unwrap().iter().map(|a| a[field].as_str().unwrap().len()).max();
-    assert_eq!((longest(&state["accounts"], "name"), longest(&state["bookings"], "name")), (Some(200), Some(2000)));
+    assert_eq!((longest(&state["accounts"], "name"), longest(&state["bookings"], "name")), (Some(200), Some(500)));
 }
