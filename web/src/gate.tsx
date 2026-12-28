@@ -54,7 +54,7 @@ export function Invitation(props: { code: string }) {
   const note = () => `${name() ? `Hallo ${name()}, such` : "Such"} dir ein Passwort aus. Damit meldest du dich künftig an.`;
   return (
     <SignInCard
-      class="gate" logo={<Mark />} appName="CoinRealm" autoFocus note={note()} text={{ ...CARD, signIn: "Einladung annehmen" }}
+      class="gate" logo={<Mark />} appName="CoinRealm" autoFocus newPassword note={note()} text={{ ...CARD, signIn: "Einladung annehmen" }}
       onSignIn={async ({ password }) => {
         const said = await accept(props.code, password);
         if ("ok" in said) {
