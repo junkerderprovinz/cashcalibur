@@ -205,7 +205,7 @@ export const Shut = () => <Action label="Schließen" glyph="IconClose" onClick={
 
 export function Seg(props: { label: string; items: [id: string, name: string, glyph?: string][]; value: string; onChange: (id: string) => void }) {
   const items = createMemo(() => props.items.map(([id, name, glyph]) => ({ id, label: name, glyph: glyph ? () => <Glyph name={glyph} size={16} /> : undefined })));
-  return <Selector label={props.label} items={items()} value={props.value} onChange={(id) => props.onChange(id)} labels={props.items.some((i) => i[2]) ? "textGlyph" : "text"} fit hue={false} />;
+  return <Selector label={props.label} items={items()} value={props.value} onChange={(id) => props.onChange(id)} labels={props.items.some((i) => i[2]) ? "textGlyph" : "text"} equalWidth hue={false} />;
 }
 
 export function Switch(props: { label: string; sub?: string; checked: boolean; onChange: (on: boolean) => void; art?: Art; tile?: JSX.Element }) {

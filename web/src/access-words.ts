@@ -81,6 +81,7 @@ export const TILE: SignInTileText = {
     wrongCurrent: "Das aktuelle Passwort stimmt nicht.",
     remove: "Passwort entfernen", removeTitle: "Passwort entfernen?",
     removeText: "Ohne Passwort kommt jeder in deinem Netz an deine Konten, und alles, was CoinRealm speichert, lässt sich wieder lesen, auch jede neue Sicherung.",
+    removeGoes: "Das passiert dabei auch:",
     goes: { ...signInTileTextEn.password.goes, twoFactor: "Die Zwei-Faktor-Authentifizierung geht mit aus.", passkeys: { one: "{count} Passkey wird mit gelöscht.", other: "{count} Passkeys werden mit gelöscht." } },
     removed: "Das Passwort ist weg. CoinRealm öffnet sich wieder ohne Anmeldung.",
   },

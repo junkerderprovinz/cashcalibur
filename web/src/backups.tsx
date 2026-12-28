@@ -19,8 +19,7 @@ import { ask, load, type Refused } from "./wire.ts";
 interface Settings { plan: AutoBackupSettings; carry: boolean }
 interface Backup { name: string; at: string; size: number }
 interface Kept { trouble: string | null; lost: string[]; list: Backup[] }
-const words = componentText("de").autoBackupCard;
-const UNLOCKED = "Setz unter Einstellungen > Sperre ein Passwort, damit auch die Zugangsdaten mitkommen.";
+const TEXT = { ...componentText("de").autoBackupCard, passwordPlace: "Einstellungen > Sperre" };
 const FOLDER = ["folder_unusable", "folder_unmapped"];
 /** How long somebody pauses who has finished typing. */
 const PAUSE = 600;
@@ -78,12 +77,11 @@ function BackupCard(props: { settings: Settings; hueIndex: number }) {
     ...(trouble() && !FOLDER.includes(trouble()) ? [sentence(trouble())] : []),
     ...withoutReceipt(state.bookings.filter((b) => kept.latest?.lost.includes(b.id))),
   ];
-  const text = () => ({ ...words, sealed: words.guarded, sealedHint: props.settings.carry ? words.carried : words.leftOut, unlocked: words.open, unlockedHint: UNLOCKED, credentialsUnlocked: UNLOCKED });
   return (
     <AutoBackupCard
-      value={typed() ?? props.settings.plan} onChange={change} sealed={state.locked}
+      value={typed() ?? props.settings.plan} onChange={change} locked={state.locked}
       credentials={props.settings.carry} onCredentials={(carry) => void tell({ do: "backups", patch: { carry } })} latest={latest()} stored={kept.latest?.list.length} failures={failures()} folderError={folderError()}
-      text={text()} app="CoinRealm" lang="de" folderPlaceholder="/config/backups" hueIndex={props.hueIndex}
+      text={TEXT} app="CoinRealm" lang="de" folderPlaceholder="/config/backups" hueIndex={props.hueIndex}
     >
       <Action label="Exportieren" glyph="IconExport" disabled={busy()} onClick={() => void run(() => download("backup", "Die Sicherung")).then(() => refetch())} />
       <Action label="Importieren" glyph="IconImport" disabled={busy()} onClick={() => open({ kind: "backups" })} />

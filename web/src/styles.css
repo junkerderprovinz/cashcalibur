@@ -420,7 +420,6 @@ section > .rows { padding-inline: 8px; }
 .app .tiles .glim-provider-pick { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .glim-connection-list + .rows { margin-top: 10px; }
 .glim-connection .glim-connection-name { font-weight: 600; }
-.glim-connection.sure [data-connection="remove"] { background: var(--status-fail-solid); color: var(--stone-ground); }
 .app .tiles .glim-readme-btn-unit { border-radius: var(--radius-control); background: var(--stone-surface2); }
 .app .tiles .glim-readme-btn-mark:not(.glim-readme-btn-mark--wordmark) { width: 2.25rem; height: 2.25rem; inset-inline-start: 0.875rem; }
 .app .tiles .glim-readme-btn-mark:not(.glim-readme-btn-mark--wordmark) ~ .glim-readme-btn-text { inset-inline-start: 3.875rem; }
@@ -431,7 +430,9 @@ section > .rows { padding-inline: 8px; }
 .app .tiles .glim-brand-tile:is(:focus-visible, :active) .glim-mark-hover { display: block; }
 .app .glim-connection .glim-connection-name { flex-basis: 6rem; }
 .app .glim-connection .glim-connection-foot > .glim-connection-about { flex-basis: 100%; }
-.app .glim-connection-actions > button { min-width: 44px; height: 44px; }
+.app .glim-connection-actions .glim-btn { min-height: 44px; }
+/* A question that lies over the row takes its width from the buttons under it. */
+.app .glim-connection-actions .glim-btn:not(.glim-confirm-button--armed) { min-width: 44px; }
 .app .glim-connection-tile { box-shadow: inset -1px 0 0 var(--stone-surface3); }
 .app .subart { flex: none; width: 48px; height: 48px; padding: 0; border-radius: var(--radius-control); background: none; }
 .subart > * { width: 100%; height: 100%; }

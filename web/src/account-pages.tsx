@@ -45,7 +45,7 @@ export function Worth() {
       <div class="stack">
         <div class="listhead">
           <h2 class="cap">Konten</h2>
-          <Selector label="Darstellung" inline labels="glyph" hue={false} items={[{ id: "cards", label: "Kacheln", glyph: () => <Glyph name="IconLayoutCards" size={18} /> }, { id: "list", label: "Liste", glyph: () => <Glyph name="IconViewList" size={18} /> }]} value={state.dense ? "list" : "cards"} onChange={(v) => void prefer({ dense: v === "list" })} />
+          <Selector label="Darstellung" labels="glyph" hue={false} items={[{ id: "cards", label: "Kacheln", glyph: () => <Glyph name="IconLayoutCards" size={18} /> }, { id: "list", label: "Liste", glyph: () => <Glyph name="IconViewList" size={18} /> }]} value={state.dense ? "list" : "cards"} onChange={(v) => void prefer({ dense: v === "list" })} />
         </div>
         <Show when={shown().length > 0} fallback={<EmptyState nested art="empty-connections" title="Noch kein Konto verbunden" />}>
           <section class={state.dense ? "accounts dense" : "accounts"} aria-label="Konten"><For each={shown()}>{(a) => <Show when={state.dense} fallback={<AccountCard a={a} />}><AccountLine a={a} /></Show>}</For></section>

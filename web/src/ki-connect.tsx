@@ -7,7 +7,7 @@ import { Glyph } from "./glyph.tsx";
 import { NET, OWN, serviceOf, servicesLike, type Service } from "./ki-services.ts";
 import { state } from "./state.ts";
 import { attempt, close, connectKi, open, say, setKi } from "./store.ts";
-import { STATES, SURE, buttons, useSure, useTest } from "./sure.ts";
+import { BUTTONS, REMOVE_ASK, STATES, useTest } from "./sure.ts";
 import { SearchField, Tiles } from "./tiles.tsx";
 import { Action, Row, SheetFrame, Tile, steps, type FrameParts } from "./ui.tsx";
 import { ask, type Refused } from "./wire.ts";
@@ -120,15 +120,15 @@ export function KiRow() {
 }
 function Connected(props: { service: Service }) {
   const { test, run } = useTest("Alles gut");
-  const { sure, press } = useSure(async () => { if (await setKi({ on: false, service: null, key: "" })) say("Die KI ist getrennt."); });
+  const cut = async () => { if (await setKi({ on: false, service: null, key: "" })) say("Die KI ist getrennt."); };
   const mark = () => (typeof props.service.mark === "string" ? <Glyph name={props.service.mark} size={32} /> : props.service.mark);
   const check = () => attempt(ask("POST", "ki/check", {}).then(() => { say(`${props.service.name} antwortet.`); return true; }));
   return (
     <ConnectionRow
       name={props.service.id === "eigene" ? "Eigener Server" : props.service.name} mark={mark()} state="ok" stateText={STATES}
-      status={sure() ? SURE : props.service.own ? `${state.ki.model} auf ${state.ki.address.replace(/^https?:\/\//, "").replace(/[:/].*$/, "")}` : state.ki.model}
-      text={buttons(sure())} test={test()} class={sure() ? "sure" : undefined}
-      onTest={() => void run(check)} onEdit={() => open({ kind: "ki-connect", edit: true })} onRemove={press}
+      status={props.service.own ? `${state.ki.model} auf ${state.ki.address.replace(/^https?:\/\//, "").replace(/[:/].*$/, "")}` : state.ki.model}
+      text={BUTTONS} test={test()}
+      onTest={() => void run(check)} onEdit={() => open({ kind: "ki-connect", edit: true })} onRemove={cut} removeAsk={REMOVE_ASK}
     />
   );
 }

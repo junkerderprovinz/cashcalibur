@@ -1,11 +1,11 @@
-import type { ConnectionTest } from "@glimstone/core";
+import { componentText, type ConfirmAsk, type ConnectionTest } from "@glimstone/core";
 import { createEffect, createSignal, onCleanup } from "solid-js";
 
-export const SURE = "Wirklich trennen? Dann tipp noch einmal auf den Papierkorb.";
 export const STATES = { ok: "Verbunden", unchecked: "Nicht geprüft", warn: "Läuft bald ab", fail: "Getrennt" };
-export const buttons = (sure: boolean) => ({ test: "Testen", edit: "Bearbeiten", remove: sure ? "Wirklich trennen?" : "Trennen" });
+export const BUTTONS = { test: "Testen", edit: "Bearbeiten", remove: "Trennen" };
+export const REMOVE_ASK: ConfirmAsk = { question: "Wirklich trennen?", text: componentText("de").confirmButton };
 
-/** Asks in the button itself: the second press removes. */
+/** Asks in the row itself: the second press goes ahead. */
 export function useSure(run: () => void) {
   const [sure, setSure] = createSignal(false);
   createEffect(() => {

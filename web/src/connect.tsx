@@ -17,7 +17,7 @@ import { others } from "./persons.ts";
 import { sentence } from "./refusals.ts";
 import { state, type Landed } from "./state.ts";
 import { accountsAt, close, closeWithout, fetchNow, open, say, tell } from "./store.ts";
-import { STATES, SURE, buttons, useSure, useTest } from "./sure.ts";
+import { BUTTONS, REMOVE_ASK, STATES, useTest } from "./sure.ts";
 import { Tiles, type Choice } from "./tiles.tsx";
 import { Action, Facts, SheetFrame, Shut, go, nav, type FrameParts } from "./ui.tsx";
 import { walk, type Way } from "./way.tsx";
@@ -117,11 +117,9 @@ const markOf = (b: Bank): TileMark | JSX.Element => exchangeMark(b.name) ?? bank
 
 export function BankRow(props: { bank: Bank }) {
   const { test, run } = useTest("Alles gut");
-  const { sure, press } = useSure(() => void cut(props.bank));
   const n = () => accountsAt(props.bank.name).length;
   const status = () => {
     const b = props.bank;
-    if (sure()) return SURE;
     if (b.trouble) return sentence(b.trouble);
     return `${n() === 1 ? "1 Konto" : `${n()} Konten`} über ${viaOf(b)}, ${b.loading ? "ältere Buchungen kommen noch" : `Stand ${fetched(b)}`}`;
   };
@@ -130,9 +128,9 @@ export function BankRow(props: { bank: Bank }) {
       name={props.bank.name} mark={markOf(props.bank)} stateText={STATES}
       state={isCut(props.bank) ? "fail" : soon(props.bank) || props.bank.trouble ? "warn" : "ok"} stateLabel={isCut(props.bank) ? undefined : (soon(props.bank) ?? (props.bank.trouble ? "Gestört" : undefined))}
       status={status()}
-      text={{ ...buttons(sure()), edit: "Details" }} class={sure() ? "sure" : undefined}
+      text={{ ...BUTTONS, edit: "Details" }}
       actions={[{ id: "fetch", label: "Abrufen", labelKey: null, glyph: <Glyph name="IconRefresh" />, ...test(), onClick: () => void run(() => fetchNow(props.bank.name)) }]}
-      onEdit={() => open({ kind: "bank", id: props.bank.name })} onRemove={press}
+      onEdit={() => open({ kind: "bank", id: props.bank.name })} onRemove={() => cut(props.bank)} removeAsk={REMOVE_ASK}
     />
   );
 }
