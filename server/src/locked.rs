@@ -65,7 +65,7 @@ pub fn router(keybox: Arc<Keybox>, proxies: &str, start: impl Fn() -> anyhow::Re
         .route("/health", get(|| async { "ok" }))
         .fallback(web::serve)
         .layer(from_fn(auth::same_site))
-        .layer(CompressionLayer::new())
+        .layer(CompressionLayer::new().no_br())
         .layer(from_fn_with_state(door.clone(), pass_on))
         .with_state(door))
 }

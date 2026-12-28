@@ -255,7 +255,7 @@ impl App {
             .route("/health", get(|| async { "ok" }))
             .fallback(web::serve)
             .layer(middleware::from_fn(auth::same_site))
-            .layer(CompressionLayer::new().compress_when(DefaultPredicate::new().and(ready)))
+            .layer(CompressionLayer::new().no_br().compress_when(DefaultPredicate::new().and(ready)))
             .with_state(self)
     }
 }

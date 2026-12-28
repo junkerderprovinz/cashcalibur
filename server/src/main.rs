@@ -1,10 +1,9 @@
-use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Context;
 use coinrealm::app::App;
-use coinrealm::{clockwork, locked, log};
+use coinrealm::{clockwork, locked, log, serving};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -37,7 +36,7 @@ async fn main() -> anyhow::Result<()> {
     }
     // Open pages keep a connection for news, which would hold up the exit.
     tokio::select! {
-        done = axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()).into_future() => done?,
+        never = serving::serve(listener, router, serving::Limits::default()) => match never {},
         () = stopped() => {}
     }
     Ok(())

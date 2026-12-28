@@ -25,6 +25,8 @@ flate2 = "1.1.11"
 futures-util = "0.3.33"
 getrandom = "0.4.4"
 hex = "0.4.3"
+hyper = { version = "1.13.1", features = ["http1", "server"] }
+hyper-util = { version = "0.1.22", features = ["tokio"] }
 ipnet = "2.12.3"
 jiff = { version = "1.1.1", features = ["serde", "tzdb-bundle-always"] }
 k256 = { version = "0.14.0", default-features = false, features = ["arithmetic"] }
