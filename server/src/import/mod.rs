@@ -160,7 +160,8 @@ impl Options {
 /// Says what is in a file without taking anything over.
 pub async fn look(State(app): State<App>, Extension(who): Extension<Who>, Query(options): Query<Options>, file: File) -> Result<Json<Look>> {
     let columns = options.columns()?;
-    let (list, skipped) = match tokio::task::spawn_blocking(move || read(file, columns)).await?? {
+    let (read, _rest) = app.load.unpack(&who, move || read(file, columns)).await?;
+    let (list, skipped) = match read {
         Read::Statements { list, skipped } => (list, skipped),
         Read::Unclear(unclear) => return Ok(Json(Look { unclear: Some(unclear), ..Look::default() })),
     };
@@ -179,7 +180,8 @@ pub struct Done {
 
 pub async fn take(State(app): State<App>, Extension(who): Extension<Who>, press: Press, Query(options): Query<Options>, file: File) -> Result<Json<Done>> {
     let columns = options.columns()?;
-    let Read::Statements { list, .. } = tokio::task::spawn_blocking(move || read(file, columns)).await?? else { return Err(Error::Invalid("columns_unknown")) };
+    let (read, _rest) = app.load.unpack(&who, move || read(file, columns)).await?;
+    let Read::Statements { list, .. } = read else { return Err(Error::Invalid("columns_unknown")) };
     have_rates(&app, &list).await?;
     let done = press.count(&app, &who, |db| {
         if let Some(account) = options.account {

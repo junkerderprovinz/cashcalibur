@@ -10,7 +10,7 @@ use axum::extract::{Extension, Request, State};
 use axum::http::{HeaderMap, header};
 use axum::middleware::Next;
 use axum::response::Response;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, OwnedMutexGuard};
 use tokio::time::timeout;
 
 use crate::app::App;
@@ -43,14 +43,22 @@ pub struct Load {
     limits: Limits,
     people: Mutex<HashMap<i64, Person>>,
     freed: Notify,
+    /// Held while a file is unpacked.
+    unpacking: Turn,
+    /// Held by invited people as well, so that one of them at most is ahead of the owner.
+    invited: Turn,
 }
+
+type Turn = Arc<tokio::sync::Mutex<()>>;
 
 #[derive(Default)]
 struct Person {
     owner: bool,
     held: Held,
     /// Held while one of their large answers is put together.
-    turn: Arc<tokio::sync::Mutex<()>>,
+    turn: Turn,
+    /// Held from unpacking a file until what was in it is put away.
+    file: Turn,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -102,8 +110,28 @@ impl Load {
         timeout(self.limits.patience, room).await.map_err(|_| Error::Busy)
     }
 
-    fn turn(&self, who: &Who) -> Arc<tokio::sync::Mutex<()>> {
+    fn turn(&self, who: &Who) -> Turn {
         self.people().entry(who.person).or_default().turn.clone()
+    }
+
+    /// Unpacks a file, which may take far more memory than its share says, so only
+    /// one is unpacked at a time. Whoever asked holds on to the guard while there
+    /// is something left of it.
+    pub async fn unpack<T: Send + 'static>(&self, who: &Who, work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<(T, OwnedMutexGuard<()>)> {
+        let own = self.people().entry(who.person).or_default().file.clone();
+        let turns = async {
+            let own = own.lock_owned().await;
+            let invited = if who.owner { None } else { Some(self.invited.clone().lock_owned().await) };
+            (own, invited, self.unpacking.clone().lock_owned().await)
+        };
+        let (own, invited, unpacking) = timeout(self.limits.patience, turns).await.map_err(|_| Error::Busy)?;
+        // It goes on when the caller hangs up, so the guards go along.
+        tokio::task::spawn_blocking(move || {
+            let found = work();
+            drop((invited, unpacking));
+            Ok((found?, own))
+        })
+        .await?
     }
 }
 
@@ -173,4 +201,51 @@ pub async fn in_turn(State(app): State<App>, Extension(who): Extension<Who>, req
     let _turn = timeout(app.load.limits.patience, turn.lock()).await.map_err(|_| Error::Busy)?;
     app.load.wait_for(&who, Held::default()).await?;
     Ok(next.run(request).await)
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::Body;
+    use axum::http::StatusCode;
+    use jiff::civil::date;
+    use tower::ServiceExt;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn one_file_is_unpacked_at_a_time_even_if_nobody_waits_for_it() {
+        let app = App::in_memory(|| date(2026, 12, 22)).unwrap().holding(Limits { patience: Duration::from_millis(100), ..Limits::default() });
+        app.db().execute("INSERT INTO person (id, name) VALUES (2, 'Kim')", []).unwrap();
+        let kim = Who::of(&app.db(), 2).unwrap();
+        let (finish, finished) = std::sync::mpsc::channel::<()>();
+        let unpacking = app.load.unpack(&kim, move || Ok(finished.recv().is_err()));
+        assert!(timeout(Duration::from_millis(50), unpacking).await.is_err());
+
+        let table = "Datum;Name;Betrag\n21.12.2026;Kino;-12,00\n";
+        let form = format!("--cut\r\ncontent-disposition: form-data; name=\"file\"; filename=\"x\"\r\n\r\n{table}\r\n--cut--\r\n");
+        let send = |path: &str| {
+            let request = Request::post(format!("/api{path}")).header("content-type", "multipart/form-data; boundary=cut");
+            let body = if path.starts_with("/move-in") { form.clone() } else { table.to_owned() };
+            let router = app.clone().router();
+            let request = request.body(Body::from(body)).unwrap();
+            async move { router.oneshot(request).await.unwrap().status() }
+        };
+        for path in ["/import/look", "/import?name=Neu", "/move-in/look?from=ynab", "/move-in?from=ynab"] {
+            assert_eq!(send(path).await, StatusCode::SERVICE_UNAVAILABLE, "{path}");
+        }
+        drop(finish);
+        assert_eq!(send("/import/look").await, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn somebody_with_the_rest_of_a_file_only_holds_up_their_own_next_one() {
+        let app = App::in_memory(|| date(2026, 12, 22)).unwrap().holding(Limits { patience: Duration::from_millis(50), ..Limits::default() });
+        app.db().execute("INSERT INTO person (id, name) VALUES (2, 'Kim'), (3, 'Mara')", []).unwrap();
+        let [kim, mara] = [2, 3].map(|id| Who::of(&app.db(), id).unwrap());
+        let _rest = app.load.unpack(&kim, || Ok(())).await.unwrap();
+        assert!(matches!(app.load.unpack(&kim, || Ok(())).await, Err(Error::Busy)));
+        for who in [&mara, &Who::owner()] {
+            assert!(app.load.unpack(who, || Ok(())).await.is_ok());
+        }
+    }
 }

@@ -20,6 +20,7 @@ use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use tokio::sync::OwnedMutexGuard;
 
 use crate::app::App;
 use crate::auth::Who;
@@ -126,10 +127,10 @@ async fn form(mut form: Multipart) -> Result<(Choices, Vec<u8>)> {
 }
 
 /// Reads the file and has the rates at hand for what is in it.
-async fn open(app: &App, from: &str, file: Vec<u8>, choices: &Choices) -> Result<Read> {
+async fn open(app: &App, who: &Who, from: &str, file: Vec<u8>, choices: &Choices) -> Result<(Read, OwnedMutexGuard<()>)> {
     let (from, columns, today) = (from.to_owned(), choices.columns.clone(), app.today());
-    let read = tokio::task::spawn_blocking(move || apps::read(&from, &file, columns.as_ref(), today)).await??;
-    let Read::Found(mut found) = read else { return Ok(read) };
+    let (read, rest) = app.load.unpack(who, move || apps::read(&from, &file, columns.as_ref(), today)).await?;
+    let Read::Found(mut found) = read else { return Ok((read, rest)) };
     found.rows.retain(|r| r.entry.amount != 0);
     for amount in found.rows.iter().map(|r| r.entry.amount).chain(found.openings.values().map(|o| o.amount)) {
         apps::payable(amount)?;
@@ -159,14 +160,15 @@ async fn open(app: &App, from: &str, file: Vec<u8>, choices: &Choices) -> Result
     if currencies.len() > 1 {
         rates::refresh(app, &currencies.iter().map(String::as_str).collect::<Vec<_>>()).await?;
     }
-    Ok(Read::Found(found))
+    Ok((Read::Found(found), rest))
 }
 
 /// Goes through the whole move without keeping any of it, so that what the
 /// user is shown is what will happen.
 pub async fn look(State(app): State<App>, Extension(who): Extension<Who>, Query(from): Query<From>, multipart: Multipart) -> Result<Json<serde_json::Value>> {
     let (choices, file) = form(multipart).await?;
-    let found = match open(&app, &from.from, file, &choices).await? {
+    let (read, _rest) = open(&app, &who, &from.from, file, &choices).await?;
+    let found = match read {
         Read::Found(found) => found,
         Read::Unclear(unclear) => return Ok(Json(json!({ "unclear": unclear }))),
     };
@@ -203,7 +205,8 @@ pub async fn take(
     multipart: Multipart,
 ) -> Result<Json<Answer>> {
     let (choices, file) = form(multipart).await?;
-    let Read::Found(found) = open(&app, &from.from, file, &choices).await? else { return Err(Error::Invalid("columns_unknown")) };
+    let (read, _rest) = open(&app, &who, &from.from, file, &choices).await?;
+    let Read::Found(found) = read else { return Err(Error::Invalid("columns_unknown")) };
     let done = press.count(&app, &who, |db| run(db, &from.from, &found, &choices))?;
     Answer::new(&app, &who, from.since, json!(done))
 }
