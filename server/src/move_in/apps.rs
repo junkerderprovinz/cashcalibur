@@ -50,12 +50,17 @@ pub struct Found {
 
 impl Found {
     pub fn add(&mut self, row: Row) -> Result {
+        self.make_room(&row)?;
+        self.rows.push(row);
+        Ok(())
+    }
+
+    /// Counts a row that is only added with the rest of its booking.
+    pub fn make_room(&mut self, row: &Row) -> Result {
         let maybe = [&row.iban, &row.currency, &row.note, &row.other].into_iter().flatten().map(String::len).sum::<usize>();
         let label = row.label.as_ref().map_or(0, |l| l.group.len() + l.name.len());
         self.room.take(0, row.account.len() + maybe + label)?;
-        self.room.entry(&row.entry)?;
-        self.rows.push(row);
-        Ok(())
+        self.room.entry(&row.entry)
     }
 }
 

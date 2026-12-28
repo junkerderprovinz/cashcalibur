@@ -201,11 +201,14 @@ mod tests {
     fn a_text_repeated_in_every_part_of_an_order_counts_each_time() {
         let part = "<TxDtls><Amt>0</Amt></TxDtls>".repeat(20);
         let file = format!(
-            "<Document><Kind><Stmt><Ntry><Amt>0</Amt><CdtDbtInd>DBIT</CdtDbtInd><BookgDt><Dt>2026-12-21</Dt></BookgDt><NtryDtls>{part}</NtryDtls><AddtlNtryInf>{}</AddtlNtryInf></Ntry></Stmt></Kind></Document>",
-            "a".repeat(100)
+            "<Document><Kind><Stmt><Ntry><Amt>0</Amt><CdtDbtInd>DBIT</CdtDbtInd><BookgDt><Dt>2026-12-21</Dt></BookgDt><NtryDtls>{part}</NtryDtls><AcctSvcrRef>{}</AcctSvcrRef><AddtlNtryInf>{}</AddtlNtryInf></Ntry></Stmt></Kind></Document>",
+            "r".repeat(50),
+            "a".repeat(50)
         );
-        assert_eq!(super::read(&file, &mut Room::of(20, 2000)).unwrap()[0].entries.len(), 20);
-        for mut room in [Room::of(20, 1999), Room::of(19, 2000)] {
+        // The reference of each part has its number behind it.
+        let text = 20 * 100 + (1..=20).map(|n: usize| format!(" {n}").len()).sum::<usize>();
+        assert_eq!(super::read(&file, &mut Room::of(20, text)).unwrap()[0].entries.len(), 20);
+        for mut room in [Room::of(20, text - 1), Room::of(19, text)] {
             assert!(matches!(super::read(&file, &mut room), Err(Error::Invalid("file_too_large"))));
         }
     }

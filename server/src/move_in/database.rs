@@ -99,6 +99,16 @@ mod tests {
     }
 
     #[test]
+    fn a_table_with_more_rows_than_anybody_has_is_too_large() {
+        let count = |rows: usize| {
+            let sql = format!("WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n LIMIT {rows}) SELECT i FROM n");
+            all(&Connection::open_in_memory().unwrap(), &sql, |r| r.get::<_, i64>(0)).map(|list| list.len())
+        };
+        assert_eq!(count(MOST_ROWS).unwrap(), MOST_ROWS);
+        assert!(matches!(count(MOST_ROWS + 1), Err(Error::Invalid("file_too_large"))));
+    }
+
+    #[test]
     fn a_file_cannot_vouch_for_its_own_tables() {
         assert!(!is_refused("CREATE TABLE bookings (id TEXT, name TEXT DEFAULT ''); INSERT INTO bookings VALUES ('a', 'b')"));
         let computed = "CREATE TABLE bookings (x, id AS (hex(x)));";
