@@ -468,6 +468,16 @@ pub fn link(db: &Connection) -> Result {
     Ok(())
 }
 
+/// Whether a contract goes by the new name of a payment that `namer` had entered.
+/// Only whoever made it decides what it looks for, or others could have it look
+/// for whatever they guess. The bank of this person may also rename what the
+/// maker has entered on their account.
+pub fn may_follow(db: &Connection, payment: Id, namer: Id) -> Result<bool> {
+    let sql = "SELECT EXISTS (SELECT 1 FROM booking b JOIN contract c ON c.id = b.contract_id JOIN account a ON a.id = b.account_id, temp.me
+                              WHERE b.id = ? AND (c.made_by = me.person_id OR c.made_by = ? AND a.holder = me.person_id))";
+    Ok(db.query_row(sql, [payment, namer], |r| r.get(0))?)
+}
+
 /// Takes back a price that came from a payment which was entered wrongly, and
 /// returns whether it did. Without any payment left the price stands by itself.
 pub fn put_right(db: &Connection, contract: Option<i64>, wrong: i64) -> Result<bool> {
@@ -485,7 +495,8 @@ pub fn reconsider(db: &Connection, payment: Id, was: i64, same_payee: bool) -> R
     let contract = db.query_row("SELECT contract_id FROM booking WHERE id = ?", [payment], |r| r.get(0))?;
     db.execute("UPDATE booking SET contract_id = NULL WHERE id = ?", [payment])?;
     let along = "UPDATE booking SET contract_id = c.id FROM contract c
-                 WHERE booking.id = ? AND c.id = ? AND c.typed IS NULL AND NOT EXISTS (SELECT 1 FROM booking WHERE contract_id = c.id)";
+                 WHERE booking.id = ? AND c.id = ? AND c.typed IS NULL AND c.made_by = (SELECT person_id FROM temp.me)
+                       AND NOT EXISTS (SELECT 1 FROM booking WHERE contract_id = c.id)";
     if db.execute(along, params![payment, contract])? > 0 {
         db.execute("UPDATE contract SET payee_key = b.payee_key FROM booking b WHERE b.id = ? AND contract.id = b.contract_id", [payment])?;
         return settle_price(db, contract);

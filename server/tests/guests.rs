@@ -168,6 +168,54 @@ async fn an_older_booking_opens_nothing_on_another_account() {
 }
 
 #[tokio::test]
+async fn a_contract_takes_no_payee_from_somebody_who_neither_made_nor_pays_it() {
+    for by_statement in [false, true] {
+        let [owner, mara, _] = flat().await;
+        let giro = owner.account("Giro").await["id"].clone();
+        owner.import("Geheim", &["05.12.2026;Klinik;-80,00"]).await;
+        owner.act(contract("Strom", 8000)).await;
+        let id = owner.act(json!({ "do": "addBooking", "account": giro, "name": "Strom", "amount": -8000, "contract": "Strom" })).await;
+        if by_statement {
+            mara.import("Giro", &["22.12.2026;Klinik;-80,00"]).await;
+        } else {
+            mara.act(edit(&id, &giro, "Klinik", 8000)).await;
+        }
+        book(&owner, "Geheim", "Kiosk", -100).await;
+        let hidden = list(&owner, "bookings").await.into_iter().find(|b| b["name"] == "Klinik" && b["account"] != giro).unwrap();
+        assert_eq!(hidden.get("contract"), None, "by a statement: {by_statement}");
+    }
+}
+
+#[tokio::test]
+async fn a_contract_follows_the_name_its_debits_have_at_the_bank_of_somebody_else() {
+    let [owner, mara, _] = flat().await;
+    let own = purse(&mara).await;
+    mara.share("Eigenes", &[&owner]).await;
+    owner.act(contract("Strom", 8000)).await;
+    owner.act(json!({ "do": "addBooking", "account": own, "name": "Strom", "amount": -8000, "contract": "Strom" })).await;
+    mara.import("Eigenes", &["22.12.2026;Stadtwerke;-80,00"]).await;
+    mara.import("Eigenes", &["22.01.2027;Stadtwerke;-80,00"]).await;
+    let tied: Vec<Value> = list(&owner, "bookings").await.iter().map(|b| b["contract"].clone()).collect();
+    assert_eq!(tied, ["Strom", "Strom"]);
+}
+
+#[tokio::test]
+async fn a_loan_leads_no_contract_of_somebody_else_to_a_guessed_payee() {
+    let [owner, mara, _] = flat().await;
+    owner.import("Giro", &["01.12.2026;Strom;-80,00"]).await;
+    owner.act(contract("Strom", 8000)).await;
+    owner.import("Geheim", &["05.12.2026;Klinik;-80,00"]).await;
+    mara.import("Giro", &["15.10.2026;Klinik;-80,00", "15.11.2026;Klinik;-80,00", "15.12.2026;Klinik;-80,00"]).await;
+    let mut loan = json!({ "name": "Strom", "art": "kredit", "sum": 900_000, "rate": 4.9, "pay": 8000, "from": "2026-10", "extras": [] });
+    loan["id"] = mara.act(json!({ "do": "putLoan", "loan": loan })).await;
+    let picked = json!({ "name": "Klinik", "amount": 8000 });
+    mara.act(json!({ "do": "putLoan", "loan": loan, "now": { "pay": 8000, "end": "2031-02" }, "debit": picked })).await;
+    book(&owner, "Geheim", "Kiosk", -100).await;
+    let tied: Vec<Value> = list(&owner, "bookings").await.into_iter().filter(|b| b["name"] == "Klinik" && b["contract"] == "Strom").collect();
+    assert_eq!(tied, Vec::<Value>::new());
+}
+
+#[tokio::test]
 async fn a_guessed_category_or_note_opens_no_collection() {
     let [owner, mara, _] = flat().await;
     owner.act(project("Klinik", &["Kurhaus", "Lissabon"])).await;

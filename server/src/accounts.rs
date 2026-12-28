@@ -374,6 +374,7 @@ fn absorb(db: &Connection, booking: Id, known: Id) -> Result {
     if db.execute(divided, [booking, known])? > 0 {
         db.execute("UPDATE booking SET split_of = ?2 WHERE split_of = ?1 AND id <> ?1", [booking, known])?;
     }
+    let namer = db.query_row(&format!("SELECT {} FROM booking b WHERE b.id = ?", bookings::NAMER), [known], |r| r.get(0))?;
     // Moving it to the account of the bank keeps it from being found twice.
     db.execute(
         "UPDATE booking SET (account_id, day, name, payee_key, purpose, iban, raw, currency, nameless, bank_ref)
@@ -382,7 +383,9 @@ fn absorb(db: &Connection, booking: Id, known: Id) -> Result {
          WHERE id = ?2 OR split_of = ?2",
         [booking, known],
     )?;
-    db.execute("UPDATE contract SET payee_key = b.payee_key FROM booking b WHERE b.id = ? AND contract.id = b.contract_id", [known])?;
+    if contracts::may_follow(db, known, namer)? {
+        db.execute("UPDATE contract SET payee_key = b.payee_key FROM booking b WHERE b.id = ? AND contract.id = b.contract_id", [known])?;
+    }
     bookings::hand_on_receipt(db, booking, known)?;
     db.execute("INSERT OR IGNORE INTO tax_booking SELECT person_id, ?2, counts FROM tax_booking WHERE booking_id = ?1", [booking, known])?;
     db.execute("UPDATE booking SET refund_of = ?2 WHERE refund_of IN (SELECT id FROM booking WHERE id = ?1 OR split_of = ?1)", [booking, known])?;
