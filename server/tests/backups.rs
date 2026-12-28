@@ -431,6 +431,35 @@ async fn a_backup_that_swells_without_end_is_turned_down() {
     assert_eq!(turned_down(&client, "", &packed.finish().unwrap()).await, "backup_too_large");
 }
 
+/// A backup with another database in it, and `after` behind its end.
+fn with_database(file: &[u8], database: &[u8], after: &[u8]) -> Vec<u8> {
+    let start = file.windows(2).position(|w| w == [0x1f, 0x8b]).unwrap();
+    let mut old = tar::Archive::new(flate2::read::GzDecoder::new(&file[start..]));
+    let mut new = tar::Builder::new(flate2::write::GzEncoder::new(file[..start].to_vec(), flate2::Compression::fast()));
+    for entry in old.entries().unwrap() {
+        let mut entry = entry.unwrap();
+        let name = entry.path().unwrap().to_str().unwrap().to_owned();
+        let mut bytes = vec![];
+        std::io::Read::read_to_end(&mut entry, &mut bytes).unwrap();
+        if name == "coinrealm.db" {
+            bytes = database.to_vec();
+        }
+        let mut head = tar::Header::new_gnu();
+        head.set_size(bytes.len() as u64);
+        head.set_mode(0o600);
+        new.append_data(&mut head, name, bytes.as_slice()).unwrap();
+    }
+    [new.into_inner().unwrap().finish().unwrap(), after.to_vec()].concat()
+}
+
+#[tokio::test]
+async fn bytes_behind_a_backup_make_no_room_for_a_larger_database() {
+    let client = household().await;
+    let file = copy(&client).await;
+    let swollen = with_database(&file, &vec![0; 300 << 20], &vec![7; 8 << 20]);
+    assert_eq!(turned_down(&client, "", &swollen).await, "backup_too_large");
+}
+
 #[tokio::test]
 async fn an_old_copy_neither_drops_the_second_factor_nor_brings_one_along() {
     let client = household().await;
@@ -881,9 +910,9 @@ async fn whoever_was_taken_out_stays_out_after_the_password_was_gone_for_a_while
 async fn a_restore_gives_no_number_a_second_time() {
     let client = household().await;
     let old = copy(&client).await;
-    let savings = client.account("Tagesgeld").await["id"].clone();
+    let savings = client.act(json!({ "do": "addAccount", "name": "Tagesgeld" })).await;
     assert_eq!(restore(&client, "", &old).await.0, StatusCode::OK);
-    let new = client.account("Urlaub").await["id"].clone();
+    let new = client.act(json!({ "do": "addAccount", "name": "Urlaub" })).await;
     assert!(new.as_str().unwrap().parse::<i64>().unwrap() > savings.as_str().unwrap().parse::<i64>().unwrap(), "{new} after {savings}");
 }
 

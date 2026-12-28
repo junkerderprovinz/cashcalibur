@@ -1,6 +1,7 @@
 use std::fs::File;
 use std::io::{BufReader, Read, Write, copy, sink};
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use axum::Json;
@@ -20,6 +21,11 @@ use crate::auth::{self, Caller, Refusal};
 use crate::error::{Error, Result};
 use crate::secrets::{Vault, reseal};
 use crate::{db, goals, keybox, receipts, settings, undo, ways};
+
+/// Several times what a hundred thousand bookings come to. It stays in memory.
+const LARGEST_DATABASE: u64 = 256 << 20;
+/// A real one takes seconds, a made up one could keep the server busy for good.
+const LONGEST_CHECK: Duration = Duration::from_secs(300);
 
 /// Replaces everything with what is in a backup, after a backup of what was here.
 /// The answer names that one and whoever has lost a second factor, and signs the
@@ -111,7 +117,7 @@ fn unpack(app: &App, file: File, password: Option<&str>) -> Result<Unpacked> {
         (true, None) => return Err(BROKEN),
         (false, _) => None,
     };
-    let db = checked(&found.database, folder.path())?;
+    let db = checked(found.database.ok_or(BROKEN)?, folder.path())?;
     // One sealed after it was made brings no password that its key could go with.
     let key = if auth::password_set(&db)? { key } else { None };
     Ok(Unpacked { db, vault, key, folder })
@@ -121,7 +127,7 @@ fn unpack(app: &App, file: File, password: Option<&str>) -> Result<Unpacked> {
 /// memory.
 #[derive(Default)]
 struct Found {
-    database: Vec<u8>,
+    database: Option<Connection>,
     key: Option<Vec<u8>>,
 }
 
@@ -138,9 +144,21 @@ fn read_out(body: &mut impl Read, seal: &Vault, to: &Path) -> Result<Found> {
     std::fs::create_dir(to.join(receipts::FOLDER))?;
     let mut found = Found::default();
     let mut tar = tar::Archive::new(body);
-    for entry in tar.entries().map_err(|_| BROKEN)? {
+    // Raw, since tar would read a long name into memory whatever its length.
+    for entry in tar.entries().map_err(|_| BROKEN)?.raw(true) {
         let mut entry = entry.map_err(|_| BROKEN)?;
         let name = String::from_utf8(entry.path_bytes().into_owned()).map_err(|_| BROKEN)?;
+        let size = entry.size();
+        if size > if name == DATABASE { LARGEST_DATABASE } else { receipts::LARGEST as u64 } {
+            return Err(Error::Invalid("backup_too_large"));
+        }
+        if name == DATABASE {
+            if found.database.is_some() {
+                return Err(BROKEN);
+            }
+            found.database = Some(db::read_in(&mut entry, size as usize).map_err(|_| BROKEN)?);
+            continue;
+        }
         let mut bytes = vec![];
         entry.read_to_end(&mut bytes).map_err(|_| BROKEN)?;
         match name.strip_prefix(receipts::FOLDER).and_then(|n| n.strip_prefix('/')) {
@@ -149,7 +167,6 @@ fn read_out(body: &mut impl Read, seal: &Vault, to: &Path) -> Result<Found> {
                 file.write_all(&seal.seal_bytes(&bytes, receipt.as_bytes())?)?;
                 file.sync_all()?;
             }
-            None if name == DATABASE => found.database = bytes,
             None if name == KEY_FILE => found.key = Some(bytes),
             _ => return Err(BROKEN),
         }
@@ -159,30 +176,32 @@ fn read_out(body: &mut impl Read, seal: &Vault, to: &Path) -> Result<Found> {
     Ok(found)
 }
 
-fn checked(database: &[u8], folder: &Path) -> Result<Connection> {
-    let db = db::unpacked(database).map_err(|_| BROKEN)?;
-    let sound = |sql: &str| db.query_row(sql, [], |r| r.get::<_, String>(0)).optional().map_err(|_| BROKEN);
-    let whole = sound("PRAGMA integrity_check")?.as_deref() == Some("ok") && sound("PRAGMA foreign_key_check")?.is_none();
-    if !whole || plan_of(&db)? != plan_of(&db::in_memory()?)? {
+fn checked(mut db: Connection, folder: &Path) -> Result<Connection> {
+    let end = Instant::now() + LONGEST_CHECK;
+    db.progress_handler(100_000, Some(move || Instant::now() > end))?;
+    let mut db = db::unpacked(db).map_err(broken)?;
+    if !holds_together(&db, folder)? {
         return Err(BROKEN);
     }
-    let odd = "SELECT EXISTS (SELECT 1 FROM rule WHERE id NOT IN (SELECT rule_id FROM rule_word))
-                  OR (SELECT group_concat(id) FROM person WHERE owner) IS NOT '1'";
-    if db.query_row(odd, [], |r| r.get(0))? {
-        return Err(BROKEN);
-    }
-    let mut read = db.prepare("SELECT receipt FROM booking WHERE receipt IS NOT NULL")?;
-    let names = read.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
-    if !names.iter().all(|n| receipts::is_name(n) && folder.join(receipts::FOLDER).join(n).exists()) {
-        return Err(BROKEN);
-    }
-    drop(read);
+    db.progress_handler(0, None::<fn() -> bool>)?;
     Ok(db)
 }
 
-fn plan_of(db: &Connection) -> Result<Vec<(String, Option<String>)>> {
-    let mut read = db.prepare("SELECT name, sql FROM main.sqlite_schema ORDER BY name")?;
-    Ok(read.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
+fn broken(why: impl std::fmt::Debug) -> Error {
+    tracing::warn!("turn down a backup: {why:?}");
+    BROKEN
+}
+
+fn holds_together(db: &Connection, folder: &Path) -> Result<bool> {
+    let odd = "SELECT EXISTS (SELECT 1 FROM pragma_foreign_key_check)
+                  OR EXISTS (SELECT 1 FROM rule WHERE id NOT IN (SELECT rule_id FROM rule_word))
+                  OR (SELECT group_concat(id) FROM person WHERE owner) IS NOT '1'";
+    if db.query_row(odd, [], |r| r.get(0)).map_err(broken)? {
+        return Ok(false);
+    }
+    let mut read = db.prepare("SELECT receipt FROM booking WHERE receipt IS NOT NULL")?;
+    let names = read.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>().map_err(broken)?;
+    Ok(names.iter().all(|n| receipts::is_name(n) && folder.join(receipts::FOLDER).join(n).exists()))
 }
 
 /// Prepares the unpacked database and then lets it take the place of the live
@@ -377,7 +396,7 @@ mod tests {
         let mut db = db::in_memory()?;
         db.pragma_update(None, "ignore_check_constraints", true)?;
         db.execute_batch(sql)?;
-        checked(&db.serialize("main")?, TempDir::new()?.path())
+        checked(db::of_bytes(&db.serialize("main")?)?, TempDir::new()?.path())
     }
 
     #[test]
