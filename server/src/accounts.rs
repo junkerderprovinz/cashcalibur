@@ -378,7 +378,7 @@ fn absorb(db: &Connection, booking: Id, known: Id) -> Result {
     db.execute(
         "UPDATE booking SET (account_id, day, name, payee_key, purpose, iban, raw, currency, nameless, bank_ref)
              = (SELECT account_id, day, name, payee_key, purpose, iban, raw, currency, nameless, bank_ref FROM booking b WHERE b.id = ?1), named_by = (SELECT person_id FROM temp.me),
-                category_id = coalesce(category_id, (SELECT category_id FROM booking b WHERE b.id = ?1)), own = 0, source = NULL
+                named_at = (SELECT rev FROM clock), category_id = coalesce(category_id, (SELECT category_id FROM booking b WHERE b.id = ?1)), own = 0, source = NULL
          WHERE id = ?2 OR split_of = ?2",
         [booking, known],
     )?;

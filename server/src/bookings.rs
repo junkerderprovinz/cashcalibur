@@ -10,8 +10,8 @@ use crate::places::{self, Place};
 use crate::sorting::{Sorter, learn};
 use crate::{contracts, goals, limits, people, pot, projects, tax};
 
-/// Who has named a booking `b`: whoever typed it or read it in, and for older
-/// ones whoever holds the account.
+/// Who has named a booking `b`: whoever typed it, read it in or moved it, and for
+/// older ones whoever holds the account.
 pub const NAMER: &str = "coalesce(b.named_by, (SELECT holder FROM account WHERE id = b.account_id))";
 
 /// The parts one purchase can have.
@@ -195,8 +195,8 @@ pub fn add(db: &Connection, new: New, today: Date) -> Result<Id> {
     };
     let contract = new.contract.map(|c| contracts::find(db, &c)).transpose()?;
     db.execute(
-        "INSERT INTO booking (account_id, day, name, payee_key, amount, category_id, contract_id, note, own, named_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, (SELECT person_id FROM temp.me))",
+        "INSERT INTO booking (account_id, day, name, payee_key, amount, category_id, contract_id, note, own, named_by, named_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, (SELECT person_id FROM temp.me), (SELECT rev FROM clock))",
         params![new.account, day, name, Payee::of(name, "").key, new.amount, category, contract, new.note],
     )?;
     let id = Id(db.last_insert_rowid());
@@ -329,8 +329,9 @@ pub fn edit(db: &Connection, new: Edit) -> Result {
         }
         db.execute("UPDATE booking SET amount = ? WHERE id = ?", params![was.signum() * new.amount, id])?;
     }
-    if renamed || new.amount != was.abs() {
-        db.execute("UPDATE booking SET named_by = (SELECT person_id FROM temp.me) WHERE id = ? OR split_of = ?", params![id, whole])?;
+    if renamed || left != new.account || new.amount != was.abs() {
+        let sql = "UPDATE booking SET named_by = (SELECT person_id FROM temp.me), named_at = (SELECT rev FROM clock) WHERE id = ? OR split_of = ?";
+        db.execute(sql, params![id, whole])?;
     }
     // On the very day of a balance only its bookings from before are in it.
     db.execute(
@@ -482,9 +483,9 @@ pub fn split(db: &Connection, id: Id, parts: &[Part]) -> Result {
     for part in parts {
         db.execute(
             "INSERT INTO booking (account_id, day, name, payee_key, purpose, iban, raw, currency, own, settled, source, aside, project_id, no_project,
-                                  named_by, split_of, split_sum, amount, category_id)
+                                  named_by, named_at, split_of, split_sum, amount, category_id)
              SELECT account_id, day, name, payee_key, purpose, iban, raw, currency, own, settled, source, aside, project_id, no_project,
-                    named_by, split_of, split_sum, ?, ? FROM booking WHERE id = ?",
+                    named_by, named_at, split_of, split_sum, ?, ? FROM booking WHERE id = ?",
             params![amount.signum() * part.amount, part.place.id(db)?, id],
         )?;
     }

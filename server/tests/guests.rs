@@ -38,6 +38,29 @@ fn rule(words: &[&str], category: &str) -> Value {
     json!({ "do": "putRule", "words": words, "place": { "category": category }, "old": false })
 }
 
+fn edit(id: &Value, account: &Value, name: &str, amount: i64) -> Value {
+    json!({ "do": "editBooking", "id": id, "account": account, "name": name, "amount": amount, "day": "2026-12-22" })
+}
+
+/// A contract, a collection and a rule that nobody else has a hint of.
+async fn keeps_to_themselves(owner: &Client) {
+    owner.act(contract("Fitness Nord", 3990)).await;
+    owner.act(project("Reise", &["Lissabon"])).await;
+    owner.act(rule(&["Suchtberatung"], "Freizeit")).await;
+}
+
+async fn assert_sees_none_of_it(who: &Client, after: &str) {
+    for of in ["contracts", "projects", "rules"] {
+        assert_eq!(list(who, of).await, Vec::<Value>::new(), "{of} after {after}");
+    }
+}
+
+/// Runs a command and takes it back later.
+async fn did(who: &Client, command: Value) -> Value {
+    let id = who.ok("POST", "/do", json!({ "since": 0, "command": command })).await["undo"].clone();
+    json!({ "do": "undo", "id": id })
+}
+
 async fn all_share(payer: &Client, booking: &Value) {
     payer.act(json!({ "do": "putCommon", "id": booking, "with": [{ "person": "1" }, { "person": "2" }] })).await;
 }
@@ -84,6 +107,67 @@ async fn a_guessed_word_opens_no_collection() {
 }
 
 #[tokio::test]
+async fn an_older_booking_opens_nothing_under_a_new_name() {
+    let [owner, mara, _] = flat().await;
+    let giro = owner.account("Giro").await["id"].clone();
+    let id = book(&mara, "Giro", "Kiosk", -3990).await;
+    keeps_to_themselves(&owner).await;
+    for guess in ["Suchtberatung Lissabon", "Fitness Nord"] {
+        mara.act(edit(&id, &giro, guess, 3990)).await;
+        assert_sees_none_of_it(&mara, guess).await;
+    }
+    mara.act(json!({ "do": "split", "id": id, "parts": [{ "category": "Freizeit", "amount": 1000 }] })).await;
+    book(&mara, "Giro", "Markt", -100).await;
+    assert_sees_none_of_it(&mara, "dividing it").await;
+    mara.act(json!({ "do": "join", "id": id })).await;
+    let back = book(&mara, "Giro", "Fitness Nord", 3990).await;
+    mara.act(json!({ "do": "linkRefund", "id": back, "to": id })).await;
+    book(&mara, "Giro", "Markt", -100).await;
+    assert_sees_none_of_it(&mara, "a refund").await;
+}
+
+#[tokio::test]
+async fn an_older_booking_opens_nothing_under_the_name_a_statement_gives_it() {
+    let [owner, mara, _] = flat().await;
+    book(&mara, "Giro", "Kiosk", -3990).await;
+    book(&mara, "Giro", "Markt", -100).await;
+    keeps_to_themselves(&owner).await;
+    let read = mara.import("Giro", &["22.12.2026;Fitness Nord;-39,90", "22.12.2026;Suchtberatung Lissabon;-1,00"]).await;
+    assert_eq!((read["added"].clone(), list(&mara, "bookings").await.len()), (json!(2), 2));
+    assert_sees_none_of_it(&mara, "the statement").await;
+}
+
+#[tokio::test]
+async fn an_older_name_that_comes_back_opens_nothing_that_was_made_in_between() {
+    let [owner, mara, _] = flat().await;
+    let giro = owner.account("Giro").await["id"].clone();
+    let (gym, clinic) = (book(&mara, "Giro", "Fitness Nord", -3990).await, book(&mara, "Giro", "Suchtberatung Lissabon", -100).await);
+    let first = did(&mara, edit(&gym, &giro, "Kiosk", 3990)).await;
+    let second = did(&mara, json!({ "do": "deleteBooking", "id": clinic })).await;
+    keeps_to_themselves(&owner).await;
+    for undo in [second, first] {
+        mara.act(undo).await;
+    }
+    book(&mara, "Giro", "Markt", -100).await;
+    assert_eq!(names(&mara, "bookings").await, ["Fitness Nord", "Markt", "Suchtberatung Lissabon"]);
+    assert_sees_none_of_it(&mara, "taking it back").await;
+}
+
+#[tokio::test]
+async fn an_older_booking_opens_nothing_on_another_account() {
+    let [owner, mara, _] = flat().await;
+    purse(&mara).await;
+    let giro = owner.account("Giro").await["id"].clone();
+    let (gym, clinic) = (book(&mara, "Eigenes", "Fitness Nord", -3990).await, book(&mara, "Eigenes", "Suchtberatung Lissabon", -100).await);
+    // As from before it was written down who enters a booking.
+    owner.app.db().execute("UPDATE booking SET named_by = NULL", []).unwrap();
+    keeps_to_themselves(&owner).await;
+    mara.act(edit(&gym, &giro, "Fitness Nord", 3990)).await;
+    mara.act(edit(&clinic, &giro, "Suchtberatung Lissabon", 100)).await;
+    assert_sees_none_of_it(&mara, "moving it").await;
+}
+
+#[tokio::test]
 async fn nobody_owes_for_a_debit_that_the_payer_has_not_entered() {
     let [owner, mara, kim] = flat().await;
     let giro = owner.account("Giro").await["id"].clone();
@@ -96,6 +180,18 @@ async fn nobody_owes_for_a_debit_that_the_payer_has_not_entered() {
 
     owner.import("Giro", &["21.12.2026;Strom;-80,00"]).await;
     assert_eq!(debts(&kim).await, json!([{ "from": "3", "to": "1", "amount": 4000 }]));
+}
+
+#[tokio::test]
+async fn what_somebody_entered_who_is_gone_opens_nothing_to_the_others() {
+    let [owner, mara, kim] = flat().await;
+    owner.share("Giro", &[&mara, &kim]).await;
+    keeps_to_themselves(&owner).await;
+    book(&mara, "Giro", "Fitness Nord", -3990).await;
+    book(&mara, "Giro", "Suchtberatung", -100).await;
+    owner.act(json!({ "do": "dropPerson", "person": mara.id().await })).await;
+    book(&kim, "Giro", "Kiosk", -100).await;
+    assert_sees_none_of_it(&kim, "somebody has left").await;
 }
 
 #[tokio::test]

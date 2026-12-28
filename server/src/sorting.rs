@@ -123,8 +123,7 @@ fn meet(a: &[String], b: &[String]) -> bool {
 pub fn learn(db: &Connection, rules: &[(Vec<String>, i64)], by: &str) -> Result {
     forget(db, rules.iter().flat_map(|(words, _)| words))?;
     for (words, category) in rules {
-        let sql =
-            "INSERT INTO rule (category_id, by, made_by, newest) VALUES (?, ?, (SELECT person_id FROM temp.me), (SELECT coalesce(max(id), 0) FROM booking))";
+        let sql = "INSERT INTO rule (category_id, by, made_by, chosen_at) VALUES (?, ?, (SELECT person_id FROM temp.me), (SELECT rev FROM clock))";
         db.execute(sql, params![category, by])?;
         give(db, db.last_insert_rowid(), words)?;
     }

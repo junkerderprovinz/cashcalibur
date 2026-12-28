@@ -118,7 +118,8 @@ pub fn enter(db: &Connection, account: Id, statement: &Statement, origin: &Origi
                 }
                 db.execute(
                     "UPDATE booking SET own = 0, source = ?1, day = ?2, name = ?3, payee_key = ?4, purpose = ?5, iban = ?6, raw = ?7, currency = ?8, nameless = ?9,
-                            bank_ref = ?10, category_id = coalesce(category_id, ?11), named_by = (SELECT person_id FROM temp.me)
+                            bank_ref = ?10, category_id = coalesce(category_id, ?11), named_by = (SELECT person_id FROM temp.me),
+                            named_at = (SELECT rev FROM clock)
                      WHERE id = ?12 OR split_of = ?12",
                     params![
                         source,
@@ -144,8 +145,8 @@ pub fn enter(db: &Connection, account: Id, statement: &Statement, origin: &Origi
             }
             Met::Nobody => {
                 db.execute(
-                    "INSERT INTO booking (account_id, day, name, payee_key, purpose, iban, amount, raw, currency, nameless, category_id, bank_ref, source, named_by)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT person_id FROM temp.me))",
+                    "INSERT INTO booking (account_id, day, name, payee_key, purpose, iban, amount, raw, currency, nameless, category_id, bank_ref, source, named_by, named_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT person_id FROM temp.me), (SELECT rev FROM clock))",
                     params![
                         account,
                         entry.day,

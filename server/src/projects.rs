@@ -75,7 +75,7 @@ pub fn put(db: &Connection, new: Project) -> Result<Saved> {
     };
     db.execute(
         "UPDATE project SET name = ?, art = ?, first = ?, last = ?, budget = ?, words = ?, early = ?,
-                newest = iif(made_by = (SELECT person_id FROM temp.me), (SELECT coalesce(max(id), 0) FROM booking), newest) WHERE id = ?",
+                chosen_at = iif(made_by = (SELECT person_id FROM temp.me), (SELECT rev FROM clock), chosen_at) WHERE id = ?",
         params![name, new.art, new.from, new.to, new.budget, serde_json::to_string(&words)?, new.early, id],
     )?;
     Ok(Saved { id, added: fill(db, "p.id = ?", id)? })
@@ -94,7 +94,7 @@ fn fill(db: &Connection, only: &str, id: impl ToSql) -> Result<usize> {
         "UPDATE booking AS b SET project_id = p.id FROM project p
          WHERE {only} AND b.project_id IS NULL AND NOT b.no_project AND b.account_id IN temp.visible
            AND b.account_id IN (SELECT account_id FROM temp.reach WHERE person_id = p.made_by)
-           AND ({NAMER} = p.made_by OR b.id <= p.newest OR EXISTS (SELECT 1 FROM booking o WHERE o.project_id = p.id AND o.account_id = b.account_id))
+           AND ({NAMER} = p.made_by OR b.named_at <= p.chosen_at OR EXISTS (SELECT 1 FROM booking o WHERE o.project_id = p.id AND o.account_id = b.account_id))
            AND b.amount < 0 AND NOT b.aside AND NOT b.fix AND b.contract_id IS NULL AND b.route_from IS NULL
            AND b.day <= p.last AND (p.early OR b.day >= p.first)
            AND EXISTS (SELECT 1 FROM (SELECT fold(concat_ws(' ', b.name, b.purpose, coalesce(b.note, b.hint),

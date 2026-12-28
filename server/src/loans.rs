@@ -148,7 +148,7 @@ pub fn put(db: &Connection, loan: Loan, now: Option<Now>, debit: Option<Pick>) -
     )?;
     if let Some((contract, debit)) = contract.zip(debit) {
         tie(db, contract, &debit.known)?;
-        db.execute("UPDATE contract SET newest = (SELECT coalesce(max(id), 0) FROM booking) WHERE id = ?", [contract])?;
+        db.execute("UPDATE contract SET chosen_at = (SELECT rev FROM clock) WHERE id = ?", [contract])?;
     }
     contracts::link(db)?;
     meet_debits(db)?;
