@@ -1,29 +1,55 @@
+use std::io;
+
+use axum::body::{Body, Bytes};
 use axum::extract::{Extension, State};
 use axum::http::header;
 use axum::response::{AppendHeaders, IntoResponse, Response};
+use futures_util::{StreamExt, TryStreamExt, stream};
+use rusqlite::params;
 
 use crate::app::App;
 use crate::auth::Who;
 use crate::error::Result;
 
+/// How many bookings are read at once, so that others get their turn at the
+/// database in between.
+const ROWS: usize = 5000;
+
 /// All bookings as a table.
 pub async fn table(State(app): State<App>, Extension(who): Extension<Who>) -> Result<Response> {
-    let db = app.read(&who)?;
+    let name = format!("coinrealm-{}.csv", app.today());
+    let head = sheet(&["Tag", "Name", "Betrag", "Kategorie", "Unterkategorie", "Konto", "Notiz"])?.into_inner()?;
+    let first = Some(("9999-12-31".to_owned(), i64::MAX));
+    let rows = stream::try_unfold(first, move |before| {
+        let part = before.map(|before| rows(&app, &who, &before)).transpose();
+        async move { part.map(|part| part.filter(|(bytes, _)| !bytes.is_empty())).map_err(|e| io::Error::other(e.code())) }
+    });
+    let body = Body::from_stream(stream::iter([Ok(head)]).chain(rows).map_ok(Bytes::from));
+    let headers = [(header::CONTENT_TYPE, "text/csv; charset=utf-8".to_owned()), (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\""))];
+    Ok((AppendHeaders(headers), body).into_response())
+}
+
+type Place = (String, i64);
+
+/// The rows after a day and a number, and where the ones after them begin.
+fn rows(app: &App, who: &Who, (day, id): &Place) -> Result<(Vec<u8>, Option<Place>)> {
+    let db = app.read(who)?;
     let mut read = db.prepare(
         "SELECT b.day, b.name, replace(printf('%.2f', b.amount / 100.0), '.', ','), coalesce(p.name, c.name, ''), iif(p.id IS NULL, '', c.name), a.name,
-                coalesce(b.note, b.hint, '')
+                coalesce(b.note, b.hint, ''), b.id
          FROM temp.seen_booking b JOIN account a ON a.id = b.account_id
          LEFT JOIN category c ON c.id = b.category_id LEFT JOIN category p ON p.id = c.parent_id
-         ORDER BY b.day DESC, b.id DESC",
+         WHERE (b.day, b.id) < (?, ?) ORDER BY b.day DESC, b.id DESC LIMIT ?",
     )?;
-    let mut out = sheet(&["Tag", "Name", "Betrag", "Kategorie", "Unterkategorie", "Konto", "Notiz"])?;
-    let mut rows = read.query([])?;
+    let mut out = csv::WriterBuilder::new().delimiter(b';').from_writer(vec![]);
+    let mut rows = read.query(params![day, id, ROWS as i64])?;
+    let (mut count, mut last) = (0, None);
     while let Some(r) = rows.next()? {
         let cell = |i: usize| r.get::<_, String>(i).map(|text| if i == 2 { text } else { harmless(text) });
         out.write_record((0..7).map(cell).collect::<rusqlite::Result<Vec<_>>>()?)?;
+        (count, last) = (count + 1, Some((r.get(0)?, r.get(7)?)));
     }
-    let name = format!("coinrealm-{}.csv", app.today());
-    Ok(download("text/csv; charset=utf-8", &name, out.into_inner()?))
+    Ok((out.into_inner()?, last.filter(|_| count == ROWS)))
 }
 
 /// The beginning of a table that a German spreadsheet opens with a double click.
@@ -37,9 +63,4 @@ pub fn sheet(head: &[&str]) -> Result<csv::Writer<Vec<u8>>> {
 /// formula.
 pub fn harmless(text: String) -> String {
     if text.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{text}") } else { text }
-}
-
-fn download(kind: &str, name: &str, bytes: Vec<u8>) -> Response {
-    let headers = [(header::CONTENT_TYPE, kind.to_owned()), (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\""))];
-    (AppendHeaders(headers), bytes).into_response()
 }
