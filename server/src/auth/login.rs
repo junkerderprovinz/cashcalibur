@@ -106,7 +106,7 @@ pub async fn with_code(State(app): State<App>, caller: Caller, Body(given): Body
     if !same || !code::is_on(&tx, person)? {
         return refuse(StatusCode::UNAUTHORIZED, "stepExpired");
     }
-    let tries = [Key::code(person, caller.known(&app, &tx)?)];
+    let tries = code::tries(&app, &tx, person, &caller, &given.code)?;
     app.door.limits.check(&tries)?;
     if !code::spend(&app, &tx, person, &given.code)? {
         app.door.limits.count(&tries);

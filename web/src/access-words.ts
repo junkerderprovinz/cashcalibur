@@ -30,6 +30,7 @@ const errors: Record<string, string> = {
   wrongCode: "Der Code stimmt nicht. Nimm den, den deine App gerade zeigt.",
   stepExpired: "Das hat zu lange gedauert. Melde dich bitte noch einmal an.",
   setupExpired: "Das hat zu lange gedauert. Fang bitte noch einmal an.",
+  twoFactorOn: "Die Zwei-Faktor-Authentifizierung ist schon an.",
   twoFactorOff: "Die Zwei-Faktor-Authentifizierung ist schon aus.",
   resetRefused: "Der Code stimmt nicht oder ist abgelaufen.",
   signInAgain,

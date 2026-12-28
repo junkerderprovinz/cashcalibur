@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { CARD, KEY, REAUTH, REFUSED, TILE, afterReset } from "./access-words.ts";
 
 test("every refusal the sign-in can meet here has a sentence", () => {
-  const met = ["wrongPassword", "wrongCode", "throttled", "stepExpired", "setupExpired", "signInAgain", "signInFirst", "confirmOff", "setPasswordFirst", "passwordMissing", "passwordLong", "passwordNeeded", "passwordTaken", "nameInvalid", "passkeyRefused", "passkeyUnknown", "passkeysUnavailable", "twoFactorOff", "resetRefused", "notFound", "offline", "cancelled", "passkeyExists"];
+  const met = ["wrongPassword", "wrongCode", "throttled", "stepExpired", "setupExpired", "signInAgain", "signInFirst", "confirmOff", "setPasswordFirst", "passwordMissing", "passwordLong", "passwordNeeded", "passwordTaken", "nameInvalid", "passkeyRefused", "passkeyUnknown", "passkeysUnavailable", "twoFactorOn", "twoFactorOff", "resetRefused", "notFound", "offline", "cancelled", "passkeyExists"];
   expect(met.filter((code) => !REFUSED.errors[code as keyof typeof REFUSED.errors])).toEqual([]);
 });
 
