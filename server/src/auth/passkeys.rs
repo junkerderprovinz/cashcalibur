@@ -91,6 +91,11 @@ pub async fn login(State(app): State<App>, caller: Caller, Body(answer): Body<Va
     let asked = LOGIN.open::<(Vec<u8>, AuthenticationState)>(&app, &caller);
     let Some((challenge, state)) = asked else { return refuse(StatusCode::UNAUTHORIZED, "passkeyRefused") };
     let answer: PublicKeyCredential = read(answer)?;
+    // The library only looks at this when a passkey is made.
+    let in_a_frame = serde_json::from_slice::<Value>(&answer.response.client_data_json).is_ok_and(|said| said["crossOrigin"] == true);
+    if in_a_frame {
+        return refuse(StatusCode::UNAUTHORIZED, "passkeyRefused");
+    }
     let sql = "SELECT k.id, k.person_id, k.public_key FROM passkey k JOIN person p ON p.id = k.person_id
                WHERE k.credential = ? AND k.host = ? AND p.handle = ? AND p.password IS NOT NULL";
     let of = params![answer.raw_id.as_slice(), host, answer.response.user_handle.as_deref()];
