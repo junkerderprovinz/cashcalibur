@@ -7,7 +7,7 @@ use rusqlite::Connection;
 use tar::{Builder, Header};
 
 use super::file::{Head, Key, Writer};
-use super::{LOST, OPEN, OWN, settings};
+use super::{GUARDED, LOST, OPEN, OWN, settings};
 use crate::app::{App, DATABASE, KEY_FILE};
 use crate::error::Result;
 use crate::ids::Id;
@@ -73,6 +73,9 @@ fn add(tar: &mut Builder<impl Write>, name: &str, bytes: &[u8]) -> Result {
 /// Takes out of the copy what only means something on this server, and the
 /// access to other services unless it is to go along.
 fn thin_out(copy: &Connection, access: bool) -> Result {
+    let guarded =
+        copy.prepare("SELECT person_id FROM second_factor ORDER BY person_id")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?;
+    stored::write(copy, GUARDED, &guarded)?;
     copy.execute_batch(
         "PRAGMA foreign_keys = 1; DELETE FROM session; DELETE FROM invitation; DELETE FROM press; DELETE FROM consent; DELETE FROM push;
          DELETE FROM second_factor; DELETE FROM recovery_code; DELETE FROM passkey;",

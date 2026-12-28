@@ -104,7 +104,7 @@ async fn a_backup_moves_to_another_server() {
     assert_eq!(turned_down(&other, "ein falsches Wort", &file).await, "wrong_password");
     assert_eq!(other.ok("GET", "/session", Value::Null).await["fresh"], true);
 
-    assert_eq!(restore(&other, WORD, &file).await, (StatusCode::OK, json!({ "before": null })));
+    assert_eq!(restore(&other, WORD, &file).await, (StatusCode::OK, json!({ "before": null, "unguarded": [] })));
     assert_eq!(other.guest().raw("GET", "/state", vec![]).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(other.booking("Kamera").await["receipt"], true);
     assert_eq!(receipts(&other), 1);
@@ -448,7 +448,8 @@ async fn an_old_copy_neither_drops_the_second_factor_nor_brings_one_along() {
     phone.signin("POST", "login/totp", json!({ "code": totp(&secret, 1) })).await;
 
     let moved = Client::on_disk();
-    assert_eq!(restore(&moved, WORD, &after).await.0, StatusCode::OK);
+    let (_, answer) = restore(&moved, WORD, &after).await;
+    assert_eq!(answer["unguarded"], json!([{ "name": "", "owner": true }]));
     assert_eq!(moved.signin("GET", "me", Value::Null).await["twoFactor"], false);
 }
 
@@ -859,4 +860,43 @@ async fn a_bank_that_was_still_loading_starts_over_after_a_restore() {
     let end = |statement: &str| statement.rsplit('/').next().unwrap().parse::<i64>().unwrap();
     assert_eq!(asked.iter().filter(|a| a.ends_with("client-info")).count(), 2);
     assert!(end(asked.last().unwrap()) >= end(&asked[1]), "the newest month comes first again");
+}
+
+#[tokio::test]
+async fn whoever_was_taken_out_stays_out_after_the_password_was_gone_for_a_while() {
+    let client = household().await;
+    client.change_password("", WORD).await;
+    let code = client.act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await["code"].clone();
+    client.accept(&code, "mara mag meer").await;
+    let file = copy(&client).await;
+    client.act(json!({ "do": "dropPerson", "person": "2" })).await;
+    client.remove_password(WORD).await;
+
+    assert_eq!(restore(&client, WORD, &file).await.0, StatusCode::OK);
+    assert_eq!(client.guest().barred("POST", "login", json!({ "password": "mara mag meer" })).await, (401, "wrongPassword".into()));
+    assert_eq!(client.state().await["people"][1]["joined"], false);
+}
+
+#[tokio::test]
+async fn a_restore_gives_no_number_a_second_time() {
+    let client = household().await;
+    let old = copy(&client).await;
+    let savings = client.account("Tagesgeld").await["id"].clone();
+    assert_eq!(restore(&client, "", &old).await.0, StatusCode::OK);
+    let new = client.account("Urlaub").await["id"].clone();
+    assert!(new.as_str().unwrap().parse::<i64>().unwrap() > savings.as_str().unwrap().parse::<i64>().unwrap(), "{new} after {savings}");
+}
+
+#[tokio::test]
+async fn a_restore_wants_a_sign_in_from_moments_ago() {
+    let client = household().await;
+    client.change_password("", WORD).await;
+    let file = copy(&client).await;
+    let name = keep(&client).await;
+    client.app.db().execute("UPDATE session SET signed_at = '2026-01-01T00:00:00Z'", []).unwrap();
+    let again = (StatusCode::FORBIDDEN, json!({ "error": "signInAgain", "askPassword": true }));
+    assert_eq!(restore(&client, "", &file).await, again);
+    assert_eq!(client.send("POST", &format!("/backups/{name}/restore"), json!({})).await, again);
+    client.signin("POST", "me/confirm", json!({ "password": WORD })).await;
+    assert_eq!(restore(&client, "", &file).await.0, StatusCode::OK);
 }

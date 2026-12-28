@@ -1,6 +1,7 @@
 import { componentText, type AutoBackupSettings } from "@glimstone/core";
 import { AutoBackupCard } from "@glimstone/solid";
 import { For, Show, createEffect, createResource, createSignal, on, onCleanup } from "solid-js";
+import { confirmed } from "./access.ts";
 import { useBusy } from "./busy.ts";
 import { today } from "./calendar.ts";
 import type { Booking } from "./data.ts";
@@ -13,6 +14,7 @@ import { act, forget, state, sync } from "./state.ts";
 import { attempt, close, nameOfBooking, open, say, tell } from "./store.ts";
 import { useSure } from "./sure.ts";
 import { Action, Row, SheetFrame, Typing, saveFoot } from "./ui.tsx";
+import { withoutFactor, type Unguarded } from "./unguarded.ts";
 import { ask, load, type Refused } from "./wire.ts";
 
 /** The keys and tokens go along while `carry` is on, which takes a password. */
@@ -40,11 +42,12 @@ function formOf(file: File, password?: string) {
 /** Puts a backup in place of everything that is here. One that the server keeps goes by its name. */
 async function restore(from: File | string, password?: string) {
   const [path, body] = typeof from === "string" ? [`backups/${encodeURIComponent(from)}/restore`, { password }] : ["backups/restore", formOf(from, password)];
-  const { before } = await ask<{ before: string | null }>("POST", path, body);
+  const done = await confirmed(() => ask<{ before: string | null; unguarded: Unguarded[] }>("POST", path, body));
+  if (!done) return;
   forget();
   await sync();
   close();
-  say(`Die Sicherung ist eingespielt.${before ? " Was vorher da war, liegt als eigene Sicherung im Sicherungsordner." : ""}`);
+  say(`Die Sicherung ist eingespielt.${done.before ? " Was vorher da war, liegt als eigene Sicherung im Sicherungsordner." : ""}${withoutFactor(done.unguarded)}`);
 }
 
 function withoutReceipt(lost: Booking[]) {

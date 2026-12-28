@@ -26,7 +26,7 @@ use tokio::io::AsyncWriteExt;
 use tokio_util::io::{ReaderStream, StreamReader};
 
 use crate::app::App;
-use crate::auth::{self, Caller, Who};
+use crate::auth::{self, Caller, Refusal, Who};
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::{people, push, secrets, settings as stored};
@@ -41,6 +41,8 @@ const LAST: &str = "backups_last";
 /// The receipts by name that could not be read for the last backup.
 const LOST: &str = "backups_lost";
 const OPEN: &str = "backups_open";
+/// In a backup: the people whose second factor it leaves out.
+const GUARDED: &str = "backups_guarded";
 const STAGING: &str = "staging-";
 const NAME: &str = "coinrealm-%Y-%m-%d-%H%M%S.backup";
 /// How a backup is called while it is being written.
@@ -515,14 +517,14 @@ pub async fn restore_kept(
     Named(name): Named<String>,
     caller: Caller,
     Json(given): Json<Password>,
-) -> Result<Response> {
+) -> Result<Response, Refusal> {
     who.must_own()?;
     let file = File::open(find(&app, &name)?)?;
     restore::run(app, file, given.password, caller).await
 }
 
 /// Takes a form with the password, if there is one, before the file.
-pub async fn restore_upload(State(app): State<App>, Extension(who): Extension<Who>, caller: Caller, mut form: Multipart) -> Result<Response> {
+pub async fn restore_upload(State(app): State<App>, Extension(who): Extension<Who>, caller: Caller, mut form: Multipart) -> Result<Response, Refusal> {
     who.must_own()?;
     let mut password = None;
     let broken = |_| Error::Invalid("form_unclear");
@@ -541,7 +543,7 @@ pub async fn restore_upload(State(app): State<App>, Extension(who): Extension<Wh
             _ => {}
         }
     }
-    Err(Error::Invalid("form_unclear"))
+    Err(Error::Invalid("form_unclear").into())
 }
 
 #[cfg(test)]

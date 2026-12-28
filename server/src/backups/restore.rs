@@ -10,25 +10,28 @@ use flate2::read::GzDecoder;
 use jiff::ZonedDateTime;
 use rusqlite::backup::Backup;
 use rusqlite::{Connection, OptionalExtension, params};
+use serde::Serialize;
 use tempfile::TempDir;
 
 use super::file::{self, BROKEN, Key};
-use super::{KEY, LAST, OPEN, OWN, SETTINGS, blocking, key, lock_with, seal_kept, staging, store};
+use super::{GUARDED, KEY, LAST, OPEN, OWN, SETTINGS, blocking, key, lock_with, seal_kept, staging, store};
 use crate::app::{App, DATABASE, KEY_FILE};
-use crate::auth::{self, Caller};
+use crate::auth::{self, Caller, Refusal};
 use crate::error::{Error, Result};
 use crate::secrets::{Vault, reseal};
 use crate::{db, goals, keybox, receipts, settings, undo, ways};
 
 /// Replaces everything with what is in a backup, after a backup of what was here.
-/// The answer names that one, and signs the owner in where a password came along.
+/// The answer names that one and whoever has lost a second factor, and signs the
+/// owner in where a password came along.
 /// Goes on to the end even if the caller hangs up, since a password that has
 /// arrived must not leave older backups readable.
-pub async fn run(app: App, file: File, password: Option<String>, caller: Caller) -> Result<Response> {
+pub async fn run(app: App, file: File, password: Option<String>, caller: Caller) -> Result<Response, Refusal> {
     let turn = app.sign_in_turn.clone().lock_owned().await;
     tokio::spawn(async move {
         let _turn = turn;
-        replace(app, file, password, &caller).await
+        auth::must_be_fresh(&app, &caller)?;
+        Ok(replace(app, file, password, &caller).await?)
     })
     .await?
 }
@@ -36,7 +39,7 @@ pub async fn run(app: App, file: File, password: Option<String>, caller: Caller)
 async fn replace(app: App, file: File, password: Option<String>, caller: &Caller) -> Result<Response> {
     let session = caller.session();
     let inner = app.clone();
-    let (taken, before) = blocking(move || {
+    let (taken, before, unguarded) = blocking(move || {
         let unpacked = unpack(&inner, file, password.as_deref())?;
         let _files = inner.files.blocking_lock();
         // Without a password here the one of the backup comes along.
@@ -45,11 +48,14 @@ async fn replace(app: App, file: File, password: Option<String>, caller: &Caller
         let used = "SELECT EXISTS (SELECT 1 FROM category) OR EXISTS (SELECT 1 FROM account)";
         let used: bool = inner.db().query_row(used, [], |r| r.get(0))?;
         let before = if used { Some(keep_first(&inner, key.as_ref())?) } else { None };
-        if let Some(password) = &taken {
-            inner.keybox.announce(1, password)?;
+        let coming = taken.as_ref().map(|password| inner.keybox.announce(1, password)).transpose()?;
+        let done = put_in_place(&inner, unpacked, session);
+        if let Some(coming) = coming.filter(|_| done.is_err())
+            && let Err(e) = inner.keybox.withdraw(1, &coming)
+        {
+            tracing::error!("take the password of a backup off the key: {e:?}");
         }
-        put_in_place(&inner, unpacked, session)?;
-        Ok((taken, before))
+        Ok((taken, before, done?))
     })
     .await?;
     if let Some(password) = &taken {
@@ -60,7 +66,7 @@ async fn replace(app: App, file: File, password: Option<String>, caller: &Caller
     keybox::password_gone(&app).await;
     receipts::tidy(&app).await?;
     let cookies = if taken.is_some() { auth::enter(&app, &app.db(), 1, "password", caller)? } else { vec![] };
-    Ok((AppendHeaders(cookies.into_iter().map(|c| (SET_COOKIE, c))), Json(serde_json::json!({ "before": before }))).into_response())
+    Ok((AppendHeaders(cookies.into_iter().map(|c| (SET_COOKIE, c))), Json(serde_json::json!({ "before": before, "unguarded": unguarded }))).into_response())
 }
 
 /// Lets no older backup go for it, since that may be the next one to try.
@@ -181,7 +187,7 @@ fn plan_of(db: &Connection) -> Result<Vec<(String, Option<String>)>> {
 
 /// Prepares the unpacked database and then lets it take the place of the live
 /// one in a single step, so a crash leaves either the old or the new.
-fn put_in_place(app: &App, unpacked: Unpacked, session: Option<Vec<u8>>) -> Result {
+fn put_in_place(app: &App, unpacked: Unpacked, session: Option<Vec<u8>>) -> Result<Vec<Unguarded>> {
     let Unpacked { db: mut new, vault, key, folder } = unpacked;
     let mut live = app.db();
     let row = "SELECT token_hash, person_id, via, created, seen, signed_at, address, agent FROM session WHERE token_hash = ? AND person_id = 1";
@@ -193,7 +199,8 @@ fn put_in_place(app: &App, unpacked: Unpacked, session: Option<Vec<u8>>) -> Resu
     let tx = new.transaction()?;
     take_access(app, &live, &tx, vault.as_ref())?;
     ways::start_over(app, &tx)?;
-    keep_own(app, &live, &tx, key.as_ref())?;
+    let unguarded = keep_own(app, &live, &tx, key.as_ref())?;
+    count_on(&live, &tx)?;
     tx.execute_batch("DELETE FROM session; DELETE FROM invitation; DELETE FROM consent; DELETE FROM push;")?;
     if let Some(session) = session {
         tx.execute("INSERT INTO session VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rusqlite::params_from_iter(session))?;
@@ -216,6 +223,20 @@ fn put_in_place(app: &App, unpacked: Unpacked, session: Option<Vec<u8>>) -> Resu
     drop(new);
     undo::forget_all(&live)?;
     app.announce(rev);
+    Ok(unguarded)
+}
+
+/// A number that was given here must not come up again after a restore of an
+/// older backup, or a later one would take what is new for what it holds.
+fn count_on(live: &Connection, new: &Connection) -> Result {
+    let mut read = live.prepare("SELECT name, seq FROM sqlite_sequence")?;
+    let mut rows = read.query([])?;
+    while let Some(r) = rows.next()? {
+        let (table, last): (String, i64) = (r.get(0)?, r.get(1)?);
+        if new.execute("UPDATE sqlite_sequence SET seq = max(seq, ?2) WHERE name = ?1", params![table, last])? == 0 {
+            new.execute("INSERT INTO sqlite_sequence VALUES (?, ?)", params![table, last])?;
+        }
+    }
     Ok(())
 }
 
@@ -255,7 +276,7 @@ fn setting(db: &Connection, name: &str) -> Result<Option<String>> {
 
 /// What belongs to this server and not to the data stays: the passwords and all
 /// that goes with them, the plan for backups and the keys only this server uses.
-fn keep_own(app: &App, live: &Connection, new: &Connection, key: Option<&Key>) -> Result {
+fn keep_own(app: &App, live: &Connection, new: &Connection, key: Option<&Key>) -> Result<Vec<Unguarded>> {
     for name in OWN {
         new.execute("DELETE FROM secret WHERE key = ?", [name])?;
         let here: Option<Vec<u8>> = live.query_row("SELECT value FROM secret WHERE key = ?", [name], |r| r.get(0)).optional()?;
@@ -270,15 +291,39 @@ fn keep_own(app: &App, live: &Connection, new: &Connection, key: Option<&Key>) -
         }
     }
     let password: Option<String> = live.query_row("SELECT password FROM person WHERE owner", [], |r| r.get(0))?;
+    let guarded: Vec<i64> = settings::read(new, GUARDED)?.unwrap_or_default();
+    new.execute("DELETE FROM setting WHERE key = ?", [GUARDED])?;
     match key {
         // The backup's own password, which its reader has just proven to know.
-        Some(key) if password.is_none() => lock_with(app, new, Some(key))?,
+        Some(key) if password.is_none() => {
+            lock_with(app, new, Some(key))?;
+            // Somebody was taken out here and must not come back in.
+            if live.query_row("SELECT seq > (SELECT max(id) FROM person) FROM sqlite_sequence WHERE name = 'person'", [], |r| r.get(0))? {
+                new.execute("UPDATE person SET password = NULL WHERE NOT owner", [])?;
+            }
+            keep_factors(live, new)?;
+            unguarded(new, &guarded)
+        }
         _ => {
             new.execute("UPDATE person SET password = ? WHERE owner", [password])?;
             keep_people(live, new)?;
+            keep_factors(live, new)?;
+            Ok(vec![])
         }
     }
-    keep_factors(live, new)
+}
+
+/// Somebody who had a second factor and gets in with the password alone.
+#[derive(Serialize)]
+struct Unguarded {
+    name: String,
+    owner: bool,
+}
+
+fn unguarded(new: &Connection, guarded: &[i64]) -> Result<Vec<Unguarded>> {
+    let mut read = new.prepare("SELECT name, owner FROM person WHERE password IS NOT NULL AND id IN (SELECT value FROM json_each(?)) ORDER BY id")?;
+    let list = read.query_map([serde_json::to_string(guarded)?], |r| Ok(Unguarded { name: r.get(0)?, owner: r.get(1)? }))?;
+    Ok(list.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Everybody signs in with the password of today, sees no account or goal that
