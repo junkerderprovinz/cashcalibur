@@ -8,7 +8,10 @@ export const thisMonth = () => today().slice(0, 7);
 const EARLIEST = "1900";
 
 const { recorded, partial, complete } = createRoot(() => {
-  const first = createMemo(() => state.bookings.findLast((b) => b.day >= EARLIEST)?.day ?? today());
+  const first = createMemo(() => {
+    const oldest = state.bookings.findLast((b) => b.day >= EARLIEST)?.day ?? today();
+    return oldest < today() ? oldest : today();
+  });
   const recorded = createMemo(() => {
     const list: string[] = [];
     let [y, m] = first().split("-").map(Number);
