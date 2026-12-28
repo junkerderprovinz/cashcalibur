@@ -168,6 +168,26 @@ async fn an_older_booking_opens_nothing_on_another_account() {
 }
 
 #[tokio::test]
+async fn a_guessed_category_or_note_opens_no_collection() {
+    let [owner, mara, _] = flat().await;
+    owner.act(project("Klinik", &["Kurhaus", "Lissabon"])).await;
+    mara.act(json!({ "do": "putCategory", "category": { "name": "Kurhaus", "hue": 1, "words": "Buchladen", "subs": [] } })).await;
+    let id = book(&owner, "Giro", "Kiosk", -500).await;
+    mara.act(json!({ "do": "patchBooking", "id": id, "note": "Lissabon" })).await;
+    owner.import("Giro", &["21.12.2026;Buchladen am Markt;-20,00", "22.12.2026;Kiosk;-5,00"]).await;
+    assert_eq!(owner.booking("Buchladen am Markt").await["category"], "Kurhaus");
+    assert_eq!(list(&mara, "projects").await, Vec::<Value>::new());
+
+    // Nobody else sees this one, and on the other the owner has begun.
+    owner.import("Geheim", &["20.12.2026;Buchladen West;-20,00"]).await;
+    let klinik = list(&owner, "projects").await[0]["id"].clone();
+    assert_eq!(owner.booking("Buchladen West").await["project"], klinik);
+    owner.act(json!({ "do": "patchBooking", "id": id, "project": klinik })).await;
+    owner.import("Giro", &["19.12.2026;Buchladen Ost;-20,00"]).await;
+    assert_eq!(owner.booking("Buchladen Ost").await["project"], klinik);
+}
+
+#[tokio::test]
 async fn nobody_owes_for_a_debit_that_the_payer_has_not_entered() {
     let [owner, mara, kim] = flat().await;
     let giro = owner.account("Giro").await["id"].clone();
