@@ -103,7 +103,7 @@ pub fn lives(db: &Connection, token_hash: &[u8]) -> Result<bool> {
 }
 
 /// Signs somebody in and returns the cookies for it. The session this browser
-/// had before ends, and its messages move over if it is the same person.
+/// had before ends, and the page signs up for its messages again.
 pub fn enter(app: &App, db: &Connection, person: i64, via: &str, caller: &Caller) -> Result<Vec<String>> {
     let (token, before) = (new_token()?, caller.session());
     let agent: String = caller.header("user-agent").unwrap_or_default().chars().take(300).collect();
@@ -112,7 +112,6 @@ pub fn enter(app: &App, db: &Connection, person: i64, via: &str, caller: &Caller
          SELECT ?, ?, ?, now, now, now, ?, ? FROM (SELECT strftime('%Y-%m-%dT%H:%M:%SZ', 'now') AS now)",
         params![digest(&token), person, via, caller.address.map(|a| a.to_string()), agent],
     )?;
-    db.execute("UPDATE push SET session = ? WHERE session = ? AND person_id = ?", params![digest(&token), before, person])?;
     db.execute("DELETE FROM session WHERE token_hash = ?", [before])?;
     app.sessions_ended();
     Ok(vec![SESSION.set(caller, &token), KNOWN.seal(app, caller, &person)?])
@@ -158,19 +157,33 @@ impl Member {
         if lives(db, &self.session.token_hash)? { Ok(()) } else { refuse(StatusCode::UNAUTHORIZED, "signInFirst") }
     }
 
-    /// Notes that the person has just given the password again.
-    pub fn confirm(&self, db: &Connection) -> Result<(), Refusal> {
-        self.must_still_be_in(db)?;
+    /// Notes that the person has just given the password again. The cookie has to
+    /// change with it, or a copy of it would gain from that as well.
+    pub fn prove(&self, db: &Connection) -> Result {
         db.execute("UPDATE session SET signed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE token_hash = ?", [&self.session.token_hash])?;
         Ok(())
     }
 
-    /// Ends every other session of the person, and any copy of this one's
-    /// cookie with them. Returns the new cookie.
-    pub fn end_others(&self, app: &App, db: &Connection) -> Result<(String, usize), Refusal> {
+    /// Replaces the cookie of this session and returns the new one.
+    pub fn renewed(&self, app: &App, db: &Connection) -> Result<String, Refusal> {
+        let token = self.renew(db)?;
+        app.sessions_ended();
+        Ok(SESSION.set(&self.caller, &token))
+    }
+
+    fn renew(&self, db: &Connection) -> Result<String, Refusal> {
         self.must_still_be_in(db)?;
         let token = new_token()?;
         db.execute("UPDATE session SET token_hash = ? WHERE token_hash = ?", params![digest(&token), self.session.token_hash])?;
+        Ok(token)
+    }
+
+    /// Ends every other session of the person, and any copy of this one's
+    /// cookie with them. Returns the new cookie. A copy may have signed up for
+    /// messages too, so all devices have to do that again.
+    pub fn end_others(&self, app: &App, db: &Connection) -> Result<(String, usize), Refusal> {
+        let token = self.renew(db)?;
+        db.execute("DELETE FROM push WHERE person_id = ?", [self.who.person])?;
         let ended = db.execute("DELETE FROM session WHERE person_id = ? AND token_hash <> ?", params![self.who.person, digest(&token)])?;
         app.sessions_ended();
         Ok((SESSION.set(&self.caller, &token), ended))

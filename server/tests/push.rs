@@ -500,20 +500,22 @@ async fn a_new_password_forgets_devices_without_a_session() {
 }
 
 #[tokio::test]
-async fn a_new_password_keeps_the_messages_of_the_device_that_set_it() {
+async fn a_new_password_leaves_messages_only_to_devices_that_sign_up_again() {
     let fake = Fake::start().await;
-    for name in ["mine", "other"] {
+    for name in ["mine", "theirs"] {
         fake.answer(&format!("POST /send/{name}"), json!({}));
     }
     let client = Client::with(&fake).begun().await.locked("ein langes Wort").await;
-    let tablet = client.sign_in("ein langes Wort").await;
-    let mine = Browser::on(&client, "mine").await;
-    let other = Browser::on(&tablet, "other").await;
+    Browser::on(&client, "mine").await;
+    let theirs = Browser::on(&client.copy(), "theirs").await;
+    client.signin("POST", "me/confirm", json!({ "password": "ein langes Wort" })).await;
+    assert_eq!(devices(&client), 2, "they only go with a revocation");
     client.change_password("ein langes Wort", "ein neues Wort").await;
-    client.signin("POST", "login", json!({ "password": "ein neues Wort" })).await;
+    assert_eq!(devices(&client), 0);
+    let mine = Browser::on(&client, "mine").await;
     client.import("Giro", &["01.12.2026;Bio-Eck Supermarkt;-500,00"]).await;
     tell(&client).await;
-    assert_eq!((mine.asked(&fake).len(), other.asked(&fake).len()), (1, 0));
+    assert_eq!((mine.asked(&fake).len(), theirs.asked(&fake).len()), (1, 0));
 }
 
 #[tokio::test]

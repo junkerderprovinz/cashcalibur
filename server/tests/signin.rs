@@ -671,3 +671,14 @@ async fn a_body_that_stops_coming_is_given_up() {
     assert_eq!(start.elapsed().as_secs(), 60);
 }
 
+#[tokio::test]
+async fn giving_the_password_again_helps_no_copy_of_the_cookie() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    let (thief, tablet) = (owner.copy(), owner.sign_in(OWNERS).await);
+    age(&owner, "signed_at", 11);
+    owner.signin("POST", "me/confirm", json!({ "password": OWNERS })).await;
+    assert_eq!(owner.signin("GET", "me", Value::Null).await["fresh"], true);
+    assert_eq!(tablet.signin("GET", "me", Value::Null).await["fresh"], false);
+    assert!(!thief.is_in().await);
+}
+

@@ -247,7 +247,7 @@ function Root() {
   void sync();
   const late = setTimeout(() => state.stage === "loading" && set({ stage: "offline" }), 6000);
   onCleanup(() => clearTimeout(late));
-  createEffect(() => { if (state.stage === "ready") onCleanup(listen(() => say(sentence("offline")))); });
+  createEffect(() => { if (state.stage === "ready") onCleanup(listen(() => say(sentence("offline")), keepHearing)); });
   createEffect(on([() => state.stage, () => state.locked], ([stage]) => { if (stage === "ready") keepHearing(); }));
   return (
     <div class="bare">

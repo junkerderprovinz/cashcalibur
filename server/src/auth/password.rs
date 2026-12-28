@@ -167,10 +167,9 @@ fn change(app: &App, member: &Member, new: &NewPassword) -> Answer {
     member.must_still_be_in(&app.db())?;
     store(app, member.who.person, &new.next, |tx| {
         if me::asks(tx)? {
-            member.confirm(tx)?;
+            member.prove(tx)?;
         }
         let (cookie, _) = member.end_others(app, tx)?;
-        tx.execute("DELETE FROM push WHERE session IS NULL AND person_id = ?", [member.who.person])?;
         if member.who.owner {
             // Whoever knew the old password may have copied the link.
             tx.execute("DELETE FROM invitation", [])?;
@@ -211,7 +210,6 @@ fn open_up(app: &App, member: &Member) -> Answer {
     }
     let (cookie, _) = member.end_others(app, &tx)?;
     forget_factors(&tx, OWNER)?;
-    tx.execute("DELETE FROM push WHERE session IS NULL", [])?;
     tx.execute("UPDATE person SET password = NULL WHERE id = ?", [OWNER])?;
     backups::lock_with(app, &tx, None)?;
     tx.commit()?;
@@ -231,8 +229,12 @@ pub async fn confirm(State(app): State<App>, member: Member, Body(given): Body<P
     }
     in_turn(&app, move |app| {
         ask_again(app, &member, &given.password)?;
-        member.confirm(&app.db())?;
-        Ok(json!({}).into())
+        let mut db = app.db();
+        let tx = db.transaction()?;
+        member.prove(&tx)?;
+        let cookie = member.renewed(app, &tx)?;
+        tx.commit()?;
+        Ok(Reply { body: json!({}), cookies: vec![cookie] })
     })
     .await
 }

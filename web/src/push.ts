@@ -22,7 +22,7 @@ export async function hearNews() {
   await signUp().catch(() => say("Dieses Gerät ließ sich nicht für Mitteilungen anmelden."));
 }
 
-/** Signing out, a first password and a restored backup all make the server forget its devices, so an allowed one signs up again after each of them. */
+/** Signing out, a new password and a restored backup all make the server forget its devices, so an allowed one signs up again after each of them. */
 export function keepHearing() {
   if ("Notification" in window && Notification.permission === "granted" && navigator.serviceWorker) void signUp().catch(() => undefined);
 }
