@@ -6,6 +6,7 @@ const { shared, act } = vi.hoisted(() => ({
   shared: { person: { id: "1" }, people: [] as Person[], today: "2026-12-24", bookings: [], positions: [], accounts: [] as Account[], crossings: [] as Crossing[], toast: null as string | null },
   act: vi.fn(async (_: unknown) => null),
 }));
+vi.stubGlobal("window", globalThis);
 vi.mock("./state.ts", () => ({ state: shared, act, lastUndo: "back", set: (patch: object) => Object.assign(shared, patch) }));
 
 const person = (id: string, name: string): Person => ({ id, name, owner: id === "1", joined: true });
