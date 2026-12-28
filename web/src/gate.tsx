@@ -1,10 +1,10 @@
 import { signInCardHandlers, type SignInAnswer, type SignInRemoved } from "@glimstone/core";
 import { Button, SignInCard, SignInReauthWindow } from "@glimstone/solid";
-import { For, Show, createResource, createSignal, onCleanup, onMount, type JSX } from "solid-js";
-import { Portal } from "solid-js/web";
+import { For, Show, createMemo, createResource, createSignal, onCleanup, onMount, type JSX } from "solid-js";
+import { render } from "solid-js/web";
 import { CARD, REAUTH, REFUSED, SHORT, USED_LINK, afterReset } from "./access-words.ts";
 import { accept, invitee, question, signIn, unlock } from "./access.ts";
-import { byPassword, holdOpen, mayPass, recognise, signedIn } from "./curtain.ts";
+import { byPassword, cover, mayPass, recognise, signedIn } from "./curtain.ts";
 import { Glyph } from "./glyph.tsx";
 import { AGAIN, enter, setOnDevice, signOut, state, sync } from "./state.ts";
 import { say } from "./store.ts";
@@ -107,9 +107,11 @@ export function Reauth() {
 }
 
 const AWAY = 60_000;
-/** Lies over the app until the finger or the face was recognised, also after it was away for a while. */
-export function Curtain() {
+/** Keeps the app out of the page until the finger or the face was recognised, also after it was away for a while. */
+export function Curtain(props: { children: JSX.Element }) {
   const [shut, setShut] = createSignal(state.lock && !mayPass());
+  const drawn = createMemo(() => shut() && state.lock);
+  const begun = createMemo<boolean>((was) => was || !drawn(), false);
   let left = 0;
   const lift = async () => { if (await recognise()) setShut(false); };
   const turned = () => {
@@ -125,22 +127,21 @@ export function Curtain() {
     if (state.stage === "ready" && !state.locked) setOnDevice({ lock: false });
   };
   return (
-    <Show when={shut() && state.lock}>
-      <Portal>
-        <Shutter>
-          <Start glyph="IconTabSecurity" title="CoinRealm ist gesperrt.">
-            <Action label="Entsperren" glyph="IconCheck" main wide onClick={() => void lift()} /><Action label="Mit Passwort anmelden" glyph="IconKey" wide onClick={() => void toSignIn()} />
-          </Start>
-        </Shutter>
-      </Portal>
-    </Show>
+    <>
+      <Show when={drawn()}><Front onUnlock={() => void lift()} onPassword={() => void toSignIn()} /></Show>
+      <Show when={begun()}>{props.children}</Show>
+    </>
   );
 }
-/** A modal dialog of the browser keeps the keyboard and a screen reader away from everything behind it, open windows included. */
-function Shutter(props: { children: JSX.Element }) {
-  let box!: HTMLDialogElement;
-  onMount(() => onCleanup(holdOpen(box)));
-  // The windows behind it listen for keys as well.
-  const key = (e: KeyboardEvent) => { e.stopPropagation(); if (e.key === "Escape") e.preventDefault(); };
-  return <dialog ref={box} class="curtain" aria-label="CoinRealm ist gesperrt." on:keydown={key}>{props.children}</dialog>;
+function Front(props: { onUnlock: () => void; onPassword: () => void }) {
+  onMount(() => onCleanup(cover((page) => {
+    const clear = render(() => (
+      <Start glyph="IconTabSecurity" title="CoinRealm ist gesperrt.">
+        <Action label="Entsperren" glyph="IconCheck" main wide onClick={props.onUnlock} /><Action label="Mit Passwort anmelden" glyph="IconKey" wide onClick={props.onPassword} />
+      </Start>
+    ), page);
+    page.querySelector("button")!.focus();
+    return clear;
+  })));
+  return null;
 }

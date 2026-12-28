@@ -253,7 +253,7 @@ function Root() {
     <div class="bare">
       <Switch>
         <Match when={code()}>{(c) => <Invitation code={c()} />}</Match>
-        <Match when={state.stage === "ready"}><App width={width()} /><Reauth /><Curtain /></Match>
+        <Match when={state.stage === "ready"}><Curtain><App width={width()} /><Reauth /></Curtain></Match>
         <Match when={state.stage === "locked"}><SignIn /></Match>
         <Match when={state.stage === "moved"}><Moved /></Match>
         <Match when={state.stage === "offline"}><Offline /></Match>
