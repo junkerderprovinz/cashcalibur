@@ -1,5 +1,7 @@
 //! What a booking says without what is nobody's business outside.
 
+use std::collections::HashSet;
+
 use rusqlite::Connection;
 
 use crate::error::Result;
@@ -12,12 +14,12 @@ pub const DIGITS: usize = 5;
 pub struct Plain {
     /// The names of the people who use the app, word by word and also as in
     /// "Linas Fahrrad".
-    people: Vec<String>,
+    people: HashSet<String>,
 }
 
 impl Plain {
     pub fn new(db: &Connection) -> Result<Plain> {
-        let mut read = db.prepare("SELECT name FROM person UNION SELECT coalesce(value ->> 'name', '') FROM pref WHERE key = 'me'")?;
+        let mut read = db.prepare("SELECT name FROM person UNION SELECT CAST(coalesce(value ->> 'name', '') AS TEXT) FROM pref WHERE key = 'me'")?;
         let names = read.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(Plain { people: names.iter().flat_map(|n| words(n)).flat_map(|n| [format!("{n}s"), n]).collect() })
     }
@@ -51,7 +53,7 @@ mod tests {
 
     #[test]
     fn what_identifies_somebody_stays_here() {
-        let plain = Plain { people: vec!["lina".into()] };
+        let plain = Plain { people: ["lina".into()].into() };
         for (text, expected) in [
             ("Rechnung 8102 an DE89 3704 0044 0532 0130 00 Danke", "Rechnung 8102 an Danke"),
             ("IBAN:DE89370400440532013000 Miete", "Miete"),
