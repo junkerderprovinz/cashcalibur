@@ -19,3 +19,8 @@ test("a booking from long before anybody was born does not begin the record", as
     expect(history()).toEqual(["2026-12"]);
   }
 });
+
+test("the running month is there when the only booking is dated ahead", async () => {
+  await fill("2027-01-02");
+  expect(history()).toEqual(["2026-12"]);
+});
