@@ -1,6 +1,6 @@
 use rusqlite::{Connection, params};
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::payee::words;
 use crate::places;
 use crate::shares::is_payout;
@@ -8,6 +8,10 @@ use crate::shares::is_payout;
 /// Lines of `pictures of the category | picture of the subcategory | what it
 /// may be called | words in the name of a shop`.
 const KEYWORDS: &str = include_str!("keywords.txt");
+
+/// How many words the rules of one person can have. Every new booking goes
+/// through all of them.
+const MOST_WORDS: i64 = 5000;
 
 /// Sorts bookings without any outside help: the rules somebody sees first, then
 /// the names and notes of the categories, then a list of well-known shops.
@@ -29,12 +33,12 @@ struct Known {
 
 impl Sorter {
     pub fn new(db: &Connection) -> Result<Sorter> {
+        // Shorter words never meet a name.
+        let known = |text: String| words(&text).into_iter().filter(|w| w.chars().count() > 2).collect();
         let mut read = db.prepare("SELECT id, parent_id, art, name, words FROM category WHERE kind IS NULL OR kind = 'save' ORDER BY position, id")?;
-        let all = read.query_map([], |r| {
-            Ok(Known { id: r.get(0)?, parent: r.get(1)?, art: r.get(2)?, name: words(&r.get::<_, String>(3)?), words: words(&r.get::<_, String>(4)?) })
-        })?;
+        let all = read.query_map([], |r| Ok(Known { id: r.get(0)?, parent: r.get(1)?, art: r.get(2)?, name: known(r.get(3)?), words: known(r.get(4)?) }))?;
         let mut rules = db.prepare(
-            "SELECT w.key, r.category_id FROM rule_word w JOIN temp.seen_rule r ON r.id = w.rule_id, temp.me
+            "SELECT w.key, r.category_id FROM temp.seen_word w JOIN rule r ON r.id = w.rule_id, temp.me
              ORDER BY length(w.key) DESC, w.key, r.made_by <> me.person_id, r.id",
         )?;
         let rules = rules.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
@@ -119,7 +123,9 @@ fn meet(a: &[String], b: &[String]) -> bool {
 pub fn learn(db: &Connection, rules: &[(Vec<String>, i64)], by: &str) -> Result {
     forget(db, rules.iter().flat_map(|(words, _)| words))?;
     for (words, category) in rules {
-        db.execute("INSERT INTO rule (category_id, by, made_by) VALUES (?, ?, (SELECT person_id FROM temp.me))", params![category, by])?;
+        let sql =
+            "INSERT INTO rule (category_id, by, made_by, newest) VALUES (?, ?, (SELECT person_id FROM temp.me), (SELECT coalesce(max(id), 0) FROM booking))";
+        db.execute(sql, params![category, by])?;
         give(db, db.last_insert_rowid(), words)?;
     }
     drop_empty(db)
@@ -133,11 +139,18 @@ pub fn teach(db: &Connection, rule: i64, words: &[String]) -> Result {
     drop_empty(db)
 }
 
+/// Takes the words this person sees out of a rule. One that others have more
+/// words in goes on with those.
+pub fn empty(db: &Connection, rule: i64) -> Result {
+    db.execute("DELETE FROM rule_word WHERE rule_id = ?1 AND key IN (SELECT key FROM temp.seen_word WHERE rule_id = ?1)", [rule])?;
+    drop_empty(db)
+}
+
 /// All words at once, since finding the rules somebody sees takes a look at
 /// every booking.
 fn forget<'a>(db: &Connection, words: impl IntoIterator<Item = &'a String>) -> Result {
     let keys: Vec<String> = words.into_iter().map(|w| w.to_lowercase()).collect();
-    let sql = "DELETE FROM rule_word WHERE key IN (SELECT value FROM json_each(?)) AND rule_id IN (SELECT id FROM temp.seen_rule)";
+    let sql = "DELETE FROM rule_word WHERE key IN (SELECT value FROM json_each(?)) AND (rule_id, key) IN (SELECT rule_id, key FROM temp.seen_word)";
     db.execute(sql, [serde_json::to_string(&keys)?])?;
     Ok(())
 }
@@ -147,7 +160,8 @@ fn give(db: &Connection, rule: i64, words: &[String]) -> Result {
     for (i, word) in (0i64..).zip(words) {
         give.execute(params![word.to_lowercase(), word, rule, i])?;
     }
-    Ok(())
+    let full = "SELECT count(*) > ? FROM rule_word w JOIN rule r ON r.id = w.rule_id WHERE r.made_by = (SELECT person_id FROM temp.me)";
+    if db.query_row(full, [MOST_WORDS], |r| r.get(0))? { Err(Error::Invalid("too_many")) } else { Ok(()) }
 }
 
 fn drop_empty(db: &Connection) -> Result {

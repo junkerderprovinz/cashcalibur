@@ -2,6 +2,7 @@ use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
+use crate::bookings::NAMER;
 use crate::calendar::{days_later, month, months_later};
 use crate::error::{Error, Result};
 use crate::ids::Id;
@@ -15,6 +16,12 @@ const MINE: &str = "(person_id = (SELECT person_id FROM temp.me) AND NOT EXISTS 
 const OVERDUE: i32 = 41;
 /// How far ahead the month is told in which a goal is reached.
 const CENTURY: i64 = 1200;
+/// How many goals one person can have.
+const MOST: i64 = 200;
+/// How many bookings can feed one goal, and how long one of their keys can be:
+/// a payee and two accounts.
+const MOST_FEEDS: i64 = 100;
+const LONGEST_KEY: usize = limits::LONGEST_PAYEE + 50;
 
 /// Money put aside for something, as a part of what lies on an account. In one
 /// that several people save for, everything beside `joint` is about the part of
@@ -96,9 +103,9 @@ fn joint(db: &Connection, id: Id, today: Date) -> Result<Joint> {
     let mut read = db.prepare("SELECT person_id, saved, iif(saved > 0, paid, NULL) FROM goal WHERE joint_id = ? ORDER BY id")?;
     let people = read.query_map([id], |r| Ok(Saver { person: r.get(0)?, saved: r.get(1)?, day: r.get(2)? }))?.collect::<rusqlite::Result<_>>()?;
     let sql = format!(
-        "SELECT max(target) - sum(saved), sum(monthly - (
-             SELECT coalesce(sum(f.amount), 0) FROM feed f WHERE f.goal_id = goal.id
-                AND NOT EXISTS (SELECT 1 FROM booking b WHERE b.day >= ?2 AND b.amount < 0 AND {} = f.key)))
+        "WITH paid AS MATERIALIZED (SELECT DISTINCT {} AS key FROM booking b WHERE b.day >= ?2 AND b.amount < 0)
+         SELECT max(target) - sum(saved), sum(monthly - (
+             SELECT coalesce(sum(f.amount), 0) FROM feed f WHERE f.goal_id = goal.id AND f.key NOT IN (SELECT key FROM paid)))
          FROM goal WHERE joint_id = ?1",
         key("b")
     );
@@ -140,6 +147,12 @@ impl Feed {
         Ok(self.accounts().map(|a| seen.query_row(params![a, person], |r| r.get(0))).collect::<rusqlite::Result<Vec<bool>>>()?.into_iter().all(|s| s))
     }
 
+    /// Whether this person sees the accounts it speaks of.
+    fn is_in_reach(&self, db: &Connection, person: Id) -> Result<bool> {
+        let mut seen = db.prepare("SELECT EXISTS (SELECT 1 FROM temp.reach WHERE account_id = CAST(? AS INTEGER) AND person_id = ?)")?;
+        Ok(self.accounts().map(|a| seen.query_row(params![a, person], |r| r.get(0))).collect::<rusqlite::Result<Vec<bool>>>()?.into_iter().all(|s| s))
+    }
+
     /// Whether the money comes from an account of this person.
     fn is_paid_by(&self, db: &Connection, person: Id) -> Result<bool> {
         let sql = "SELECT EXISTS (SELECT 1 FROM account WHERE id = CAST(? AS INTEGER) AND holder = ?)";
@@ -177,12 +190,19 @@ pub fn put(db: &Connection, goal: Goal) -> Result<Id> {
     if goal.target < 0 || goal.monthly < 0 || goal.feeds.iter().any(|f| f.amount < 0) {
         return Err(Error::Invalid("amount_negative"));
     }
+    if goal.feeds.iter().any(|f| f.key.chars().count() > LONGEST_KEY) {
+        return Err(Error::Invalid("text_too_long"));
+    }
     let me = me(db)?;
     let id = match goal.id {
         Some(id) => id,
         None => {
             let person = (!goal.shared.is_empty()).then_some(me);
             let account = goal.account.ok_or(Error::Invalid("field_missing"))?;
+            let full = "SELECT count(*) >= ? FROM goal g JOIN account a ON a.id = g.account_id WHERE coalesce(g.person_id, a.holder) = ?";
+            if db.query_row(full, params![MOST, me], |r| r.get(0))? {
+                return Err(Error::Invalid("too_many"));
+            }
             db.execute("INSERT INTO goal (account_id, person_id, name, art, target) VALUES (?, ?, '', '', 0)", params![account, person])?;
             Id(db.last_insert_rowid())
         }
@@ -191,13 +211,19 @@ pub fn put(db: &Connection, goal: Goal) -> Result<Id> {
     if part.person.is_none() && goal.account.is_none() {
         return Err(Error::Invalid("field_missing"));
     }
+    if let (None, Some(from)) = (part.person, part.account)
+        && goal.account != part.account
+    {
+        accounts::must_hold(db, from)?;
+    }
     let same = "SELECT (name, art, target) = (?, ?, ?) FROM goal WHERE id = ?";
     if !db.query_row(same, params![name, goal.art, goal.target, id], |r| r.get::<_, bool>(0))? {
         must_own(db, id)?;
     }
     let (known, mut hidden) = feeds(db, id)?;
-    let passed_on = "SELECT (SELECT holder FROM account WHERE id = ?) <> (SELECT holder FROM account WHERE id = ?)";
-    if part.person.is_none() && db.query_row(passed_on, params![goal.account, part.account], |r| r.get(0))? {
+    let sql = "SELECT n.holder FROM account n, account o WHERE n.id = ? AND o.id = ? AND n.holder <> o.holder";
+    let heir: Option<Id> = if part.person.is_none() { db.query_row(sql, params![goal.account, part.account], |r| r.get(0)).optional()? } else { None };
+    if heir.is_some() {
         // Whoever holds it from here on would find the bookings of others in them.
         db.execute("DELETE FROM feed WHERE goal_id = ?", [id])?;
         hidden = 0;
@@ -214,9 +240,13 @@ pub fn put(db: &Connection, goal: Goal) -> Result<Id> {
     for feed in goal.feeds {
         let fits = part.joint.is_none() || feed.is_paid_by(db, me)?;
         let person = known.iter().any(|k| k.key == feed.key).then_some(me);
-        if goal.account.is_some() && fits && feed.is_seen(db, person)? {
+        let told = heir.map_or(Ok(true), |heir| feed.is_in_reach(db, heir))?;
+        if goal.account.is_some() && fits && told && feed.is_seen(db, person)? {
             db.execute("INSERT INTO feed VALUES (?, ?, ?)", params![id, feed.key, feed.amount])?;
         }
+    }
+    if db.query_row("SELECT count(*) > ? FROM feed WHERE goal_id = ?", params![MOST_FEEDS, id], |r| r.get(0))? {
+        return Err(Error::Invalid("too_many"));
     }
     if goal.id.is_none() && !goal.shared.is_empty() {
         share(db, id, &goal.shared)?;
@@ -387,6 +417,11 @@ pub fn forget_feeds_of(db: &Connection, account: Id, people: &str) -> Result {
         params![account, people],
     )?;
     db.execute(&format!("DELETE FROM feed WHERE {theirs}"), params![account, people])?;
+    db.execute(
+        "DELETE FROM fed WHERE booking_id IN (SELECT id FROM booking WHERE account_id = ?1)
+            AND goal_id IN (SELECT g.id FROM goal g JOIN account a ON a.id = g.account_id WHERE coalesce(g.person_id, a.holder) IN (SELECT value FROM json_each(?2)))",
+        params![account, people],
+    )?;
     Ok(())
 }
 
@@ -395,24 +430,37 @@ fn key(booking: &str) -> String {
     format!("{booking}.name || '|' || iif({booking}.route_from IS NULL, {booking}.account_id, {booking}.route_from || '>' || {booking}.route_to)")
 }
 
+/// Whether a goal `g` listens to a booking `b`: to those that come from whoever
+/// holds the account it chose, and to others only from people who see it. Nothing
+/// comes from an account that nobody sees who also sees the goal.
+fn listens() -> String {
+    let sees = |person: &str| {
+        format!("iif(g.person_id IS NULL, g.account_id IN (SELECT account_id FROM temp.reach WHERE person_id = {person}), g.person_id = {person})")
+    };
+    format!(
+        "EXISTS (SELECT 1 FROM temp.reach r WHERE r.account_id = b.account_id AND {}) AND ({NAMER} = (SELECT holder FROM account WHERE id = b.account_id) OR {})",
+        sees("r.person_id"),
+        sees(NAMER)
+    )
+}
+
 pub fn is_feed(db: &Connection, booking: Id) -> Result<bool> {
-    let sql = format!("SELECT EXISTS (SELECT 1 FROM booking b JOIN feed f ON f.key = {} WHERE b.id = ?)", key("b"));
+    let sql =
+        format!("SELECT EXISTS (SELECT 1 FROM booking b JOIN feed f ON f.key = {} JOIN goal g ON g.id = f.goal_id WHERE b.id = ? AND {})", key("b"), listens());
     Ok(db.query_row(&sql, [booking], |r| r.get(0))?)
 }
 
 /// Lets the goals grow that a new booking feeds. `newest` is the last one that
 /// was there before the statement it came with. An older one read in later does
-/// not count, its money was there when the goal was set up. Nothing comes from an
-/// account that nobody sees who also sees the goal.
+/// not count, its money was there when the goal was set up.
 pub fn feed(db: &Connection, booking: Id, newest: Id) -> Result {
     let sql = format!(
         "INSERT OR IGNORE INTO fed SELECT b.id, f.goal_id, f.amount FROM booking b JOIN feed f ON f.key = {} JOIN goal g ON g.id = f.goal_id
-         WHERE b.id = ?1 AND b.amount < 0
-           AND EXISTS (SELECT 1 FROM temp.reach r WHERE r.account_id = b.account_id
-                       AND iif(g.person_id IS NULL, g.account_id IN (SELECT account_id FROM temp.reach WHERE person_id = r.person_id), r.person_id = g.person_id))
+         WHERE b.id = ?1 AND b.amount < 0 AND {}
            AND NOT EXISTS (SELECT 1 FROM booking o WHERE coalesce(o.split_of, o.id) <> b.id AND o.id <= ?2 AND {} = f.key AND o.amount < 0 AND o.day >= b.day)
          RETURNING amount, goal_id",
         key("b"),
+        listens(),
         key("o")
     );
     let mut feed = db.prepare(&sql)?;
@@ -442,7 +490,9 @@ pub struct Before {
 impl Before {
     pub fn of(db: &Connection) -> Result<Before> {
         let mut read = db.prepare(&format!(
-            "SELECT key, (SELECT coalesce(b.split_of, b.id) FROM booking b WHERE {} = f.key AND b.amount < 0 ORDER BY b.day DESC, b.id DESC LIMIT 1) FROM (SELECT DISTINCT key FROM feed) f",
+            // The name alone has an index, and it is what stands before the last bar.
+            "SELECT key, (SELECT coalesce(b.split_of, b.id) FROM booking b
+                          WHERE b.name = substr(f.key, 1, length(rtrim(f.key, '0123456789>')) - 1) AND {} = f.key AND b.amount < 0 ORDER BY b.day DESC, b.id DESC LIMIT 1) FROM (SELECT DISTINCT key FROM feed) f",
             key("b")
         ))?;
         let feeds = read.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;

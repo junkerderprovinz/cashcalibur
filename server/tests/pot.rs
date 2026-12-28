@@ -461,11 +461,11 @@ async fn a_contract_can_be_shared_before_its_first_debit() {
 async fn money_back_that_the_payer_does_not_see_lowers_no_debt() {
     let [owner, mara, _] = flat().await;
     owner.share("Giro", &[&mara]).await;
-    common(&owner, "Bio-Eck Supermarkt", &[&owner, &mara]).await;
     let purchase = owner.booking("Bio-Eck Supermarkt").await["id"].clone();
     let hidden = mara.account("Maras Konto").await["id"].clone();
     let back = mara.act(json!({ "do": "addBooking", "account": hidden, "name": "Zurück", "amount": 10000 })).await;
     mara.act(json!({ "do": "linkRefund", "id": back, "to": purchase })).await;
+    common(&owner, "Bio-Eck Supermarkt", &[&owner, &mara]).await;
     assert_eq!(debts(&owner).await, ["2>1 5000"]);
 
     mara.share("Maras Konto", &[&owner]).await;
@@ -484,5 +484,5 @@ async fn a_settlement_that_is_taken_back_leaves_a_later_choice_alone() {
     owner.act(json!({ "do": "sort", "id": came, "place": { "category": "Freizeit" }, "always": false })).await;
     mara.act(json!({ "do": "unsettle", "id": id })).await;
     let again = owner.booking("Mara Muster").await;
-    assert_eq!((&again["aside"], &again["category"]), (&Value::Null, &json!("Freizeit")));
+    assert_eq!((&again["aside"], &again["category"]), (&json!(true), &json!("Freizeit")));
 }

@@ -248,10 +248,12 @@ enum Command {
 }
 
 impl Command {
-    /// Whether it lets somebody else see something.
+    /// Whether it lets somebody else see something, or a service outside.
     fn shares(&self) -> bool {
         match self {
             Command::Invite { .. } | Command::InviteAgain { .. } | Command::Share { .. } | Command::ShareGoal { .. } => true,
+            Command::PutCommon { .. } | Command::PutCommonContract { .. } => true,
+            Command::Ki { patch } => ["service", "address", "key"].iter().any(|k| patch.get(*k).is_some_and(says)),
             Command::AddAccount(new) => !new.shared.is_empty(),
             Command::PutGoal { goal } => !goal.shared.is_empty(),
             Command::All { commands } => commands.iter().any(Command::shares),
@@ -273,6 +275,11 @@ impl Command {
     }
 }
 
+/// Whether a setting is more than emptied.
+fn says(value: &Value) -> bool {
+    value.as_str().is_some_and(|text| !text.is_empty())
+}
+
 pub async fn run(
     State(app): State<App>,
     Extension(who): Extension<Who>,
@@ -284,6 +291,10 @@ pub async fn run(
     let Ok(Json(request)) = request else { return Err(unknown.into()) };
     limits::check(&request["command"])?;
     let request: Request = serde_json::from_value(request).map_err(|_| unknown)?;
+    // Somebody may have been signed out while the request was on its way.
+    if !auth::is_in(&app, &caller) {
+        return Err(Error::SignedOut.into());
+    }
     if request.command.shares() {
         auth::must_be_fresh(&app, &caller)?;
     }

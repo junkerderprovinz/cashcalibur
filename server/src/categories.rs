@@ -15,6 +15,10 @@ use crate::{intake, limits, tax};
 
 /// Income, savings and moves always stand behind the others.
 const BEHIND: i64 = 1000;
+/// Subcategories included.
+const MOST: i64 = 1000;
+/// How many characters their words can have in all.
+const MOST_WORDS: i64 = 100_000;
 
 #[derive(Serialize, Deserialize)]
 pub struct Category {
@@ -82,6 +86,7 @@ pub fn start(db: &Connection, list: Vec<Category>) -> Result {
         let behind = if category.kind.is_some() { BEHIND } else { 0 };
         insert(db, category, behind + i)?;
     }
+    must_be_few(db)?;
     intake::sort(db)
 }
 
@@ -93,7 +98,7 @@ pub fn add(db: &Connection, list: Vec<Category>) -> Result {
             insert(db, Category { kind: None, ..category }, position)?;
         }
     }
-    Ok(())
+    must_be_few(db)
 }
 
 fn last(db: &Connection) -> Result<i64> {
@@ -102,7 +107,7 @@ fn last(db: &Connection) -> Result<i64> {
 
 fn insert(db: &Connection, new: Category, position: i64) -> Result<i64> {
     db.execute(
-        "INSERT INTO category (name, art, hue, kind, words, position) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO category (name, art, hue, kind, words, position, made_by) VALUES (?, ?, ?, ?, ?, ?, (SELECT person_id FROM temp.me))",
         params![limits::name(&new.name)?, new.art, shade(&new.hue), new.kind, new.words, position],
     )?;
     let id = db.last_insert_rowid();
@@ -115,9 +120,18 @@ fn insert(db: &Connection, new: Category, position: i64) -> Result<i64> {
 }
 
 fn insert_sub(db: &Connection, parent: i64, kind: Option<&str>, sub: &Sub, position: i64) -> Result {
-    let sql = "INSERT INTO category (parent_id, kind, name, art, position) VALUES (?, ?, ?, ?, ?)";
+    let sql = "INSERT INTO category (parent_id, kind, name, art, position, made_by) VALUES (?, ?, ?, ?, ?, (SELECT person_id FROM temp.me))";
     db.execute(sql, params![parent, kind, limits::name(&sub.name)?, sub.art, position])?;
     tax::gather(db, db.last_insert_rowid(), sub.tax)
+}
+
+/// Every booking goes through all of them when it is sorted.
+fn must_be_few(db: &Connection) -> Result {
+    if db.query_row("SELECT count(*) > ? OR total(length(words)) > ? FROM category", [MOST, MOST_WORDS], |r| r.get(0))? {
+        Err(Error::Invalid("too_many"))
+    } else {
+        Ok(())
+    }
 }
 
 fn shade(hue: &Value) -> String {
@@ -154,6 +168,7 @@ pub fn put(db: &Connection, who: &Who, was: Option<&str>, new: Category, dropped
             insert(db, Category { kind: None, ..new }, position)?
         }
     };
+    must_be_few(db)?;
     let twice = "SELECT count(*) > count(DISTINCT fold(name)) FROM category WHERE parent_id = ?";
     if db.query_row(twice, [id], |r| r.get(0))? {
         return Err(Error::Invalid("subcategory_twice"));
@@ -206,15 +221,28 @@ fn sub(db: &Connection, category: i64, name: &str) -> Result<Option<i64>> {
 }
 
 /// Only the owner may clear away a category that hidden bookings are in, or that
-/// others have a limit or a mark for their taxes on, or nobody could.
+/// others have a limit or a mark for their taxes on, or nobody could. In one
+/// that this person has made, those do not count that only its words have
+/// brought there, or a refusal would tell of a word that was guessed.
 fn may_clear(db: &Connection, who: &Who, category: i64) -> Result {
     if who.owner {
         return Ok(());
     }
+    let mut read = db.prepare("SELECT id, made_by IS ?2 FROM category WHERE id = ?1 OR parent_id = ?1")?;
+    let family = read.query_map([category, who.person], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<BTreeMap<i64, bool>>>()?;
+    let sorter = Sorter::new(db)?;
+    let mut read = db.prepare("SELECT DISTINCT b.name FROM booking b WHERE b.category_id = ? AND b.account_id NOT IN temp.visible")?;
+    for id in family.keys() {
+        for name in read.query_map([id], |r| r.get::<_, String>(0))? {
+            if family.values().any(|mine| !mine) || sorter.by_words(&name?).is_none_or(|place| !family.contains_key(&place)) {
+                return Err(Error::OwnerOnly);
+            }
+        }
+    }
     let sql = "WITH family AS (SELECT id FROM category WHERE id = ?1 OR parent_id = ?1)
-               SELECT EXISTS (SELECT 1 FROM booking WHERE category_id IN family AND account_id NOT IN temp.visible)
-                   OR EXISTS (SELECT 1 FROM contract WHERE category_id IN family AND id NOT IN (SELECT id FROM temp.seen_contract))
-                   OR EXISTS (SELECT 1 FROM rule WHERE category_id IN family AND id NOT IN (SELECT id FROM temp.seen_rule))
+               SELECT EXISTS (SELECT 1 FROM contract WHERE category_id IN family AND id NOT IN (SELECT id FROM temp.seen_contract))
+                   OR EXISTS (SELECT 1 FROM rule JOIN rule_word w ON w.rule_id = rule.id
+                              WHERE category_id IN family AND (w.rule_id, w.key) NOT IN (SELECT rule_id, key FROM temp.seen_word))
                    OR EXISTS (SELECT 1 FROM monthly_limit WHERE category_id IN family AND person_id <> ?2)
                    OR EXISTS (SELECT 1 FROM tax_category WHERE category_id IN family AND person_id <> ?2)";
     if db.query_row(sql, params![category, who.person], |r| r.get(0))? { Err(Error::OwnerOnly) } else { Ok(()) }
@@ -258,7 +286,7 @@ fn fitting(db: &Connection, category: i64, before: &Sorter) -> Result<Vec<Hit>> 
 }
 
 pub fn sort_in(db: &Connection, hits: &[Hit]) -> Result {
-    let mut read = db.prepare("SELECT key FROM rule_word WHERE rule_id IN (SELECT id FROM temp.seen_rule)")?;
+    let mut read = db.prepare("SELECT key FROM temp.seen_word")?;
     let known = read.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<HashSet<String>>>()?;
     let mut learned = BTreeMap::new();
     for hit in hits {
@@ -327,15 +355,17 @@ pub fn remove(db: &Connection, who: &Who, name: &str, to: Option<To>) -> Result<
         }
     }
     db.execute("DELETE FROM category WHERE id = ?", [id])?;
+    let auto = matches!(to, Some(To::Word(Word::Auto)));
     match to {
         Some(To::Place(_)) => {}
-        Some(To::Word(Word::Auto)) => {
-            moved.open = sort_anew(db, &seen)?;
-            for (holder, bookings) in hidden {
-                as_person(db, holder, || sort_anew(db, &bookings).map(|_| ()))?;
-            }
-        }
+        Some(To::Word(Word::Auto)) => moved.open = sort_anew(db, &seen)?,
         None => moved.open = moved.all,
+    }
+    // Where the bookings of others go is not up to somebody who is a guest here.
+    if auto || !who.owner {
+        for (holder, bookings) in hidden {
+            as_person(db, holder, || sort_anew(db, &bookings).map(|_| ()))?;
+        }
     }
     look::open_again(db)?;
     Ok(moved)

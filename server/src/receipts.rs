@@ -14,7 +14,7 @@ use serde_json::Value;
 use tokio::io::AsyncWriteExt;
 
 use crate::app::App;
-use crate::auth::Who;
+use crate::auth::{self, Caller, Who};
 use crate::bookings;
 use crate::commands::Answer;
 use crate::error::{Error, Result};
@@ -50,11 +50,15 @@ pub fn is_name(name: &str) -> bool {
 pub async fn put(
     State(app): State<App>,
     Extension(who): Extension<Who>,
+    caller: Caller,
     Path(id): Path<Id>,
     Query(known): Query<Since>,
     file: std::result::Result<Bytes, BytesRejection>,
 ) -> Result<Json<Answer>> {
     let file = file.map_err(|_| Error::Invalid("file_too_large"))?;
+    if !auth::is_in(&app, &caller) {
+        return Err(Error::SignedOut);
+    }
     let ending = ending(&file).ok_or(Error::Invalid("receipt_unknown"))?;
     let name = format!("{}.{ending}", hex::encode(random::<16>()?));
     {

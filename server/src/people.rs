@@ -6,7 +6,7 @@ use axum::response::{IntoResponse, Response};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use jiff::civil::Date;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, Params, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -15,7 +15,7 @@ use crate::auth::{self, Who};
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::ki::{look, receipt};
-use crate::{accounts, goals, limits, pot, rates, secrets, settings, web};
+use crate::{accounts, contracts, goals, limits, pot, rates, secrets, settings, web};
 
 /// The secret that holds the key of the assistant's service.
 pub const KI_KEY: &str = "ki_key";
@@ -37,6 +37,11 @@ pub fn prefs(db: &Connection, who: &Who) -> Result<BTreeMap<String, Value>> {
 
 pub fn prefer(db: &Connection, who: &Who, patch: Map<String, Value>) -> Result {
     for (key, value) in patch {
+        if key == "me"
+            && let Some(name) = value.get("name")
+        {
+            limits::short(name.as_str().ok_or(Error::Invalid("command_unknown"))?)?;
+        }
         if value.is_null() {
             db.execute("DELETE FROM pref WHERE person_id = ? AND key = ?", params![who.person, key])?;
         } else {
@@ -241,7 +246,45 @@ pub fn share(db: &Connection, account: Id, with: &[Id]) -> Result {
     goals::forget_feeds_of(db, account, &db.query_row(gone, params![with, account], |r| r.get::<_, String>(0))?)?;
     db.execute("DELETE FROM sees WHERE account_id = ?", [account])?;
     db.execute("INSERT OR IGNORE INTO sees SELECT value, ?2 FROM json_each(?1)", params![with, account])?;
-    goals::untie_unseen(db)
+    goals::untie_unseen(db)?;
+    let_go(db, "b.account_id = ?", [account])
+}
+
+/// Parts these bookings `b` from what belongs to people who do not see them any
+/// more. A contract or a collection that somebody made for nothing else goes on
+/// with whoever holds the account.
+pub fn let_go(db: &Connection, which: &str, with: impl Params + Copy) -> Result {
+    const SEES: &str = "EXISTS (SELECT 1 FROM temp.reach WHERE person_id = t.made_by AND account_id = b.account_id)";
+    for table in ["contract", "project"] {
+        let sql = format!("SELECT DISTINCT t.id FROM booking b JOIN {table} t ON t.id = b.{table}_id WHERE {which} AND NOT {SEES}");
+        for id in db.prepare(&sql)?.query_map(with, |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()? {
+            let handed = format!(
+                "UPDATE {table} AS t SET made_by = (SELECT a.holder FROM booking b JOIN account a ON a.id = b.account_id WHERE b.{table}_id = t.id ORDER BY b.day DESC, b.id DESC LIMIT 1)
+                 WHERE id = ? AND NOT EXISTS (SELECT 1 FROM booking b WHERE b.{table}_id = t.id AND {SEES})"
+            );
+            if db.execute(&handed, [id])? == 0 {
+                db.execute(&format!("UPDATE booking AS b SET {table}_id = NULL FROM {table} t WHERE t.id = ? AND b.{table}_id = t.id AND NOT {SEES}"), [id])?;
+                if table == "contract" {
+                    contracts::settle_price(db, Some(id))?;
+                }
+            }
+        }
+    }
+    db.execute(
+        "UPDATE loan SET contract_id = NULL WHERE contract_id IN (SELECT id FROM contract WHERE made_by <> loan.made_by)
+            AND NOT EXISTS (SELECT 1 FROM booking b JOIN temp.reach r ON r.account_id = b.account_id WHERE b.contract_id = loan.contract_id AND r.person_id = loan.made_by)",
+        [],
+    )?;
+    // As if the purchase was gone.
+    db.execute(
+        "UPDATE booking AS b SET category_id = b.was_category_id, was_category_id = NULL, refund_of = NULL, aside = 0
+         FROM booking p JOIN account o ON o.id = p.account_id
+         WHERE p.id = b.refund_of AND p.account_id <> b.account_id
+           AND NOT EXISTS (SELECT 1 FROM temp.reach WHERE person_id = o.holder AND account_id = b.account_id)
+           AND NOT EXISTS (SELECT 1 FROM temp.reach WHERE person_id = (SELECT holder FROM account WHERE id = b.account_id) AND account_id = p.account_id)",
+        [],
+    )?;
+    Ok(())
 }
 
 /// Has everybody start over who saw the account that bookings have left but does

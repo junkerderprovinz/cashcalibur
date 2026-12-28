@@ -154,3 +154,90 @@ async fn a_contract_with_months_that_are_none_is_still_shown() {
     assert_eq!((&kept["from"], &kept["until"], &kept["next"]), (&json!("2026-12"), &Value::Null, &json!("2027-01-01")));
     c.act(json!({ "do": "putContract", "was": "Verein", "contract": kept })).await;
 }
+
+#[tokio::test]
+async fn a_booking_has_a_hundred_parts_at_most() {
+    let c = Client::new().await;
+    c.import("Giro", &["01.12.2026;Markt;-50,00"]).await;
+    let id = c.booking("Markt").await["id"].clone();
+    let split = |parts: usize| json!({ "do": "split", "id": id, "parts": vec![json!({ "category": "Freizeit", "amount": 1 }); parts] });
+    assert_eq!(c.refused(split(100)).await, "too_many");
+    c.act(split(99)).await;
+    assert_eq!(c.refused(split(1)).await, "too_many");
+    assert_eq!(c.bookings().await.len(), 100);
+}
+
+#[tokio::test]
+async fn a_statement_with_an_endless_purpose_is_taken_and_cut() {
+    let c = Client::new().await;
+    let id = c.account("Giro").await["id"].as_str().unwrap().to_owned();
+    let text = format!("Datum;Name;Verwendungszweck;Betrag\n01.12.2026;{};{};-5,00\n", "ä".repeat(3000), "ö".repeat(9000));
+    assert_eq!(c.file(&format!("account={id}"), text.as_bytes()).await["added"], 1);
+    assert_eq!(c.file(&format!("account={id}"), text.as_bytes()).await["added"], 0);
+    let longest: i64 = c.app.db().query_row("SELECT max(length(name)) + max(length(purpose)) FROM booking", [], |r| r.get(0)).unwrap();
+    assert!(longest <= 2500, "{longest}");
+}
+
+#[tokio::test]
+async fn nobody_has_more_of_a_thing_than_they_could_look_through() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    let club = |i: usize| json!({ "do": "putContract", "contract": { "name": format!("Verein {i}"), "amount": 1000, "day": 1, "from": "2026-12" } });
+    let credit = |i: usize| json!({ "do": "putLoan", "loan": { "name": format!("Kredit {i}"), "art": "auto", "sum": 900_000, "rate": 4.9, "pay": 16_943, "from": "2026-12", "extras": [] } });
+    let all = |list: Vec<Value>| json!({ "do": "all", "commands": list });
+    assert_eq!(c.refused(all((0..101).map(credit).collect())).await, "too_many");
+    c.act(all((0..30).map(club).collect())).await;
+
+    let feeds = |count: usize| (0..count).map(|i| json!({ "key": format!("Laden {i}|1"), "amount": 1 })).collect::<Vec<_>>();
+    let goal = |feeds: Value| json!({ "do": "putGoal", "goal": { "name": "Rad", "art": "rad", "target": 1, "monthly": 0, "account": giro, "feeds": feeds } });
+    assert_eq!(c.refused(goal(json!([{ "key": format!("{}|1", "a".repeat(600)), "amount": 1 }]))).await, "text_too_long");
+    assert_eq!(c.refused(goal(json!(feeds(101)))).await, "too_many");
+
+    let subs = |count: usize| (0..count).map(|i| json!({ "name": format!("Fach {i}") })).collect::<Vec<_>>();
+    let shelf = |name: &str, count: usize| json!({ "do": "putCategory", "category": { "name": name, "hue": 1, "subs": subs(count) } });
+    c.act(shelf("Eins", 900)).await;
+    assert_eq!(c.refused(shelf("Zwei", 200)).await, "too_many");
+
+    let tour = |i: usize| json!({ "do": "putProject", "project": { "name": format!("Reise {i}"), "art": "reisen", "from": "2026-10-01", "to": "2026-10-31", "budget": null } });
+    assert_eq!(c.refused(all((0..201).map(tour).collect())).await, "too_many");
+    let bike = |i: usize| json!({ "do": "putGoal", "goal": { "name": format!("Rad {i}"), "art": "rad", "target": 1, "monthly": 0, "account": giro } });
+    assert_eq!(c.refused(all((0..201).map(bike).collect())).await, "too_many");
+}
+
+#[tokio::test]
+async fn a_payee_has_fifty_contracts_at_most() {
+    let c = Client::new().await;
+    let club = |i: usize| json!({ "do": "putContract", "contract": { "name": format!("Verein {i}"), "amount": 1000, "day": 1, "from": "2026-12" } });
+    c.act(club(0)).await;
+    c.app
+        .db()
+        .execute_batch(
+            "UPDATE contract SET payee_key = 'verein';
+             INSERT INTO contract (name, payee_key, amount, day, since, made_by)
+             WITH n AS (SELECT 1 AS i UNION ALL SELECT i + 1 FROM n WHERE i < 49) SELECT 'Alt ' || i, 'verein', 1000, 1, '2026-12', 1 FROM n;",
+        )
+        .unwrap();
+    assert_eq!(c.refused(json!({ "do": "putContract", "contract": { "name": "Verein", "amount": 1000, "day": 1, "from": "2026-12" } })).await, "too_many");
+    c.act(json!({ "do": "putContract", "contract": { "name": "Zeitung", "amount": 1000, "day": 1, "from": "2026-12" } })).await;
+}
+
+#[tokio::test]
+async fn an_own_name_is_a_text_as_long_as_a_name() {
+    let c = Client::new().await;
+    let me = |name: Value| json!({ "do": "prefs", "patch": { "me": { "name": name, "street": "", "town": "" } } });
+    assert_eq!(c.refused(me(json!("a ".repeat(120)))).await, "text_too_long");
+    assert_eq!(c.refused(me(json!(7))).await, "command_unknown");
+    c.act(me(json!("Lina Muster"))).await;
+    c.act(json!({ "do": "prefs", "patch": { "me": null } })).await;
+}
+
+#[tokio::test]
+async fn words_that_every_booking_is_compared_with_have_an_end() {
+    let c = Client::new().await;
+    let all = |list: Vec<Value>| json!({ "do": "all", "commands": list });
+    let words = |i: usize| (0..100).map(|n| format!("Laden {}", i * 100 + n)).collect::<Vec<_>>();
+    assert_eq!(c.refused(all((0..51).map(|i| rule(&words(i))).collect())).await, "too_many");
+    let shelf = |i: usize| json!({ "do": "putCategory", "category": { "name": format!("Fach {i}"), "hue": 1, "words": "laden ".repeat(330), "subs": [] } });
+    assert_eq!(c.refused(all((0..51).map(shelf).collect())).await, "too_many");
+    c.act(all((0..20).map(shelf).collect())).await;
+}

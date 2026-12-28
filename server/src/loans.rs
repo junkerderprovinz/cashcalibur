@@ -1,13 +1,19 @@
+use std::collections::BTreeMap;
+
 use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
+use crate::bookings::NAMER;
 use crate::calendar::{days_later, month, months_later};
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::payee::Payee;
 use crate::places::Place;
-use crate::{contracts, limits, recurring};
+use crate::{contracts, limits, pot, recurring};
+
+/// How many loans one person can have.
+const MOST: i64 = 100;
 
 /// `rate` is the interest of a year in percent, `pay` the first monthly
 /// payment, `from` its month. What is left follows from these.
@@ -42,7 +48,7 @@ pub struct Now {
 }
 
 /// A payee that takes about as much as the rate of a loan every month.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct Offer {
     name: String,
     amount: i64,
@@ -57,6 +63,7 @@ struct Offer {
 }
 
 /// What ties a debit to a loan.
+#[derive(Clone)]
 struct Known {
     contract: Option<i64>,
     payee_key: String,
@@ -81,6 +88,7 @@ pub fn list(db: &Connection) -> Result<Vec<Loan>> {
          FROM ({SEEN}) l LEFT JOIN temp.seen_contract k ON k.id = l.contract_id ORDER BY l.id"
     ))?;
     let mut rows = read.query([])?;
+    let mut payments = None;
     let mut list = vec![];
     while let Some(r) = rows.next()? {
         let extras: String = r.get(7)?;
@@ -93,7 +101,7 @@ pub fn list(db: &Connection) -> Result<Vec<Loan>> {
             pay: r.get(5)?,
             from: r.get(6)?,
             extras: serde_json::from_str(&extras)?,
-            debits: offers(db, r.get(0)?)?,
+            debits: offers(db, r.get(0)?, &mut payments)?,
         });
     }
     Ok(list)
@@ -115,12 +123,15 @@ pub fn put(db: &Connection, loan: Loan, now: Option<Now>, debit: Option<Pick>) -
             id
         }
         None => {
+            if db.query_row("SELECT count(*) >= ? FROM loan WHERE made_by = (SELECT person_id FROM temp.me)", [MOST], |r| r.get(0))? {
+                return Err(Error::Invalid("too_many"));
+            }
             db.execute("INSERT INTO loan (name, art, sum, rate, pay, since, made_by) VALUES ('', '', 0, 0, 0, '', (SELECT person_id FROM temp.me))", [])?;
             Id(db.last_insert_rowid())
         }
     };
     let debit = match debit {
-        Some(d) => Some(offers(db, id)?.into_iter().flatten().find(|o| o.name == d.name && o.amount == d.amount).ok_or(Error::NotFound)?),
+        Some(d) => Some(offers(db, id, &mut None)?.into_iter().flatten().find(|o| o.name == d.name && o.amount == d.amount).ok_or(Error::NotFound)?),
         None => None,
     };
     let contract: Option<i64> = db.query_row(&format!("SELECT {CONTRACT} FROM loan WHERE id = ?"), [id], |r| r.get(0))?;
@@ -137,39 +148,58 @@ pub fn put(db: &Connection, loan: Loan, now: Option<Now>, debit: Option<Pick>) -
     )?;
     if let Some((contract, debit)) = contract.zip(debit) {
         tie(db, contract, &debit.known)?;
+        db.execute("UPDATE contract SET newest = (SELECT coalesce(max(id), 0) FROM booking) WHERE id = ?", [contract])?;
     }
     contracts::link(db)?;
     meet_debits(db)?;
     Ok(id)
 }
 
+/// What this person pays regularly, read once for all of their loans.
+struct Payments {
+    newest: Date,
+    /// By contracts that belong to no loan.
+    known: Vec<Offer>,
+    loose: BTreeMap<String, Vec<recurring::Seen>>,
+}
+
+impl Payments {
+    fn of(db: &Connection) -> Result<Option<Payments>> {
+        let Some(newest) = db.query_row("SELECT max(day) FROM temp.seen_booking", [], |r| r.get::<_, Option<Date>>(0))? else { return Ok(None) };
+        let mut known = db.prepare(
+            "SELECT c.shown, c.price, max(b.day), b.account_id, c.id, c.payee_key, c.category_id
+             FROM temp.seen_contract c JOIN temp.seen_booking b ON b.contract_id = c.id AND b.payee_key = c.payee_key AND b.route_from IS NULL
+             WHERE c.every = 1 AND c.until IS NULL AND c.id NOT IN (SELECT contract_id FROM loan WHERE contract_id IS NOT NULL)
+             GROUP BY c.id HAVING max(b.day) >= ?",
+        )?;
+        // One whose last payment is longer ago has stopped.
+        let known = known.query_map([days_later(newest, -41)], |r| {
+            Ok(Offer {
+                name: r.get(0)?,
+                amount: r.get(1)?,
+                day: r.get(2)?,
+                place: None,
+                account: r.get(3)?,
+                known: Known { contract: r.get(4)?, payee_key: r.get(5)?, category: r.get(6)? },
+            })
+        })?;
+        Ok(Some(Payments { newest, known: known.collect::<rusqlite::Result<_>>()?, loose: recurring::loose(db, newest)? }))
+    }
+}
+
 /// The debits a loan can be tied to, the nearest to its rate first. None once
 /// it has one of its own.
-fn offers(db: &Connection, loan: Id) -> Result<Option<Vec<Offer>>> {
+fn offers(db: &Connection, loan: Id, payments: &mut Option<Payments>) -> Result<Option<Vec<Offer>>> {
     let sql = "SELECT coalesce(k.price, l.pay), l.since, k.made_by FROM loan l LEFT JOIN temp.seen_contract k ON k.id = l.contract_id
                WHERE l.id = ? AND NOT EXISTS (SELECT 1 FROM booking WHERE contract_id = l.contract_id)";
     let waiting: Option<(i64, String, Option<i64>)> = db.query_row(sql, [loan], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
     let Some((price, from, maker)) = waiting else { return Ok(None) };
-    let Some(newest) = db.query_row("SELECT max(day) FROM temp.seen_booking", [], |r| r.get::<_, Option<Date>>(0))? else { return Ok(Some(vec![])) };
-    let mut known = db.prepare(
-        "SELECT c.shown, c.price, max(b.day), b.account_id, c.id, c.payee_key, c.category_id
-         FROM temp.seen_contract c JOIN temp.seen_booking b ON b.contract_id = c.id AND b.payee_key = c.payee_key AND b.route_from IS NULL
-         WHERE c.every = 1 AND c.until IS NULL AND c.id NOT IN (SELECT contract_id FROM loan WHERE contract_id IS NOT NULL) AND abs(c.price - ?1) * 100 <= ?1 * 40
-         GROUP BY c.id HAVING max(b.day) >= ?2",
-    )?;
-    // One whose last payment is longer ago has stopped.
-    let known = known.query_map(params![price, days_later(newest, -41)], |r| {
-        Ok(Offer {
-            name: r.get(0)?,
-            amount: r.get(1)?,
-            day: r.get(2)?,
-            place: None,
-            account: r.get(3)?,
-            known: Known { contract: r.get(4)?, payee_key: r.get(5)?, category: r.get(6)? },
-        })
-    })?;
-    let mut list = known.collect::<rusqlite::Result<Vec<_>>>()?;
-    list.extend(recurring::near(db, price, newest)?.into_iter().filter(|c| c.every == 1).map(|c| Offer {
+    if payments.is_none() {
+        *payments = Payments::of(db)?;
+    }
+    let Some(Payments { newest, known, loose }) = payments else { return Ok(Some(vec![])) };
+    let mut list: Vec<Offer> = known.iter().filter(|o| contracts::fits(-o.amount, price)).cloned().collect();
+    list.extend(recurring::near(loose, price, *newest).into_iter().filter(|c| c.every == 1).map(|c| Offer {
         name: c.name,
         amount: c.amount,
         day: c.last,
@@ -218,7 +248,11 @@ fn pays(db: &Connection, contract: Option<i64>, name: &str, from: &str, now: &No
     };
     // While the rate is the same, what the bank really takes stands.
     if db.query_row("SELECT typed IS NOT ? FROM contract WHERE id = ?", params![now.pay, id], |r| r.get(0))? {
+        pot::must_not_be_split(db, id)?;
         contracts::set_price(db, id, now.pay)?;
+    }
+    if db.query_row("SELECT until IS NOT ? FROM contract WHERE id = ?", params![now.end, id], |r| r.get(0))? {
+        pot::must_not_be_split(db, id)?;
     }
     db.execute("UPDATE contract SET since = ?, until = ? WHERE id = ?", params![from, now.end, id])?;
     Ok(id)
@@ -256,10 +290,18 @@ pub fn meet_debits(db: &Connection) -> Result {
     let waiting = waiting.collect::<rusqlite::Result<Vec<_>>>()?;
     if !waiting.is_empty() {
         let debits = debits(db)?;
+        let sql = format!("SELECT EXISTS (SELECT 1 FROM temp.seen_booking b, contract c WHERE b.payee_key = ? AND c.id = ? AND {NAMER} = c.made_by)");
+        let mut own = db.prepare(&sql)?;
         for loan in &waiting {
             let fits: Vec<&Debit> = debits.iter().filter(|d| loan.fits(d)).collect();
             let [debit] = fits[..] else { continue };
             if waiting.iter().filter(|l| l.fits(debit)).count() > 1 {
+                continue;
+            }
+            // Anybody can enter a debit on an account they share.
+            if !own.query_row(params![debit.known.payee_key, loan.contract], |r| r.get(0))?
+                || debit.known.contract.is_some_and(|c| contracts::may_go(db, c).is_err())
+            {
                 continue;
             }
             tie(db, loan.contract, &debit.known)?;
@@ -301,8 +343,7 @@ fn debits(db: &Connection) -> Result<Vec<Debit>> {
 }
 
 fn drop_contract(db: &Connection, contract: Option<i64>) -> Result {
-    db.execute("DELETE FROM contract WHERE id = ?", [contract])?;
-    Ok(())
+    contract.map_or(Ok(()), |id| contracts::delete(db, id))
 }
 
 pub fn remove(db: &Connection, id: Id) -> Result {

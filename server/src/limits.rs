@@ -14,6 +14,9 @@ pub const LARGEST: i64 = 10_000_000_000_000;
 const LONGEST_NAME: usize = 200;
 const LONGEST_TEXT: usize = 2_000;
 const LONGEST_NOTE: usize = 20_000;
+/// Of the payee and the purpose in a statement.
+pub const LONGEST_PAYEE: usize = 500;
+pub const LONGEST_PURPOSE: usize = LONGEST_TEXT;
 const MOST: usize = 1_000;
 /// Somebody can pick all bookings of many years.
 const MOST_BOOKINGS: usize = 100_000;
@@ -29,7 +32,14 @@ pub fn check(command: &Value) -> Result {
 fn look(field: &str, value: &Value, commands: &mut usize) -> Result {
     match value {
         Value::Number(n) if n.as_f64().is_some_and(|n| n.abs() > LARGEST as f64) => Err(Error::Invalid("amount_too_large")),
-        Value::String(text) => within(text, if ["note", "notice"].contains(&field) { LONGEST_NOTE } else { LONGEST_TEXT }),
+        Value::String(text) => within(
+            text,
+            match field {
+                "note" | "notice" => LONGEST_NOTE,
+                "art" | "hue" | "sort" | "kind" | "bank" => LONGEST_NAME,
+                _ => LONGEST_TEXT,
+            },
+        ),
         Value::Array(list) => {
             if list.len() > if field == "ids" { MOST_BOOKINGS } else { MOST } {
                 return Err(Error::Invalid("too_many"));
@@ -59,8 +69,19 @@ pub fn name(typed: &str) -> Result<&str> {
     if name.is_empty() {
         return Err(Error::Invalid("name_missing"));
     }
-    within(name, LONGEST_NAME)?;
+    short(name)?;
     Ok(name)
+}
+
+/// A text as long as a name.
+pub fn short(text: &str) -> Result {
+    within(text, LONGEST_NAME)
+}
+
+/// What a bank or a file says, cut where it is longer than any bank writes.
+/// Every part of a divided booking repeats it.
+pub fn cut(text: &str, most: usize) -> &str {
+    text.char_indices().nth(most).map_or(text, |(end, _)| &text[..end])
 }
 
 /// The words by which bookings find their rule or collection.
@@ -69,7 +90,7 @@ pub fn words(typed: &[String]) -> Result<Vec<String>> {
     if words.len() > MOST_WORDS {
         return Err(Error::Invalid("too_many_words"));
     }
-    words.iter().try_for_each(|word| within(word, LONGEST_NAME))?;
+    words.iter().try_for_each(|word| short(word))?;
     Ok(words)
 }
 

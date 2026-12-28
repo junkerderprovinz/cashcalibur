@@ -298,7 +298,7 @@ async fn a_name_that_a_hidden_contract_has_is_free_for_the_partner() {
     owner.act(json!({ "do": "putContract", "contract": club })).await;
     owner.import("Geheim", &["28.11.2026;Fitnessstudio;-30,00"]).await;
     mara.act(json!({ "do": "putContract", "contract": club })).await;
-    owner.import("Giro", &["18.12.2026;Fitnessstudio;-30,00"]).await;
+    mara.import("Giro", &["18.12.2026;Fitnessstudio;-30,00"]).await;
 
     let names = async |who: &Client| {
         let state = who.state().await;
@@ -865,11 +865,12 @@ async fn a_goal_that_goes_to_somebody_else_leaves_its_hidden_feeds_behind() {
     let (owner, mara) = couple().await;
     let (giro, hidden) = (owner.account("Giro").await["id"].clone(), owner.account("Geheim").await["id"].clone());
     let own = mara.act(json!({ "do": "addAccount", "name": "Eigenes" })).await;
+    mara.share("Eigenes", &[&owner]).await;
     owner.act(goal(&giro, json!([feed("Juwelier Gold", &hidden)]))).await;
     owner.act(json!({ "do": "deleteAccount", "id": hidden })).await;
-    let mut seen = mara.state().await["goals"][0].clone();
-    seen["account"] = own;
-    mara.act(json!({ "do": "putGoal", "goal": seen })).await;
+    let mut moved = owner.state().await["goals"][0].clone();
+    moved["account"] = own;
+    owner.act(json!({ "do": "putGoal", "goal": moved })).await;
     let text = mara.state().await["goals"].to_string();
     assert!(text.contains("Rad") && !text.contains("Juwelier"), "{text}");
 }
