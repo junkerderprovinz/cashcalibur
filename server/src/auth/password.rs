@@ -71,7 +71,7 @@ pub fn taken(app: &App, person: i64, password: &str, key: Key) -> Result<bool, R
 pub fn store<T>(app: &App, person: i64, password: &str, change: impl FnOnce(&Connection) -> Result<T, Refusal>) -> Result<T, Refusal> {
     let hash = Argon2::default().hash_password(password.as_bytes()).map_err(|e| anyhow::anyhow!("hash the password: {e}"))?.to_string();
     let backups_key = if person == OWNER { Some(backups::Key::new(password)?) } else { None };
-    wait(keybox::password_coming(app, person, password))?;
+    let coming = wait(keybox::password_coming(app, person, password))?;
     let write = || {
         let mut db = app.db();
         let tx = db.transaction()?;
@@ -86,7 +86,7 @@ pub fn store<T>(app: &App, person: i64, password: &str, change: impl FnOnce(&Con
     let done = write();
     match done {
         Ok(_) => wait(keybox::password_used(app, person, password)),
-        Err(_) => wait(keybox::password_gone(app)),
+        Err(_) => wait(keybox::password_refused(app, person, coming)),
     }
     done
 }

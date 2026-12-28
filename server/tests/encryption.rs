@@ -447,3 +447,16 @@ async fn new_codes_want_a_sign_in_from_moments_ago() {
     client.signin("POST", "me/confirm", json!({ "password": WORD })).await;
     assert_eq!(client.ok("POST", "/encryption/codes", Value::Null).await["codes"].as_array().unwrap().len(), 5);
 }
+
+#[tokio::test]
+async fn new_codes_wait_for_a_password_that_is_being_set() {
+    let client = Client::on_disk().begun().await.locked(WORD).await;
+    let turn = client.app.sign_in_turn.lock().await;
+    let ended = async {
+        tokio::task::yield_now().await;
+        client.app.db().execute("DELETE FROM session", []).unwrap();
+        drop(turn);
+    };
+    let (answer, ()) = tokio::join!(client.send("POST", "/encryption/codes", Value::Null), ended);
+    assert_eq!((answer.0, client.app.keybox.state().codes), (StatusCode::UNAUTHORIZED, 0));
+}

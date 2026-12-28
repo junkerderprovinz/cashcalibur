@@ -90,6 +90,9 @@ struct Seal {
     boxes: Vec<Vec<u8>>,
 }
 
+/// The seal of a password that is on its way into the database.
+pub struct Coming(Vec<Vec<u8>>);
+
 impl Seal {
     fn new(key: &Key, what: &str, secrets: &[String]) -> Result<Seal> {
         let stretch = Stretch::new()?;
@@ -218,15 +221,28 @@ impl Keybox {
     }
 
     /// Lets a new password open the key beside the one so far, until
-    /// `set_password` tells which of them it is.
-    pub fn announce(&self, person: i64, password: &str) -> Result {
+    /// `set_password` tells which of them it is. `withdraw` takes back what this
+    /// returns.
+    pub fn announce(&self, person: i64, password: &str) -> Result<Coming> {
         let mut inner = self.inner();
         let seal = Seal::new(&inner.open_key()?, &password_of(person), &[password.to_owned()])?;
+        let coming = Coming(seal.boxes.clone());
         let mut next = inner.file.clone();
         next.passwords.entry(person).or_default().push(seal);
         self.write(&next)?;
         inner.file = next;
-        Ok(())
+        Ok(coming)
+    }
+
+    /// Takes an announced password off the key again.
+    pub fn withdraw(&self, person: i64, coming: &Coming) -> Result {
+        self.change(&mut self.inner(), |file| {
+            let Some(seals) = file.passwords.get_mut(&person) else { return };
+            seals.retain(|seal| seal.boxes != coming.0);
+            if seals.is_empty() {
+                file.passwords.remove(&person);
+            }
+        })
     }
 
     /// Makes this the one password of the person that opens the key.
@@ -315,7 +331,7 @@ impl Keybox {
 /// Before a password is written into the database: lets it open the key beside
 /// the one so far, so that whatever breaks off in between, the password that
 /// counts still opens the key. The change must not go on without it.
-pub async fn password_coming(app: &App, person: i64, password: &str) -> Result {
+pub async fn password_coming(app: &App, person: i64, password: &str) -> Result<Coming> {
     let password = password.to_owned();
     with(app, move |app| app.keybox.announce(person, &password)).await
 }
@@ -328,6 +344,14 @@ pub async fn password_used(app: &App, person: i64, password: &str) {
     if let Err(e) = with(app, move |app| app.keybox.set_password(person, &password)).await {
         tracing::error!("seal the key with a password: {e:?}");
     }
+}
+
+/// After a password that was announced did not get into the database.
+pub async fn password_refused(app: &App, person: i64, coming: Coming) {
+    if let Err(e) = with(app, move |app| app.keybox.withdraw(person, &coming)).await {
+        tracing::error!("take a refused password off the key: {e:?}");
+    }
+    password_gone(app).await;
 }
 
 /// After a password or a person was taken out of the database. The next start
@@ -359,6 +383,8 @@ pub async fn look(Shared(app): Shared<App>, Extension(who): Extension<Who>) -> R
 /// Shows new recovery codes this one time.
 pub async fn renew_codes(Shared(app): Shared<App>, Extension(who): Extension<Who>, caller: Caller) -> Result<Response, Refusal> {
     who.must_own()?;
+    // A new password in the meantime would end the session, not the codes.
+    let _turn = app.sign_in_turn.lock().await;
     auth::must_be_fresh(&app, &caller)?;
     let codes = with(&app, |app| app.keybox.new_codes()).await?;
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(json!({ "codes": codes }))).into_response())
@@ -506,6 +532,21 @@ mod tests {
             assert!(!disk.on(&["elsewhere"]).unlock(gone).unwrap(), "{gone}");
             assert!(disk.on(&["elsewhere"]).unlock(used).unwrap(), "{used}");
         }
+    }
+
+    #[test]
+    fn a_refused_password_opens_nothing() {
+        let disk = Disk::new();
+        let keybox = disk.on(&[HOME]);
+        let refused = keybox.announce(1, "too early").unwrap();
+        keybox.withdraw(1, &refused).unwrap();
+        assert_eq!(keybox.state(), State { locked: false, readable: true, recoverable: false, codes: 0 });
+
+        keybox.set_password(1, "first").unwrap();
+        let refused = keybox.announce(1, "second").unwrap();
+        keybox.withdraw(1, &refused).unwrap();
+        assert!(!disk.on(&["elsewhere"]).unlock("second").unwrap());
+        assert!(disk.on(&["elsewhere"]).unlock("first").unwrap());
     }
 
     #[test]
