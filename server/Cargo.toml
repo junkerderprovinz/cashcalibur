@@ -26,6 +26,8 @@ flate2 = "1.1.11"
 futures-util = "0.3.33"
 getrandom = "0.4.4"
 hex = "0.4.3"
+hyper = { version = "1.13.1", features = ["http1", "server"] }
+hyper-util = { version = "0.1.22", features = ["tokio"] }
 ipnet = "2.12.3"
 jiff = { version = "1.1.1", features = ["serde", "tzdb-bundle-always"] }
 k256 = { version = "0.14.0", default-features = false, features = ["arithmetic"] }
@@ -44,11 +46,14 @@ tempfile = "3.24.0"
 tokio = { version = "1.55.0", features = ["fs", "io-util", "rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 tokio-util = { version = "0.7.20", features = ["io"] }
 tower = { version = "0.5.3", features = ["util"] }
-tower-http = { version = "0.7.1", features = ["compression-full", "timeout", "trace"] }
+tower-http = { version = "0.7.1", features = ["compression-full", "trace"] }
 tracing = "0.1.45"
 tracing-subscriber = "0.3.24"
 webauthn-rs-core = "0.6.3"
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.7", features = ["fs"] }
 
 [dev-dependencies]
 async-trait = "0.1.92"

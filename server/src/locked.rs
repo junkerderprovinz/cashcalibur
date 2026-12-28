@@ -6,7 +6,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
-use axum::extract::{ConnectInfo, Request, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{Next, from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
@@ -61,13 +61,16 @@ pub fn router(keybox: Arc<Keybox>, proxies: &str, start: impl Fn() -> anyhow::Re
     });
     let locked = || async { refuse(StatusCode::LOCKED, "start_locked") };
     let session = || async { Json(json!({ "fresh": false, "locked": true, "signedIn": false, "waitsForKey": true })) };
-    let api = Router::new().route("/session", get(session).fallback(locked)).route("/start-secret", post(take).fallback(locked)).fallback(locked);
+    let api = Router::new()
+        .route("/session", get(session).fallback(locked))
+        .route("/start-secret", post(take).fallback(locked).layer(DefaultBodyLimit::max(auth::LARGEST)))
+        .fallback(locked);
     Ok(Router::new()
         .nest("/api", api)
         .route("/health", get(|| async { "ok" }))
         .fallback(web::serve)
         .layer(from_fn(auth::same_site))
-        .layer(CompressionLayer::new())
+        .layer(CompressionLayer::new().no_br())
         .layer(from_fn_with_state(door.clone(), pass_on))
         .with_state(door))
 }

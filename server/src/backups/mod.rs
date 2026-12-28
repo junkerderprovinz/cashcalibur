@@ -27,6 +27,7 @@ use tokio_util::io::{ReaderStream, StreamReader};
 
 use crate::app::App;
 use crate::auth::{self, Caller, Refusal, Who};
+use crate::disk::Filler;
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::{people, push, secrets, settings as stored};
@@ -433,6 +434,9 @@ fn store(app: &App, now: DateTime, key: Option<&Key>) -> Result<(String, i64)> {
     clear_unfinished(&folder)?;
     let mut file = unfinished(&folder)?;
     let rev = pack::write(app, file.as_file_mut(), Timestamp::now(), key)?;
+    if let Some(space) = app.space(&folder) {
+        space.must_take(0, Filler::Backup)?;
+    }
     let mut at = now;
     while folder.join(name(at)).exists() {
         at = at.checked_add(1.second())?;

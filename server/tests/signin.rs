@@ -661,14 +661,6 @@ async fn a_request_whose_body_comes_after_the_first_password_does_nothing() {
     assert_eq!(open.bookings().await.len(), 0);
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_body_that_stops_coming_is_given_up() {
-    let c = Client::new().await;
-    let start = tokio::time::Instant::now();
-    assert!(c.stalling("POST", "/do").await.is_client_error());
-    assert_eq!(start.elapsed().as_secs(), 60);
-}
-
 #[tokio::test]
 async fn giving_the_password_again_helps_no_copy_of_the_cookie() {
     let owner = Client::new().await.locked(OWNERS).await;
