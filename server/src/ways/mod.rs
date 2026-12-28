@@ -14,6 +14,7 @@ mod snaptrade;
 mod up;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use axum::Json;
@@ -23,6 +24,7 @@ use jiff::{SignedDuration, Timestamp};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use tokio::sync::{OwnedMutexGuard, Semaphore};
 
 use crate::app::{App, show_accounts};
 use crate::auth::{Who, digest};
@@ -41,6 +43,9 @@ const OVERLAP: i32 = 14;
 
 /// How long a bank may take to deliver, however many pages it has.
 const PATIENCE: Duration = Duration::from_secs(30 * 60);
+
+/// How many banks of one person are fetched at the same time. The others wait.
+const AT_ONCE: usize = 4;
 
 /// More than this no household has at one bank, and it is not looked at.
 const ACCOUNTS: usize = accounts::TOO_MANY;
@@ -99,12 +104,12 @@ impl Delivery {
             return Err(Error::Upstream("service_unclear"));
         }
         self.accounts.iter_mut().for_each(Delivered::shorten);
+        self.accounts.iter_mut().for_each(Delivered::drop_odd_days);
         Ok(self)
     }
 
     fn plausible(&self) -> bool {
         let sum = |count: fn(&Delivered) -> usize| self.accounts.iter().map(count).sum::<usize>();
-        self.accounts.iter_mut().for_each(Delivered::drop_odd_days);
         self.accounts.len() <= ACCOUNTS
             && self.accounts.iter().all(|a| a.reference.len() <= REFERENCE && a.foreign.len() <= CURRENCIES)
             && sum(|a| a.statement.entries.len() + a.foreign.iter().map(|f| f.statement.entries.len()).sum::<usize>()) <= ROWS
@@ -166,11 +171,6 @@ impl Delivered {
         &mut self.foreign[at]
     }
 
-    fn shorten(&mut self) {
-        shorten(&mut self.name, NAME);
-        shorten(&mut self.currency, NAME);
-        self.iban.take_if(|iban| iban.len() > NAME);
-        self.statement.entries.iter_mut().for_each(shorten_entry);
     fn drop_odd_days(&mut self) {
         self.statement.drop_odd_days();
         for part in &mut self.foreign {
@@ -178,6 +178,11 @@ impl Delivered {
         }
     }
 
+    fn shorten(&mut self) {
+        shorten(&mut self.name, NAME);
+        shorten(&mut self.currency, NAME);
+        self.iban.take_if(|iban| iban.len() > NAME);
+        self.statement.entries.iter_mut().for_each(shorten_entry);
         self.holdings.iter_mut().flatten().for_each(Holding::shorten);
         for part in &mut self.foreign {
             shorten(&mut part.currency, NAME);
@@ -519,13 +524,7 @@ pub struct Since {
 
 pub async fn fetch_now(State(app): State<App>, Extension(who): Extension<Who>, Path(name): Path<String>, Json(known): Json<Since>) -> Result<Json<Answer>> {
     let bank = app.read(&who)?.query_row("SELECT id FROM bank WHERE name = ? AND holder = ?", params![name, who.person], |r| r.get(0))?;
-    // A client that hangs up must not keep the outcome from being written down,
-    // or the next fetch would send a wrong PIN again.
-    let work = tokio::spawn({
-        let app = app.clone();
-        async move { refresh(&app, bank).await }
-    });
-    work.await??;
+    refresh(&app, bank).await?;
     Answer::new(&app, &who, known.since, Value::Null)
 }
 
@@ -556,9 +555,59 @@ impl Held {
     }
 }
 
-/// Fetches what is new at a bank. What goes wrong is also kept with the bank,
-/// for whoever opens the app later.
+/// The fetches under way. They go on when whoever asked for them hangs up, so
+/// how many there can be is decided before they begin.
+#[derive(Default)]
+pub struct Fetches {
+    banks: Mutex<HashMap<Id, Arc<tokio::sync::Mutex<()>>>>,
+    people: Mutex<HashMap<i64, Arc<Semaphore>>>,
+}
+
+impl Fetches {
+    fn turn(&self, bank: Id) -> Arc<tokio::sync::Mutex<()>> {
+        self.banks.lock().unwrap_or_else(PoisonError::into_inner).entry(bank).or_default().clone()
+    }
+
+    fn room(&self, person: i64) -> Arc<Semaphore> {
+        let mut people = self.people.lock().unwrap_or_else(PoisonError::into_inner);
+        people.entry(person).or_insert_with(|| Arc::new(Semaphore::new(AT_ONCE))).clone()
+    }
+}
+
+/// Fetches what is new at a bank, or waits for the fetch that is under way there.
+/// How that went is kept with the bank.
 pub async fn refresh(app: &App, bank: Id) -> Result {
+    let turn = app.fetches.turn(bank);
+    match turn.clone().try_lock_owned() {
+        Ok(turn) => begin(app, bank, turn).await,
+        Err(_) => {
+            drop(turn.lock().await);
+            Ok(())
+        }
+    }
+}
+
+/// The same with a new access, for which a fetch with the old one does not count.
+pub async fn refresh_anew(app: &App, bank: Id) -> Result {
+    let turn = app.fetches.turn(bank).lock_owned().await;
+    begin(app, bank, turn).await
+}
+
+async fn begin(app: &App, bank: Id, turn: OwnedMutexGuard<()>) -> Result {
+    let person = app.db().query_row("SELECT holder FROM bank WHERE id = ?", [bank], |r| r.get(0))?;
+    let room = app.fetches.room(person).acquire_owned().await?;
+    let app = app.clone();
+    // A client that hangs up must not keep the outcome from being written down,
+    // or the next fetch would send a wrong PIN again.
+    let work = tokio::spawn(async move {
+        let _held = (turn, room);
+        fetch_new(&app, bank).await
+    });
+    work.await?
+}
+
+/// What goes wrong is also kept with the bank, for whoever opens the app later.
+async fn fetch_new(app: &App, bank: Id) -> Result {
     let (way, person): (String, i64) = app.db().query_row("SELECT way, holder FROM bank WHERE id = ?", [bank], |r| Ok((r.get(0)?, r.get(1)?)))?;
     // Held until the outcome is written down.
     let _turn = if way == "fints" { Some(app.fints.turn(person)?) } else { None };

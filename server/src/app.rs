@@ -47,6 +47,7 @@ pub struct Inner {
     pub sign_in_turn: Arc<tokio::sync::Mutex<()>>,
     pub fints: ways::fints::Desk,
     pub claimed: ways::simplefin::Claimed,
+    pub fetches: ways::Fetches,
     pub asked: ki::Asked,
     pub folders: tax::Folders,
     /// Held while files in the data folder are written, copied or cleared away.
@@ -108,6 +109,7 @@ impl App {
             sign_in_turn: Arc::default(),
             fints: ways::fints::Desk::default(),
             claimed: ways::simplefin::Claimed::default(),
+            fetches: ways::Fetches::default(),
             asked: ki::Asked::default(),
             folders: tax::Folders::default(),
             files: tokio::sync::Mutex::new(()),

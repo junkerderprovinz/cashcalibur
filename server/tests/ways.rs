@@ -793,6 +793,54 @@ async fn a_booking_from_thousands_of_years_ahead_is_left_out() {
     assert!(stated.unwrap().starts_with("2026-"));
 }
 
+/// Asks for a fetch and hangs up before there is an answer.
+async fn ask_and_leave(c: &Client, bank: &str) {
+    let path = format!("/banks/{bank}/fetch");
+    let fetch = c.send("POST", &path, json!({ "since": 0 }));
+    assert!(tokio::time::timeout(std::time::Duration::from_millis(200), fetch).await.is_err());
+}
+
+#[tokio::test]
+async fn whoever_asks_again_waits_for_the_fetch_that_is_under_way() {
+    let (c, fake) = connected().await;
+    fake.answer("GET /simplefin/accounts", bridge(json!([{ "id": "t3", "posted": day(4), "amount": "-7.00", "description": "Diner" }])));
+    let (held, before) = (fake.hold().await, asked(&fake).len());
+    for _ in 0..3 {
+        ask_and_leave(&c, "SimpleFIN").await;
+    }
+    let release = async {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        drop(held);
+    };
+    let ((status, answer), ()) = tokio::join!(c.send("POST", "/banks/SimpleFIN/fetch", json!({ "since": 0 })), release);
+    assert_eq!((status, asked(&fake).len() - before), (StatusCode::OK, 1));
+    named(&answer["state"]["bookings"], "Diner");
+
+    c.ok("POST", "/banks/SimpleFIN/fetch", json!({ "since": 0 })).await;
+    assert_eq!(asked(&fake).len() - before, 2);
+}
+
+#[tokio::test]
+async fn somebody_with_many_banks_has_a_few_fetches_under_way() {
+    use base64::Engine;
+    let fake = Fake::start().await;
+    let c = Client::with(&fake).begun().await;
+    let mut banks = vec![];
+    for n in 0..6 {
+        fake.answer(&format!("POST /claim/{n}"), json!(format!("https://user:pass@bridge.test/{n}")));
+        fake.answer(&format!("GET /{n}/accounts"), json!({ "errlist": [], "connections": [], "accounts": [plain(&format!("b{n}"), "Konto", json!([]))] }));
+        let token = base64::engine::general_purpose::STANDARD.encode(format!("https://bridge.test/claim/{n}"));
+        banks.push(connect_with(&c, &token).await.1.as_str().unwrap().replace(' ', "%20"));
+    }
+    let (held, before) = (fake.hold().await, fake.asked().len());
+    for bank in &banks {
+        ask_and_leave(&c, bank).await;
+    }
+    assert_eq!(fake.asked().len() - before, 4);
+    drop(held);
+    c.ok("POST", &format!("/banks/{}/fetch", banks[5]), json!({ "since": 0 })).await;
+}
+
 #[tokio::test]
 async fn two_people_who_connect_at_once_keep_their_setup_tokens() {
     let fake = Fake::start().await;
