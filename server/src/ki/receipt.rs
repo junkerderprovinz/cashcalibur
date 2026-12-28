@@ -18,6 +18,9 @@ use crate::places::Place;
 /// The services take pictures of up to about five megabytes.
 pub const LARGEST: usize = 5 << 20;
 
+/// More lines than this no receipt has.
+const LINES: usize = 1000;
+
 #[derive(Serialize)]
 pub struct Receipt {
     total: i64,
@@ -88,7 +91,7 @@ pub async fn read(State(app): State<App>, Extension(who): Extension<Who>, Query(
             "items": { "type": "array", "items": item },
         })),
     };
-    let read = ask_for(&app, &who, &model, question, |r: &Read| (0.01..1e7).contains(&r.total)).await?;
+    let read = ask_for(&app, &who, &model, question, |r: &Read| (0.01..1e7).contains(&r.total) && r.items.len() <= LINES).await?;
     let place = |number: Option<usize>| number.and_then(|n| choices.place(n));
     let items: Vec<Item> = read.items.into_iter().map(|i| Item { name: i.name.trim().into(), amount: cents(i.amount), place: place(i.category) }).collect();
     let total = cents(read.total);

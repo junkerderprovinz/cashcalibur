@@ -16,6 +16,9 @@ use crate::places::{self, Place};
 /// How many names a model looks through at once.
 const MOST: usize = 150;
 
+/// How long a category may be with its words and all that is in it.
+const LONGEST: usize = 20_000;
+
 /// A category as it stands in the window, saved or not.
 #[derive(Deserialize)]
 pub struct Draft {
@@ -63,6 +66,9 @@ pub async fn fitting(State(app): State<App>, Extension(who): Extension<Who>, Jso
         if draft.name.trim().is_empty() {
             return Err(Error::Invalid("name_missing"));
         }
+        if draft.name.len() + draft.words.len() + draft.subs.iter().map(String::len).sum::<usize>() > LONGEST {
+            return Err(Error::Invalid("question_too_long"));
+        }
         let names = names(&db)?;
         let plain = Plain::new(&db)?;
         let plain = |text: &str| plain.text(text, DIGITS);
@@ -104,7 +110,7 @@ pub async fn fitting(State(app): State<App>, Extension(who): Extension<Who>, Jso
     let db = confided(&app, &who)?;
     let was = places::top(&db, draft.was.as_deref().unwrap_or(&draft.name))?;
     let mut hits: Vec<Hit> = vec![];
-    for fit in found.shops.into_iter().filter(|f| f.fits == "yes") {
+    for fit in found.shops.into_iter().take(MOST).filter(|f| f.fits == "yes") {
         let Some(name) = fit.number.checked_sub(1).and_then(|i| names.get(i)) else { continue };
         let sub = fit.sub.and_then(|n| draft.subs.get(n.checked_sub(1)?)).cloned();
         let place = Place { category: draft.name.trim().to_owned(), sub };

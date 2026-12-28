@@ -935,3 +935,16 @@ async fn an_idea_from_before_a_restore_is_dropped() {
     let looked: bool = c.app.db().query_row("SELECT looked FROM booking", [], |r| r.get(0)).unwrap();
     assert_eq!((&c.booking("Juwelier Gold").await["idea"], looked), (&Value::Null, false));
 }
+
+#[tokio::test]
+async fn an_answer_that_goes_on_forever_is_turned_down() {
+    let (fake, c) = assisted().await;
+    fake.answer(OLLAMA, says(json!({ "text": "Ja. ".repeat(5000), "rows": [] })));
+    assert_eq!(refused(&c, "/ki/ask", json!({ "question": "Reicht mein Geld?" })).await, "ki_unclear");
+    let items = vec![json!({ "name": "Brot", "amount": 0.01, "category": 4 }); 1001];
+    fake.answer(OLLAMA, says(json!({ "total": 10.01, "day": null, "shop": null, "category": null, "items": items })));
+    let (_, answer) = c.raw("POST", "/ki/receipt", vec![0xff, 0xd8, 0xff]).await;
+    assert_eq!(serde_json::from_slice::<Value>(&answer).unwrap()["error"], "ki_unclear");
+    let draft = json!({ "name": "Auto", "words": "Tanken ".repeat(5000), "subs": [] });
+    assert_eq!(refused(&c, "/ki/fitting", draft).await, "question_too_long");
+}

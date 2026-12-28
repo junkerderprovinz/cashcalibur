@@ -22,6 +22,8 @@ const KEPT: i32 = 60;
 
 /// How many letters a question may have, and what was said before it.
 const LONGEST: usize = 2000;
+/// Three sentences are asked for, and an answer is kept.
+const WORDY: usize = 10_000;
 
 #[derive(Serialize, Default)]
 pub struct Answer {
@@ -150,6 +152,6 @@ async fn say(app: &App, who: &Who, model: &Model, facts: &Facts, language: &str,
     );
     let shape = object(json!({ "text": { "type": "string" }, "rows": { "type": "array", "items": { "type": "integer" } } }));
     let question = Question { task, text: text.to_string(), picture: None, shape };
-    let fits = |s: &Said| !s.text.trim().is_empty() && !s.text.contains("://") && facts.cover(&s.text);
+    let fits = |s: &Said| !s.text.trim().is_empty() && s.text.len() <= WORDY && !s.text.contains("://") && facts.cover(&s.text);
     ask_for(app, who, model, question, fits).await
 }
