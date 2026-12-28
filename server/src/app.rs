@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use anyhow::{Context, bail};
 use axum::extract::DefaultBodyLimit;
@@ -12,6 +13,7 @@ use rusqlite::Connection;
 use tokio::sync::{broadcast, watch};
 use tower_http::compression::CompressionLayer;
 use tower_http::compression::predicate::{DefaultPredicate, Predicate};
+use tower_http::timeout::RequestBodyTimeoutLayer;
 
 use crate::auth::{self, Who};
 use crate::error::{Error, Result};
@@ -23,6 +25,9 @@ use crate::{about, backups, commands, db, export, import, ki, move_in, patience,
 
 pub const DATABASE: &str = "coinrealm.db";
 pub const KEY_FILE: &str = "key";
+/// How long the next piece of a body may take. An upload over a slow line keeps
+/// sending, so only one that has stopped is given up.
+const STALLED: Duration = Duration::from_secs(60);
 
 #[derive(Clone)]
 pub struct App(Arc<Inner>);
@@ -216,7 +221,7 @@ impl App {
             .route("/push", get(push::key).put(push::subscribe).delete(push::unsubscribe))
             .route("/move-in/look", post(move_in::look).layer(DefaultBodyLimit::max(move_in::LARGEST)))
             .route("/move-in", post(move_in::take).layer(DefaultBodyLimit::max(move_in::LARGEST)))
-            .route("/backup", get(backups::fresh))
+            .route("/backup", post(backups::fresh))
             .route("/backups", get(backups::list).post(backups::keep))
             .route("/backups/restore", post(backups::restore_upload).layer(DefaultBodyLimit::disable()))
             .route("/backups/{name}", get(backups::fetch).delete(backups::remove))
@@ -236,12 +241,14 @@ impl App {
             .route("/health", get(|| async { "ok" }))
             .fallback(web::serve)
             .layer(middleware::from_fn(auth::same_site))
+            .layer(RequestBodyTimeoutLayer::new(STALLED))
             .layer(CompressionLayer::new().compress_when(DefaultPredicate::new().and(ready)))
             .with_state(self)
     }
 }
 
-fn scope(db: &Connection, who: &Who) -> Result {
+pub fn scope(db: &Connection, who: &Who) -> Result {
+    who.must_still_be_in(db)?;
     see_as(db, who.person)
 }
 

@@ -12,6 +12,7 @@ class Source {
   static CLOSED = 2;
   static all: Source[] = [];
   readyState = 0;
+  onopen?: () => void;
   onerror?: () => void;
   onmessage?: (e: { data: string }) => void;
   constructor() { Source.all.push(this); }
@@ -26,7 +27,7 @@ const { answer } = await import("./fake-state.ts");
 afterEach(() => { Source.all = []; page.hidden = false; forget(); fetched.mockReset().mockImplementation(async () => new Response("{}", { status: 503 })); });
 
 test("listens again after a proxy has refused it", async () => {
-  const stop = listen(() => {});
+  const stop = listen(() => {}, () => {});
   Source.all[0].refuse();
   await vi.advanceTimersByTimeAsync(10_000);
   expect(Source.all).toHaveLength(2);
@@ -35,17 +36,29 @@ test("listens again after a proxy has refused it", async () => {
 });
 
 test("leaves a break to the browser, which connects again by itself", async () => {
-  const stop = listen(() => {});
+  const stop = listen(() => {}, () => {});
   Source.all[0].onerror?.();
   await vi.advanceTimersByTimeAsync(10_000);
   expect(Source.all).toHaveLength(1);
   stop();
 });
 
+test("tells when the news are back after a break", () => {
+  const back = vi.fn();
+  const stop = listen(() => {}, back);
+  Source.all[0].onopen!();
+  expect(back).not.toHaveBeenCalled();
+  Source.all[0].onerror!();
+  Source.all[0].onopen!();
+  Source.all[0].onopen!();
+  expect(back).toHaveBeenCalledTimes(1);
+  stop();
+});
+
 test("leads to the sign-in at once when the news end with the session", async () => {
   set({ stage: "ready" });
   fetched.mockImplementation(async () => Response.json({ error: "signed_out" }, { status: 401 }));
-  const stop = listen(() => {});
+  const stop = listen(() => {}, () => {});
   Source.all[0].onerror?.();
   await vi.advanceTimersByTimeAsync(500);
   expect(state.stage).toBe("locked");
@@ -56,7 +69,7 @@ test("leads to the sign-in at once when the news end with the session", async ()
 });
 
 test("stays silent once nobody listens", async () => {
-  const stop = listen(() => {});
+  const stop = listen(() => {}, () => {});
   Source.all[0].refuse();
   stop();
   await vi.advanceTimersByTimeAsync(10_000);
@@ -73,7 +86,7 @@ const asked = () => fetched.mock.calls.map(([url]) => String(url));
 
 test("a change told of while a request is under way is fetched after it", async () => {
   const give = held();
-  const stop = listen(() => {});
+  const stop = listen(() => {}, () => {});
   void sync();
   Source.all[0].onmessage!({ data: "34" });
   Source.all[0].onmessage!({ data: "35" });
@@ -86,7 +99,7 @@ test("a change told of while a request is under way is fetched after it", async 
 
 test("missed changes are asked for once more and not over and over", async () => {
   const give = held();
-  const stop = listen(() => {});
+  const stop = listen(() => {}, () => {});
   void sync();
   Source.all[0].onmessage!({ data: "0" });
   await give(34);
@@ -96,7 +109,7 @@ test("missed changes are asked for once more and not over and over", async () =>
 });
 
 test("a page in the back lets go of its connection and takes it up in front", async () => {
-  const stop = listen(() => {});
+  const stop = listen(() => {}, () => {});
   turn(true);
   await vi.advanceTimersByTimeAsync(5000);
   expect(Source.all[0].readyState).toBe(0);
@@ -109,7 +122,7 @@ test("a page in the back lets go of its connection and takes it up in front", as
 });
 
 test("a short look elsewhere keeps the connection", async () => {
-  const stop = listen(() => {});
+  const stop = listen(() => {}, () => {});
   turn(true);
   await vi.advanceTimersByTimeAsync(3000);
   turn(false);
@@ -120,7 +133,7 @@ test("a short look elsewhere keeps the connection", async () => {
 
 test("coming back to a server that is gone is told once", async () => {
   const unheard = vi.fn();
-  const stop = listen(unheard);
+  const stop = listen(unheard, () => {});
   Source.all[0].onerror?.();
   await vi.advanceTimersByTimeAsync(60_000);
   expect(unheard).not.toHaveBeenCalled();
@@ -142,7 +155,7 @@ test("asks for the new day after midnight, and again while the server still has 
   fetched.mockImplementation(async () => Response.json(answer({ rev: 1, today })));
   await sync();
   fetched.mockClear();
-  const stop = listen(() => {});
+  const stop = listen(() => {}, () => {});
   await vi.advanceTimersByTimeAsync(9 * 60_000);
   expect(fetched).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(2 * 60_000);

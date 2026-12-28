@@ -403,7 +403,7 @@ async fn device(app: &App, access: &Access, state: &SessionState, last: Option<S
 }
 
 pub async fn start(State(app): State<App>, Extension(who): Extension<Who>, Json(start): Json<Start>) -> Result<Json<Answer>> {
-    if registration(&app.db())?.is_none() {
+    if registration(&*app.read(&who)?)?.is_none() {
         return Err(Error::Invalid("product_missing"));
     }
     // Whoever starts anew has given up on what was open.
@@ -416,7 +416,8 @@ pub async fn start(State(app): State<App>, Extension(who): Extension<Who>, Json(
     let (show, shown) = watch::channel(Shown { nr: 0, step: Step::Working });
     let (tell, said) = mpsc::channel(4);
     let work = tokio::spawn({
-        let (app, who) = (app.clone(), who.clone());
+        // Goes on when the session gets a new cookie, as after a password.
+        let (app, who) = (app.clone(), Who::of(&app.db(), who.person)?);
         async move {
             let mut user = User { shown: show, said };
             let done = timeout(LIFE, plan.run(&app, &who, &mut user)).await.unwrap_or(Err(Error::Upstream("confirm_missed")));
@@ -464,6 +465,7 @@ pub async fn answer(State(app): State<App>, Extension(who): Extension<Who>, Path
         (session.shown.clone(), session.said.clone())
     };
     if let Some(text) = said.answer {
+        drop(app.read(&who)?);
         // A full queue means the same answer came several times.
         let _ = tell.try_send((said.nr, text));
     }

@@ -1,3 +1,4 @@
+use std::io::Read;
 use std::path::Path;
 
 use anyhow::{Context, bail};
@@ -109,23 +110,50 @@ pub fn newest() -> i64 {
 
 /// A readable database in memory, from the bytes of its file.
 pub fn of_bytes(bytes: &[u8]) -> anyhow::Result<Connection> {
+    read_in(bytes, bytes.len())
+}
+
+pub fn read_in(file: impl Read, size: usize) -> anyhow::Result<Connection> {
     let mut db = Connection::open_in_memory()?;
-    db.deserialize_read_exact("main", bytes, bytes.len(), false)?;
+    db.deserialize_read_exact("main", file, size, false)?;
     Ok(db)
 }
 
-/// A database that came out of a backup, brought up to this version.
-pub fn unpacked(bytes: &[u8]) -> anyhow::Result<Connection> {
-    let db = of_bytes(bytes)?;
+/// A database that came out of a backup, brought up to this version. Triggers
+/// and views of its own would run during the migrations, so its schema has to be
+/// exactly the one its version had.
+pub fn unpacked(db: Connection) -> anyhow::Result<Connection> {
     db.pragma_update(None, "trusted_schema", false)?;
+    let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    if !(1..=newest()).contains(&version) || plan(&db)? != plan(&migrated(Connection::open_in_memory()?, version as usize)?)? {
+        bail!("the schema is not that of version {version}");
+    }
+    let whole: String = db.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+    if whole != "ok" {
+        bail!("{whole}");
+    }
     prepare(db)
+}
+
+fn plan(db: &Connection) -> rusqlite::Result<Vec<[Option<String>; 4]>> {
+    let mut read = db.prepare("SELECT type, name, tbl_name, sql FROM main.sqlite_schema ORDER BY name")?;
+    read.query_map([], |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?]))?.collect()
 }
 
 pub fn in_memory() -> anyhow::Result<Connection> {
     prepare(Connection::open_in_memory()?)
 }
 
-fn prepare(mut db: Connection) -> anyhow::Result<Connection> {
+fn prepare(db: Connection) -> anyhow::Result<Connection> {
+    let db = migrated(db, MIGRATIONS.len())?;
+    db.pragma_update(None, "foreign_keys", true)?;
+    db.execute_batch(SCOPE)?;
+    undo::prepare(&db)?;
+    db.set_prepared_statement_cache_capacity(64);
+    Ok(db)
+}
+
+fn migrated(mut db: Connection, to: usize) -> anyhow::Result<Connection> {
     // A migration may put a new table in the place of one that others refer to.
     db.pragma_update(None, "foreign_keys", false)?;
     // What is deleted would otherwise stay in the file until something takes its place.
@@ -139,16 +167,12 @@ fn prepare(mut db: Connection) -> anyhow::Result<Connection> {
     if done > newest() {
         bail!("the database was written by a newer version of CoinRealm");
     }
-    for (version, sql) in (1i64..).zip(MIGRATIONS).skip(done as usize) {
+    for (version, sql) in (1i64..).zip(&MIGRATIONS[..to]).skip(done as usize) {
         let tx = db.transaction()?;
         tx.execute_batch(sql).with_context(|| format!("migration {version}"))?;
         tx.pragma_update(None, "user_version", version)?;
         tx.commit()?;
     }
-    db.pragma_update(None, "foreign_keys", true)?;
-    db.execute_batch(SCOPE)?;
-    undo::prepare(&db)?;
-    db.set_prepared_statement_cache_capacity(64);
     Ok(db)
 }
 
@@ -187,6 +211,50 @@ mod tests {
         assert_eq!(rows, ["Tagesgeld sparen 500", "Kreditkarte giro kreditkarte -300", "Mein PayPal giro online 7", "Kreditkarte Bank giro 1", "Haushalt 2"]);
     }
 
+    fn of_version(version: usize) -> Connection {
+        let old = Connection::open_in_memory().unwrap();
+        old.execute_batch(&MIGRATIONS[..version].concat()).unwrap();
+        old.pragma_update(None, "user_version", version as i64).unwrap();
+        old.execute_batch(
+            "INSERT INTO account (name) VALUES ('Giro');
+             INSERT INTO booking (account_id, day, name, payee_key, amount) VALUES (1, '2026-12-01', 'Miete', 'miete', -89000);",
+        )
+        .unwrap();
+        old
+    }
+
+    #[test]
+    fn a_backup_of_every_earlier_version_opens() {
+        for version in 1..=MIGRATIONS.len() {
+            let new = unpacked(of_bytes(&readable(&mut of_version(version)).unwrap()).unwrap()).unwrap();
+            assert_eq!(new.query_row("SELECT name FROM booking", [], |r| r.get::<_, String>(0)).unwrap(), "Miete", "{version}");
+            assert_eq!(plan(&new).unwrap(), plan(&in_memory().unwrap()).unwrap(), "{version}");
+        }
+    }
+
+    #[test]
+    fn nothing_runs_on_a_backup_that_brings_a_schema_of_its_own() {
+        let endless = "CREATE TABLE more (a);
+             CREATE TRIGGER more AFTER UPDATE ON account BEGIN
+                 INSERT INTO more WITH RECURSIVE n(a) AS (SELECT 1 UNION ALL SELECT a + 1 FROM n) SELECT a FROM n;
+             END;";
+        for sql in [
+            endless,
+            "CREATE VIEW more AS SELECT 1",
+            "CREATE INDEX more ON booking (name)",
+            "DROP INDEX booking_day",
+            "PRAGMA user_version = 0",
+            "PRAGMA user_version = -1",
+        ] {
+            let mut old = of_version(1);
+            old.execute_batch(sql).unwrap();
+            let version: i64 = old.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+            let db = of_bytes(&readable(&mut old).unwrap()).unwrap();
+            db.pragma_update(None, "user_version", version).unwrap();
+            assert!(unpacked(db).is_err(), "{sql}");
+        }
+    }
+
     #[test]
     fn a_contract_from_before_it_could_have_a_term_is_kept() {
         let mut old = Connection::open_in_memory().unwrap();
@@ -197,7 +265,7 @@ mod tests {
             [],
         )
         .unwrap();
-        let new = unpacked(&readable(&mut old).unwrap()).unwrap();
+        let new = unpacked(of_bytes(&readable(&mut old).unwrap()).unwrap()).unwrap();
         let kept = new.query_row("SELECT name, notice, every, start, term FROM contract", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)));
         assert_eq!(kept.unwrap(), ("Strom".to_owned(), "Jederzeit".to_owned(), 24, None::<String>, None::<i32>));
     }
@@ -356,7 +424,7 @@ mod tests {
 
         let bytes = readable(&mut db).unwrap();
         assert!(bytes.starts_with(b"SQLite format 3") && holds(&bytes, "Sparschwein"));
-        let mut plain = unpacked(&bytes).unwrap();
+        let mut plain = unpacked(of_bytes(&bytes).unwrap()).unwrap();
         assert_eq!(account(&plain), "Sparschwein");
 
         let path = folder.path().join("b.db");

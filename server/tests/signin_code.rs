@@ -109,12 +109,14 @@ async fn a_code_without_the_password_is_worth_nothing() {
 #[tokio::test]
 async fn five_wrong_codes_and_the_right_one_has_to_wait() {
     let owner = Client::new().await.locked(OWNERS).await;
-    let (secret, _) = guarded(&owner).await;
+    let (secret, codes) = guarded(&owner).await;
     for n in 0..5 {
         let device = halfway(&owner, OWNERS).await;
         assert_eq!(device.barred("POST", "login/totp", code(&totp(&secret, 20 + n))).await, no(401, "wrongCode"));
     }
     assert_eq!(halfway(&owner, OWNERS).await.barred("POST", "login/totp", code(&totp(&secret, 1))).await, no(429, "throttled"));
+    // Nobody can guess one of these, so they still get their owner in.
+    halfway(&owner, OWNERS).await.signin("POST", "login/totp", code(&codes[0])).await;
 }
 
 #[tokio::test]
@@ -199,4 +201,16 @@ async fn neither_the_secret_nor_the_codes_can_be_read_from_the_database() {
     for hidden in [secret.as_bytes(), &raw, bare.as_bytes(), codes[0].as_bytes(), &hash] {
         assert!(!everything.windows(hidden.len()).any(|w| w == hidden));
     }
+}
+
+#[tokio::test]
+async fn another_secret_takes_its_place_only_after_it_went_off() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    let early = owner.signin("POST", "me/totp", json!({})).await["secret"].as_str().unwrap().to_owned();
+    let other = owner.sign_in(OWNERS).await;
+    let (secret, _) = guarded(&other).await;
+    let owner = halfway(&owner, OWNERS).await;
+    owner.signin("POST", "login/totp", code(&totp(&secret, 1))).await;
+    assert_eq!(owner.barred("POST", "me/totp", json!({})).await, no(409, "twoFactorOn"));
+    assert_ne!(early, secret);
 }

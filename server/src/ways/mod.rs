@@ -514,7 +514,7 @@ pub struct Since {
 }
 
 pub async fn fetch_now(State(app): State<App>, Extension(who): Extension<Who>, Path(name): Path<String>, Json(known): Json<Since>) -> Result<Json<Answer>> {
-    let bank = app.db().query_row("SELECT id FROM bank WHERE name = ? AND holder = ?", params![name, who.person], |r| r.get(0))?;
+    let bank = app.read(&who)?.query_row("SELECT id FROM bank WHERE name = ? AND holder = ?", params![name, who.person], |r| r.get(0))?;
     // A client that hangs up must not keep the outcome from being written down,
     // or the next fetch would send a wrong PIN again.
     let work = tokio::spawn({

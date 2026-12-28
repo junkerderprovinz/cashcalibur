@@ -66,7 +66,8 @@ pub async fn report(State(app): State<App>, Extension(who): Extension<Who>) -> R
         let count: i64 = db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))?;
         writeln!(text, "{table}: {count}")?;
     }
-    let mut banks = db.prepare("SELECT way, coalesce(trouble, 'ok'), coalesce(synced_at, 'never') FROM bank ORDER BY id")?;
+    let mut banks =
+        db.prepare("SELECT way, coalesce(trouble, 'ok'), coalesce(synced_at, 'never') FROM bank WHERE holder = (SELECT person_id FROM temp.me) ORDER BY id")?;
     let mut rows = banks.query([])?;
     while let Some(r) = rows.next()? {
         writeln!(text, "{}: {}, fetched {}", r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)?;

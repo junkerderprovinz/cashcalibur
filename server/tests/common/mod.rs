@@ -200,12 +200,24 @@ impl Client {
     /// A request during which every session ends: it is let in, and its body
     /// arrives when nobody is signed in any more.
     pub async fn ending(&self, method: &str, path: &str, kind: &str, body: Vec<u8>) -> StatusCode {
+        self.meanwhile("DELETE FROM session", method, path, kind, body).await
+    }
+
+    /// A request whose body arrives after this change to the database.
+    pub async fn meanwhile(&self, sql: &'static str, method: &str, path: &str, kind: &str, body: Vec<u8>) -> StatusCode {
         let app = self.app.clone();
         let late = futures_util::stream::once(async move {
-            app.db().execute("DELETE FROM session", []).unwrap();
+            app.db().execute(sql, []).unwrap();
             Ok::<_, std::convert::Infallible>(body)
         });
         self.answer(method, path, &[("content-type", kind)], Body::from_stream(late)).await.status()
+    }
+
+    /// A request whose body begins and never ends.
+    pub async fn stalling(&self, method: &str, path: &str) -> StatusCode {
+        let begun = futures_util::stream::once(async { Ok::<_, std::convert::Infallible>("{") });
+        let body = Body::from_stream(futures_util::StreamExt::chain(begun, futures_util::stream::pending()));
+        self.answer(method, path, &[("content-type", "application/json")], body).await.status()
     }
 
     /// Listens for changes as an open page does.

@@ -25,7 +25,7 @@ export async function hearNews() {
 /** Whether the message about the review of this month was tapped. The service worker leaves a note of it, which counts once, since an address alone can come from any website. */
 export const wasTapped = async (month: string) => "caches" in window && (await caches.open("tapped")).delete(`/${month}`);
 
-/** Signing out, a first password and a restored backup all make the server forget its devices, so an allowed one signs up again after each of them. */
+/** Signing out, a new password and a restored backup all make the server forget its devices, so an allowed one signs up again after each of them. */
 export function keepHearing() {
   if ("Notification" in window && Notification.permission === "granted" && navigator.serviceWorker) void signUp().catch(() => undefined);
 }
