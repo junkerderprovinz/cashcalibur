@@ -498,11 +498,11 @@ async fn strangers_wait_but_cannot_keep_a_known_browser_out() {
     let owner = Client::new().await.locked(OWNERS).await;
     let known = owner.sign_in(OWNERS).await;
     known.signin("POST", "logout", json!({})).await;
-    for n in 0..5 {
-        assert_eq!(log_in(&owner.guest().from(&format!("203.0.113.{n}")), "guess").await.0, 401);
+    let stranger = owner.guest().from("203.0.113.9");
+    for _ in 0..5 {
+        assert_eq!(log_in(&stranger, "guess").await.0, 401);
     }
-    let (status, head, _) =
-        owner.guest().from("203.0.113.99").full("POST", "/signin/v1/login", "application/json", json!({ "password": OWNERS }).to_string().into_bytes()).await;
+    let (status, head, _) = stranger.full("POST", "/signin/v1/login", "application/json", json!({ "password": OWNERS }).to_string().into_bytes()).await;
     assert_eq!(status, 429);
     assert!(head["retry-after"].to_str().unwrap().parse::<u64>().unwrap() >= 1);
 
@@ -701,6 +701,33 @@ async fn whoever_was_taken_out_guesses_like_a_stranger() {
         assert_eq!(log_in(&owner, "guess").await.0, 401);
     }
     assert_eq!(mara.barred("POST", "login", json!({ "password": "guess" })).await, no(429, "throttled"));
+}
+
+#[tokio::test]
+async fn somebody_who_guesses_elsewhere_only_delays_the_right_password() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    let (guesser, new) = (owner.guest().from("203.0.113.7"), owner.guest().from("203.0.113.8"));
+    for _ in 0..5 {
+        assert_eq!(guesser.barred("POST", "login", json!({ "password": "guess" })).await, no(401, "wrongPassword"));
+    }
+    assert_eq!(guesser.barred("POST", "login", json!({ "password": OWNERS })).await, no(429, "throttled"));
+    new.sign_in(OWNERS).await;
+}
+
+#[tokio::test]
+async fn only_a_few_wait_for_the_end_of_a_pause() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    let log_in = async |address: String, password: &str| {
+        let device = owner.guest().from(&address);
+        device.send("POST", "/signin/v1/login", json!({ "password": password })).await.0.as_u16()
+    };
+    for _ in 0..5 {
+        assert_eq!(log_in("203.0.113.7".into(), "guess").await, 401);
+    }
+    let got = futures_util::future::join_all((10..20).map(|n| log_in(format!("203.0.113.{n}"), "guess"))).await;
+    assert_eq!((got.iter().filter(|s| **s == 401).count(), got.iter().filter(|s| **s == 429).count()), (1, 9));
+    let got = futures_util::future::join_all((20..30).map(|n| log_in(format!("203.0.113.{n}"), OWNERS))).await;
+    assert_eq!((got.iter().filter(|s| **s == 200).count(), got.iter().filter(|s| **s == 429).count()), (5, 5));
 }
 
 #[tokio::test]

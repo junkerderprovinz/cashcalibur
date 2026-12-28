@@ -31,7 +31,10 @@ pub struct Place {
 
 impl Place {
     pub fn find(app: &App, caller: &Caller) -> Result<Place, Refusal> {
-        let key = trying(app, caller)?.swap_remove(0);
+        Place::of(app, trying(app, caller)?.swap_remove(0))
+    }
+
+    fn of(app: &App, key: Key) -> Result<Place, Refusal> {
         let mut waiting = app.door.waiting.list();
         if waiting.iter().filter(|k| **k == key).count() >= PLACES {
             return Err(Refusal::Throttled(PATIENCE));
@@ -47,6 +50,17 @@ impl Drop for Place {
         if let Some(at) = waiting.iter().position(|k| *k == self.key) {
             waiting.swap_remove(at);
         }
+    }
+}
+
+/// Waits for the end of a pause that only others have caused, where there is a
+/// place to wait. More places would give those who guess more tries.
+pub async fn outlast(app: &App, keys: &[Key]) {
+    let pause = app.door.limits.pause_of_others(keys);
+    if !pause.is_zero()
+        && let Ok(_place) = Place::of(app, Key::Strangers)
+    {
+        tokio::time::sleep(pause).await;
     }
 }
 

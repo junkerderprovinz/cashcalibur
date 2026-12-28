@@ -10,6 +10,10 @@ const HOUR: Duration = Duration::from_secs(60 * 60);
 /// Mistakes in one window after which every pause is a minute. One address
 /// alone does not get that far.
 const CROWD: u32 = 100;
+/// Mistakes from which an address counts as one that guesses.
+const GUESSING: u32 = 3;
+/// How long the mistakes of others hold up a sign-in.
+const SHORT: Duration = Duration::from_secs(10);
 /// How many counts are kept at most.
 const MOST: usize = 50_000;
 
@@ -74,7 +78,7 @@ impl Key {
         let (window, free, longest) = match self {
             Key::Address(_) | Key::Unnamed => (HOUR, 10, Some(MINUTE)),
             // Short, since the one who guesses holds up everybody else here.
-            Key::Strangers => (HOUR, 5, Some(Duration::from_secs(10))),
+            Key::Strangers => (HOUR, 5, Some(SHORT)),
             Key::Known(_) | Key::Person(_) | Key::Start(_) => (HOUR, 5, Some(MINUTE)),
             Key::Choosing(_) | Key::ChoosingByCode(_) => (HOUR, 5, None),
             Key::Code(_) | Key::KnownCode(_) => (15 * MINUTE, 5, None),
@@ -111,6 +115,22 @@ impl Limits {
     /// Counts a mistake.
     pub fn count(&self, keys: &[Key]) {
         self.count_at(keys, Instant::now());
+    }
+
+    /// How long to wait for a short pause that only others have caused. Whoever
+    /// waits for its end comes before the one who asks again and again.
+    pub fn pause_of_others(&self, keys: &[Key]) -> Duration {
+        self.pause_of_others_at(keys, Instant::now())
+    }
+
+    fn pause_of_others_at(&self, keys: &[Key], now: Instant) -> Duration {
+        let [own @ Key::Address(_), Key::Strangers] = keys else { return Duration::ZERO };
+        let guesses = {
+            let counts = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            counts.get(own).is_some_and(|c| c.n >= GUESSING && now < c.first + own.rule().window)
+        };
+        let wait = self.wait(keys, now);
+        if guesses || wait > SHORT { Duration::ZERO } else { wait }
     }
 
     fn wait(&self, keys: &[Key], now: Instant) -> Duration {
@@ -195,13 +215,29 @@ mod tests {
     }
 
     #[test]
+    fn only_an_address_that_hardly_made_a_mistake_waits_for_the_others() {
+        let (limits, start) = (Limits::default(), Instant::now());
+        let (guesser, other) = ([at("203.0.113.9"), Key::Strangers], [at("203.0.113.10"), Key::Strangers]);
+        for _ in 0..6 {
+            limits.count_at(&guesser, start);
+        }
+        assert_eq!(limits.pause_of_others_at(&guesser, start), Duration::ZERO);
+        assert_eq!(limits.pause_of_others_at(&other, start), seconds(2));
+        assert_eq!(limits.pause_of_others_at(&[Key::Unnamed, Key::Strangers], start), Duration::ZERO);
+        for _ in 0..CROWD {
+            limits.count_at(&[Key::Strangers], start);
+        }
+        assert_eq!(limits.pause_of_others_at(&other, start), Duration::ZERO);
+    }
+
+    #[test]
     fn wrong_reset_codes_cause_short_pauses() {
         let (limits, start) = (Limits::default(), Instant::now());
-        for key in [Key::reset(None), Key::reset(Some("203.0.113.9".parse().unwrap()))] {
+        for key in [[Key::reset(None)], [Key::reset(Some("203.0.113.9".parse().unwrap()))]] {
             for _ in 0..50 {
-                limits.count_at(&[key.clone()], start);
+                limits.count_at(&key, start);
             }
-            assert_eq!(limits.wait(&[key], start), seconds(8));
+            assert_eq!(limits.wait(&key, start), seconds(8));
         }
     }
 

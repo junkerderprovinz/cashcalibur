@@ -11,7 +11,7 @@ use super::limits::Key;
 use super::password::{self, ADVISED, wait};
 use super::refusal::{Answer, Body, Refusal, Reply, refuse};
 use super::session::{enter, find};
-use super::turn::{Place, in_turn};
+use super::turn::{Place, in_turn, outlast};
 use super::{Who, code, digest, passkeys, password_set};
 use crate::app::App;
 use crate::error::Result;
@@ -62,7 +62,9 @@ pub struct Login {
 pub async fn login(State(app): State<App>, caller: Caller, Body(given): Body<Login>) -> Answer {
     must_be_locked(&app.db())?;
     let asked = Instant::now();
-    let answer = in_turn(&app, Place::find(&app, &caller)?, move |app| {
+    let place = Place::find(&app, &caller)?;
+    outlast(&app, &trying(&app, &caller)?).await;
+    let answer = in_turn(&app, place, move |app| {
         let keys = trying(app, &caller)?;
         app.door.limits.check(&keys)?;
         let people = {
