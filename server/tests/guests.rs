@@ -376,6 +376,10 @@ async fn whatever_shows_something_to_somebody_else_asks_for_a_fresh_sign_in() {
     ] {
         assert_eq!(owner.refused(command.clone()).await, "signInAgain", "{command}");
     }
+    let [giro, own] = [owner.account("Giro").await["id"].clone(), owner.account("Geheim").await["id"].clone()];
+    let join = |id: &Value, with: &Value| json!({ "do": "all", "commands": [{ "do": "joinAccount", "id": id, "with": with }] });
+    assert_eq!(owner.refused(join(&own, &giro)).await, "signInAgain");
+    assert_eq!(owner.refused(join(&giro, &own)).await, "not_found");
     owner.act(json!({ "do": "ki", "patch": { "on": false, "service": null, "key": "" } })).await;
     assert_eq!(list(&kim, "bookings").await, Vec::<Value>::new());
 }

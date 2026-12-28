@@ -1,4 +1,5 @@
 import { Show, createMemo, createSignal, onMount, untrack } from "solid-js";
+import { confirmed } from "./access.ts";
 import { ACCOUNT_PICTURES, AccountTile, accountArt, isPictured } from "./bank-tile.tsx";
 import { useBusy } from "./busy.ts";
 import { ArtGrid, count } from "./categories.tsx";
@@ -51,7 +52,7 @@ async function drop(a: Account, contracts: boolean) {
   if (await leave(a, { do: "deleteAccount", id: a.id, contracts })) say(`${a.name} ist gelöscht${gone ? `, mit ${count(gone)}` : ""}${along ? ` und ${along === 1 ? "einem Vertrag" : `${along} Verträgen`}` : ""}${cut ? `. ${cut} ist getrennt` : ""}.`);
 }
 async function join(a: Account, own: Account) {
-  if (!(await attempt(actAll(joining(a, own)).then(() => true)))) return;
+  if (!(await attempt(confirmed(() => actAll(joining(a, own)).then(() => true))))) return;
   close();
   moveOn(a, `konto/${own.id}`);
   say(`${a.name} läuft jetzt unter ${own.name} weiter.`);
