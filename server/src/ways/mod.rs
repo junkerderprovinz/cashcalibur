@@ -92,8 +92,8 @@ impl Delivery {
         Ok(())
     }
 
-    /// Turns down more than somebody can have at a bank and shortens what is
-    /// too long to be meant for reading.
+    /// Turns down more than somebody can have at a bank, shortens what is too
+    /// long to be meant for reading and leaves out days nobody can mean.
     fn within_reason(mut self) -> Result<Delivery> {
         if !self.plausible() {
             return Err(Error::Upstream("service_unclear"));
@@ -104,6 +104,7 @@ impl Delivery {
 
     fn plausible(&self) -> bool {
         let sum = |count: fn(&Delivered) -> usize| self.accounts.iter().map(count).sum::<usize>();
+        self.accounts.iter_mut().for_each(Delivered::drop_odd_days);
         self.accounts.len() <= ACCOUNTS
             && self.accounts.iter().all(|a| a.reference.len() <= REFERENCE && a.foreign.len() <= CURRENCIES)
             && sum(|a| a.statement.entries.len() + a.foreign.iter().map(|f| f.statement.entries.len()).sum::<usize>()) <= ROWS
@@ -170,6 +171,13 @@ impl Delivered {
         shorten(&mut self.currency, NAME);
         self.iban.take_if(|iban| iban.len() > NAME);
         self.statement.entries.iter_mut().for_each(shorten_entry);
+    fn drop_odd_days(&mut self) {
+        self.statement.drop_odd_days();
+        for part in &mut self.foreign {
+            part.statement.drop_odd_days();
+        }
+    }
+
         self.holdings.iter_mut().flatten().for_each(Holding::shorten);
         for part in &mut self.foreign {
             shorten(&mut part.currency, NAME);

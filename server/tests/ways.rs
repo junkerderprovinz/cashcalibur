@@ -776,3 +776,19 @@ async fn a_name_as_long_as_a_book_is_not_repeated_for_every_account() {
     let longest = |list: &Value, field: &str| list.as_array().unwrap().iter().map(|a| a[field].as_str().unwrap().len()).max();
     assert_eq!((longest(&state["accounts"], "name"), longest(&state["bookings"], "name")), (Some(200), Some(500)));
 }
+
+#[tokio::test]
+async fn a_booking_from_thousands_of_years_ahead_is_left_out() {
+    let (c, fake) = connected().await;
+    let far = 100_000_000_000_i64;
+    let mut list = bridge(json!([
+        { "id": "t3", "posted": far, "amount": "-1.00", "description": "Unknown" },
+        { "id": "t4", "posted": day(4), "amount": "-7.00", "description": "Diner" },
+    ]));
+    list["accounts"][1]["balance-date"] = json!(far);
+    fake.answer("GET /simplefin/accounts", list);
+    c.ok("POST", "/banks/SimpleFIN/fetch", json!({ "since": 0 })).await;
+    assert_eq!(c.bookings().await.iter().map(|b| b["name"].as_str().unwrap().to_owned()).collect::<Vec<_>>(), ["Diner", "REWE Markt"]);
+    let stated: Option<String> = c.app.db().query_row("SELECT max(stated_day) FROM account", [], |r| r.get(0)).unwrap();
+    assert!(stated.unwrap().starts_with("2026-"));
+}

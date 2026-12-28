@@ -43,7 +43,8 @@ const MOST_STATEMENTS: usize = 1000;
 enum Read {
     Statements {
         list: Vec<Statement>,
-        /// Lines of a table in which the day or the amount cannot be read.
+        /// Lines of a table in which the day or the amount cannot be read, and
+        /// bookings from a year nobody can mean.
         skipped: usize,
     },
     /// A table whose columns the user has to name.
@@ -56,7 +57,7 @@ fn read(file: File, columns: Option<Columns>) -> Result<Read> {
     let file = file.map_err(|_| too_large())?;
     let text = decode(&file, MOST_DECODED)?;
     let mut room = Room::default();
-    let (mut list, skipped) = if text.contains("<OFX>") || text.contains("<ofx>") {
+    let (mut list, mut skipped) = if text.contains("<OFX>") || text.contains("<ofx>") {
         (ofx::read(&text, &mut room)?, 0)
     } else if qif::begins(&text) {
         (qif::read(&text, &mut room)?, 0)
@@ -71,6 +72,8 @@ fn read(file: File, columns: Option<Columns>) -> Result<Read> {
         }
     };
     if list.is_empty() {
+    skipped += list.iter_mut().map(Statement::drop_odd_days).sum::<usize>();
+    list.retain(|s| !s.entries.is_empty());
         return Err(Error::Invalid("file_empty"));
     }
     for currency in list.iter_mut().filter_map(|s| s.currency.as_mut()) {

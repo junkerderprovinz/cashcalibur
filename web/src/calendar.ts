@@ -4,8 +4,11 @@ import { state } from "./state.ts";
 export const today = () => state.today;
 export const thisMonth = () => today().slice(0, 7);
 
+/** A stored booking can have a day from long before, and the months since then would run into thousands. */
+const EARLIEST = "1900";
+
 const { recorded, partial, complete } = createRoot(() => {
-  const first = createMemo(() => state.bookings.at(-1)?.day ?? today());
+  const first = createMemo(() => state.bookings.findLast((b) => b.day >= EARLIEST)?.day ?? today());
   const recorded = createMemo(() => {
     const list: string[] = [];
     let [y, m] = first().split("-").map(Number);

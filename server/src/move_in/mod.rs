@@ -35,7 +35,7 @@ use crate::press::Press;
 use crate::rates;
 use crate::sorting::Sorter;
 use crate::ways::converted;
-use crate::{accounts, bookings, goals};
+use crate::{accounts, bookings, goals, limits};
 use apps::{Found, Label, Read, Row};
 
 pub const LARGEST: usize = 50 << 20;
@@ -87,7 +87,7 @@ struct Look {
     known: usize,
     from: Option<Date>,
     to: Option<Date>,
-    /// Lines that stay behind because nobody can read their day.
+    /// Lines that stay behind because nobody can read their day or mean its year.
     undated: usize,
     /// Bookings of shares, which stay behind as well.
     trades: usize,
@@ -131,6 +131,10 @@ async fn open(app: &App, from: &str, file: Vec<u8>, choices: &Choices) -> Result
     let read = tokio::task::spawn_blocking(move || apps::read(&from, &file, columns.as_ref(), today)).await??;
     let Read::Found(mut found) = read else { return Ok(read) };
     found.rows.retain(|r| r.entry.amount != 0);
+    let all = found.rows.len();
+    found.rows.retain(|r| limits::day(r.entry.day).is_ok());
+    found.undated += all - found.rows.len();
+    found.balances.retain(|_, (day, _)| limits::day(*day).is_ok());
     for amount in found.rows.iter().map(|r| r.entry.amount).chain(found.openings.values().map(|o| o.amount)) {
         apps::payable(amount)?;
     }
