@@ -125,3 +125,12 @@ async fn a_backup_that_leaves_no_room_is_not_kept() {
     assert_eq!(answer["error"], "disk_full");
     assert_eq!(disk.owner.ok("GET", "/backups", Value::Null).await["list"].as_array().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn a_backup_is_not_begun_where_one_like_the_last_does_not_fit() {
+    let disk = Disk::new().await;
+    disk.owner.ok("POST", "/backups", Value::Null).await;
+    disk.has(128);
+    let (_, answer) = disk.owner.send("POST", "/backups", Value::Null).await;
+    assert_eq!(answer["error"], "disk_full");
+}

@@ -974,3 +974,12 @@ async fn a_restore_wants_a_sign_in_from_moments_ago() {
     client.signin("POST", "me/confirm", json!({ "password": WORD })).await;
     assert_eq!(restore(&client, "", &file).await.0, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn a_restore_may_take_longer_to_arrive_than_a_sign_in_stays_fresh() {
+    let client = household().await;
+    client.change_password("", WORD).await;
+    let file = copy(&client).await;
+    let ages = "UPDATE session SET signed_at = '2026-01-01T00:00:00Z'";
+    assert_eq!(client.meanwhile(ages, "POST", "/backups/restore", FORM, form(&[], &file)).await, StatusCode::OK);
+}

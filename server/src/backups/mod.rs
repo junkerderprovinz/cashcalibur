@@ -432,6 +432,9 @@ fn store(app: &App, now: DateTime, key: Option<&Key>) -> Result<(String, i64)> {
     let folder = settings(&app.db())?.plan.folder(app)?;
     std::fs::create_dir_all(&folder).map_err(|_| Error::Invalid("folder_unusable"))?;
     clear_unfinished(&folder)?;
+    if let Some(space) = app.space(&folder) {
+        space.must_take(kept(&folder)?.first().map_or(0, |last| last.size), Filler::Backup)?;
+    }
     let mut file = unfinished(&folder)?;
     let rev = pack::write(app, file.as_file_mut(), Timestamp::now(), key)?;
     if let Some(space) = app.space(&folder) {
@@ -523,6 +526,7 @@ pub async fn restore_kept(
     Json(given): Json<Password>,
 ) -> Result<Response, Refusal> {
     who.must_own()?;
+    auth::must_be_fresh(&app, &caller)?;
     let file = File::open(find(&app, &name)?)?;
     restore::run(app, file, given.password, caller).await
 }
@@ -530,6 +534,9 @@ pub async fn restore_kept(
 /// Takes a form with the password, if there is one, before the file.
 pub async fn restore_upload(State(app): State<App>, Extension(who): Extension<Who>, caller: Caller, mut form: Multipart) -> Result<Response, Refusal> {
     who.must_own()?;
+    // A large backup takes longer to arrive than a sign-in stays fresh. A browser
+    // takes an answer before the end of it for a broken connection.
+    let fresh = auth::must_be_fresh(&app, &caller);
     let mut password = None;
     let broken = |_| Error::Invalid("form_unclear");
     while let Some(field) = form.next_field().await.map_err(broken)? {
@@ -542,6 +549,7 @@ pub async fn restore_upload(State(app): State<App>, Extension(who): Extension<Wh
                 out.flush().await?;
                 let mut file = out.into_std().await;
                 file.seek(SeekFrom::Start(0))?;
+                fresh?;
                 return restore::run(app, file, password, caller).await;
             }
             _ => {}
