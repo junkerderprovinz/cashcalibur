@@ -1,4 +1,5 @@
 import { For, Show, createEffect, createSignal, untrack, type Accessor } from "solid-js";
+import { confirmed } from "./access.ts";
 import { AccountTile } from "./bank-tile.tsx";
 import { useBusy } from "./busy.ts";
 import type { Account } from "./data.ts";
@@ -65,7 +66,7 @@ export function whichAccount(bank: string, since: number, done: () => void): Acc
   const picked = (a: Account) => free(a).find((own) => own.id === picks()[a.id]);
   const finish = () => run(async () => {
     const joins = asked().flatMap((a) => { const own = picked(a); return own ? joining(a, own) : []; });
-    if (!joins.length || (await attempt(actAll(joins).then(() => true)))) done();
+    if (!joins.length || (await attempt(confirmed(() => actAll(joins).then(() => true))))) done();
   });
   return steps(at, (i) => {
     if (i === undefined) return waiting(bank);

@@ -7,9 +7,10 @@ use std::collections::HashSet;
 use super::apps::{Found, Row, first_named, label, payable};
 use crate::error::{Error, Result};
 use crate::import::dates::{self, Written};
-use crate::import::room::{MOST_DECODED, MOST_ROWS, first, too_large};
+use crate::import::room::{MOST_DECODED, MOST_ROWS, too_large};
 use crate::import::{cents, decode, qif};
 use crate::intake::Entry;
+use crate::limits::cut;
 
 /// Lists that hold no bookings.
 const LISTS: [&str; 6] = ["memorized", "security", "prices", "tag", "budget", "template"];
@@ -102,10 +103,10 @@ impl<'a> File<'a> {
                 (Part::Bookings, 'T' | 'U') => record.amount = payable(cents(value).unwrap_or(0))?,
                 (Part::Bookings, 'P') => record.payee = value,
                 (Part::Bookings, 'M') => record.memo = value,
-                (Part::Bookings, 'L') => record.category = first(value, LONGEST_CATEGORY),
+                (Part::Bookings, 'L') => record.category = cut(value, LONGEST_CATEGORY),
                 (Part::Bookings, 'S') => {
                     left = left.checked_sub(1).ok_or_else(too_large)?;
-                    record.parts.push(Split { category: first(value, LONGEST_CATEGORY), ..Split::default() });
+                    record.parts.push(Split { category: cut(value, LONGEST_CATEGORY), ..Split::default() });
                 }
                 (Part::Bookings, 'E' | '$') => {
                     if let Some(split) = record.parts.last_mut() {

@@ -1,11 +1,12 @@
 use serde::Serialize;
 
 use super::dates::{Written, day_first};
-use super::room::{Room, first, tables};
+use super::room::{Room, tables};
 use super::{Read, cents, day, iban};
 use crate::accounts;
 use crate::error::{Error, Result};
 use crate::intake::{Entry, Statement};
+use crate::limits::cut;
 use crate::payee::words;
 
 const DAY: &[&str] = &["buchungstag", "buchungsdatum", "booking date", "belegdatum", "buchung", "datum", "date"];
@@ -179,7 +180,7 @@ fn table(above: &[Vec<String>], rows: &[Vec<String>], columns: &Columns, room: &
         }
         let own = cell(columns.own_iban);
         let number = own.and_then(iban).or_else(|| number.clone());
-        let title = own.filter(|_| number.is_none()).or(title).map(|t| first(t, LONGEST_TITLE));
+        let title = own.filter(|_| number.is_none()).or(title).map(|t| cut(t, LONGEST_TITLE));
         let at = found.iter().position(|(s, _)| s.iban == number && s.title.as_deref() == title).unwrap_or(found.len());
         if at == accounts::TOO_MANY {
             return Err(Error::Invalid("accounts_too_many"));

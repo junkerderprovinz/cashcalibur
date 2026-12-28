@@ -8,7 +8,7 @@ import { asTyped, currencySign, farMonth, money, shortDay, toNumber } from "./fo
 import { arrived, byMonth, giveLine, givenLine, inOrder, isAbout, isEven, members, nameFor, owes, shareOut, standingLine, transfers, withWhom } from "./pot.ts";
 import { over } from "./rhythm.ts";
 import { state } from "./state.ts";
-import { bookingOf, close, closeWithout, held, isMine, kindOf, nameOfBooking, open, say, sayDone, stillPaid, tell } from "./store.ts";
+import { bookingOf, close, closeWithout, held, isMine, kindOf, nameOfBooking, open, say, sayDone, stillPaid, tell, tellConfirmed } from "./store.ts";
 import { Portrait } from "./things.tsx";
 import { Action, BookingTile, Hero, Limited, Row, SheetFrame, Shut, Tile, accountName, go, saveFoot, useWidth, type FrameParts } from "./ui.tsx";
 
@@ -37,7 +37,7 @@ export function potStep(b: Accessor<Booking>, done: () => void): FrameParts {
     before: expenseOf(b())?.with, sum: () => stillPaid(b()), turn: Number(b().id), leave: done,
     said: () => (stillPaid(b()) === -b().amount ? "So teilt ihr euch den Betrag" : "So viel ist nach der Erstattung noch übrig"),
     save: async (chosen) => {
-      if (!(await tell({ do: "putCommon", id: b().id, with: chosen }))) return;
+      if (!(await tellConfirmed({ do: "putCommon", id: b().id, with: chosen }))) return;
       done();
       say(`${nameOfBooking(b())} ist auf ${people(chosen.length)} verteilt.`);
     },
@@ -61,7 +61,7 @@ export function SharedContractWindow(props: { name: string }) {
     said: () => "So teilt ihr euch jede Abbuchung",
     note: "Das gilt ab der nächsten Abbuchung. Einen einzelnen Monat änderst du bei seiner Buchung.",
     save: async (chosen) => {
-      if (!(await tell({ do: "putCommonContract", name, with: chosen }))) return;
+      if (!(await tellConfirmed({ do: "putCommonContract", name, with: chosen }))) return;
       leave();
       say(`${name} wird ab der nächsten Abbuchung auf ${people(chosen.length)} verteilt.`);
     },

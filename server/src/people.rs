@@ -6,7 +6,7 @@ use axum::response::{IntoResponse, Response};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use jiff::civil::Date;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, Params, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -15,7 +15,7 @@ use crate::auth::{self, Who};
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::ki::{look, receipt};
-use crate::{accounts, goals, pot, rates, secrets, settings, web};
+use crate::{accounts, contracts, goals, limits, pot, rates, secrets, settings, web};
 
 /// The secret that holds the key of the assistant's service.
 pub const KI_KEY: &str = "ki_key";
@@ -37,6 +37,11 @@ pub fn prefs(db: &Connection, who: &Who) -> Result<BTreeMap<String, Value>> {
 
 pub fn prefer(db: &Connection, who: &Who, patch: Map<String, Value>) -> Result {
     for (key, value) in patch {
+        if key == "me"
+            && let Some(name) = value.get("name")
+        {
+            limits::short(name.as_str().ok_or(Error::Invalid("command_unknown"))?)?;
+        }
         if value.is_null() {
             db.execute("DELETE FROM pref WHERE person_id = ? AND key = ?", params![who.person, key])?;
         } else {
@@ -120,7 +125,7 @@ pub struct Invited {
 /// Invites somebody, who sees these accounts of the owner from the start.
 pub fn invite(db: &Connection, who: &Who, name: &str, sees: &[Id], today: Date) -> Result<Invited> {
     who.must_own()?;
-    db.execute("INSERT INTO person (name) VALUES (?)", [given(name)?])?;
+    db.execute("INSERT INTO person (name) VALUES (?)", [limits::name(name)?])?;
     let id = Id(db.last_insert_rowid());
     let code = auth::invite(db, id.0, today)?;
     for account in sees {
@@ -128,11 +133,6 @@ pub fn invite(db: &Connection, who: &Who, name: &str, sees: &[Id], today: Date) 
         db.execute("INSERT OR IGNORE INTO sees VALUES (?, ?)", params![id, account])?;
     }
     Ok(Invited { id, code })
-}
-
-fn given(name: &str) -> Result<&str> {
-    let name = name.trim();
-    if name.is_empty() { Err(Error::Invalid("name_missing")) } else { Ok(name) }
 }
 
 /// What stands for a person where they are shown.
@@ -155,7 +155,7 @@ pub fn put(db: &Connection, who: &Who, person: Id, name: &str, picture: Option<&
     if person.0 != who.person {
         who.must_own()?;
     }
-    if db.execute("UPDATE person SET name = ? WHERE id = ?", params![given(name)?, person])? == 0 {
+    if db.execute("UPDATE person SET name = ? WHERE id = ?", params![limits::name(name)?, person])? == 0 {
         return Err(Error::NotFound);
     }
     let Some(picture) = picture else { return Ok(()) };
@@ -242,9 +242,49 @@ pub fn share(db: &Connection, account: Id, with: &[Id]) -> Result {
          WHERE (id IN (SELECT value FROM json_each(?1))) <> (id IN (SELECT person_id FROM sees WHERE account_id = ?2))",
         params![with, account],
     )?;
+    let gone = "SELECT json_group_array(person_id) FROM sees WHERE account_id = ?2 AND person_id NOT IN (SELECT value FROM json_each(?1))";
+    goals::forget_feeds_of(db, account, &db.query_row(gone, params![with, account], |r| r.get::<_, String>(0))?)?;
     db.execute("DELETE FROM sees WHERE account_id = ?", [account])?;
     db.execute("INSERT OR IGNORE INTO sees SELECT value, ?2 FROM json_each(?1)", params![with, account])?;
-    goals::untie_unseen(db)
+    goals::untie_unseen(db)?;
+    let_go(db, "b.account_id = ?", [account])
+}
+
+/// Parts these bookings `b` from what belongs to people who do not see them any
+/// more. A contract or a collection that somebody made for nothing else goes on
+/// with whoever holds the account.
+pub fn let_go(db: &Connection, which: &str, with: impl Params + Copy) -> Result {
+    const SEES: &str = "EXISTS (SELECT 1 FROM temp.reach WHERE person_id = t.made_by AND account_id = b.account_id)";
+    for table in ["contract", "project"] {
+        let sql = format!("SELECT DISTINCT t.id FROM booking b JOIN {table} t ON t.id = b.{table}_id WHERE {which} AND NOT {SEES}");
+        for id in db.prepare(&sql)?.query_map(with, |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()? {
+            let handed = format!(
+                "UPDATE {table} AS t SET made_by = (SELECT a.holder FROM booking b JOIN account a ON a.id = b.account_id WHERE b.{table}_id = t.id ORDER BY b.day DESC, b.id DESC LIMIT 1)
+                 WHERE id = ? AND NOT EXISTS (SELECT 1 FROM booking b WHERE b.{table}_id = t.id AND {SEES})"
+            );
+            if db.execute(&handed, [id])? == 0 {
+                db.execute(&format!("UPDATE booking AS b SET {table}_id = NULL FROM {table} t WHERE t.id = ? AND b.{table}_id = t.id AND NOT {SEES}"), [id])?;
+                if table == "contract" {
+                    contracts::settle_price(db, Some(id))?;
+                }
+            }
+        }
+    }
+    db.execute(
+        "UPDATE loan SET contract_id = NULL WHERE contract_id IN (SELECT id FROM contract WHERE made_by <> loan.made_by)
+            AND NOT EXISTS (SELECT 1 FROM booking b JOIN temp.reach r ON r.account_id = b.account_id WHERE b.contract_id = loan.contract_id AND r.person_id = loan.made_by)",
+        [],
+    )?;
+    // As if the purchase was gone.
+    db.execute(
+        "UPDATE booking AS b SET category_id = b.was_category_id, was_category_id = NULL, refund_of = NULL, aside = 0
+         FROM booking p JOIN account o ON o.id = p.account_id
+         WHERE p.id = b.refund_of AND p.account_id <> b.account_id
+           AND NOT EXISTS (SELECT 1 FROM temp.reach WHERE person_id = o.holder AND account_id = b.account_id)
+           AND NOT EXISTS (SELECT 1 FROM temp.reach WHERE person_id = (SELECT holder FROM account WHERE id = b.account_id) AND account_id = p.account_id)",
+        [],
+    )?;
+    Ok(())
 }
 
 /// Has everybody start over who saw the account that bookings have left but does

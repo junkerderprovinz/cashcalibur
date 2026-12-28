@@ -71,11 +71,6 @@ pub fn tables(text: &str) -> Result<[Table; 3]> {
     Ok(tables)
 }
 
-/// The first characters of a text that somebody may have made far too long.
-pub fn first(text: &str, most: usize) -> &str {
-    text.char_indices().nth(most).map_or(text, |(at, _)| &text[..at])
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -84,10 +79,5 @@ mod tests {
     fn a_text_of_nothing_but_short_lines_is_too_large() {
         assert!(tables(&"1\n".repeat(1000)).is_ok());
         assert!(matches!(tables(&"\t".repeat(MOST_CELLS)), Err(Error::Invalid("file_too_large"))));
-    }
-
-    #[test]
-    fn a_long_text_is_cut_between_two_characters() {
-        assert_eq!((first("Bäcker", 2), first("Bäcker", 6)), ("Bä", "Bäcker"));
     }
 }

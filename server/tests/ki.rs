@@ -948,3 +948,11 @@ async fn an_answer_that_goes_on_forever_is_turned_down() {
     let draft = json!({ "name": "Auto", "words": "Tanken ".repeat(5000), "subs": [] });
     assert_eq!(refused(&c, "/ki/fitting", draft).await, "question_too_long");
 }
+
+#[tokio::test]
+async fn a_stored_name_that_is_no_text_leaves_the_assistant_working() {
+    let (fake, c) = assisted().await;
+    c.import("Giro Lina", &["01.12.2026;Kiosk;-5,00"]).await;
+    c.app.db().execute("INSERT INTO pref (person_id, key, value) VALUES (1, 'me', '{\"name\": 7}')", []).unwrap();
+    facts(&fake, &c, "/ki/ask", json!({ "question": "Was war am Kiosk?" })).await;
+}

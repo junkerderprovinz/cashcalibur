@@ -165,6 +165,45 @@ async fn the_parts_of_a_booking_count_on_their_own() {
 }
 
 #[tokio::test]
+async fn a_folder_nobody_reads_on_holds_up_only_the_next_one_of_the_same_person() {
+    let owner = Client::on_disk().begun().await.locked("correct horse").await;
+    let mara = owner.invites("Mara", &["Giro"]).await;
+    let id = add(&owner, "Maler", -119_000, "2026-03-04", "Wohnen").await;
+    let photo: Vec<u8> = PHOTO.iter().copied().chain((0..2_000_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8)).collect();
+    attach(&owner, &id, &photo).await;
+    for who in [&owner, &mara] {
+        who.act(says(&id, json!(true))).await;
+    }
+    let stalled = owner.opened("/tax.zip?year=2026").await;
+    folder(&mara, 2026).await;
+    let second = folder(&owner, 2026);
+    tokio::pin!(second);
+    assert!(tokio::time::timeout(std::time::Duration::from_millis(300), &mut second).await.is_err());
+    drop(stalled);
+    assert_eq!(second.await.len(), 3);
+}
+
+#[tokio::test]
+async fn long_names_end_before_they_fill_the_folder() {
+    let client = Client::on_disk().begun().await;
+    let long = "x".repeat(200);
+    let giro = client.account("Giro").await["id"].clone();
+    let rename = |name: &str| json!({ "do": "patchAccount", "id": giro, "name": name });
+    assert_eq!(client.refused(rename(&format!("{long}x"))).await, "text_too_long");
+    let id = add(&client, &long, -119_000, "2026-03-04", "Wohnen").await;
+    attach(&client, &id, PHOTO).await;
+    client.act(says(&id, json!(true))).await;
+    client.act(rename(&long)).await;
+
+    let files = folder(&client, 2026).await;
+    let row = &table(&files, "Buchungen.csv")[0];
+    assert_eq!(row.matches(&long).count(), 2);
+    assert!(row.len() < 600, "{row}");
+    let receipt = files.keys().find(|name| name.ends_with(".jpg")).unwrap();
+    assert!(receipt.len() < 100, "{receipt}");
+}
+
+#[tokio::test]
 async fn a_receipt_that_cannot_be_read_leaves_the_rest_whole() {
     let client = Client::on_disk().begun().await;
     let id = add(&client, "Maler", -119_000, "2026-03-04", "Wohnen").await;

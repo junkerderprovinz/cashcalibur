@@ -13,7 +13,7 @@ use crate::error::Result;
 use crate::ids::Id;
 use crate::payee::Payee;
 use crate::sorting::Sorter;
-use crate::{bookings, contracts, goals, loans, places, projects, shares};
+use crate::{bookings, contracts, goals, limits, loans, places, projects, shares};
 
 /// Days between a payment and the bank having it.
 const LATE: i32 = 4;
@@ -98,7 +98,8 @@ pub fn finish(db: &Connection, before: &goals::Before, taken: &Taken) -> Result 
 pub fn enter(db: &Connection, account: Id, statement: &Statement, origin: &Origin) -> Result<Taken> {
     let sorter = Sorter::new(db)?;
     let standing = Standing::of(db, account)?;
-    let payees: Vec<Payee> = statement.entries.iter().map(|e| Payee::of(&e.payee, &e.purpose)).collect();
+    let purpose = |e: &Entry| limits::cut(&e.purpose, limits::LONGEST_PURPOSE).to_owned();
+    let payees: Vec<Payee> = statement.entries.iter().map(|e| Payee::of(limits::cut(&e.payee, limits::LONGEST_PAYEE), &purpose(e))).collect();
     let source = if let Origin::App(name) = origin { Some(name) } else { None };
     let mut taken = Taken::default();
     let mut added = vec![];
@@ -117,14 +118,14 @@ pub fn enter(db: &Connection, account: Id, statement: &Statement, origin: &Origi
                 }
                 db.execute(
                     "UPDATE booking SET own = 0, source = ?1, day = ?2, name = ?3, payee_key = ?4, purpose = ?5, iban = ?6, raw = ?7, currency = ?8, nameless = ?9,
-                            bank_ref = ?10, category_id = coalesce(category_id, ?11)
+                            bank_ref = ?10, category_id = coalesce(category_id, ?11), named_by = (SELECT person_id FROM temp.me)
                      WHERE id = ?12 OR split_of = ?12",
                     params![
                         source,
                         entry.day,
                         payee.name,
                         payee.key,
-                        entry.purpose,
+                        purpose(entry),
                         entry.iban,
                         entry.raw,
                         entry.currency,
@@ -143,14 +144,14 @@ pub fn enter(db: &Connection, account: Id, statement: &Statement, origin: &Origi
             }
             Met::Nobody => {
                 db.execute(
-                    "INSERT INTO booking (account_id, day, name, payee_key, purpose, iban, amount, raw, currency, nameless, category_id, bank_ref, source)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO booking (account_id, day, name, payee_key, purpose, iban, amount, raw, currency, nameless, category_id, bank_ref, source, named_by)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT person_id FROM temp.me))",
                     params![
                         account,
                         entry.day,
                         payee.name,
                         payee.key,
-                        entry.purpose,
+                        purpose(entry),
                         entry.iban,
                         entry.amount,
                         entry.raw,

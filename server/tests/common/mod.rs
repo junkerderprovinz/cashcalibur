@@ -220,6 +220,11 @@ impl Client {
         News(answer.into_body())
     }
 
+    /// An answer of which nothing has been read so far.
+    pub async fn opened(&self, path: &str) -> Response {
+        self.answer("GET", path, &[], Body::empty()).await
+    }
+
     pub async fn answer(&self, method: &str, path: &str, headers: &[(&str, &str)], body: Body) -> Response {
         let mut request = Request::builder().method(method).uri(format!("/api{path}"));
         for (name, value) in headers {

@@ -133,3 +133,22 @@ async fn a_window_from_before_leaves_the_subcategories_of_another_device_alone()
     assert_eq!(subs().await, ["Film", "Theater"]);
     assert_eq!(c.refused(put(json!([{ "name": "theater", "was": "Film" }]), json!([]))).await, "subcategory_twice");
 }
+
+#[tokio::test]
+async fn only_a_changed_category_has_the_open_bookings_looked_at_again() {
+    let c = Client::new().await;
+    c.import("Giro", &["01.12.2026;Zirkus Bellini;-30,00"]).await;
+    let looked = || {
+        let db = c.app.db();
+        db.query_row("SELECT looked FROM booking", [], |r| r.get::<_, bool>(0)).unwrap()
+    };
+    c.app.db().execute("UPDATE booking SET looked = 1", []).unwrap();
+    let put = |hue: i64, words: &str| {
+        let subs = json!([{ "name": "Kino", "was": "Kino" }]);
+        json!({ "do": "putCategory", "was": "Freizeit", "category": { "name": "Freizeit", "hue": hue, "words": words, "subs": subs } })
+    };
+    c.act(put(3, "")).await;
+    assert!(looked());
+    c.act(put(3, "Theater")).await;
+    assert!(!looked());
+}

@@ -20,8 +20,9 @@ use super::sheet::MOST_UNPACKED;
 use crate::error::{Error, Result};
 use crate::import::decode;
 use crate::import::node::{DEEPEST, Node};
-use crate::import::room::{MOST_DECODED, MOST_ROWS, first, too_large};
+use crate::import::room::{MOST_DECODED, MOST_ROWS, too_large};
 use crate::intake::Entry;
+use crate::limits::cut;
 
 const TABLES: [&str; 5] = ["books", "commodities", "accounts", "transactions", "splits"];
 
@@ -105,7 +106,7 @@ impl Account {
 }
 
 fn currency(space: &str, code: &str) -> Option<String> {
-    matches!(space, "CURRENCY" | "ISO4217").then(|| first(code, 20).to_owned())
+    matches!(space, "CURRENCY" | "ISO4217").then(|| cut(code, 20).to_owned())
 }
 
 /// A fraction in cents.
@@ -304,7 +305,7 @@ impl Book {
         }
         path.reverse();
         let (name, group) = path.split_last()?;
-        label(first(&group.join(":"), LONGEST_GROUP), name)
+        label(cut(&group.join(":"), LONGEST_GROUP), name)
     }
 
     fn found(mut self) -> Result<Found> {
@@ -464,7 +465,7 @@ fn account(node: &Node) -> Account {
     let text = |path| node.text(path).unwrap_or_default().to_owned();
     let slots = slots(node);
     Account {
-        name: first(node.text("name").unwrap_or_default(), 200).to_owned(),
+        name: cut(node.text("name").unwrap_or_default(), 200).to_owned(),
         kind: text("type"),
         currency: currency(&text("commodity/space"), &text("commodity/id")),
         parent: node.text("parent").map(str::to_owned),
@@ -478,12 +479,12 @@ fn booking(node: &Node) -> Option<Booking> {
         let text = |path| node.text(path).unwrap_or_default().to_owned();
         let quantity = fraction(node.text("quantity")?)?;
         let value = node.text("value").map_or(Some(quantity), fraction)?;
-        Some(Split { id: text("id"), account: text("account"), memo: first(node.text("memo").unwrap_or_default(), 500).to_owned(), value, quantity })
+        Some(Split { id: text("id"), account: text("account"), memo: cut(node.text("memo").unwrap_or_default(), 500).to_owned(), value, quantity })
     };
     Some(Booking {
         day: node.text("date-posted/date").and_then(day_of),
-        name: first(node.text("description").unwrap_or_default(), 500).to_owned(),
-        note: first(slots(node).get("notes").copied().unwrap_or_default(), 5000).to_owned(),
+        name: cut(node.text("description").unwrap_or_default(), 500).to_owned(),
+        note: cut(slots(node).get("notes").copied().unwrap_or_default(), 5000).to_owned(),
         splits: node.at("splits").map_or(Some(vec![]), |splits| splits.all("split").map(split).collect())?,
     })
 }

@@ -31,6 +31,7 @@ use crate::commands::Answer;
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::intake::{self, Entry, Origin, Statement};
+use crate::limits::cut;
 use crate::sorting::Sorter;
 use crate::{accounts, bookings, prices, rates, settings, shares, sorts};
 
@@ -188,11 +189,6 @@ fn shorten_entry(entry: &mut Entry) {
 
 fn shorten(text: &mut String, most: usize) {
     text.truncate(cut(text, most).len());
-}
-
-/// The first letters of a text.
-fn cut(text: &str, most: usize) -> &str {
-    text.char_indices().nth(most).map_or(text, |(end, _)| &text[..end])
 }
 
 pub struct Foreign {

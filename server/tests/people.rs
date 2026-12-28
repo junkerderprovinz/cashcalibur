@@ -311,7 +311,7 @@ async fn a_name_that_a_hidden_contract_has_is_free_for_the_partner() {
     owner.act(json!({ "do": "putContract", "contract": club })).await;
     owner.import("Geheim", &["28.11.2026;Fitnessstudio;-30,00"]).await;
     mara.act(json!({ "do": "putContract", "contract": club })).await;
-    owner.import("Giro", &["18.12.2026;Fitnessstudio;-30,00"]).await;
+    mara.import("Giro", &["18.12.2026;Fitnessstudio;-30,00"]).await;
 
     let names = async |who: &Client| {
         let state = who.state().await;
@@ -814,4 +814,144 @@ async fn an_archived_account_stays_there_when_somebody_else_adds_to_it() {
     owner.act(json!({ "do": "patchAccount", "id": id, "archived": true })).await;
     mara.file(&format!("account={}", id.as_str().unwrap()), &statement(IBAN, "Kiosk", "")).await;
     assert_eq!((owner.booking("Kiosk").await["account"].clone(), owner.account("Haushalt").await["archived"].clone()), (id, json!(true)));
+}
+
+#[tokio::test]
+async fn a_booking_of_the_bank_never_becomes_a_correction() {
+    let (owner, mara) = couple().await;
+    let id = owner.booking("Kino am Ring").await["id"].clone();
+    assert_eq!(mara.refused(json!({ "do": "patchBooking", "id": id, "fix": true })).await, "command_unknown");
+    assert_eq!(owner.booking("Kino am Ring").await["fix"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_loan_lets_go_of_a_contract_that_is_no_longer_seen() {
+    let (owner, mara) = couple().await;
+    let club = json!({ "name": "Kino am Ring", "amount": 1000, "day": 1, "from": "2026-12" });
+    let loan = json!({ "name": "Kino am Ring", "art": "auto", "sum": 90000, "rate": 0.0, "pay": 1000, "from": "2026-12", "extras": [] });
+    let now = json!({ "pay": 1000, "end": "2029-02" });
+    for last in [json!({ "do": "deleteLoan" }), json!({ "do": "putLoan", "now": null }), json!({ "do": "putLoan", "now": { "pay": 7777, "end": "2030-01" } })] {
+        owner.share("Giro", &[&mara]).await;
+        owner.act(json!({ "do": "putContract", "contract": club })).await;
+        let id = mara.act(json!({ "do": "putLoan", "loan": loan, "now": now })).await;
+        owner.share("Giro", &[]).await;
+        let before = owner.state().await["contracts"].clone();
+        assert_eq!(before.as_array().unwrap().len(), 1);
+
+        let mut last = last;
+        (last["id"], last["loan"]) = (id.clone(), loan.clone());
+        last["loan"]["id"] = id.clone();
+        mara.act(last).await;
+        assert_eq!(owner.state().await["contracts"], before);
+        owner.act(json!({ "do": "deleteContract", "name": "Kino am Ring" })).await;
+        if !mara.state().await["loans"].as_array().unwrap().is_empty() {
+            mara.act(json!({ "do": "deleteLoan", "id": id })).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_collection_with_hidden_bookings_is_only_deleted_by_whoever_made_it() {
+    let (owner, mara) = couple().await;
+    let project = json!({ "name": "Ausflug", "art": "reisen", "from": "2026-12-01", "to": "2026-12-31", "budget": null });
+    let id = owner.act(json!({ "do": "putProject", "project": project })).await["id"].clone();
+    for name in ["Kino am Ring", "Juwelier Gold"] {
+        owner.act(json!({ "do": "patchBooking", "id": owner.booking(name).await["id"], "project": id })).await;
+    }
+    let delete = json!({ "do": "deleteProject", "id": id });
+    assert_eq!(mara.refused(delete.clone()).await, "project_hidden");
+    assert_eq!(owner.booking("Juwelier Gold").await["project"], id);
+
+    owner.act(json!({ "do": "patchBooking", "id": owner.booking("Juwelier Gold").await["id"], "project": "" })).await;
+    mara.act(delete).await;
+    assert_eq!(owner.state().await["projects"], json!([]));
+}
+
+#[tokio::test]
+async fn a_category_others_have_a_limit_or_a_tax_mark_on_is_the_owners_to_delete() {
+    let (owner, mara) = couple().await;
+    let delete = json!({ "do": "deleteCategory", "name": "Wohnen", "to": null });
+    let mark = |limit: Value, tax: bool| {
+        let subs = json!([{ "name": "Miete", "was": "Miete", "tax": tax }]);
+        json!({ "do": "putCategory", "was": "Wohnen", "category": { "name": "Wohnen", "hue": 1, "limit": limit, "subs": subs } })
+    };
+    for (limit, tax) in [(json!(50000), false), (Value::Null, true)] {
+        owner.act(mark(limit, tax)).await;
+        assert_eq!(mara.refused(delete.clone()).await, "owner_only");
+    }
+    owner.act(mark(Value::Null, false)).await;
+    mara.act(json!({ "do": "limit", "category": "Wohnen", "limit": 100 })).await;
+    mara.act(delete).await;
+}
+
+#[tokio::test]
+async fn sorting_a_name_in_does_not_tell_of_a_hidden_rule() {
+    let (owner, mara) = couple().await;
+    let hit = |name: &str| json!({ "do": "sortIn", "hits": [{ "name": name, "category": "Lebensmittel" }] });
+    mara.act(hit("Juwelier")).await;
+    assert_eq!(mara.state().await["rules"], json!([]));
+    owner.act(hit("Juwelier")).await;
+    assert_eq!(owner.state().await["rules"][0]["category"], "Lebensmittel");
+}
+
+fn feed(name: &str, account: &Value) -> Value {
+    json!({ "key": format!("{name}|{}", account.as_str().unwrap()), "amount": 1000 })
+}
+
+fn goal(account: &Value, feeds: Value) -> Value {
+    json!({ "do": "putGoal", "goal": { "name": "Rad", "art": "fahrrad", "target": 90000, "monthly": 1000, "account": account, "feeds": feeds } })
+}
+
+#[tokio::test]
+async fn a_goal_stops_growing_with_an_account_that_is_no_longer_shared() {
+    let (owner, mara) = couple().await;
+    let giro = owner.account("Giro").await["id"].clone();
+    let own = mara.act(json!({ "do": "addAccount", "name": "Eigenes", "shared": ["1"] })).await;
+    mara.act(goal(&own, json!([feed("Kino am Ring", &giro)]))).await;
+    owner.import("Giro", &["10.12.2026;Kino am Ring;-10,00"]).await;
+    assert_eq!(mara.state().await["goals"][0]["saved"], 1000);
+
+    owner.share("Giro", &[]).await;
+    owner.import("Giro", &["20.12.2026;Kino am Ring;-10,00"]).await;
+    let kept = mara.state().await["goals"][0].clone();
+    assert_eq!((&kept["saved"], &kept["monthly"], &kept["feeds"]), (&json!(1000), &json!(0), &Value::Null));
+}
+
+#[tokio::test]
+async fn a_goal_is_not_fed_by_an_account_that_is_yet_to_come() {
+    let (owner, mara) = couple().await;
+    let own = mara.act(json!({ "do": "addAccount", "name": "Eigenes" })).await;
+    let next = json!((own.as_str().unwrap().parse::<i64>().unwrap() + 1).to_string());
+    mara.act(goal(&own, json!([feed("Praxis", &next)]))).await;
+    assert_eq!(owner.act(json!({ "do": "addAccount", "name": "Neu" })).await, next);
+    owner.import("Neu", &["20.12.2026;Praxis;-10,00"]).await;
+    let kept = mara.state().await["goals"][0].clone();
+    assert_eq!((&kept["saved"], &kept["feeds"]), (&json!(0), &Value::Null));
+}
+
+#[tokio::test]
+async fn a_goal_that_is_full_does_not_stop_the_booking_that_feeds_it() {
+    let (owner, mara) = couple().await;
+    let giro = owner.account("Giro").await["id"].clone();
+    let own = mara.act(json!({ "do": "addAccount", "name": "Eigenes" })).await;
+    let id = mara.act(goal(&own, json!([feed("Kino am Ring", &giro)]))).await;
+    let most = 10_000_000_000_000_i64;
+    mara.act(json!({ "do": "payIn", "id": id, "amount": most })).await;
+    owner.import("Giro", &["20.12.2026;Kino am Ring;-10,00"]).await;
+    assert_eq!(mara.state().await["goals"][0]["saved"], most);
+}
+
+#[tokio::test]
+async fn a_goal_that_goes_to_somebody_else_leaves_its_hidden_feeds_behind() {
+    let (owner, mara) = couple().await;
+    let (giro, hidden) = (owner.account("Giro").await["id"].clone(), owner.account("Geheim").await["id"].clone());
+    let own = mara.act(json!({ "do": "addAccount", "name": "Eigenes" })).await;
+    mara.share("Eigenes", &[&owner]).await;
+    owner.act(goal(&giro, json!([feed("Juwelier Gold", &hidden)]))).await;
+    owner.act(json!({ "do": "deleteAccount", "id": hidden })).await;
+    let mut moved = owner.state().await["goals"][0].clone();
+    moved["account"] = own;
+    owner.act(json!({ "do": "putGoal", "goal": moved })).await;
+    let text = mara.state().await["goals"].to_string();
+    assert!(text.contains("Rad") && !text.contains("Juwelier"), "{text}");
 }

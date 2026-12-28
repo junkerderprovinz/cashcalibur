@@ -240,10 +240,77 @@ async fn nobody_takes_back_what_somebody_else_did() {
 #[tokio::test]
 async fn whoever_lost_sight_of_an_account_brings_nothing_back_on_it() {
     let (owner, mara, id) = tied().await;
+    owner.act(json!({ "do": "deleteCommon", "id": id })).await;
     let gone = did(&mara, json!({ "do": "deleteBooking", "id": id })).await;
     owner.share("Giro", &[]).await;
     assert_eq!(mara.refused(undo(&gone)).await, "undo_changed");
     assert_eq!(owner.bookings().await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_change_is_not_taken_back_on_what_has_gone_out_of_sight_since() {
+    let owner = Client::new().await.locked("correct horse").await;
+    let hidden = owner.act(json!({ "do": "addAccount", "name": "Geheim" })).await;
+    let mara = owner.invites("Mara", &["Giro"]).await;
+    let giro = owner.account("Giro").await["id"].clone();
+    let id = owner.act(json!({ "do": "addBooking", "account": giro, "name": "Eis", "amount": -300 })).await;
+    let goal = json!({ "name": "Rad", "art": "rad", "target": 9000, "monthly": 0, "account": giro });
+    let saving = owner.act(json!({ "do": "putGoal", "goal": goal })).await;
+    let note = did(&mara, json!({ "do": "patchBooking", "id": id, "note": "Vanille" })).await;
+    let paid = did(&mara, json!({ "do": "payIn", "id": saving, "amount": 100 })).await;
+
+    owner.act(json!({ "do": "editBooking", "id": id, "account": hidden, "name": "Eis", "amount": 300, "day": "2026-12-22" })).await;
+    let mut goal = owner.state().await["goals"][0].clone();
+    goal["account"] = hidden;
+    owner.act(json!({ "do": "putGoal", "goal": goal })).await;
+    let now = all(&owner);
+    for change in [note, paid] {
+        assert_eq!(mara.refused(undo(&change)).await, "undo_changed");
+    }
+    assert_eq!(all(&owner), now);
+}
+
+#[tokio::test]
+async fn a_collection_that_was_deleted_never_comes_back_as_one_of_somebody_else() {
+    let (owner, mara, id) = tied().await;
+    let trip = |words: Value| json!({ "do": "putProject", "project": { "name": "Tour", "art": "reisen", "from": "2026-12-01", "to": "2026-12-31", "budget": null, "words": words } });
+    let own = mara.act(trip(json!([]))).await["id"].clone();
+    let club = json!({ "do": "putContract", "contract": { "name": "Verein", "amount": 500, "day": 5, "from": "2026-12" } });
+    mara.act(club.clone()).await;
+    mara.act(json!({ "do": "patchBooking", "id": id, "project": own })).await;
+    let moved = did(&mara, json!({ "do": "patchBooking", "id": id, "project": null })).await;
+    mara.act(json!({ "do": "deleteProject", "id": own })).await;
+    let secret = owner.act(trip(json!(["Kurhaus"]))).await["id"].clone();
+    assert_ne!(secret, own);
+    mara.act(undo(&moved)).await;
+    let seen = mara.state().await["projects"].clone();
+    assert!(seen.as_array().unwrap().iter().all(|p| p["id"] != secret), "{seen}");
+}
+
+#[tokio::test]
+async fn only_the_last_changes_of_a_person_are_kept() {
+    let (owner, mara, id) = tied().await;
+    let other = did(&mara, json!({ "do": "patchBooking", "id": id, "note": "Mara" })).await;
+    let mut kept = vec![];
+    for i in 0..21 {
+        kept.push(did(&owner, json!({ "do": "patchBooking", "id": id, "note": i.to_string() })).await);
+    }
+    assert_eq!(owner.refused(undo(&kept[0])).await, "undo_over");
+    owner.act(undo(&kept[20])).await;
+    owner.act(undo(&kept[19])).await;
+    assert_eq!(mara.refused(undo(&other)).await, "undo_changed");
+}
+
+#[tokio::test]
+async fn a_change_that_is_too_large_to_be_kept_offers_no_way_back() {
+    let c = Client::new().await;
+    c.import("Giro", &["01.12.2026;Kiosk;-5,00"]).await;
+    let id = c.booking("Kiosk").await["id"].clone();
+    let note = |text: &str| json!({ "since": 0, "command": { "do": "patchBooking", "id": id, "note": text } });
+    c.app.db().execute("UPDATE booking SET purpose = replace(hex(zeroblob(17000000)), '0', 'a')", []).unwrap();
+    assert_eq!(c.ok("POST", "/do", note("lang")).await.get("undo"), None);
+    c.app.db().execute("UPDATE booking SET purpose = ''", []).unwrap();
+    assert!(c.ok("POST", "/do", note("kurz")).await["undo"].is_string());
 }
 
 #[tokio::test]

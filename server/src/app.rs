@@ -48,6 +48,7 @@ pub struct Inner {
     pub fints: ways::fints::Desk,
     pub claimed: ways::simplefin::Claimed,
     pub asked: ki::Asked,
+    pub folders: tax::Folders,
     /// Held while files in the data folder are written, copied or cleared away.
     pub files: tokio::sync::Mutex<()>,
     changed: broadcast::Sender<i64>,
@@ -108,6 +109,7 @@ impl App {
             fints: ways::fints::Desk::default(),
             claimed: ways::simplefin::Claimed::default(),
             asked: ki::Asked::default(),
+            folders: tax::Folders::default(),
             files: tokio::sync::Mutex::new(()),
             changed: broadcast::channel(16).0,
             sessions: watch::Sender::default(),

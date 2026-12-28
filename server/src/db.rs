@@ -7,6 +7,7 @@ use rusqlite::functions::FunctionFlags;
 
 use crate::sorting::holds;
 use crate::sorts::guessed_kind;
+use crate::sums::Sum;
 use crate::undo;
 
 type Key = [u8; 32];
@@ -23,11 +24,13 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0009.sql"),
     include_str!("../migrations/0010.sql"),
     include_str!("../migrations/0011.sql"),
+    include_str!("../migrations/0012.sql"),
 ];
 
 /// Who is asking and what they may see, filled anew for every request. People
 /// see a contract or a collection when it touches a booking they see, or when it
-/// is their own, and somebody else's rule when it fits a booking they both see.
+/// is their own, and of somebody else's rule the words that fit a payee they both
+/// see. A payee that others have entered since the rule was made does not count.
 /// The price of a contract is the last one they see too, while its amount may
 /// come from a hidden account. Where a hidden contract has its name, it has a
 /// number behind it that only those get to read who see both.
@@ -50,11 +53,15 @@ const SCOPE: &str = "
            OR EXISTS (SELECT 1 FROM seen_booking b WHERE b.contract_id = c.id);
     CREATE TEMP VIEW seen_project AS SELECT p.* FROM project p, me
         WHERE p.made_by = me.person_id OR EXISTS (SELECT 1 FROM seen_booking b WHERE b.project_id = p.id);
-    CREATE TEMP VIEW seen_rule AS WITH payee AS MATERIALIZED (
-            SELECT DISTINCT fold(b.name) AS name, r.person_id FROM seen_booking b JOIN reach r ON r.account_id = b.account_id)
-        SELECT r.* FROM rule r, me
+    CREATE TEMP VIEW seen_word AS WITH payee AS MATERIALIZED (
+            SELECT fold(b.name) AS name, r.person_id, min(iif(coalesce(b.named_by, a.holder) = r.person_id, 0, b.id)) AS first
+            FROM seen_booking b JOIN account a ON a.id = b.account_id JOIN reach r ON r.account_id = b.account_id GROUP BY 1, 2),
+            payees AS MATERIALIZED (SELECT person_id, group_concat(name, char(10)) AS names FROM payee GROUP BY 1)
+        SELECT w.* FROM rule_word w JOIN rule r ON r.id = w.rule_id, me
         WHERE r.made_by = me.person_id
-           OR EXISTS (SELECT 1 FROM rule_word w JOIN payee ON payee.person_id = r.made_by AND holds(payee.name, w.key) WHERE w.rule_id = r.id);";
+           OR EXISTS (SELECT 1 FROM payees WHERE payees.person_id = r.made_by AND holds(payees.names, w.key))
+              AND EXISTS (SELECT 1 FROM payee WHERE payee.person_id = r.made_by AND payee.first <= r.newest AND holds(payee.name, w.key));
+    CREATE TEMP VIEW seen_rule AS SELECT r.* FROM rule r, me WHERE r.made_by = me.person_id OR r.id IN (SELECT rule_id FROM seen_word);";
 
 /// The database is encrypted with the key from its first page on, its
 /// write-ahead log included.
@@ -161,8 +168,10 @@ fn migrated(mut db: Connection, to: usize) -> anyhow::Result<Connection> {
     // SQLite only lowers ASCII, which would make a search miss every umlaut.
     let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
     db.create_scalar_function("fold", 1, flags, |c| Ok(c.get::<Option<String>>(0)?.map(|t| t.to_lowercase())))?;
-    db.create_scalar_function("holds", 2, flags, |c| Ok(holds(&c.get::<String>(0)?, &c.get::<String>(1)?)))?;
+    db.create_scalar_function("holds", 2, flags, |c| Ok(holds(c.get_raw(0).as_str()?, c.get_raw(1).as_str()?)))?;
     db.create_scalar_function("guessed_kind", 1, flags, |c| Ok(guessed_kind(&c.get::<String>(0)?)))?;
+    // The schema has views with sums, also where nothing in it is trusted.
+    db.create_aggregate_function("sum", 1, flags | FunctionFlags::SQLITE_INNOCUOUS, Sum)?;
     let done: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
     if done > newest() {
         bail!("the database was written by a newer version of CoinRealm");
@@ -417,6 +426,21 @@ mod tests {
     }
 
     #[test]
+    fn names_from_before_they_had_an_end_are_shortened_and_stay_apart() {
+        let long = "x".repeat(5000);
+        let rows = format!(
+            "INSERT INTO category (id, name) VALUES (1, '{long}'), (2, '{long}'), (3, substr('{long}', 1, 600));
+             INSERT INTO account (name, holder) VALUES ('{long}', 1), ('{long}y', 1);
+             INSERT INTO contract (name, alias, payee_key, amount, day, since, made_by) VALUES ('{long}', '{long}', 'strom', 1, 1, '2026-01', 1);"
+        );
+        let db = migrated(include_str!("../migrations/0012.sql"), &rows);
+        let read = |sql: &str| db.query_row(sql, [], |r| r.get::<_, String>(0)).unwrap();
+        assert_eq!(read("SELECT group_concat(length(name) ORDER BY id) FROM category"), "502,502,600");
+        assert_eq!(read("SELECT count(DISTINCT name) || '-' || max(length(name)) FROM account"), "2-502");
+        assert_eq!(read("SELECT length(name) || '-' || length(alias) FROM contract"), "502-502");
+    }
+
+    #[test]
     fn a_database_goes_from_encrypted_to_readable_and_back() {
         let folder = TempDir::new().unwrap();
         let mut db = open(&folder.path().join("a.db"), &KEY).unwrap();
@@ -470,7 +494,7 @@ mod tests {
         assert_eq!(read("SELECT group_concat(name || made_by) FROM contract"), "Strom1,Rad2");
         assert_eq!(read("SELECT group_concat(assisted) FROM person"), "1,0");
         assert_eq!(read("SELECT word FROM rule_word WHERE rule_id = 3"), "Kino");
-        assert_eq!(read("SELECT group_concat(name) FROM booking"), "Kino,Bar");
+        assert_eq!(read("SELECT group_concat(name ORDER BY id) FROM booking"), "Kino,Bar");
         assert_eq!(db.query_row("PRAGMA foreign_key_check", [], |_| Ok(())).optional().unwrap(), None);
 
         db.execute_batch("DELETE FROM bank; DELETE FROM person WHERE id = 1").unwrap();
