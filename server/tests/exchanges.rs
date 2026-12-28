@@ -514,3 +514,19 @@ async fn prices_are_only_asked_for_coins_that_are_there() {
     let asked = fake.last("GET /api/v3/coins/markets").query.to_lowercase();
     assert!(asked.contains("btc") && !asked.contains("eth"), "{asked}");
 }
+
+#[tokio::test]
+async fn the_next_page_at_coinbase_is_at_coinbase() {
+    let fake = Fake::start().await;
+    let c = server(&fake).await;
+    let pair = EcdsaKeyPair::generate(&ECDSA_P256_SHA256_FIXED_SIGNING).unwrap();
+    let der: EcPrivateKeyRfc5915Der = pair.private_key().as_der().unwrap();
+    let key = STANDARD.encode(der.as_ref());
+    for (next, pages) in [(".elsewhere.example/v2/accounts", 1), ("@elsewhere.example/v2/accounts", 1), ("/v2/accounts?after=again", 2)] {
+        let asked = fake.asked().len();
+        fake.answer("GET /v2/accounts", json!({ "data": [], "pagination": { "next_uri": next } }));
+        let sent = tokio::time::timeout(std::time::Duration::from_secs(20), c.send("POST", "/banks", connect("coinbase", &key))).await;
+        assert_eq!(sent.expect("an end").1, json!({ "error": "service_unclear" }), "{next}");
+        assert_eq!(fake.asked().len(), asked + pages, "{next}");
+    }
+}

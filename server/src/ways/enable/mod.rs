@@ -11,7 +11,7 @@ use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Delivered, Delivery, Reach, standing};
+use super::{Delivered, Delivery, Pages, Reach, standing};
 use crate::app::App;
 use crate::calendar::{day_of, days_between};
 use crate::error::{Error, Result};
@@ -199,10 +199,12 @@ async fn transactions(service: &Service<'_>, uid: &str, since: Option<Date>) -> 
     };
     let first = query.len();
     let mut list = vec![];
+    let mut pages = Pages::default();
     loop {
         let page: Page = service.get(&format!("/accounts/{uid}/transactions"), &query).await?;
         list.extend(page.transactions);
         let Some(key) = page.continuation_key else { return Ok(list) };
+        pages.turn(list.len(), &key)?;
         query.truncate(first);
         query.push(("continuation_key", key));
     }

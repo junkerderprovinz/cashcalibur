@@ -13,7 +13,8 @@ pub mod simplefin;
 mod snaptrade;
 mod up;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+use std::time::Duration;
 
 use axum::Json;
 use axum::extract::{Extension, Path, State};
@@ -24,7 +25,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::app::{App, show_accounts};
-use crate::auth::Who;
+use crate::auth::{Who, digest};
 use crate::calendar::{day_of, days_later, month};
 use crate::commands::Answer;
 use crate::error::{Error, Result};
@@ -36,6 +37,15 @@ use crate::{bookings, prices, rates, settings, shares, sorts};
 /// How far a fetch reaches back behind the last one, for bookings a bank
 /// enters late.
 const OVERLAP: i32 = 14;
+
+/// How long a bank may take to deliver, however many pages it has.
+const PATIENCE: Duration = Duration::from_secs(30 * 60);
+
+/// More than this no household has at one bank, and it is not looked at.
+const ACCOUNTS: usize = 1000;
+const POSITIONS: usize = 10_000;
+const ROWS: usize = 500_000;
+const PAGES: usize = 10_000;
 
 /// The setting that holds the revision at which a backup was last put in place.
 pub const RESTORED: &str = "restored";
@@ -72,6 +82,15 @@ impl Delivery {
             Err(e) => return Err(e),
         }
         Ok(())
+    }
+
+    /// Whether this can be what somebody has at a bank.
+    fn plausible(&self) -> bool {
+        let sum = |count: fn(&Delivered) -> usize| self.accounts.iter().map(count).sum::<usize>();
+        self.accounts.len() <= ACCOUNTS
+            && sum(|a| a.statement.entries.len() + a.foreign.iter().map(|f| f.statement.entries.len()).sum::<usize>()) <= ROWS
+            && sum(|a| a.holdings.iter().chain(a.foreign.iter().map(|f| &f.holdings)).map(Vec::len).sum()) <= POSITIONS
+            && sum(|a| a.coins.as_ref().map_or(0, Vec::len)) <= POSITIONS
     }
 
     /// Nothing but trouble is an error.
@@ -145,6 +164,22 @@ pub struct Holding {
     pub paid: Option<f64>,
 }
 
+/// Keeps a list that comes in pages from going on forever.
+#[derive(Default)]
+struct Pages(HashSet<Vec<u8>>);
+
+impl Pages {
+    /// Called with how many rows are there so far and what names the next page.
+    fn turn(&mut self, rows: usize, next: &str) -> Result {
+        let further = rows <= ROWS && self.0.len() < PAGES && self.0.insert(digest(next));
+        if further { Ok(()) } else { Err(Error::Upstream("service_unclear")) }
+    }
+}
+
+async fn in_time<T>(limit: Duration, work: impl Future<Output = Result<T>>) -> Result<T> {
+    tokio::time::timeout(limit, work).await.unwrap_or(Err(Error::Upstream("service_down")))
+}
+
 type Fields = Map<String, Value>;
 
 /// Turns what the user typed into what is kept to come back with.
@@ -163,6 +198,10 @@ async fn open(app: &App, way: &str, fields: Fields) -> Result<Value> {
 
 /// Gets what is new, or as much as there is.
 async fn fetch(app: &App, way: &str, access: &Value, reach: &Reach) -> Result<Delivery> {
+    in_time(PATIENCE, fetch_all(app, way, access, reach)).await
+}
+
+async fn fetch_all(app: &App, way: &str, access: &Value, reach: &Reach) -> Result<Delivery> {
     let outside = &app.outside;
     match way {
         "address" => address::fetch(outside, access).await,
@@ -184,6 +223,8 @@ pub struct Reach {
     app: App,
     /// None for an access that is new.
     bank: Option<Id>,
+    /// When a backup had last been put in place as the fetch began.
+    restored: Option<i64>,
 }
 
 /// What is here of an account before a fetch.
@@ -196,6 +237,10 @@ pub struct Past {
 }
 
 impl Reach {
+    fn new(app: &App, db: &Connection, bank: Option<Id>) -> Result<Reach> {
+        Ok(Reach { app: app.clone(), bank, restored: settings::read(db, RESTORED)? })
+    }
+
     fn past(&self, reference: &str, iban: Option<&str>) -> Result<Past> {
         let Some(bank) = self.bank else { return Ok(Past::default()) };
         let db = self.app.db();
@@ -278,18 +323,23 @@ pub struct Connect {
 }
 
 pub async fn connect(State(app): State<App>, Extension(who): Extension<Who>, Json(new): Json<Connect>) -> Result<Json<Answer>> {
+    let reach = Reach::new(&app, &app.db(), None)?;
     let access = open(&app, &new.way, new.fields).await?;
-    let delivery = fetch(&app, &new.way, &access, &Reach { app: app.clone(), bank: None }).await?;
-    let name = keep(&app, &who, &new.way, &new.name, new.renew, access, delivery).await?;
+    let delivery = fetch(&app, &new.way, &access, &reach).await?;
+    let name = keep(&reach, &who, &new.way, &new.name, new.renew, access, delivery).await?;
     app.claimed.clear();
     Answer::new(&app, &who, new.since, json!(name))
 }
 
 /// Writes a new connection down with what it delivered. Returns the name it
-/// got.
-async fn keep(app: &App, who: &Who, way: &str, name: &str, renew: bool, access: Value, delivery: Delivery) -> Result<String> {
+/// got. After a restore `who` can be somebody else, so then it is dropped.
+async fn keep(reach: &Reach, who: &Who, way: &str, name: &str, renew: bool, access: Value, delivery: Delivery) -> Result<String> {
+    let app = &reach.app;
     ready(app, &delivery).await?;
     app.write(who, |db| {
+        if settings::read(db, RESTORED)? != reach.restored {
+            return Err(Error::NotFound);
+        }
         let nameless = exchanges::nameless(way);
         let same = if nameless && !renew { opened_by(app, db, who, way, &access)? } else { None };
         let (bank, name) = match same {
@@ -420,16 +470,43 @@ pub async fn fetch_now(State(app): State<App>, Extension(who): Extension<Who>, P
     Answer::new(&app, &who, known.since, Value::Null)
 }
 
+/// A bank as it was when something began that ends in writing to it. A restore
+/// can meanwhile give its number to another one.
+#[derive(PartialEq)]
+struct Held {
+    id: Id,
+    way: String,
+    name: String,
+    /// None for the owner, who may be called something else in a backup.
+    holder: Option<Vec<u8>>,
+}
+
+impl Held {
+    fn read(db: &Connection, id: Id) -> Result<Held> {
+        let sql = "SELECT way, b.name, iif(owner, NULL, handle) FROM bank b JOIN person p ON p.id = holder WHERE b.id = ?";
+        Ok(db.query_row(sql, [id], |r| Ok(Held { id, way: r.get(0)?, name: r.get(1)?, holder: r.get(2)? }))?)
+    }
+
+    /// Writes in the name of whoever holds the bank, unless it is gone.
+    fn write<T>(&self, app: &App, change: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        let who = holder(&app.db(), self.id)?;
+        app.write(&who, |db| {
+            let same = holder(db, self.id)?.person == who.person && Held::read(db, self.id)? == *self;
+            if same { change(db) } else { Err(Error::NotFound) }
+        })
+    }
+}
+
 /// Fetches what is new at a bank. What goes wrong is also kept with the bank,
 /// for whoever opens the app later.
 pub async fn refresh(app: &App, bank: Id) -> Result {
-    let way: String = app.db().query_row("SELECT way FROM bank WHERE id = ?", [bank], |r| r.get(0))?;
+    let (way, person): (String, i64) = app.db().query_row("SELECT way, holder FROM bank WHERE id = ?", [bank], |r| Ok((r.get(0)?, r.get(1)?)))?;
     // Held until the outcome is written down.
-    let _turn = if way == "fints" { Some(app.fints.turn()?) } else { None };
-    let (access, trouble, restored): (Option<Vec<u8>>, Option<String>, Option<i64>) = {
+    let _turn = if way == "fints" { Some(app.fints.turn(person)?) } else { None };
+    let (held, reach, access, trouble): (Held, Reach, Option<Vec<u8>>, Option<String>) = {
         let db = app.db();
         let (access, trouble) = db.query_row("SELECT access, trouble FROM bank WHERE id = ?", [bank], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        (access, trouble, settings::read(&db, RESTORED)?)
+        (Held::read(&db, bank)?, Reach::new(app, &db, Some(bank))?, access, trouble)
     };
     if way == "fints"
         && let Some(e) = trouble.as_deref().and_then(fints::needs_user)
@@ -437,11 +514,9 @@ pub async fn refresh(app: &App, bank: Id) -> Result {
         return Err(e);
     }
     let access = if way == "address" { address::known(&app.db(), bank)? } else { app.vault.unseal(&access.ok_or(Error::Upstream("access_missing"))?)? };
-    let reach = Reach { app: app.clone(), bank: Some(bank) };
-    let done = async { arrive(app, bank, restored, fetch(app, &way, &access, &reach).await?).await };
+    let done = async { arrive(&reach, &held, fetch(app, &way, &access, &reach).await?).await };
     if let Err(e) = done.await {
-        let who = holder(&app.db(), bank)?;
-        app.write(&who, |db| {
+        held.write(app, |db| {
             let code = e.code();
             let due = db.query_row("SELECT due_at FROM bank WHERE id = ?", [bank], |r| r.get(0))?;
             let refusal = way == "fints" && matches!(code, "bank_refused" | "service_unclear");
@@ -474,14 +549,14 @@ fn after_trouble(due: Option<Timestamp>, wait: SignedDuration) -> Timestamp {
     due.filter(|due| *due > now).map_or(now + wait, |due| due.min(now + wait))
 }
 
-/// Writes down what a connected bank delivered. `restored` is when a backup had
-/// last been put in place as the fetch began. After another one the delivery would
-/// hide the time between the two, so only a new access stays.
-async fn arrive(app: &App, bank: Id, restored: Option<i64>, delivery: Delivery) -> Result {
+/// Writes down what a connected bank delivered. After a restore the delivery
+/// would hide the time since the backup, so only a new access stays.
+async fn arrive(reach: &Reach, held: &Held, delivery: Delivery) -> Result {
+    let app = &reach.app;
     ready(app, &delivery).await?;
-    let who = holder(&app.db(), bank)?;
-    app.write(&who, |db| {
-        if settings::read(db, RESTORED)? != restored {
+    let bank = held.id;
+    held.write(app, |db| {
+        if settings::read(db, RESTORED)? != reach.restored {
             if let Some(access) = delivery.access.filter(|_| delivery.more.is_none()) {
                 db.execute("UPDATE bank SET access = ?, trouble = NULL WHERE id = ?", params![app.vault.seal(&access)?, bank])?;
             }
@@ -511,6 +586,9 @@ pub fn start_over(app: &App, db: &Connection) -> Result {
 /// of coins that are new here. Where a source is out of reach, the last ones
 /// have to do.
 async fn ready(app: &App, delivery: &Delivery) -> Result {
+    if !delivery.plausible() {
+        return Err(Error::Upstream("service_unclear"));
+    }
     let main = rates::main(&app.db())?;
     let mut used: Vec<&str> = currencies(&delivery.accounts).collect();
     used.retain(|c| *c != main);
@@ -534,7 +612,8 @@ fn currencies(accounts: &[Delivered]) -> impl Iterator<Item = &str> {
 fn deliver(app: &App, db: &Connection, bank: Id, delivery: Delivery) -> Result {
     // What else lies in an account only has a say if it is euros.
     let euros = currencies(&delivery.accounts).filter(|c| *c == "EUR");
-    rates::settle(db, delivery.accounts.iter().map(|a| a.currency.as_str()).filter(|c| !c.is_empty()).chain(euros))?;
+    let own = delivery.accounts.iter().map(|a| a.currency.as_str()).filter(|c| rates::code(c).as_deref() == Some(c));
+    rates::settle(db, own.chain(euros))?;
     let mut trouble = delivery.trouble;
     for account in delivery.accounts {
         if !unwanted(db, bank, &account.reference)? {
@@ -753,4 +832,26 @@ pub fn remember_worth(db: &Connection, today: Date) -> Result {
 /// hand from then on.
 pub fn drop_bank(db: &Connection, who: &Who, name: &str) -> Result {
     if db.execute("DELETE FROM bank WHERE name = ? AND holder = ?", params![name, who.person])? == 0 { Err(Error::NotFound) } else { Ok(()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_bank_that_never_finishes_counts_as_down() {
+        let late = in_time(PATIENCE, async { Ok(tokio::time::sleep(PATIENCE * 2).await) }).await;
+        assert_eq!(late.unwrap_err().code(), "service_down");
+        assert!(in_time(PATIENCE, async { Ok(()) }).await.is_ok());
+    }
+
+    #[test]
+    fn a_list_ends_when_its_pages_do_not() {
+        let mut pages = Pages::default();
+        assert!(pages.turn(1000, "a").is_ok() && pages.turn(2000, "b").is_ok());
+        assert!(pages.turn(3000, "a").is_err(), "a page that was there before");
+        assert!(Pages::default().turn(ROWS + 1, "a").is_err());
+        let mut pages = Pages::default();
+        assert_eq!((0..).take_while(|n| pages.turn(1, &n.to_string()).is_ok()).count(), PAGES);
+    }
 }

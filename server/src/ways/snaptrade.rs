@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use super::{Delivered, Delivery, Holding, Past, Reach, secret, standing, titled};
+use super::{Delivered, Delivery, Holding, Pages, Past, Reach, secret, standing, titled};
 use crate::calendar::days_between;
 use crate::error::Result;
 use crate::import::{day, decimal, in_cents};
@@ -156,6 +156,7 @@ impl Service<'_> {
 
     async fn transactions(&self, account: &str, since: Option<Date>) -> Result<Vec<Transaction>> {
         let mut list = vec![];
+        let mut pages = Pages::default();
         loop {
             let mut query = vec![("offset", list.len().to_string()), ("limit", "1000".to_owned())];
             query.extend(since.map(|day| ("startDate", day.to_string())));
@@ -165,6 +166,7 @@ impl Service<'_> {
             if last || list.len() >= page.pagination.total {
                 return Ok(list);
             }
+            pages.turn(list.len(), &list.len().to_string())?;
         }
     }
 }

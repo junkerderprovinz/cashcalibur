@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::{Delivered, Delivery, Reach, day_in, secret, standing, titled};
+use super::{Delivered, Delivery, Pages, Reach, day_in, secret, standing, titled};
 use crate::error::Result;
 use crate::import::in_cents;
 use crate::intake::{Entry, Statement};
@@ -85,14 +85,14 @@ pub async fn fetch(outside: &Outside, access: &Value, reach: &Reach) -> Result<D
     let mut transactions: Vec<Transaction> = vec![];
     let start = since.map(|day| ("start", day.to_string()));
     let mut cursor = None;
+    let mut pages = Pages::default();
     loop {
         let query: Vec<_> = start.clone().into_iter().chain(cursor.map(|c| ("cursor", c))).collect();
         let page: Items<Transaction> = get(outside, access, "transactions", &query).await?;
         transactions.extend(page.items);
-        cursor = page.cursor.next;
-        if cursor.is_none() {
-            break;
-        }
+        let Some(next) = page.cursor.next else { break };
+        pages.turn(transactions.len(), &next)?;
+        cursor = Some(next);
     }
     let several = list.iter().any(|a| a.connection.name != list[0].connection.name);
     let trouble = list.iter().any(|a| a.status == "INACTIVE").then_some("access_expired");
