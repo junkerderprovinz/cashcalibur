@@ -104,11 +104,11 @@ export function useLink(b: Accessor<Booking>, done: () => void) {
   };
 }
 
-/** Asks whether payments onto an account that somebody else holds are transfers. */
+/** Asks whether payments onto an account that somebody else holds are spending or transfers. */
 export function CrossingAsk(props: { c: Crossing }) {
   const { busy, run } = useBusy();
   const say = (moves: boolean) => run(() => settleCrossing(props.c, moves));
-  return <Row name={between(props.c)} sub={question(props.c)} tile={<Tile art="tausch" />} end={<><button type="button" class="icon" aria-label="Nein" title="Nein" disabled={busy()} onClick={() => say(false)}><Glyph name="IconClose" size={14} /></button><Action label="Ja" glyph="IconCheck" disabled={busy()} onClick={() => say(true)} /></>} />;
+  return <Row name={between(props.c)} sub={question(props.c)} tile={<Tile art="tausch" />} below={<span class="answers"><Action label="Ausgabe" glyph="IconReceipt" disabled={busy()} onClick={() => say(false)} /><Action label="Umbuchung" glyph="IconSync" disabled={busy()} onClick={() => say(true)} /></span>} />;
 }
 
 /** The same question in the window of a booking, where the answer can be changed later. */

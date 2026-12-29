@@ -12,11 +12,11 @@ export const crossingOf = (b: Booking) => state.crossings.find((c) => c.bookings
 export const between = (c: Crossing) => `Von ${called(c.account)} an ${called(c.other)}`;
 export function question(c: Crossing) {
   const holder = others().find((p) => p.id === accountOf(c.other)?.holder)?.name;
-  return `Sind das immer Umbuchungen?${holder ? ` ${called(c.other)} ist von ${holder}.` : ""}`;
+  return `Ist das eine Ausgabe, etwa für die Miete, oder nur eine Umbuchung?${holder ? ` ${called(c.other)} ist von ${holder}.` : ""}`;
 }
 export const transferTo = (c: Crossing) => `Umbuchung an ${called(c.other)}`;
 
 /** Counts for every payment between the two accounts, those that are still to come as well. */
 export async function settleCrossing({ account, other }: Crossing, moves: boolean) {
-  if (await tell({ do: "crossing", account, other, moves })) sayDone(`Zahlungen an ${called(other)} sind ${moves ? "Umbuchungen, auch die bisherigen" : "keine Umbuchungen"}.`);
+  if (await tell({ do: "crossing", account, other, moves })) sayDone(`Zahlungen an ${called(other)} ${moves ? "sind Umbuchungen" : "zählen als Ausgaben"}, auch die bisherigen.`);
 }

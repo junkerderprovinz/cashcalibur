@@ -20,16 +20,16 @@ beforeEach(() => {
 
 test("asks about a pair of accounts once, however many payments there are", () => {
   expect(unclear()).toEqual([asked]);
-  expect([between(asked), question(asked), transferTo(asked)]).toEqual(["Von Giro an Haushalt", "Sind das immer Umbuchungen? Haushalt ist von Mara.", "Umbuchung an Haushalt"]);
+  expect([between(asked), question(asked), transferTo(asked)]).toEqual(["Von Giro an Haushalt", "Ist das eine Ausgabe, etwa für die Miete, oder nur eine Umbuchung? Haushalt ist von Mara.", "Umbuchung an Haushalt"]);
 });
 test("asks without a name where the holder has none", () => {
   shared.people[1].name = "";
-  expect(question(asked)).toBe("Sind das immer Umbuchungen?");
+  expect(question(asked)).toBe("Ist das eine Ausgabe, etwa für die Miete, oder nur eine Umbuchung?");
 });
 test("finds what was said about the payment in a window", () => {
   expect([crossingOf({ id: "9" } as Booking)?.moves, crossingOf({ id: "5" } as Booking)]).toEqual([false, undefined]);
 });
-test.each([[true, "Zahlungen an Haushalt sind Umbuchungen, auch die bisherigen."], [false, "Zahlungen an Haushalt sind keine Umbuchungen."]])("sends %j for the pair and says so", async (moves, said) => {
+test.each([[true, "Zahlungen an Haushalt sind Umbuchungen, auch die bisherigen."], [false, "Zahlungen an Haushalt zählen als Ausgaben, auch die bisherigen."]])("sends %j for the pair and says so", async (moves, said) => {
   await settleCrossing(asked, moves);
   expect(act).toHaveBeenLastCalledWith({ do: "crossing", account: "1", other: "2", moves });
   expect(shared.toast).toBe(said);
