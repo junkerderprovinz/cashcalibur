@@ -1,4 +1,4 @@
-import { signInReauthTextEn, signInTextEn, signInTileTextEn } from "@glimstone/core";
+import { encryptionBand, signInReauthTextEn, signInTextEn, signInTileTextEn } from "@glimstone/core";
 import { expect, test } from "vitest";
 import { CARD, KEY, REAUTH, REFUSED, TILE, afterReset } from "./access-words.ts";
 
@@ -27,4 +27,9 @@ test("a reset names only what it took away", () => {
   expect(afterReset(nothing)).toBe("Alle anderen Geräte sind abgemeldet.");
   expect(afterReset({ ...nothing, passkeys: 1 })).toBe("Alle anderen Geräte sind abgemeldet. Dein Passkey ist gelöscht. Unter Einstellungen > Sperre kannst du das wieder einrichten.");
   expect(afterReset({ ...nothing, passkeys: 3, twoFactor: true })).toBe("Alle anderen Geräte sind abgemeldet. Die Zwei-Faktor-Authentifizierung ist aus. Deine 3 Passkeys sind gelöscht. Unter Einstellungen > Sperre kannst du das wieder einrichten.");
+});
+
+test("a key that stays readable is never called safe", () => {
+  const band = encryptionBand({ sealed: true, readable: true, codes: 0 }, true, KEY, "CoinRealm");
+  expect(band).toMatchObject({ tone: "warn", title: "Der Schlüssel liegt offen" });
 });
