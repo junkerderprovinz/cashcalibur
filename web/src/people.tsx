@@ -18,7 +18,7 @@ import { sentence } from "./refusals.ts";
 import { act, actAll, state } from "./state.ts";
 import { active, attempt, close, closeWithout, inTurn, isMine, open, say, shareable, tell } from "./store.ts";
 import { Portrait } from "./things.tsx";
-import { Action, Row, SheetFrame, Switch, Tile, saveFoot, steps, type FrameParts } from "./ui.tsx";
+import { Action, Cap, Row, SheetFrame, Switch, Tile, saveFoot, steps, type FrameParts } from "./ui.tsx";
 
 /** Lets somebody in, which an old sign-in may only do after the password. */
 const admit = <T,>(command: Parameters<typeof act>[0]) => attempt(confirmed(() => act<T>(command)));
@@ -33,12 +33,10 @@ function Sees(props: { among: Account[]; value: string[]; person?: string; onTur
   );
 }
 
+export const SEEING = "Wer neu dazukommt, wird vorher gefragt. Wer ein Konto sieht, kann darauf auch Buchungen ändern. Umbenennen oder löschen kannst nur du es.";
 /** The step in which somebody says who else sees these accounts, or saves for a goal. */
-export const Seers = (props: { value: string[]; of?: Account[]; note?: string; onTurn: (id: string) => void }) => (
-  <>
+export const Seers = (props: { value: string[]; of?: Account[]; onTurn: (id: string) => void }) => (
     <div class="rows"><For each={others()}>{(p) => <Switch label={nameOf(p)} sub={p.joined ? answerOf(p.id, props.of ?? []) : INVITED} tile={<Face p={p} name={nameOf(p)} />} checked={props.value.includes(p.id)} onChange={() => props.onTurn(p.id)} />}</For></div>
-    <p class="from">{props.note ?? "Wer neu dazukommt, wird vorher gefragt. Wer ein Konto sieht, kann darauf auch Buchungen ändern. Umbenennen oder löschen kannst nur du es."}</p>
-  </>
 );
 /** Leads to that step. It is only there once somebody else is. */
 export const ShareRow = (props: { value: string[]; sub?: string; onClick: () => void }) => <Show when={others().length}><div class="rows"><Row name="Freigeben" sub={props.sub ?? seers(props.value)} tile={<Tile glyph="IconAccounts" />} onClick={() => props.onClick()} /></div></Show>;
@@ -188,8 +186,7 @@ function Other(props: { p: Person }) {
         <div class="stack">
           <Show when={state.person.owner}><div class="rows"><Row name="Name und Bild" tile={<Face p={props.p} name={name} />} onClick={() => setStep("looks")} /></div></Show>
           <Show when={mine().length} fallback={<p class="said">Du hast noch keine eigenen Konten, die du freigeben könntest.</p>}>
-            <div class="labelled"><span class="cap">Darf diese Konten sehen</span><Sees among={mine()} person={props.p.id} value={mine().filter((a) => given(a).includes(props.p.id)).map((a) => a.id)} onTurn={(id) => void turnFor([id], props.p.id)} /></div>
-            <p class="from">Zu einem Konto gehören auch seine Buchungen und Verträge. {name} wird vorher gefragt.</p>
+            <div class="labelled"><Cap hint={`Zu einem Konto gehören auch seine Buchungen und Verträge. ${name} wird vorher gefragt.`}>Darf diese Konten sehen</Cap><Sees among={mine()} person={props.p.id} value={mine().filter((a) => given(a).includes(props.p.id)).map((a) => a.id)} onTurn={(id) => void turnFor([id], props.p.id)} /></div>
           </Show>
           <Show when={state.person.owner}>
             <Action label="Neuer Einladungslink" glyph="IconLink" wide disabled={busy()} onClick={() => void again()} />
@@ -218,22 +215,20 @@ export function InviteWindow() {
   const parts = steps(link, (link): FrameParts => {
     if (link) return sending(name().trim(), link);
     return {
-      title: "Jemanden einladen", at: "form",
+      title: "Jemanden einladen", at: "form", hint: "Danach bekommst du einen Link, den du selbst verschickst.",
       foot: saveFoot("Einladen", () => void invite(), () => !name().trim() || (nameless && !own().trim()) || busy(), "IconSend"),
       body: (
         <div class="stack">
           <Field label="Name" hint="Wen lädst du ein?" value={name()} onChange={setName} />
           <Show when={nameless}><Field label="Dein Name" hint="Damit man weiß, wer du bist" value={own()} onChange={setOwn} /></Show>
-          <p class="from">Danach bekommst du einen Link, den du selbst verschickst.</p>
           <Show when={mine().length}>
-            <div class="labelled"><span class="cap">Darf diese Konten sehen</span><Sees among={mine()} value={sees()} onTurn={(id) => setSees(turned(sees(), id))} /></div>
-            <p class="from">Das kannst du jederzeit ändern. Ohne Freigabe sieht niemand deine Konten.</p>
+            <div class="labelled"><Cap hint="Das kannst du jederzeit ändern. Ohne Freigabe sieht niemand deine Konten.">Darf diese Konten sehen</Cap><Sees among={mine()} value={sees()} onTurn={(id) => setSees(turned(sees(), id))} /></div>
           </Show>
         </div>
       ),
     };
   });
-  return <SheetFrame steady title={parts().title!} at={parts().at} foot={parts().foot}>{parts().body}</SheetFrame>;
+  return <SheetFrame steady title={parts().title!} hint={parts().hint} at={parts().at} foot={parts().foot}>{parts().body}</SheetFrame>;
 }
 
 /** Asks whether the user wants to see what somebody would like to show them, one account after the other. */

@@ -10,7 +10,7 @@ import { over } from "./rhythm.ts";
 import { state } from "./state.ts";
 import { bookingOf, close, closeWithout, held, isMine, kindOf, nameOfBooking, open, say, sayDone, stillPaid, tell, tellConfirmed } from "./store.ts";
 import { Portrait } from "./things.tsx";
-import { Action, BookingTile, Hero, Limited, Row, SheetFrame, Shut, Tile, accountName, go, saveFoot, useWidth, type FrameParts } from "./ui.tsx";
+import { Action, BookingTile, Cap, Hero, Limited, Row, SheetFrame, Shut, Tile, accountName, go, saveFoot, useWidth, type FrameParts } from "./ui.tsx";
 
 const ART = "z-hand";
 const Who = (props: { id: string }) => <Face p={state.people.find((p) => p.id === props.id)} name={nameFor(props.id)} />;
@@ -219,16 +219,15 @@ export function SettleWindow(props: { from: string; to: string }) {
     say(`${money(amount)} sind beglichen.`);
   });
   return (
-    <SheetFrame title={givenLine({ from, to, amount: 0 })} foot={saveFoot("Beglichen", save, () => busy() || !(n() > 0) || n() > most(), "IconCheck")}>
+    <SheetFrame title={givenLine({ from, to, amount: 0 })} hint={!offers.length && isMe(from) ? "Deine Überweisung zählt wie gewohnt als Ausgabe." : undefined} foot={saveFoot("Beglichen", save, () => busy() || !(n() > 0) || n() > most(), "IconCheck")}>
       <div class="stack">
         <AmountInput label="Betrag" value={text()} onChange={setText} />
         <p class={n() > most() ? "note warn" : "quiet center"} role={n() > most() ? "alert" : undefined}>{n() > most() ? `Offen sind nur ${money(most())}.` : n() < most() ? `Offen sind ${money(most())}` : "Damit seid ihr quitt"}</p>
-        <Show when={offers.length} fallback={<Show when={isMe(from)}><p class="from center">Deine Überweisung zählt wie gewohnt als Ausgabe.</p></Show>}>
+        <Show when={offers.length}>
           <div class="labelled">
-            <span class="cap">Kam das Geld mit einer dieser Buchungen?</span>
+            <Cap hint="Die Buchung zählt dann nicht als Einnahme.">Kam das Geld mit einer dieser Buchungen?</Cap>
             <Options label="Buchung" value={picked()} onChange={pick} items={[...offers.map((b) => ({ id: b.id, name: b.name, sub: `${shortDay(b.day)}, ${accountName(b.account)}`, end: money(b.amount) })), { id: NONE, name: "Keine davon", sub: "Etwa bei Bargeld" }]} />
           </div>
-          <p class="from">Die Buchung zählt dann nicht als Einnahme.</p>
         </Show>
       </div>
     </SheetFrame>
@@ -256,8 +255,7 @@ export function SettledWindow(props: { id: string }) {
               <div class="head"><p class="big glim-num">{money(s().amount)}</p><p class="quiet">{shortDay(s().day)}</p></div>
               <Show when={tied()}>{(b) => <div class="rows"><Row name={b().name} sub="Zählt nicht als Einnahme" tile={<BookingTile b={b()} />} onClick={() => open({ kind: "booking", id: b().id })} /></div>}</Show>
               <Show when={offers().length}>
-                <div class="labelled"><span class="cap">Kam das Geld mit dieser Buchung?</span><div class="rows"><For each={offers()}>{(b) => <Row name={b.name} sub={`${shortDay(b.day)}, ${accountName(b.account)}`} tile={<BookingTile b={b} />} end={<Action label="Ja" glyph="IconCheck" disabled={busy()} onClick={() => tie(b)} />} />}</For></div></div>
-                <p class="from">Sie zählt dann nicht als Einnahme.</p>
+                <div class="labelled"><Cap hint="Sie zählt dann nicht als Einnahme.">Kam das Geld mit dieser Buchung?</Cap><div class="rows"><For each={offers()}>{(b) => <Row name={b.name} sub={`${shortDay(b.day)}, ${accountName(b.account)}`} tile={<BookingTile b={b} />} end={<Action label="Ja" glyph="IconCheck" disabled={busy()} onClick={() => tie(b)} />} />}</For></div></div>
               </Show>
             </div>
           </SheetFrame>

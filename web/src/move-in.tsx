@@ -92,11 +92,11 @@ export function MoveInWindow() {
 
   const chooseFile = (): FrameParts => ({
     title: app().name, back: toTiles,
+    hint: "Bevor etwas übernommen wird, siehst du, was wohin kommt. Was schon da ist, kommt nicht doppelt.",
     body: (
       <div class="stack">
         <p class="said">{from() === "tabelle" ? "Die Tabelle aus Excel oder als CSV-Datei braucht mindestens Datum, Name und Betrag. Alles andere ist willkommen, aber nicht nötig." : `${SAVE[from()!] ?? `Speicher deine Buchungen in ${app().name} als CSV-Datei`} und wähl sie dann hier aus.`}</p>
         <Action label="Datei wählen" glyph="IconUpload" main wide disabled={busy()} onClick={() => void choose()} />
-        <p class="from">Bevor etwas übernommen wird, siehst du, was wohin kommt. Was schon da ist, kommt nicht doppelt.</p>
       </div>
     ),
     foot: <Action label="Zurück" glyph="IconBack" onClick={toTiles} />,
@@ -158,5 +158,5 @@ export function MoveInWindow() {
     const drawn = now === undefined ? { title: "Woher ziehst du um?", body: <Tiles groups={["Aus einer App", "Aus einer Datei"]} items={FROM} onPick={setFrom} /> } : now === "file" ? chooseFile() : now === "map" ? map() : now === "account" ? account() : place(now);
     return () => drawn;
   });
-  return <SheetFrame steady title={parts().title!} back={parts().back} foot={parts().foot}>{parts().body}</SheetFrame>;
+  return <SheetFrame steady title={parts().title!} hint={parts().hint} back={parts().back} foot={parts().foot}>{parts().body}</SheetFrame>;
 }

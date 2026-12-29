@@ -9,7 +9,7 @@ import { AMOUNT, DAY, NAME, PURPOSE, askColumns, type Columns, type Table } from
 import type { Account, Art, Sort } from "./data.ts";
 import { Field, SymbolButton, euroInput } from "./fields.tsx";
 import { currencySign, money, toNumber } from "./format.ts";
-import { Seers, ShareRow, turned } from "./people.tsx";
+import { SEEING, Seers, ShareRow, turned } from "./people.tsx";
 import { heldBy } from "./persons.ts";
 import { pickFile } from "./pick-file.ts";
 import { sentence } from "./refusals.ts";
@@ -42,7 +42,7 @@ export function byHand(way: Way) {
   return steps(step, (at) => at === "art"
     ? { title: "Bild wählen", back: toForm, body: <ArtGrid from={ACCOUNT_PICTURES} hint="Zum Beispiel Sparschwein" value={shown()} onPick={(x) => { setArt(x); toForm(); }} />, foot: back() }
     : at === "share"
-    ? { title: "Freigeben", back: toForm, body: <div class="stack"><Seers value={shared()} onTurn={(person) => setShared(turned(shared(), person))} /></div>, foot: back() }
+    ? { title: "Freigeben", back: toForm, hint: SEEING, body: <div class="stack"><Seers value={shared()} onTurn={(person) => setShared(turned(shared(), person))} /></div>, foot: back() }
     : {
       title: "Konto von Hand", back: way.back,
       body: (

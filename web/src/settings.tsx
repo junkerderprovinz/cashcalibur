@@ -84,12 +84,11 @@ function InvitedKi() {
   const service = () => serviceOf(state.ki.service);
   const goes = () => (service()?.own ? "Deine Buchungen gehen dafür an den KI-Server, den ihr hier benutzt." : `Deine Buchungen gehen dafür an ${service()?.reader}.`);
   return (
-    <Card title="Assistent" hueIndex={4}>
+    <Card title="Assistent" hint={state.ki.offered ? `${goes()} Ist der Schalter aus, erfährt sie nichts von deinen Konten, auch nicht über die Leute, mit denen du sie teilst.` : undefined} hueIndex={4}>
       <div class="stack">
         <p class="said">{WHAT_IT_IS}</p>
         <Show when={state.ki.offered} fallback={<p class="said">Gerade ist hier keine KI an. Frag am besten, wer CoinRealm eingerichtet hat.</p>}>
           <div class="rows"><Switch label="KI verwenden" art="c-ki" checked={state.ki.on} onChange={(on) => void tell({ do: "assist", on })} /></div>
-          <p class="from">{goes()} Ist der Schalter aus, erfährt sie nichts von deinen Konten, auch nicht über die Leute, mit denen du sie teilst.</p>
         </Show>
       </div>
     </Card>
@@ -99,10 +98,9 @@ function OwnKi() {
   return (
     <div class="stack gap">
       <Show when={state.ki.service} fallback={<Card title="Assistent" hueIndex={4}><p class="said">{WHAT_IT_IS}</p></Card>}>
-        <Card title="Verbunden" hueIndex={0}>
+        <Card title="Verbunden" hint={others().length ? "Von den Konten der anderen erfährt sie erst, wenn die es bei sich einschalten." : undefined} hueIndex={0}>
           <div class="glim-connection-list"><KiRow /></div>
           <div class="rows"><Switch label="KI verwenden" art="c-ki" checked={state.ki.on} onChange={(on) => setKi({ on })} /></div>
-          <Show when={others().length}><p class="from">Von den Konten der anderen erfährt sie erst, wenn die es bei sich einschalten.</p></Show>
         </Card>
       </Show>
       <Show when={state.ki.on}>

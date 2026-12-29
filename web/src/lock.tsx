@@ -1,5 +1,5 @@
 import { ENCRYPTION_CARD_KEYS, createEncryptionCardFlow, type EncryptionKey, type SignInTileCard } from "@glimstone/core";
-import { Button, ConnectionRow, EncryptionCard, SignInTile, Toggle, Window } from "@glimstone/solid";
+import { Button, ConnectionRow, EncryptionCard, InfoBubble, SignInTile, Toggle, Window } from "@glimstone/solid";
 import { For, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount } from "solid-js";
 import { INVITED, KEY, OFFER, RENEW, SHARING, TILE, losing } from "./access-words.ts";
 import { forgetPasswords, newCodes, ownSignIn, renewKey, signIn } from "./access.ts";
@@ -89,7 +89,7 @@ export function Lock() {
       api={ownSignIn} text={text()} lang="de" providers={NO_SERVICES} cards={CARDS} notify={say} hueStart={4}
       ways={
         <ConnectionRow
-          name={FINGER} mark={<Glyph name="IconFingerprint" size={32} />} status="Gilt nur auf diesem Gerät. CoinRealm fragt beim Öffnen nach deinem Finger oder deinem Gesicht. Das hält neugierige Blicke ab und jeden, der dein offenes Handy in die Hand nimmt, aber niemanden, der sich mit Browsern gut auskennt."
+          class="finger" name={FINGER} mark={<Glyph name="IconFingerprint" size={32} />} badges={<InfoBubble tip="Auf diesem Gerät fragt CoinRealm beim Öffnen nach deinem Finger oder deinem Gesicht. Das hält neugierige Blicke ab, ersetzt aber kein Passwort." />}
           control={<Toggle label={FINGER} hideLabel checked={state.lock} onChange={lock} />}
           text={{ test: "Prüfen", edit: "Bearbeiten", remove: TILE.remove }}
         />

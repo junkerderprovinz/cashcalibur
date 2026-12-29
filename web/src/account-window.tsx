@@ -9,7 +9,7 @@ import { Field, SymbolButton, euroInput } from "./fields.tsx";
 import { balanceToday } from "./forecast.ts";
 import { currencyName, currencySign, money, plainAmount, toNumber } from "./format.ts";
 import { onlyHere, whatGoes, whatStays } from "./leaving.ts";
-import { Seers, ShareRow, turnFor } from "./people.tsx";
+import { SEEING, Seers, ShareRow, turnFor } from "./people.tsx";
 import { given, sharedWith } from "./persons.ts";
 import { sortOf } from "./sorts.ts";
 import { actAll, set, state } from "./state.ts";
@@ -98,7 +98,7 @@ function AccountForm(props: { a: Account }) {
   const parts = steps(step, (at) => {
     if (at === "art") return { title: "Bild wählen", back: toForm, body: <ArtGrid from={ACCOUNT_PICTURES} hint="Zum Beispiel Sparschwein" value={accountArt(shown())} onPick={(x) => { setArt(x); toForm(); }} /> };
     if (at === "share") return {
-      title: "Freigeben", back: toForm,
+      title: "Freigeben", back: toForm, hint: SEEING,
       body: <div class="stack"><Seers value={given(props.a)} of={[props.a]} onTurn={(person) => void turnFor([props.a.id], person)} /></div>,
       foot: <Action label="Zurück" glyph="IconBack" onClick={toForm} />,
     };
@@ -124,6 +124,7 @@ function AccountForm(props: { a: Account }) {
       };
     return {
       title: "Konto bearbeiten",
+      hint: props.a.archived ? undefined : `Archivieren blendet das Konto aus${worthOf(props.a) !== 0 ? ", es zählt dann nicht mehr zum Vermögen" : ""}. ${cut() ? `${cut()} wird dabei getrennt, die` : "Die"} Buchungen bleiben.`,
       body: (
         <div class="stack">
           <Show when={hand()} fallback={<span class="account-label"><AccountTile a={props.a} />{props.a.bank}</span>}><SymbolButton art={accountArt(shown())} tile={isPictured(shown()) ? undefined : <AccountTile a={shown()} />} onClick={() => setStep("art")} /></Show>
@@ -135,13 +136,12 @@ function AccountForm(props: { a: Account }) {
           <Show when={props.a.archived} fallback={<Action label="Archivieren" glyph="IconArchive" wide disabled={busy()} onClick={() => void run(() => archive(props.a))} />}>
             <Action label="Zurückholen" glyph="IconRestore" wide disabled={busy()} onClick={() => void run(async () => { await bringBack(props.a); close(); })} />
           </Show>
-          <Show when={!props.a.archived}><p class="from">Archivieren blendet das Konto aus{worthOf(props.a) !== 0 && ", es zählt dann nicht mehr zum Vermögen"}. {cut() ? `${cut()} wird dabei getrennt, die` : "Die"} Buchungen bleiben.</p></Show>
         </div>
       ),
       foot: <><Drop onClick={() => setStep("drop")} />{saveFoot("Speichern", () => void save(), () => busy() || !name().trim() || (begins() && Number.isNaN(amount())))}</>,
     };
   });
-  return <SheetFrame steady title={parts().title!} back={parts().back} foot={parts().foot}>{parts().body}</SheetFrame>;
+  return <SheetFrame steady title={parts().title!} hint={parts().hint} back={parts().back} foot={parts().foot}>{parts().body}</SheetFrame>;
 }
 
 /** Sets the balance to what is really there. The difference becomes a booking, so the days before stay right. */
@@ -165,11 +165,10 @@ export function BalanceWindow(props: { id: string }) {
     say(text);
   });
   return (
-    <SheetFrame title="Stand korrigieren" foot={saveFoot("Übernehmen", () => void save(), () => busy() || !account() || !ready(), "IconCheck")}>
+    <SheetFrame title="Stand korrigieren" hint="Der Unterschied steht als Korrektur in den Buchungen und zählt nicht als Ausgabe." foot={saveFoot("Übernehmen", () => void save(), () => busy() || !account() || !ready(), "IconCheck")}>
       <div class="stack">
         <label class="amount"><input ref={input} autocomplete="off" inputMode="decimal" aria-label={`Was wirklich drauf ist, in ${currencyName()}`} placeholder={hint()} style={{ width: `${Math.max(hint().length, value().length) + 0.3}ch` }} value={value()} onInput={type} /><span aria-hidden="true">{currencySign()}</span></label>
         <p class="quiet center">{ready() ? `${money(Math.abs(more()))} ${more() < 0 ? "weniger" : "mehr"} als bisher` : `Bisher ${money(balance())}`}</p>
-        <p class="from">Der Unterschied steht als Korrektur in den Buchungen und zählt nicht als Ausgabe.</p>
       </div>
     </SheetFrame>
   );

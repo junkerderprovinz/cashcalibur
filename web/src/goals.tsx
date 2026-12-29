@@ -209,7 +209,8 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
     };
     return {
       title: "Freigeben", back: toForm, foot: <Action label="Zurück" glyph="IconBack" onClick={toForm} />,
-      body: <div class="stack"><Seers value={value()} onTurn={turn} note="Alle zahlen eigenes Geld ein und sehen, wer wie viel beigetragen hat. Deine Konten und Buchungen sieht dadurch niemand." /></div>,
+      hint: "Alle zahlen eigenes Geld ein und sehen, wer wie viel beigetragen hat. Deine Konten und Buchungen sieht dadurch niemand.",
+      body: <div class="stack"><Seers value={value()} onTurn={turn} /></div>,
     };
   }
   function outStep(person: string): FrameParts {
@@ -243,6 +244,7 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
     });
     return {
       back: view,
+      hint: lies() ? "Auf dem Konto selbst ändert sich nichts." : undefined,
       foot: <><Action label="Zurück" glyph="IconBack" onClick={view} /><Action label={way() === "in" ? "Dazulegen" : "Herausnehmen"} glyph="IconCheck" main disabled={!(n() > 0) || n() > most() || busy()} onClick={move} /></>,
       body: (
         <div class="stack">
@@ -250,7 +252,6 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
           <AmountInput label="Betrag" focus value={sum()} onChange={setSum} />
           <Show when={way() === "in" && !old!().account}><AccountPick /></Show>
           <Show when={most() !== Infinity}><p class={n() > most() ? "note warn" : "quiet center"} role={n() > most() ? "alert" : undefined}>{way() === "in" ? `Auf ${accountName(lies()!)} sind noch ${money(most())} frei` : `In diesem Ziel liegen ${old!().joint ? "von dir " : ""}${money(most())}`}</p></Show>
-          <Show when={lies()}><p class="from center">Auf dem Konto selbst ändert sich nichts.</p></Show>
         </div>
       ),
     };
@@ -352,5 +353,5 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
       case "view": return { body: viewBody(), foot: <><Shut /><Action label="Bearbeiten" glyph="IconPencil" onClick={edit} /><Action label="Betrag ändern" glyph="IconCoins" main onClick={() => setStep("money")} /></> };
     }
   });
-  return <SheetFrame steady title={parts().title ?? old!().name} at={parts().at ?? step() as string} back={parts().back} foot={parts().foot}>{parts().body}</SheetFrame>;
+  return <SheetFrame steady title={parts().title ?? old!().name} hint={parts().hint} at={parts().at ?? step() as string} back={parts().back} foot={parts().foot}>{parts().body}</SheetFrame>;
 }

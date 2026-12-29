@@ -42,8 +42,8 @@ export function Looks() {
       <Card title="Darstellung" hueIndex={3}>
         <div class="stack looks">
           {row("Helligkeit", "theme", () => [["system", "System", "IconThemeSystem"], ["light", "Hell", "IconSun"], ["dark", "Dunkel", "IconMoon"]])}
-          <div class="rows"><Switch label="OLED" sub="Echtes Schwarz im dunklen Design" checked={look().oled} onChange={(oled) => setLook({ oled })} /></div>
-          <div class="rows"><Switch label="Beträge verbergen" sub="Gilt nur auf diesem Gerät. Am Handy reicht auch Schütteln." checked={state.hide} onChange={(hide) => { setOnDevice({ hide }); void askForMotion(); }} /></div>
+          <div class="rows"><Switch label="OLED" hint="Macht den Hintergrund im dunklen Design ganz schwarz." checked={look().oled} onChange={(oled) => setLook({ oled })} /></div>
+          <div class="rows"><Switch label="Beträge verbergen" hint="Am Handy kannst du dafür auch das Gerät schütteln." checked={state.hide} onChange={(hide) => { setOnDevice({ hide }); void askForMotion(); }} /></div>
           <h3 class="cap">Grundton</h3>
           <ToneChoice label="Grundton" text={{ ...words.hueChoice, ...words.toneChoice, picker: words.colorPicker }} value={look().tone} onChange={(tone) => setLook({ tone })} />
           <Seg label="Stärke des Grundtons" items={[["neutral", "Neutral", "IconToneNeutral"], ["soft", "Dezent", "IconToneSoft"], ["strong", "Kräftig", "IconToneStrong"]]} value={look().strength} onChange={(strength) => setLook({ strength: strength as Look["strength"] })} />
@@ -55,7 +55,7 @@ export function Looks() {
                 <h3 class="cap">Farbpalette</h3>
                 <Palette value={look().palette} onChange={(palette) => setLook({ palette })} />
                 <div class="rows">
-                  <Switch label="Farbenrotation" sub="Jeder Start beginnt mit einer anderen Farbe" checked={look().rotate} onChange={(rotate) => setLook({ rotate })} />
+                  <Switch label="Farbenrotation" hint="Jeder Start beginnt mit einer anderen Farbe." checked={look().rotate} onChange={(rotate) => setLook({ rotate })} />
                   <Show when={found().disco}><Switch label="Disco" checked={look().disco} onChange={(disco) => setLook({ disco })} /></Show>
                 </div>
               </>

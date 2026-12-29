@@ -15,7 +15,7 @@ import { doubts, worthText } from "./prices.ts";
 import { sortOf } from "./sorts.ts";
 import { state } from "./state.ts";
 import { active, bankOf, closeWithout, dayOf, heldIn, isDepot, isMine, isPlainDepot, open, placeOf, positionsOf, prefer, showBookings, synced, worthOf } from "./store.ts";
-import { Action, BookingRow, CategoryTile, Curve, Facts, Hero, Limited, Row, Seg, SheetFrame } from "./ui.tsx";
+import { Action, BookingRow, CategoryTile, Curve, Facts, Hero, Hint, Limited, Row, Seg, SheetFrame } from "./ui.tsx";
 import { WealthPager } from "./wealth.tsx";
 
 const Doubts = (props: { of: Account[] }) => <For each={doubts(props.of)}>{(line) => <span class="hero-line">{line}</span>}</For>;
@@ -164,7 +164,7 @@ function Ahead(props: { a: Account; choice: JSX.Element }) {
   return (
     <>
       <AccountHead a={props.a}>
-        <Hero label={at() ? `Voraussichtlich am ${shortDay(here().day)}` : "Kontostand heute"} value={here().v} format={money}>
+        <Hero label={<>{at() ? `Voraussichtlich am ${shortDay(here().day)}` : "Kontostand heute"}<Hint tip="Die Linie rechnet mit deinem Gehalt, deinen Verträgen und dem, was du sonst im Monat ausgibst." /></>} value={here().v} format={money}>
           <span class="hero-line">{at() === 0 ? `Am wenigsten sind es am ${shortDay(low().day)}, etwa ${euros(low().v)}` : here().list.length ? here().list.map((e) => e.name).join(", ") : "Keine feste Abbuchung an diesem Tag"}</span>
           <Show when={at() === 0}><Later a={props.a} /></Show>
         </Hero>
@@ -172,7 +172,6 @@ function Ahead(props: { a: Account; choice: JSX.Element }) {
       {props.choice}
       <Curve points={days().map((d) => ({ v: d.v, label: shortDay(d.day), say: `${longDay(d.day)}, etwa ${euros(d.v)}` }))} now={0} at={at()} onPick={setAt} label="Tag in den nächsten drei Monaten" />
       <Show when={low().v < 0}><p class="note warn" role="status">Am {shortDay(low().day)} fehlen voraussichtlich {euros(-low().v)}.</p></Show>
-      <p class="from center">Gerechnet mit deinem Gehalt, deinen Verträgen und dem, was du sonst im Monat ausgibst.</p>
     </>
   );
 }

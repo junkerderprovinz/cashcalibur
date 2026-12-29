@@ -14,7 +14,7 @@ import { hearNews } from "./push.ts";
 import { RHYTHMS, dayOpen, foundRhythm, monthAfter, nextDebit, over, rhythmOf } from "./rhythm.ts";
 import { state } from "./state.ts";
 import { close, closeWithout, held, lastDebit, nameOfBooking, open, patchContract, placeOf, sayDone, tell } from "./store.ts";
-import { Action, BookingTile, CategoryTile, Drop, Facts, Hero, Row, SheetFrame, Shut, Switch, Tile, accountName, useWidth } from "./ui.tsx";
+import { Action, BookingTile, Cap, CategoryTile, Drop, Facts, Hero, Row, SheetFrame, Shut, Switch, Tile, accountName, useWidth } from "./ui.tsx";
 
 const monthly = (c: Contract) => (c.every ?? 1) === 1;
 /** The month a contract without a next debit ends in, or took its last one where nobody has cancelled it. */
@@ -155,14 +155,12 @@ function Body(props: { c: Contract }) {
       <Show when={!monthly(props.c) && bookings().length > 0}><h3 class="cap">Bisher abgebucht</h3><Facts list={bookings().slice(0, 4).map((b) => [longDay(b.day).replace(/^\S+ /, ""), money(-(b.split?.sum ?? b.amount))])} /></Show>
       <Show when={props.c.theirs}><p class="from">Ändern kann diesen Vertrag nur, wer ihn angelegt hat.</p></Show>
       <Show when={!loan() && !props.c.theirs}>
-        <div class="labelled rhythm"><span class="cap">Rhythmus</span>
+        <div class="labelled rhythm"><Cap hint={why()}>Rhythmus</Cap>
           <PeriodPick label="Rhythmus" list={RHYTHMS.map(([n, label]) => [`${n}m`, label])} units={["m"]} value={`${props.c.every ?? 1}m`} later onChange={(period) => change({ every: parseInt(period) })} />
-          <p class="from">{why()}</p>
         </div>
         <div class="rows">
           <Show when={!monthly(props.c)}>
-            <Switch label={`Jeden Monat ${money(perMonth(props.c))} einplanen`} art="z-sparferkel" checked={!!props.c.reserve} onChange={(reserve) => change({ reserve })} />
-            <p class="from reserve-why">{reserveWhy()}</p>
+            <Switch label={`Jeden Monat ${money(perMonth(props.c))} einplanen`} hint={reserveWhy()} art="z-sparferkel" checked={!!props.c.reserve} onChange={(reserve) => change({ reserve })} />
           </Show>
           <Switch label="Ans Kündigen erinnern" art="z-glocke" checked={props.c.remind} onChange={remind} />
         </div>
@@ -184,11 +182,10 @@ function Fitting(props: { c: Contract }) {
   });
   return (
     <Show when={list().length}>
-      <div class="labelled"><h3 class="cap">Gehört das auch dazu?</h3>
+      <div class="labelled"><Cap hint={`${tap()} die Buchung an, dann zählt sie zu diesem Vertrag. Wer die Buchung sieht, sieht dann auch den Vertrag.`}>Gehört das auch dazu?</Cap>
         <div class="rows">
           <For each={list()}>{(b) => <Row name={nameOfBooking(b)} sub={`${shortDay(b.day)}, ${accountName(b.account)}`} tile={<BookingTile b={b} />} value={money(-(b.split?.sum ?? b.amount))} onClick={() => { if (!busy()) void tie(b); }} />}</For>
         </div>
-        <p class="from">{tap()} die Buchung an, dann zählt sie zu diesem Vertrag. Wer die Buchung sieht, sieht dann auch den Vertrag.</p>
       </div>
     </Show>
   );

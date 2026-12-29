@@ -4,7 +4,7 @@ import { AccountTile } from "./bank-tile.tsx";
 import { useBusy } from "./busy.ts";
 import type { Account } from "./data.ts";
 import { money } from "./format.ts";
-import { Seers, turnFor } from "./people.tsx";
+import { SEEING, Seers, turnFor } from "./people.tsx";
 import { given, others } from "./persons.ts";
 import { actAll, state } from "./state.ts";
 import { attempt, worthOf } from "./store.ts";
@@ -44,7 +44,7 @@ export function whoSees(name: string, since: number, done: () => void): Accessor
   const ids = () => list().map((a) => a.id);
   const everywhere = () => others().map((p) => p.id).filter((id) => list().every((a) => given(a).includes(id)));
   return steps(come, (there) => !there ? waiting(name) : {
-    title: "Freigeben",
+    title: "Freigeben", hint: SEEING,
     body: (
       <div class="stack">
         <p class="said">{list().length === 1 ? `Wer soll ${list()[0].name} noch sehen?` : `Wer soll die ${list().length} Konten von ${name} noch sehen? Beim Konto selbst kannst du das später einzeln ändern.`}</p>

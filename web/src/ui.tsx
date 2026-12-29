@@ -1,6 +1,6 @@
 import { For, Show, children, createContext, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack, useContext, type Accessor, type JSX } from "solid-js";
 import { hueStyle, hueVars } from "@glimstone/core";
-import { Selector } from "@glimstone/solid";
+import { InfoBubble, Selector } from "@glimstone/solid";
 import { type Art, type Booking, type Tint } from "./data.ts";
 import { currencySign, money, signed } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
@@ -208,11 +208,16 @@ export function Seg(props: { label: string; items: [id: string, name: string, gl
   return <Selector label={props.label} items={items()} value={props.value} onChange={(id) => props.onChange(id)} labels={props.items.some((i) => i[2]) ? "textGlyph" : "text"} equalWidth hue={false} />;
 }
 
-export function Switch(props: { label: string; sub?: string; checked: boolean; onChange: (on: boolean) => void; art?: Art; tile?: JSX.Element }) {
+/** An explanation behind an (i). It can stand in a button, which then hears nothing of a tap on it. */
+export const Hint = (props: { tip: string }) => <span class="hint" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><InfoBubble tip={props.tip} /></span>;
+/** The heading of a few rows or a field, with what there is to explain about them. */
+export const Cap = (props: { children: JSX.Element; hint: string }) => <span class="cap">{props.children}<Hint tip={props.hint} /></span>;
+
+export function Switch(props: { label: string; sub?: string; hint?: string; checked: boolean; onChange: (on: boolean) => void; art?: Art; tile?: JSX.Element }) {
   return (
-    <button type="button" role="switch" aria-checked={props.checked} class="row" onClick={() => props.onChange(!props.checked)}>
+    <button type="button" role="switch" aria-label={props.hint ? props.label : undefined} aria-checked={props.checked} class="row" onClick={() => props.onChange(!props.checked)}>
       <Show when={props.art} fallback={props.tile}><Tile art={props.art} /></Show>
-      <span class="tx"><span class="nm">{props.label}</span><Show when={props.sub}><span class="sb">{props.sub}</span></Show></span>
+      <span class="tx"><span class="nm">{props.label}<Show when={props.hint}>{(tip) => <Hint tip={tip()} />}</Show></span><Show when={props.sub}><span class="sb">{props.sub}</span></Show></span>
       <span class="sw" aria-hidden="true"><i /></span>
     </button>
   );
@@ -223,7 +228,7 @@ export function Facts(props: { list: [string, JSX.Element, (() => void)?][] }) {
   return <dl class="facts"><For each={props.list}>{([k, v, press]) => <div><dt>{k}</dt><dd class="glim-num"><Show when={press} fallback={v}><button type="button" aria-label={`${k} ändern`} onClick={() => press!()}>{v}<Glyph name="IconForward" size={14} /></button></Show></dd></div>}</For></dl>;
 }
 
-export interface FrameParts { title?: string; body: JSX.Element; foot?: JSX.Element; back?: () => void; at?: string; roomy?: boolean }
+export interface FrameParts { title?: string; hint?: string; body: JSX.Element; foot?: JSX.Element; back?: () => void; at?: string; roomy?: boolean }
 /** The parts of a window for the step it is at. Only another step draws them anew, so a field keeps its focus while somebody types. A step may have steps of its own. */
 export function steps<T>(step: Accessor<T>, draw: (step: T) => FrameParts | Accessor<FrameParts>): Accessor<FrameParts> {
   const drawn = createMemo(on(step, (at) => { const parts = draw(at); return typeof parts === "function" ? parts : () => parts; }));
@@ -243,7 +248,7 @@ const giveBack = () => queueMicrotask(() => {
   ((button.isConnected ? button : row.children[at]) as HTMLElement | undefined)?.focus({ preventScroll: true });
 });
 /** Slides up over the app on a phone and stands in the middle where there is room. A `steady` one keeps its height through all of its steps, `at` names the step. A `roomy` one takes all the room there is and brings its own buttons. */
-export function SheetFrame(props: { title: string; children: JSX.Element; foot?: JSX.Element; back?: () => void; steady?: boolean; roomy?: boolean; at?: string }) {
+export function SheetFrame(props: { title: string; hint?: string; children: JSX.Element; foot?: JSX.Element; back?: () => void; steady?: boolean; roomy?: boolean; at?: string }) {
   let box!: HTMLDivElement;
   let body!: HTMLDivElement;
   const foot = children(() => props.foot);
@@ -282,7 +287,7 @@ export function SheetFrame(props: { title: string; children: JSX.Element; foot?:
         <div class="sheet-head" onPointerDown={(e) => { if ((e.target as Element).closest("button")) return; from = e.clientY; e.currentTarget.setPointerCapture(e.pointerId); }} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
           <span class="handle" aria-hidden="true" />
           <Show when={props.back}><button type="button" class="icon" aria-label="Zurück" onClick={() => props.back!()}><Glyph name="IconBack" size={18} /></button></Show>
-          <h2>{props.title}</h2>
+          <h2>{props.title}<Show when={props.hint}>{(tip) => <Hint tip={tip()} />}</Show></h2>
         </div>
         <div ref={body} class="sheet-body">{props.children}</div>
         <Show when={!props.roomy}><div class="sheet-foot"><Show when={foot()} fallback={<Shut />}>{foot()}</Show></div></Show>

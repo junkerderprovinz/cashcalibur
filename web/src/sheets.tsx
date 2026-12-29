@@ -28,7 +28,7 @@ import { SheetFrame, type FrameParts } from "./ui.tsx";
 import { WidgetChoice } from "./widget.tsx";
 
 /** A window that goes through several steps without changing its height. */
-const steady = (name: () => string) => (p: Accessor<FrameParts>) => <SheetFrame steady title={p().title ?? name()} at={p().at ?? p().title ?? ""} back={p().back} foot={p().foot}>{p().body}</SheetFrame>;
+const steady = (name: () => string) => (p: Accessor<FrameParts>) => <SheetFrame steady title={p().title ?? name()} hint={p().hint} at={p().at ?? p().title ?? ""} back={p().back} foot={p().foot}>{p().body}</SheetFrame>;
 
 function windowOf(sheet: Sheet): JSX.Element {
   switch (sheet.kind) {

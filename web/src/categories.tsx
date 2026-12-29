@@ -153,7 +153,6 @@ export function CategoryWindow(props: { id?: string; assign?: string }) {
       </Show>
       <div class="labelled"><span class="cap">Farbe</span>
         <TintChoice value={tint()} onChange={setTint} />
-        <p class="from">In dieser Farbe erkennst du die Kategorie in Balken und Diagrammen.</p>
       </div>
     </div>
   );

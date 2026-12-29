@@ -20,12 +20,11 @@ export function TaxWindow() {
     showBookings({ category: g.category ?? "Ohne Kategorie", tax: true, range: { kind: "own", from: `${year()}-01-01`, to: `${year()}-12-31` } });
   };
   return (
-    <SheetFrame steady title="Für die Steuer" foot={<><Action label="Schließen" glyph="IconClose" onClick={close} /><Action label="Herunterladen" glyph="IconDownload" main disabled={busy() || !list().length} onClick={() => void run(() => download(`tax.zip?year=${year()}`, `Die Mappe für ${year()}`))} /></>}>
+    <SheetFrame steady title="Für die Steuer" hint={list().length ? "In der Mappe liegen die Liste, die Summen und alle angehängten Belege." : undefined} foot={<><Action label="Schließen" glyph="IconClose" onClick={close} /><Action label="Herunterladen" glyph="IconDownload" main disabled={busy() || !list().length} onClick={() => void run(() => download(`tax.zip?year=${year()}`, `Die Mappe für ${year()}`))} /></>}>
       <div class="stack">
         <div class="monthstep">{turn(-1, "Voriges Jahr", "IconBack")}<b aria-live="polite">{year()}</b>{turn(1, "Nächstes Jahr", "IconForward")}</div>
         <Show when={list().length} fallback={<p class="said">Für {year()} ist noch nichts dabei. Schalte bei einer Kategorie oder einer Buchung „Für die Steuer“ ein, dann sammle ich sie hier.</p>}>
           <div class="rows"><For each={list()}>{(g) => <Row name={g.category ?? "Ohne Kategorie"} sub={`${count(g.count)}, ${receipts(g.receipts)}`} tile={<CategoryTile name={g.category} />} value={kindOf(g.category) === "in" ? signed(g.sum) : money(-g.sum)} onClick={() => show(g)} />}</For></div>
-          <p class="from">In der Mappe liegen die Liste, die Summen und alle angehängten Belege.</p>
         </Show>
       </div>
     </SheetFrame>
