@@ -100,10 +100,6 @@ pub fn wait<T>(work: impl Future<Output = T>) -> T {
 }
 
 /// Asks a signed-in person for the own password again.
-fn ask_again(app: &App, member: &Member, password: &str) -> Result<(), Refusal> {
-    must_know(app, member.who.person, password)
-}
-
 pub fn must_know(app: &App, person: i64, password: &str) -> Result<(), Refusal> {
     let key = [Key::Person(person)];
     app.door.limits.check(&key)?;
@@ -153,7 +149,7 @@ fn set_first(app: &App, caller: &Caller, password: &str) -> Answer {
 }
 
 fn change(app: &App, member: &Member, new: &NewPassword) -> Answer {
-    ask_again(app, member, &new.current)?;
+    must_know(app, member.who.person, &new.current)?;
     if taken(app, member.who.person, &new.next, Key::Choosing(member.who.person))? {
         return refuse(StatusCode::CONFLICT, "passwordTaken");
     }
@@ -186,7 +182,7 @@ pub async fn remove(State(app): State<App>, member: Member, Body(given): Body<Cu
         return refuse(StatusCode::FORBIDDEN, "notOwner");
     }
     in_turn(&app, Place::find(&app, &member.caller)?, move |app| {
-        ask_again(app, &member, &given.current)?;
+        must_know(app, member.who.person, &given.current)?;
         let reply = open_up(app, &member)?;
         wait(keybox::password_gone(app));
         Ok(reply)
@@ -227,7 +223,7 @@ pub async fn confirm(State(app): State<App>, member: Member, Body(given): Body<P
         return refuse(StatusCode::CONFLICT, "confirmOff");
     }
     in_turn(&app, Place::find(&app, &member.caller)?, move |app| {
-        ask_again(app, &member, &given.password)?;
+        must_know(app, member.who.person, &given.password)?;
         let mut db = app.db();
         let tx = db.transaction()?;
         if code::is_on(&tx, member.who.person)? {
