@@ -436,7 +436,7 @@ section > .rows { padding-inline: 8px; }
 .app .glim-connection .glim-connection-foot > .glim-connection-about { flex-basis: 100%; }
 .app .finger .glim-connection-head { flex-wrap: nowrap; }
 .app .finger .glim-connection-name { flex: 0 1 auto; }
-.finger .glim-connection-badges { flex: none; margin-inline-end: auto; }
+.finger .glim-connection-badges { flex: none; order: 0; margin-inline-end: auto; }
 .app .glim-connection-actions .glim-btn { min-height: 44px; }
 /* A question that lies over the row takes its width from the buttons under it. */
 .app .glim-connection-actions .glim-btn:not(.glim-confirm-button--armed) { min-width: 44px; }
