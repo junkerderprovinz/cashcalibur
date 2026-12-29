@@ -24,14 +24,16 @@ use crate::{backups, db, receipts};
 const COPY: &str = "coinrealm.db.next";
 
 #[derive(Deserialize)]
-pub struct Password {
+pub struct Passwords {
     password: String,
+    /// The one that somebody else may know.
+    old: String,
 }
 
 /// Has everything sealed with a new key, for which the app closes after the
 /// answer. `renewed` tells later whether it came to that. A backup is made and
 /// opened first, and this goes on if the caller hangs up.
-pub async fn renew(State(app): State<App>, Extension(who): Extension<Who>, caller: Caller, Json(given): Json<Password>) -> Answer<Json<Value>, Refusal> {
+pub async fn renew(State(app): State<App>, Extension(who): Extension<Who>, caller: Caller, Json(given): Json<Passwords>) -> Answer<Json<Value>, Refusal> {
     who.must_own()?;
     let turn = app.sign_in_turn.clone().lock_owned().await;
     tokio::task::spawn_blocking(move || {
@@ -42,7 +44,7 @@ pub async fn renew(State(app): State<App>, Extension(who): Extension<Who>, calle
             return Err(Error::Busy.into());
         }
         must_fit(&app)?;
-        backups::secure(&app)?;
+        backups::secure(&app, &given.old)?;
         // The backup may lie on the same disk.
         must_fit(&app)?;
         app.keybox.prepare(&given.password)?;

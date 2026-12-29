@@ -442,3 +442,31 @@ async fn a_full_disk_changes_nothing() {
     assert_eq!(server.renew(WORD).await, (StatusCode::UNPROCESSABLE_ENTITY, json!({ "error": "disk_full" })));
     assert!(!server.app().keybox.is_prepared() && !server.is_away().await);
 }
+
+/// The code a backup is turned down with, or none.
+async fn opens(file: &[u8], password: &str) -> Value {
+    Client::on_disk().upload("/backups/restore", &[("password", password)], file).await.1["error"].clone()
+}
+
+#[tokio::test]
+async fn the_old_password_opens_no_backup_in_the_folder() {
+    let server = Server::on_a_disk(|| Space { free: 1 << 40, whole: 1 << 41 }).await;
+    let client = &server.client;
+    let mut made = vec![];
+    for (password, next) in [(WORD, "ein drittes Wort"), ("ein drittes Wort", WORD), (WORD, NEW_WORD)] {
+        made.push(client.ok("POST", "/backups", Value::Null).await["name"].as_str().unwrap().to_owned());
+        client.change_password(password, next).await;
+    }
+    assert_eq!(server.renew(NEW_WORD).await.0, StatusCode::OK);
+    server.let_go();
+    server.comes_back().await;
+
+    let kept = client.ok("GET", "/backups", Value::Null).await["list"].as_array().unwrap().len();
+    assert_eq!(kept, 4, "and the one from before the new key");
+    let file = |at: usize| std::fs::read(server.path().join("backups").join(&made[at])).unwrap();
+    for at in [0, 2] {
+        assert_eq!(opens(&file(at), WORD).await, "wrong_password");
+        assert_eq!(opens(&file(at), NEW_WORD).await, Value::Null);
+    }
+    assert_eq!(opens(&file(1), "ein drittes Wort").await, Value::Null, "one that somebody else cannot know stays as it is");
+}
