@@ -375,6 +375,12 @@ impl Keybox {
         self.inner().file.next.is_some()
     }
 
+    /// Whether something is still to be done for another key.
+    pub fn is_changing(&self) -> bool {
+        let inner = self.inner();
+        inner.file.next.is_some() || inner.file.older.is_some()
+    }
+
     /// The key that is ready, for one purpose, or None while it is locked.
     pub fn next(&self, purpose: &str) -> Option<Key> {
         self.inner().next.map(|key| mac(&key, purpose))

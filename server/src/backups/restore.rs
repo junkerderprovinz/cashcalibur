@@ -87,12 +87,17 @@ async fn replace(app: App, file: File, password: Option<String>, caller: &Caller
 }
 
 /// Lets no older backup go for it, since that may be the next one to try.
-fn keep_first(app: &App, key: Option<&Key>) -> Result<String> {
+pub fn keep_first(app: &App, key: Option<&Key>) -> Result<String> {
     let kept = store(app, ZonedDateTime::now().datetime(), key).map_err(|e| {
         tracing::error!("keep what a restore replaces: {e:?}");
         Error::Invalid("backup_before_failed")
     });
     Ok(kept?.0)
+}
+
+/// Fails unless everything in a backup of this server can be restored.
+pub fn prove(app: &App, file: File) -> Result {
+    unpack(app, file, None, u64::MAX).map(drop)
 }
 
 struct Unpacked {

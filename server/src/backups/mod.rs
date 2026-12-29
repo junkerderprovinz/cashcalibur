@@ -261,6 +261,15 @@ fn seal_one(folder: &Path, name: &str, key: &Key) -> Result {
     Ok(())
 }
 
+/// Makes a backup that has proved to open.
+pub fn secure(app: &App) -> Result {
+    let _files = app.files.blocking_lock();
+    let key = key(app)?.ok_or(Error::Invalid("password_first"))?;
+    let name = restore::keep_first(app, Some(&key))?;
+    let folder = settings(&app.db())?.plan.folder(app)?;
+    restore::prove(app, File::open(folder.join(name))?)
+}
+
 /// Throws away what an interrupted backup or restore has left.
 pub fn sweep(dir: &Path) -> std::io::Result<()> {
     for entry in std::fs::read_dir(dir)? {

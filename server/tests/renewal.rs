@@ -3,23 +3,28 @@
 mod common;
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::http::StatusCode;
 use coinrealm::app::App;
-use coinrealm::db;
+use coinrealm::disk::Space;
 use coinrealm::keybox::{Ids, Keybox};
 use coinrealm::renewal::{settle, swap};
 use coinrealm::secrets::Vault;
+use coinrealm::{db, locked};
 use common::Client;
+use http_body_util::BodyExt;
 use jiff::civil::date;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use tempfile::TempDir;
+use tokio::time::{sleep, timeout};
 
 const PHOTO: &[u8] = b"\xff\xd8\xff\xe0 a photo";
 const PAPER: &[u8] = b"%PDF-1.7 a paper";
 const WORD: &str = "ein langes Wort";
+const NEW_WORD: &str = "ein neues Wort";
 
 /// Every column the vault seals, with what tells its rows apart.
 const SEALED: [(&str, &str); 5] = [("secret", "value"), ("bank", "access"), ("second_factor", "secret"), ("press", "outcome"), ("consent", "code")];
@@ -291,4 +296,149 @@ async fn a_key_that_fits_no_database_changes_nothing() {
     let key = std::fs::read(folder.path().join("key")).unwrap();
     assert!(App::unlocked(folder.path(), on(folder.path(), "server-one"), || date(2026, 12, 22)).is_err());
     assert_eq!(std::fs::read(folder.path().join("key")).unwrap(), key);
+}
+
+/// A server behind its door, as `main` starts it, and the app that is open there.
+struct Server {
+    client: Client,
+    open: Arc<Mutex<Option<App>>>,
+}
+
+impl Server {
+    /// With a password, which a new one has just replaced.
+    async fn new() -> Server {
+        let server = Server::on_a_disk(|| Space { free: 1 << 40, whole: 1 << 41 }).await;
+        server.client.change_password(WORD, NEW_WORD).await;
+        server
+    }
+
+    async fn on_a_disk(space: fn() -> Space) -> Server {
+        let folder = Arc::new(TempDir::new().unwrap());
+        let (dir, keybox, open) = (folder.path().to_owned(), on(folder.path(), "server-one"), Arc::new(Mutex::new(None)));
+        let router = locked::router(keybox.clone(), "", {
+            let open = open.clone();
+            move || {
+                let app = App::unlocked(&dir, keybox.clone(), || date(2026, 12, 22))?.on_a_disk(space);
+                *open.lock().unwrap() = Some(app.clone());
+                Ok(app)
+            }
+        });
+        let client = Client::through(router.unwrap(), folder).begun().await.locked(WORD).await;
+        Server { client, open }
+    }
+
+    fn path(&self) -> &Path {
+        self.client.folder.as_ref().unwrap().path()
+    }
+
+    fn app(&self) -> App {
+        self.open.lock().unwrap().clone().unwrap()
+    }
+
+    /// Lets go of the app, which a server does not hold on to.
+    fn let_go(&self) {
+        *self.open.lock().unwrap() = None;
+    }
+
+    async fn renew(&self, password: &str) -> (StatusCode, Value) {
+        self.client.send("POST", "/encryption/renew", json!({ "password": password, "old": WORD })).await
+    }
+
+    async fn is_away(&self) -> bool {
+        self.client.ok("GET", "/session", Value::Null).await["renewing"] == true
+    }
+
+    async fn comes_back(&self) {
+        let back = async {
+            while self.is_away().await {
+                sleep(Duration::from_millis(20)).await;
+            }
+        };
+        timeout(Duration::from_secs(600), back).await.expect("the app stays away");
+    }
+
+    async fn renewed(&self) -> bool {
+        !self.client.ok("GET", "/encryption", Value::Null).await["renewed"].is_null()
+    }
+}
+
+#[tokio::test]
+async fn the_owner_has_everything_sealed_with_a_new_key() {
+    let server = Server::new().await;
+    let stolen = TempDir::new().unwrap();
+    std::fs::copy(server.path().join("key"), stolen.path().join("key")).unwrap();
+    server.client.ok("POST", "/encryption/codes", Value::Null).await;
+
+    assert_eq!(server.renew(NEW_WORD).await, (StatusCode::OK, json!({})));
+    let closed = server.client.send("GET", "/state", Value::Null).await;
+    assert_eq!(closed, (StatusCode::SERVICE_UNAVAILABLE, json!({ "error": "renewing" })));
+    assert_eq!(server.client.ok("GET", "/session", Value::Null).await, json!({ "fresh": false, "locked": true, "signedIn": false, "renewing": true }));
+    server.let_go();
+    server.comes_back().await;
+
+    assert_eq!(server.client.account("Giro").await["name"], "Giro");
+    let seen = server.client.ok("GET", "/encryption", Value::Null).await;
+    assert!(seen["codes"] == 0 && seen["sealed"] == true && !seen["renewed"].is_null(), "{seen}");
+    assert_eq!(server.client.ok("POST", "/encryption/codes", Value::Null).await["codes"].as_array().unwrap().len(), 5);
+    let old = on(stolen.path(), "server-one").key("database").unwrap();
+    assert!(!db::opens(&server.path().join("coinrealm.db"), &old).unwrap());
+    server.client.sign_in(NEW_WORD).await;
+}
+
+#[tokio::test]
+async fn an_everyday_change_of_the_password_writes_nothing_again() {
+    let server = Server::new().await;
+    let key = server.app().keybox.key("database");
+    server.client.change_password(NEW_WORD, WORD).await;
+    assert!(server.app().keybox.key("database") == key && !server.app().keybox.is_prepared());
+    assert!(!server.renewed().await && !server.is_away().await);
+}
+
+#[tokio::test]
+async fn open_pages_and_downloads_do_not_keep_the_app() {
+    let server = Server::new().await;
+    server.client.ok("POST", "/backups", Value::Null).await;
+    let (news, table) = (server.client.opened("/events").await, server.client.opened("/export.csv").await);
+    server.let_go();
+    assert_eq!(server.renew(NEW_WORD).await.0, StatusCode::OK);
+    let ends = [news, table].map(|answer| tokio::spawn(answer.into_body().collect()));
+    server.comes_back().await;
+    assert!(server.renewed().await);
+    for end in ends {
+        let _ = end.await.unwrap();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_app_that_somebody_keeps_goes_on_with_the_old_key() {
+    let server = Server::new().await;
+    let (kept, key) = (server.app(), server.app().keybox.key("database"));
+    assert_eq!(server.renew(NEW_WORD).await.0, StatusCode::OK);
+    server.comes_back().await;
+    assert!(!server.renewed().await);
+    assert_eq!(server.app().keybox.key("database"), key);
+    assert!(!server.app().keybox.is_prepared());
+    drop(kept);
+}
+
+#[tokio::test]
+async fn a_new_key_takes_the_owner_and_the_password() {
+    let server = Server::new().await;
+    let guest = server.client.invites("Mara", &["Giro"]).await;
+    let ask = json!({ "password": NEW_WORD, "old": WORD });
+    assert_eq!(guest.send("POST", "/encryption/renew", ask.clone()).await, (StatusCode::FORBIDDEN, json!({ "error": "owner_only" })));
+    assert_eq!(server.client.guest().send("POST", "/encryption/renew", ask).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(server.renew(WORD).await, (StatusCode::UNAUTHORIZED, json!({ "error": "wrongPassword" })));
+    server.app().db().execute("UPDATE session SET signed_at = '2020-01-01T00:00:00Z'", []).unwrap();
+    assert_eq!(server.renew(NEW_WORD).await.1["error"], "signInAgain");
+    assert!(!server.app().keybox.is_prepared() && !server.is_away().await);
+}
+
+#[tokio::test]
+async fn a_full_disk_changes_nothing() {
+    let server = Server::on_a_disk(|| Space { free: 17 << 20, whole: 200 << 20 }).await;
+    server.app().db().execute("INSERT INTO setting VALUES ('large', json_quote(hex(zeroblob(2000000))))", []).unwrap();
+    server.app().db().query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).unwrap();
+    assert_eq!(server.renew(WORD).await, (StatusCode::UNPROCESSABLE_ENTITY, json!({ "error": "disk_full" })));
+    assert!(!server.app().keybox.is_prepared() && !server.is_away().await);
 }

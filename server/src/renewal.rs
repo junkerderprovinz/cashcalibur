@@ -6,16 +6,61 @@ use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail};
+use axum::Json;
+use axum::extract::{Extension, State};
 use rusqlite::Connection;
+use serde::Deserialize;
+use serde_json::{Value, json};
 
-use crate::app::DATABASE;
-use crate::disk::sync_folder;
+use crate::app::{App, DATABASE};
+use crate::auth::{self, Caller, Refusal, Who};
+use crate::disk::{Filler, sync_folder};
+use crate::error::{Error, Result as Answer};
 use crate::keybox::{self, Keybox};
 use crate::secrets::{Vault, reseal};
-use crate::{db, receipts};
+use crate::{backups, db, receipts};
 
 /// The database with the new key, until it takes over.
 const COPY: &str = "coinrealm.db.next";
+
+#[derive(Deserialize)]
+pub struct Password {
+    password: String,
+}
+
+/// Has everything sealed with a new key, for which the app closes after the
+/// answer. `renewed` tells later whether it came to that. A backup is made and
+/// opened first, and this goes on if the caller hangs up.
+pub async fn renew(State(app): State<App>, Extension(who): Extension<Who>, caller: Caller, Json(given): Json<Password>) -> Answer<Json<Value>, Refusal> {
+    who.must_own()?;
+    let turn = app.sign_in_turn.clone().lock_owned().await;
+    tokio::task::spawn_blocking(move || {
+        let _turn = turn;
+        auth::must_be_fresh(&app, &caller)?;
+        auth::must_know(&app, who.person, &given.password)?;
+        if app.keybox.is_changing() {
+            return Err(Error::Busy.into());
+        }
+        must_fit(&app)?;
+        backups::secure(&app)?;
+        // The backup may lie on the same disk.
+        must_fit(&app)?;
+        app.keybox.prepare(&given.password)?;
+        app.close();
+        Ok(Json(json!({})))
+    })
+    .await?
+}
+
+/// Turns the work down where the disk has no room for it.
+fn must_fit(app: &App) -> Answer {
+    let dir = app.dir.as_ref().ok_or(Error::Invalid("no_data_folder"))?;
+    let size = |file: PathBuf| file.metadata().map_or(0, |file| file.len());
+    let receipts: u64 = std::fs::read_dir(app.folder(receipts::FOLDER)?)?.flatten().map(|file| size(file.path())).sum();
+    // The copy grows by a journal, and the receipts are unpacked to prove the backup.
+    let needed = size(dir.join(DATABASE)) * 5 / 2 + receipts;
+    app.space(dir).map_or(Ok(()), |space| space.must_take(needed, Filler::Backup))
+}
 
 /// Ends what `swap` or a crash has left half done, with whichever key opens the
 /// database. Comes before anything else opens it.

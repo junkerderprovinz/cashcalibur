@@ -92,7 +92,7 @@ fn moved_behind(folder: &Path, proxies: &str) -> Router {
     let keybox = on(folder, "server-two");
     assert!(keybox.state().locked);
     let dir = folder.to_owned();
-    locked::router(keybox.clone(), proxies, move || Ok(start(&dir, keybox.clone()).router())).unwrap()
+    locked::router(keybox.clone(), proxies, move || Ok(start(&dir, keybox.clone()))).unwrap()
 }
 
 async fn ask(router: &Router, method: &str, path: &str, origin: &str, body: Value) -> (StatusCode, Value) {

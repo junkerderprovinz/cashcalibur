@@ -417,10 +417,13 @@ pub async fn start(State(app): State<App>, Extension(who): Extension<Who>, Json(
     let (tell, said) = mpsc::channel(4);
     let work = tokio::spawn({
         // Goes on when the session gets a new cookie, as after a password.
-        let (app, who) = (app.clone(), Who::of(&app.db(), who.person)?);
+        let (app, who, mut closing) = (app.clone(), Who::of(&app.db(), who.person)?, app.closing());
         async move {
             let mut user = User { shown: show, said };
-            let done = timeout(LIFE, plan.run(&app, &who, &mut user)).await.unwrap_or(Err(Error::Upstream("confirm_missed")));
+            let done = tokio::select! {
+                done = timeout(LIFE, plan.run(&app, &who, &mut user)) => done.unwrap_or(Err(Error::Upstream("confirm_missed"))),
+                _ = closing.begun() => Err(Error::Upstream("service_busy")),
+            };
             drop(turn);
             user.show(match done {
                 Ok(name) => Step::Done { name },
