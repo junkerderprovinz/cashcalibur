@@ -45,7 +45,7 @@ export function CodesWindow(props: { had: boolean; renewable?: boolean; renewed?
   return (
     <Show when={at().codes} fallback={
       <Window title={KEY.codes} text={{ cancel: OFFER.later, close: OFFER.later }} onClose={leave}
-        actions={[known() ? { label: RENEW.start, labelKey: null, primary: true, busy: busy(), onClick: () => { void renew(); return false; } } : { label: props.had ? OFFER.again : KEY.codesNew, labelKey: create, primary: true, busy: at().busy, onClick: () => { void flow.make(); return false; } }]}
+        actions={[known() ? { label: RENEW.start, labelKey: null, glyph: <Glyph name="IconKey" />, primary: true, busy: busy(), onClick: () => { void renew(); return false; } } : { label: props.had ? OFFER.again : KEY.codesNew, labelKey: create, primary: true, busy: at().busy, onClick: () => { void flow.make(); return false; } }]}
       >
         <div class="glim-signin-tile-body">
           <p class="glim-signin-tile-text">{known() ? RENEW.text : props.renewed ? RENEW.done : props.had ? OFFER.had : OFFER.none}</p>
