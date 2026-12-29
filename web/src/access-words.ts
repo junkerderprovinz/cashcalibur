@@ -36,7 +36,7 @@ const errors: Record<string, string> = {
   signInAgain,
   confirmOff: signInAgain,
   cancelled: "Es wurde kein Passkey angelegt.",
-  passkeyExists: "Dieses Gerät hat schon einen Passkey für CoinRealm.",
+  passkeyExists: "Dieses Gerät hat schon einen Passkey für CashCalibur.",
   passkeyRefused: "Der Passkey hat nicht geklappt. Versuch es noch einmal oder nimm dein Passwort.",
   passkeyUnknown: "Diesen Passkey kenne ich nicht. Nimm bitte dein Passwort.",
   passkeysUnavailable: "Unter dieser Adresse gehen keine Passkeys.",
@@ -51,7 +51,7 @@ export const CARD: SignInText = {
   password: "Passwort", name: "Name", signIn: "Anmelden", signingIn: "Wird angemeldet", passkey: "Mit Passkey anmelden", forgot: "Passwort vergessen?", back,
   code: "Code aus deiner Authenticator-App", codeHint: "Handy nicht da? Dann nimm einen der Codes, die du beim Einrichten gesichert hast.", codeInvalid: "Der Code stimmt nicht.",
   resetCode: "Code aus dem Container-Log",
-  resetCodeTip: "In Unraid öffnest du den Reiter Docker, klickst auf das Symbol von CoinRealm und dann auf Logs. Woanders zeigt dir docker logs den Code. Er gilt zehn Minuten. Zurücksetzen lässt sich so nur das Passwort, mit dem CoinRealm eingerichtet wurde.",
+  resetCodeTip: "In Unraid öffnest du den Reiter Docker, klickst auf das Symbol von CashCalibur und dann auf Logs. Woanders zeigt dir docker logs den Code. Er gilt zehn Minuten. Zurücksetzen lässt sich so nur das Passwort, mit dem CashCalibur eingerichtet wurde.",
   resetRejected: "Der Code stimmt nicht oder ist abgelaufen. Ist er abgelaufen, steht jetzt ein neuer im Log.",
   newPassword, confirmPassword, setPassword, saving: "Wird gespeichert", mismatch, shortHint, failed, show, hide,
 };
@@ -77,25 +77,25 @@ export const TILE: SignInTileText = {
     hint: "Ab {min} Zeichen ist es schwer zu erraten. Wenn du es änderst, werden alle anderen Geräte abgemeldet.",
     openHint: "Ohne Passwort kommt jeder in deinem Netz an deine Konten.",
     saved: "Das Passwort ist gespeichert. Alle anderen Geräte sind abgemeldet.",
-    first: "Das Passwort ist gesetzt. Ab jetzt fragt CoinRealm danach.",
+    first: "Das Passwort ist gesetzt. Ab jetzt fragt CashCalibur danach.",
     shortSaved: "Ein längeres wäre schwerer zu erraten.",
     wrongCurrent: "Das aktuelle Passwort stimmt nicht.",
     remove: "Passwort entfernen", removeTitle: "Passwort entfernen?",
-    removeText: "Ohne Passwort kommt jeder in deinem Netz an deine Konten, und alles, was CoinRealm speichert, lässt sich wieder lesen, auch jede neue Sicherung.",
+    removeText: "Ohne Passwort kommt jeder in deinem Netz an deine Konten, und alles, was CashCalibur speichert, lässt sich wieder lesen, auch jede neue Sicherung.",
     removeGoes: "Das passiert dabei auch:",
     goes: { ...signInTileTextEn.password.goes, twoFactor: "Die Zwei-Faktor-Authentifizierung geht mit aus.", passkeys: { one: "{count} Passkey wird mit gelöscht.", other: "{count} Passkeys werden mit gelöscht." } },
-    removed: "Das Passwort ist weg. CoinRealm öffnet sich wieder ohne Anmeldung.",
+    removed: "Das Passwort ist weg. CashCalibur öffnet sich wieder ohne Anmeldung.",
   },
   askPassword: {
     title: "Nachfrage bei Änderungen", label: "Bei Änderungen nach dem Passwort fragen",
-    hint: "Vor heiklen Änderungen fragt CoinRealm nach deinem Passwort.",
+    hint: "Vor heiklen Änderungen fragt CashCalibur nach deinem Passwort.",
     when: afterTenMinutes("die Zwei-Faktor-Authentifizierung, neue Wiederherstellungscodes und das Einspielen einer Sicherung"),
-    on: "CoinRealm fragt vor heiklen Änderungen nach deinem Passwort.",
-    off: "CoinRealm fragt nicht mehr. Für heikle Änderungen musst du dich dann neu anmelden.",
+    on: "CashCalibur fragt vor heiklen Änderungen nach deinem Passwort.",
+    off: "CashCalibur fragt nicht mehr. Für heikle Änderungen musst du dich dann neu anmelden.",
   },
   twoFactor: {
     title: "Zwei-Faktor-Authentifizierung", state: "Status", on: "An", none: "Noch nicht eingerichtet", setUp: "Einrichten",
-    hint: "Nach dem Passwort fragt CoinRealm noch nach einem Code aus einer App auf deinem Handy.",
+    hint: "Nach dem Passwort fragt CashCalibur noch nach einem Code aus einer App auf deinem Handy.",
     codesLeft: "Wiederherstellungscodes", codesLeftValue: { one: "noch {count}", other: "noch {count}" }, newCodes: "Neue Codes", turnOff: "Ausschalten",
     setupTitle: "Zwei-Faktor einrichten",
     qr: "QR-Code für deine Authenticator-App", key: "Zum Abtippen", code: "Code aus der App", offCode: "Code aus der App oder ein Wiederherstellungscode", confirm: "Einschalten", sixDigits: "Der Code hat sechs Ziffern.",
@@ -110,7 +110,7 @@ export const TILE: SignInTileText = {
     rename: "Umbenennen", renameTitle: "Passkey umbenennen", renamed: "Der Passkey hat einen neuen Namen.",
     removeText: "Mit {name} kannst du dich danach nicht mehr anmelden. Dein Passwort gilt weiter.", removed: "Der Passkey ist gelöscht.", added: "Der Passkey ist da.",
     name: "Name", nameHint: "Daran erkennst du das Gerät später wieder.", fallbackName: "Passkey", continue: "Weiter",
-    unavailableTitle: "Hier geht kein Passkey", unavailable: "Passkeys gehen nur über https und unter einem Namen statt einer IP. Öffne CoinRealm so, dann kannst du hier einen anlegen.",
+    unavailableTitle: "Hier geht kein Passkey", unavailable: "Passkeys gehen nur über https und unter einem Namen statt einer IP. Öffne CashCalibur so, dann kannst du hier einen anlegen.",
   },
   sessions: {
     title: "Sitzungen", hint: "Alle Geräte, auf denen du gerade angemeldet bist.", current: "Dieses Gerät", end: "Abmelden", endOthers: "Alle anderen abmelden",
@@ -134,7 +134,7 @@ export const losing = (text: SignInTileText, passkeys: number): SignInTileText =
 export const SHARING: SignInTileText = { ...TILE, askPassword: { ...TILE.askPassword, when: afterTenMinutes("die Zwei-Faktor-Authentifizierung, neue Wiederherstellungscodes, das Einspielen einer Sicherung und das Teilen deiner Konten") } };
 
 /** For whoever was invited, since only the owner can take the password away or restore a backup. */
-export const INVITED: SignInTileText = { ...TILE, askPassword: { ...TILE.askPassword, when: afterTenMinutes("die Zwei-Faktor-Authentifizierung, neue Wiederherstellungscodes und das Teilen deiner Konten") }, password: { ...TILE.password, removeText: "Das darf nur, wer CoinRealm eingerichtet hat. Dein Passwort kannst du aber jederzeit ändern.", removeGoes: "Für dich bleibt alles beim Alten:", goes: { ...TILE.password.goes, twoFactor: "Die Zwei-Faktor-Authentifizierung bleibt an.", passkeys: { one: "{count} Passkey bleibt.", other: "{count} Passkeys bleiben." } } } };
+export const INVITED: SignInTileText = { ...TILE, askPassword: { ...TILE.askPassword, when: afterTenMinutes("die Zwei-Faktor-Authentifizierung, neue Wiederherstellungscodes und das Teilen deiner Konten") }, password: { ...TILE.password, removeText: "Das darf nur, wer CashCalibur eingerichtet hat. Dein Passwort kannst du aber jederzeit ändern.", removeGoes: "Für dich bleibt alles beim Alten:", goes: { ...TILE.password.goes, twoFactor: "Die Zwei-Faktor-Authentifizierung bleibt an.", passkeys: { one: "{count} Passkey bleibt.", other: "{count} Passkeys bleiben." } } } };
 
 export const REAUTH: SignInReauthText = {
   title: "Dein Passwort, bitte", text: "Deine Anmeldung ist schon eine Weile her. Mit deinem Passwort geht es gleich weiter.", password: "Passwort", confirm: "Weiter", cancel, close, show, hide,
@@ -160,7 +160,7 @@ export const OFFER = {
 /** The way to a new key, for when somebody may know the old password. */
 export const RENEW = {
   known: "Jemand kennt vielleicht mein altes Passwort",
-  text: "CoinRealm macht erst eine Sicherung und verschlüsselt dann alles mit einem neuen Schlüssel. So lange ist die App zu, meist nur ein paar Minuten. Danach bekommst du fünf neue Codes, und die alten gelten nicht mehr. Sicherungen, die du woanders aufbewahrst, öffnest du weiterhin mit dem alten Passwort.",
+  text: "CashCalibur macht erst eine Sicherung und verschlüsselt dann alles mit einem neuen Schlüssel. So lange ist die App zu, meist nur ein paar Minuten. Danach bekommst du fünf neue Codes, und die alten gelten nicht mehr. Sicherungen, die du woanders aufbewahrst, öffnest du weiterhin mit dem alten Passwort.",
   start: "Neu verschlüsseln",
   done: "Alles ist neu verschlüsselt. Deine alten Codes gelten nicht mehr, deshalb bekommst du hier fünf neue.",
   failed: "Das Verschlüsseln hat nicht geklappt. Deine Daten sind alle da, und der bisherige Schlüssel gilt weiter.",

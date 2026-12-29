@@ -5,7 +5,7 @@ import { byHand, fresh } from "./whose.ts";
 import { ask, type Refused } from "./wire.ts";
 
 const query = new URLSearchParams(location.search);
-const LEFT = "coinrealm-to-bank";
+const LEFT = "cashcalibur-to-bank";
 /** The code a bank has sent this browser back with. It stays in the address until it is used, since a phone may drop the page while somebody looks for the app. */
 const [code, setCode] = createSignal(query.get("arrived")?.match(/^\d{6}$/)?.[0] ?? null);
 /** Whether this device has sent somebody to a bank and waits for them, who may come back in another browser. */

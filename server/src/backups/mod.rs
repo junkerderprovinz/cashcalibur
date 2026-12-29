@@ -45,9 +45,9 @@ const OPEN: &str = "backups_open";
 /// In a backup: the people who have a second factor, whether it goes along or not.
 const GUARDED: &str = "backups_guarded";
 const STAGING: &str = "staging-";
-const NAME: &str = "coinrealm-%Y-%m-%d-%H%M%S.backup";
+const NAME: &str = "cashcalibur-%Y-%m-%d-%H%M%S.backup";
 /// How a backup is called while it is being written.
-const UNFINISHED: &str = ".coinrealm-";
+const UNFINISHED: &str = ".cashcalibur-";
 /// By these files Docker and Podman tell what is a container.
 #[cfg(unix)]
 const CONTAINER: [&str; 2] = ["/.dockerenv", "/run/.containerenv"];

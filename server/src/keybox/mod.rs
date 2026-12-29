@@ -202,7 +202,7 @@ impl Keybox {
             return Ok(keybox);
         };
         if !(1..=VERSION).contains(&file.version) {
-            bail!("{} was written by a newer version of CoinRealm", path.display());
+            bail!("{} was written by a newer version of CashCalibur", path.display());
         }
         let sealed = file.opened_on(&machine);
         let mut key = file.key.or(sealed);
@@ -550,6 +550,7 @@ fn clear_unfinished(path: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The label is part of every key in use, so it stays as it is whatever the app is called.
 fn mac(key: &Key, text: &str) -> Key {
     let tag = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, key), format!("coinrealm {text}").as_bytes());
     let mut out = [0; 32];

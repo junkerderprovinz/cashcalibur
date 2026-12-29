@@ -6,9 +6,9 @@ use jiff::Timestamp;
 use rusqlite::Connection;
 use tar::{Builder, Header};
 
-use super::file::{Head, Key, Writer};
+use super::file::{DATABASE, Head, Key, Writer};
 use super::{GUARDED, LOST, OPEN, OWN, settings};
-use crate::app::{App, DATABASE, KEY_FILE};
+use crate::app::{App, KEY_FILE};
 use crate::auth;
 use crate::error::Result;
 use crate::ids::Id;

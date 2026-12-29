@@ -2,8 +2,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Context;
-use coinrealm::app::App;
-use coinrealm::{clockwork, locked, log, serving};
+use cashcalibur::app::App;
+use cashcalibur::{clockwork, locked, log, serving};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -30,7 +30,7 @@ async fn main() -> anyhow::Result<()> {
     let locked = keybox.state().locked;
     let router = locked::router(keybox, &proxies, start)?;
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await.with_context(|| format!("listen on port {port}"))?;
-    tracing::info!("CoinRealm {} listens on port {port}", env!("CARGO_PKG_VERSION"));
+    tracing::info!("CashCalibur {} listens on port {port}", env!("CARGO_PKG_VERSION"));
     if locked {
         tracing::warn!("The data folder comes from another machine. Open the page and enter the owner's password or a recovery code");
     }

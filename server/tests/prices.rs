@@ -3,7 +3,7 @@ mod common;
 use std::io::Write;
 use std::sync::atomic::{AtomicI32, Ordering};
 
-use coinrealm::clockwork;
+use cashcalibur::clockwork;
 use common::{Client, Fake, named};
 use flate2::Compression;
 use flate2::write::GzEncoder;

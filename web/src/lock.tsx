@@ -26,12 +26,12 @@ function Encryption(props: { hueIndex: number }) {
     if (codes) void refetch();
     return codes;
   };
-  return <Show when={key.latest}>{(k) => <EncryptionCard encryption={k()} passwordSet={state.locked} onNewCodes={make} notify={say} text={KEY} app="CoinRealm" hueIndex={props.hueIndex} />}</Show>;
+  return <Show when={key.latest}>{(k) => <EncryptionCard encryption={k()} passwordSet={state.locked} onNewCodes={make} notify={say} text={KEY} app="CashCalibur" hueIndex={props.hueIndex} />}</Show>;
 }
 
 /** Offers new codes and shows them the way the card does. After a new password it offers a new key as well, and after that one it makes the codes by itself. It stays open after a failure, since the answer may be lost and the old codes with it. */
 export function CodesWindow(props: { had: boolean; renewable?: boolean; renewed?: boolean }) {
-  const flow = createEncryptionCardFlow(() => ({ onNewCodes: makeCodes, notify: say, text: KEY, app: "CoinRealm" }));
+  const flow = createEncryptionCardFlow(() => ({ onNewCodes: makeCodes, notify: say, text: KEY, app: "CashCalibur" }));
   const [at, setAt] = createSignal(flow.state());
   onCleanup(flow.subscribe(() => setAt(flow.state())));
   onCleanup(forgetPasswords);
@@ -89,7 +89,7 @@ export function Lock() {
       api={ownSignIn} text={text()} lang="de" providers={NO_SERVICES} cards={CARDS} notify={say} hueStart={4}
       ways={
         <ConnectionRow
-          class="finger" name={FINGER} mark={<Glyph name="IconFingerprint" size={32} />} badges={<InfoBubble tip="Auf diesem Gerät fragt CoinRealm beim Öffnen nach deinem Finger oder deinem Gesicht. Das hält neugierige Blicke ab, ersetzt aber kein Passwort." />}
+          class="finger" name={FINGER} mark={<Glyph name="IconFingerprint" size={32} />} badges={<InfoBubble tip="Auf diesem Gerät fragt CashCalibur beim Öffnen nach deinem Finger oder deinem Gesicht. Das hält neugierige Blicke ab, ersetzt aber kein Passwort." />}
           control={<Toggle label={FINGER} hideLabel checked={state.lock} onChange={lock} />}
           text={{ test: "Prüfen", edit: "Bearbeiten", remove: TILE.remove }}
         />

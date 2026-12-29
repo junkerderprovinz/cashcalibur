@@ -92,9 +92,9 @@ test("reading needs no id", async () => {
 });
 
 test("a file comes under the name the server gives it", async () => {
-  vi.stubGlobal("fetch", async () => new Response("a;b", { headers: { "content-disposition": 'attachment; filename="coinrealm-2026-12-22.csv"' } }));
+  vi.stubGlobal("fetch", async () => new Response("a;b", { headers: { "content-disposition": 'attachment; filename="cashcalibur-2026-12-22.csv"' } }));
   const { name, file } = await load("export.csv");
-  expect([name, await file.text()]).toEqual(["coinrealm-2026-12-22.csv", "a;b"]);
+  expect([name, await file.text()]).toEqual(["cashcalibur-2026-12-22.csv", "a;b"]);
 });
 
 test("a file that is made first is asked for with a POST", async () => {

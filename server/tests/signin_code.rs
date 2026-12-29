@@ -38,7 +38,7 @@ async fn setting_it_up_takes_the_first_code_and_ends_the_other_sessions() {
     let secret = setup["secret"].as_str().unwrap();
     assert_eq!(secret.len(), 32);
     let uri = setup["uri"].as_str().unwrap();
-    assert!(uri.starts_with("otpauth://totp/CoinRealm") && uri.contains(&format!("secret={secret}")), "{uri}");
+    assert!(uri.starts_with("otpauth://totp/CashCalibur") && uri.contains(&format!("secret={secret}")), "{uri}");
     assert_eq!(owner.barred("POST", "me/totp/confirm", code(&totp(secret, 7))).await, no(401, "wrongCode"));
     assert_eq!(owner.signin("GET", "me", Value::Null).await["twoFactor"], false);
 
@@ -295,8 +295,8 @@ async fn a_new_password_does_not_stand_in_for_the_code() {
 async fn a_setup_begun_before_another_one_was_finished_does_not_replace_it() {
     let owner = Client::new().await.locked(OWNERS).await;
     let early = owner.signin("POST", "me/totp", json!({})).await["secret"].as_str().unwrap().to_owned();
-    let begun = owner.cookie("coinrealm-setup").unwrap();
+    let begun = owner.cookie("cashcalibur-setup").unwrap();
     guarded(&owner).await;
-    owner.plant("coinrealm-setup", &begun);
+    owner.plant("cashcalibur-setup", &begun);
     assert_eq!(owner.barred("POST", "me/totp/confirm", code(&totp(&early, 1))).await, no(409, "twoFactorOn"));
 }

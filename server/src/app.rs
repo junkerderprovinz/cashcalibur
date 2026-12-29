@@ -23,7 +23,7 @@ use crate::patience::Late;
 use crate::secrets::Vault;
 use crate::{about, backups, commands, db, export, import, ki, move_in, patience, people, pot, push, receipts, renewal, state, tax, undo, ways, web};
 
-pub const DATABASE: &str = "coinrealm.db";
+pub const DATABASE: &str = "cashcalibur.db";
 pub const KEY_FILE: &str = "key";
 
 #[derive(Clone)]

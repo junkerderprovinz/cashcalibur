@@ -34,7 +34,7 @@ async function stock() {
 }
 
 /** A proxy may ask for a sign-in of its own under the address of the app. That goes to the browser and is never kept. */
-const ours = (answer) => answer.ok && answer.headers.has("x-coinrealm");
+const ours = (answer) => answer.ok && answer.headers.has("x-cashcalibur");
 
 async function renew(request, kept, before) {
   const fresh = await fetch(request);

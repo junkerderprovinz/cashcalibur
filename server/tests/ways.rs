@@ -638,7 +638,7 @@ async fn what_a_bank_brings_by_itself_goes_to_whoever_connected_it() {
     list["accounts"].as_array_mut().unwrap().push(new);
     fake.answer("GET /simplefin/accounts", list);
     c.app.db().execute("UPDATE bank SET due_at = NULL", []).unwrap();
-    let work = tokio::spawn(coinrealm::clockwork::run(c.app.clone()));
+    let work = tokio::spawn(cashcalibur::clockwork::run(c.app.clone()));
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     work.abort();
     let names = |state: Value| state["accounts"].as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
@@ -676,7 +676,7 @@ async fn a_bank_that_never_answers_holds_up_only_whoever_has_it() {
         json!({ "errlist": [], "connections": [], "accounts": [plain("b1", "Other", json!([])), plain("b2", "Holiday", json!([]))] }),
     );
     c.app.db().execute("UPDATE bank SET due_at = NULL", []).unwrap();
-    let work = tokio::spawn(coinrealm::clockwork::run(c.app.clone()));
+    let work = tokio::spawn(cashcalibur::clockwork::run(c.app.clone()));
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     work.abort();
     let state = mara.state().await;

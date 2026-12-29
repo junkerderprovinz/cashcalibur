@@ -9,7 +9,7 @@ struct Assets;
 
 /// Tells the page's service worker that an answer is the app itself and not the
 /// sign-in of a proxy in front of it.
-const OURS: HeaderName = HeaderName::from_static("x-coinrealm");
+const OURS: HeaderName = HeaderName::from_static("x-cashcalibur");
 
 pub async fn serve(uri: Uri, asked: HeaderMap) -> Response {
     let path = uri.path().trim_start_matches('/');

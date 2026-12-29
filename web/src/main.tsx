@@ -6,6 +6,7 @@ import "@fontsource/bree-serif/latin-400.css";
 import "./styles.css";
 import "./motion.css";
 import { hueVars } from "@glimstone/core";
+import "./former-name.ts";
 import { AccountPage, Worth } from "./account-pages.tsx";
 import { Ask } from "./ask.tsx";
 import { Bookings } from "./bookings.tsx";
@@ -189,7 +190,7 @@ function App(props: { width: Width }) {
     <WidthOf.Provider value={() => props.width}>
       <div class="app" data-w={props.width} style={hueVars(Math.max(0, tabAt(tab())))}>
         <Show when={wide() && !isStart()}><nav class="rail" aria-label="Bereiche">
-          <a class="brand" href="#/uebersicht" aria-label="CoinRealm, zur Übersicht" onClick={() => press("uebersicht")}><img src="/icons/logo.svg" alt="" /><b>CoinRealm</b></a>
+          <a class="brand" href="#/uebersicht" aria-label="CashCalibur, zur Übersicht" onClick={() => press("uebersicht")}><img src="/icons/logo.svg" alt="" /><b>CashCalibur</b></a>
           <Show when={plus() ?? PLUS.uebersicht} keyed>{(p) => <button type="button" class="btn main glim-hue" title={props.width === "tablet" ? p.label : undefined} onClick={() => open(p.sheet)}><Glyph name="IconAdd" size={16} /><span class="lb">{p.label}</span></button>}</Show>
           {links()}
           <div class="rail-foot">

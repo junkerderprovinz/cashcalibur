@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use axum::http::StatusCode;
-use coinrealm::app::App;
-use coinrealm::disk::Space;
+use cashcalibur::app::App;
+use cashcalibur::disk::Space;
 use common::Client;
 use jiff::civil::date;
 use serde_json::{Value, json};

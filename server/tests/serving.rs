@@ -8,7 +8,7 @@ use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::State;
 use axum::routing::{get, post};
-use coinrealm::serving::{Limits, serve};
+use cashcalibur::serving::{Limits, serve};
 use common::Client;
 use futures_util::{StreamExt, stream};
 use http_body_util::BodyExt;
@@ -204,7 +204,7 @@ async fn strangers_push_out_the_oldest_of_them() {
 async fn strangers_do_not_push_out_who_is_signed_in() {
     let owner = Client::new().await.locked("ein langes Wort").await;
     let server = Server::start(owner.app.clone().router(), Limits { strangers: 3, ..Limits::default() }).await;
-    let cookie = format!("coinrealm={}", owner.cookie("coinrealm").unwrap());
+    let cookie = format!("cashcalibur={}", owner.cookie("cashcalibur").unwrap());
     let mut news = server.sends(&format!("GET /api/events HTTP/1.1\r\nHost: a\r\nCookie: {cookie}\r\n\r\n")).await;
     assert!(start_of(&mut news).await.starts_with("HTTP/1.1 200"));
     let mut crowd = vec![];

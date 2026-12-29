@@ -13,9 +13,9 @@ use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use coinrealm::app::App;
-use coinrealm::keybox::{self, Ids, Keybox};
-use coinrealm::locked;
+use cashcalibur::app::App;
+use cashcalibur::keybox::{self, Ids, Keybox};
+use cashcalibur::locked;
 use common::{Client, Console};
 use futures_util::future::join_all;
 use http_body_util::BodyExt;
@@ -141,14 +141,14 @@ async fn a_copy_of_the_database_alone_opens_nothing() {
     let folder = client.folder.clone().unwrap();
     client.app.db().query_row("PRAGMA wal_checkpoint", [], |_| Ok(())).unwrap();
     client.act(json!({ "do": "addAccount", "name": "Sparschwein" })).await;
-    for (name, text) in [("coinrealm.db", "Giro"), ("coinrealm.db-wal", "Sparschwein")] {
+    for (name, text) in [("cashcalibur.db", "Giro"), ("cashcalibur.db-wal", "Sparschwein")] {
         let bytes = std::fs::read(folder.path().join(name)).unwrap();
         assert!(bytes.len() > 4096 && !has(&bytes, text.as_bytes()) && !has(&bytes, b"CREATE TABLE"), "{name}");
         assert!(!bytes.starts_with(b"SQLite format 3"));
     }
     let copy = TempDir::new().unwrap();
-    std::fs::copy(folder.path().join("coinrealm.db"), copy.path().join("coinrealm.db")).unwrap();
-    let plain = Connection::open(copy.path().join("coinrealm.db")).unwrap();
+    std::fs::copy(folder.path().join("cashcalibur.db"), copy.path().join("cashcalibur.db")).unwrap();
+    let plain = Connection::open(copy.path().join("cashcalibur.db")).unwrap();
     assert!(plain.query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get::<_, i64>(0)).is_err());
     let temp_store: i64 = client.app.db().pragma_query_value(None, "temp_store", |r| r.get(0)).unwrap();
     assert_eq!(temp_store, 2, "temporary files would lie readable on the disk");

@@ -15,7 +15,7 @@ const PAPER: &[u8] = b"%PDF-1.7 a paper";
 async fn folder(client: &Client, year: i32) -> BTreeMap<String, Vec<u8>> {
     let (status, head, bytes) = client.full("GET", &format!("/tax.zip?year={year}"), "", vec![]).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(head["content-disposition"], format!("attachment; filename=\"coinrealm-steuer-{year}.zip\""));
+    assert_eq!(head["content-disposition"], format!("attachment; filename=\"cashcalibur-steuer-{year}.zip\""));
     let mut zip = ZipArchive::new(Cursor::new(bytes)).unwrap();
     let mut files = BTreeMap::new();
     for i in 0..zip.len() {

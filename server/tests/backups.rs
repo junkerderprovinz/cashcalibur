@@ -6,9 +6,9 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use coinrealm::app::App;
-use coinrealm::clockwork;
-use coinrealm::load::Limits;
+use cashcalibur::app::App;
+use cashcalibur::clockwork;
+use cashcalibur::load::Limits;
 use common::{Client, FORM, Fake, form, named, totp};
 use jiff::civil::{DateTime, date, datetime};
 use serde_json::{Value, json};
@@ -268,7 +268,7 @@ async fn kept_copies_are_listed_fetched_restored_and_deleted() {
     client.ok("POST", &format!("/backups/{name}/restore"), json!({})).await;
     assert_eq!(client.state().await["accounts"].as_array().unwrap().len(), 1);
 
-    for wrong in ["holiday.txt", "..%2fcoinrealm.db", "coinrealm-2020-01-01-000000.backup"] {
+    for wrong in ["holiday.txt", "..%2fcashcalibur.db", "cashcalibur-2020-01-01-000000.backup"] {
         assert_eq!(client.raw("GET", &format!("/backups/{wrong}"), vec![]).await.0, StatusCode::NOT_FOUND, "{wrong}");
         assert_eq!(client.raw("DELETE", &format!("/backups/{wrong}"), vec![]).await.0, StatusCode::NOT_FOUND, "{wrong}");
     }
@@ -344,7 +344,7 @@ async fn a_restart_clears_what_a_crash_left_behind() {
     let client = household().await;
     let folder: Arc<_> = client.folder.clone().unwrap();
     std::fs::create_dir(folder.path().join("staging-x")).unwrap();
-    std::fs::write(folder.path().join("staging-x/coinrealm.db"), "half").unwrap();
+    std::fs::write(folder.path().join("staging-x/cashcalibur.db"), "half").unwrap();
     drop(client);
     let client = Client::in_folder(folder.clone());
     assert!(!folder.path().join("staging-x").exists());
@@ -519,7 +519,7 @@ async fn bytes_behind_a_backup_make_no_room_for_a_larger_database() {
 
 /// Puts a file among the backups on the server and restores it from there.
 async fn restore_from_folder(client: &Client, file: &[u8]) -> (StatusCode, Value) {
-    let name = "coinrealm-2026-12-20-030000.backup";
+    let name = "cashcalibur-2026-12-20-030000.backup";
     std::fs::create_dir_all(folder(client).join("backups")).unwrap();
     std::fs::write(folder(client).join("backups").join(name), file).unwrap();
     client.send("POST", &format!("/backups/{name}/restore"), json!({})).await
@@ -967,7 +967,7 @@ async fn the_next_backup_clears_what_a_crash_left_of_one() {
     let client = household().await;
     let first = keep(&client).await;
     let backups = folder(&client).join("backups");
-    std::fs::write(backups.join(".coinrealm-Ab12Cd"), "half").unwrap();
+    std::fs::write(backups.join(".cashcalibur-Ab12Cd"), "half").unwrap();
     std::fs::write(backups.join("holiday.txt"), "not a backup").unwrap();
     let second = keep(&client).await;
     let mut names: Vec<_> = std::fs::read_dir(&backups).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();

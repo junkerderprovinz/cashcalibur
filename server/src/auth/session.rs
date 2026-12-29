@@ -13,10 +13,10 @@ use crate::error::{Error, Result};
 use crate::secrets::random;
 
 const YEAR: i64 = 365 * 24 * 60 * 60;
-const SESSION: Cookie = Cookie { name: "coinrealm", path: "/", seconds: YEAR };
+const SESSION: Cookie = Cookie { name: "cashcalibur", path: "/", seconds: YEAR };
 /// Marks a browser somebody has signed in on before. Holds the person and which
 /// password they had, so that a new one leaves nobody else a mark that counts.
-const KNOWN: Cookie = Cookie { name: "coinrealm-known", path: "/api/signin", seconds: YEAR };
+const KNOWN: Cookie = Cookie { name: "cashcalibur-known", path: "/api/signin", seconds: YEAR };
 
 /// A session counts for a year, and for 90 days without use.
 const LIVE: &str = "julianday(created) > julianday('now', '-365 days') AND julianday(seen) > julianday('now', '-90 days')";

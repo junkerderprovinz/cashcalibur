@@ -124,7 +124,7 @@ mod tests {
 
     #[test]
     fn a_list_in_the_data_folder_brings_the_addresses() {
-        let dir = std::env::temp_dir().join(format!("coinrealm-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("cashcalibur-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let text = "Nr.;BLZ;BIC;Institut;Ort;PIN/TAN-Zugang URL;Version\n1;12030000;BYLADEM1001;Bank;Berlin;https://fints.example.com/;FinTS V3.0\n2;99999999;;M\u{fc}nchner Bank;;https://other.example.com/;\n";
         std::fs::write(dir.join(OWN), encoding_rs::WINDOWS_1252.encode(text).0).unwrap();

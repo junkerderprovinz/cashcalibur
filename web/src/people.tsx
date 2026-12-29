@@ -64,7 +64,7 @@ export function People() {
       <Card title="Personen" hint={alone() ? undefined : "Jede Person hat ihre eigenen Konten. Die anderen sehen davon nur, was sie freigibt."} hueIndex={0}>
         <div class="stack">
           <div class="rows"><For each={state.people}>{(p) => <Row name={nameOf(p)} sub={standing(p)} tile={<Face p={p} name={nameOf(p)} />} onClick={() => open({ kind: "person", id: p.id })} />}</For></div>
-          <Show when={alone()}><Portrait art="p-herz" /><p class="said center">Wer soll CoinRealm noch nutzen? Jede Person bekommt ihre eigenen Konten, und ihr teilt nur, was ihr teilen wollt.</p></Show>
+          <Show when={alone()}><Portrait art="p-herz" /><p class="said center">Wer soll CashCalibur noch nutzen? Jede Person bekommt ihre eigenen Konten, und ihr teilt nur, was ihr teilen wollt.</p></Show>
         </div>
       </Card>
       <Show when={state.person.owner}><Action label="Jemanden einladen" glyph="IconAdd" main wide onClick={() => open({ kind: "invite" })} /></Show>

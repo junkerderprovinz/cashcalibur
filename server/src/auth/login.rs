@@ -19,7 +19,7 @@ use crate::keybox;
 
 /// The password was right and the code is still missing. Holds the person and
 /// which password it was, so that a new one ends the wait.
-const STEP: Cookie = Cookie { name: "coinrealm-step", path: "/api/signin/v1/login", seconds: 5 * 60 };
+const STEP: Cookie = Cookie { name: "cashcalibur-step", path: "/api/signin/v1/login", seconds: 5 * 60 };
 
 /// A wrong password is answered after this time, since a faster answer would tell
 /// how many people it was compared with.

@@ -87,14 +87,14 @@ const [server, putServer] = fields<Server>({
 });
 /** What somebody has looked for, picked and asked, which is nobody else's business. */
 const UNTOUCHED = { sheet: null, toast: null, undo: null, picked: [], filter: {}, find: "", seek: "", off: [], archive: false, chat: [], readings: {}, range: null, focus: null } satisfies Partial<View>;
-const device = (key: string) => localStorage.getItem(`coinrealm-${key}`);
+const device = (key: string) => localStorage.getItem(`cashcalibur-${key}`);
 const [view, set] = fields<View>({ stage: "loading", ...UNTOUCHED, head: (device("head") as HeadId | null) ?? "weg", hide: device("hide") === "true", lock: device("lock") === "true" });
 
 /** Everything the pages show. Reading a field in a component keeps that place up to date, so it is never taken apart up front. */
 export const state = Object.defineProperties({}, { ...Object.getOwnPropertyDescriptors(server), ...Object.getOwnPropertyDescriptors(view) }) as Readonly<Server & View>;
 export { set };
 export function setOnDevice(patch: Partial<Pick<View, "head" | "hide" | "lock">>) {
-  for (const [key, value] of Object.entries(patch)) localStorage.setItem(`coinrealm-${key}`, String(value));
+  for (const [key, value] of Object.entries(patch)) localStorage.setItem(`cashcalibur-${key}`, String(value));
   set(patch);
 }
 
@@ -299,7 +299,7 @@ function leave() {
 }
 
 /** Written down, so that it also holds after the page was closed. */
-const LEAVING = "coinrealm-leaving";
+const LEAVING = "cashcalibur-leaving";
 /** Signs this device out. A server out of reach hears of it before anything else is asked. Resolves to whether it knows by the end. */
 export async function signOut() {
   localStorage.setItem(LEAVING, "true");
@@ -317,5 +317,5 @@ export async function enter() {
 /** What hides the figures and who has signed out counts in every tab of the device, so each of them follows a change in another. */
 export const followTabs = () => addEventListener("storage", (e) => {
   if (e.key === LEAVING && e.newValue) void sync();
-  for (const key of ["hide", "lock"] as const) if (e.key === `coinrealm-${key}`) set({ [key]: e.newValue === "true" });
+  for (const key of ["hide", "lock"] as const) if (e.key === `cashcalibur-${key}`) set({ [key]: e.newValue === "true" });
 });

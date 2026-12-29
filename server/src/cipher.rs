@@ -51,7 +51,7 @@ pub struct Provider {
 /// # Safety
 /// `provider` points to room for one provider.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn coinrealm_cipher(provider: *mut Provider) -> c_int {
+pub unsafe extern "C" fn cashcalibur_cipher(provider: *mut Provider) -> c_int {
     let ours = Provider {
         init: None,
         shutdown: None,

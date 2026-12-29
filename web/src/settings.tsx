@@ -87,7 +87,7 @@ function InvitedKi() {
     <Card title="Assistent" hint={state.ki.offered ? `${goes()} Ist der Schalter aus, erfährt sie nichts von deinen Konten, auch nicht über die Leute, mit denen du sie teilst.` : undefined} hueIndex={4}>
       <div class="stack">
         <p class="said">{WHAT_IT_IS}</p>
-        <Show when={state.ki.offered} fallback={<p class="said">Gerade ist hier keine KI an. Frag am besten, wer CoinRealm eingerichtet hat.</p>}>
+        <Show when={state.ki.offered} fallback={<p class="said">Gerade ist hier keine KI an. Frag am besten, wer CashCalibur eingerichtet hat.</p>}>
           <div class="rows"><Switch label="KI verwenden" art="c-ki" checked={state.ki.on} onChange={(on) => void tell({ do: "assist", on })} /></div>
         </Show>
       </div>
@@ -168,7 +168,7 @@ function Data() {
   );
 }
 
-const REPO = "https://github.com/junkerderprovinz/coinrealm";
+const REPO = "https://github.com/junkerderprovinz/cashcalibur";
 const Art = (props: { svg: string }) => <span style={{ display: "contents" }} innerHTML={props.svg} />;
 const visit = (url: string) => () => { window.open(url, "_blank", "noopener"); };
 /** What the server says about itself. `newest` is missing until it has looked for a release. */
@@ -194,23 +194,23 @@ function About() {
   ];
   const report = async () => {
     const text = await attempt(ask<string>("GET", "report"));
-    if (text) saveFile("CoinRealm Fehlerbericht.txt", "text/plain", text);
+    if (text) saveFile("CashCalibur Fehlerbericht.txt", "text/plain", text);
   };
   return (
     <div class="stack gap about">
       <InfoTile
         hueIndex={0}
-        version={{ text: words.versionCard, name: "CoinRealm", version: version(), repoUrl: REPO, route: "guide", guideUrl: `${REPO}#update`, state: update(), onCheck: look, onWhatsNew: () => open({ kind: "news" }), autoRefused: "In einem Container kann sich CoinRealm nicht selbst austauschen." }}
-        components={{ text: words.componentsCard, name: "CoinRealm", rows: rows() }}
+        version={{ text: words.versionCard, name: "CashCalibur", version: version(), repoUrl: REPO, route: "guide", guideUrl: `${REPO}#update`, state: update(), onCheck: look, onWhatsNew: () => open({ kind: "news" }), autoRefused: "In einem Container kann sich CashCalibur nicht selbst austauschen." }}
+        components={{ text: words.componentsCard, name: "CashCalibur", rows: rows() }}
         help={{
-          text: { title: "Hilfe", hint: "Der Fehlerbericht enthält das Protokoll und deine Einstellungen, aber keine Beträge, Namen oder Zugangsdaten.", report: "Hakt etwas, fehlt dir etwas oder hast du eine Idee? Schreib gern ein Issue auf GitHub oder eine E-Mail.", repoButton: "GitHub", mailButton: "E-Mail", mailSubject: "CoinRealm", bugReport: "Fehlerbericht", bugReportSub: "Herunterladen" },
+          text: { title: "Hilfe", hint: "Der Fehlerbericht enthält das Protokoll und deine Einstellungen, aber keine Beträge, Namen oder Zugangsdaten.", report: "Hakt etwas, fehlt dir etwas oder hast du eine Idee? Schreib gern ein Issue auf GitHub oder eine E-Mail.", repoButton: "GitHub", mailButton: "E-Mail", mailSubject: "CashCalibur", bugReport: "Fehlerbericht", bugReportSub: "Herunterladen" },
           repoUrl: REPO, repoGlyph: <Glyph name="IconGithub" size={24} />, mailAddress: "hello@halleluja.design", mailGlyph: <Art svg={MAIL_SVG} />, onBugReport: report, bugGlyph: <Glyph name="IconDiagnostics" size={24} />,
         }}
         about={{
           text: {
-            title: "Über CoinRealm",
-            body: "CoinRealm schmiede ich ganz allein, in meiner Freizeit, an einem Schreibtisch, der schon bessere Burgen gesehen hat. Ich bin ein einfacher Ritter ohne volle Schatzkammer und meine Apps bringen mir keinen einzigen Taler ein. Jede Zeile Code, jede Übersetzung und jeder gefixte Fehler entsteht in meinen freien Stunden.",
-            coffee: "Leistet dir CoinRealm treue Dienste, dann wirf deinem Ritter eine Münze zu. Das hilft mir wirklich, hält das Feuer in der Schmiede am Brennen und zahlt den Kaffee oder die Spezi. Je nach Laune.",
+            title: "Über CashCalibur",
+            body: "CashCalibur schmiede ich ganz allein, in meiner Freizeit, an einem Schreibtisch, der schon bessere Burgen gesehen hat. Ich bin ein einfacher Ritter ohne volle Schatzkammer und meine Apps bringen mir keinen einzigen Taler ein. Jede Zeile Code, jede Übersetzung und jeder gefixte Fehler entsteht in meinen freien Stunden.",
+            coffee: "Leistet dir CashCalibur treue Dienste, dann wirf deinem Ritter eine Münze zu. Das hilft mir wirklich, hält das Feuer in der Schmiede am Brennen und zahlt den Kaffee oder die Spezi. Je nach Laune.",
             coffeeButton: "Kaffee spendieren", paypalButton: "PayPal", cryptoButton: "Krypto",
           },
           onCoffee: visit("https://buymeacoffee.com/junkerderprovinz"), coffeeArt: <Art svg={COFFEE_BUTTON_SVG} />,

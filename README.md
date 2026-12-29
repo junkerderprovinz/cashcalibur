@@ -1,4 +1,4 @@
-# CoinRealm
+# CashCalibur
 
 A calm finance tracker for your own server. It shows what is left until payday, where your money goes and which contracts are coming up, on a phone as well as on a desk.
 
@@ -16,8 +16,8 @@ The interface is in German for now.
 There is no published image yet, so build it from this folder:
 
 ```sh
-docker build -t coinrealm .
-docker run -d --name coinrealm -p 4480:4480 -e TZ=Europe/Berlin -v ./config:/config coinrealm
+docker build -t cashcalibur .
+docker run -d --name cashcalibur -p 4480:4480 -e TZ=Europe/Berlin -v ./config:/config cashcalibur
 ```
 
 Then open `http://<your server>:4480`. Everything it stores is in `/config`, encrypted with the file `key` in there. Without that file only a backup brings your data back, so keep the two together and the folder private.
@@ -35,11 +35,11 @@ Backups go to `/config/backups` every night. To use another folder, map it into 
 
 ## With or without a password
 
-You can use CoinRealm at home without a password. Until you set one, it only answers under an IP address or a local name such as `server.local` or `server.fritz.box`, which stops other websites from reaching it through your browser. Anyone in your network can still open it, though.
+You can use CashCalibur at home without a password. Until you set one, it only answers under an IP address or a local name such as `server.local` or `server.fritz.box`, which stops other websites from reaching it through your browser. Anyone in your network can still open it, though.
 
-Set a password under Einstellungen > Sperre before you make it reachable from outside. That also encrypts the backups, including those already in the backup folder, and seals the file `key`, so that a copy of `/config` opens only with your password or a recovery code. The passwords of people you invite don't open it. If you move the folder to another machine, CoinRealm asks for your password or a recovery code once. CoinRealm recognizes a machine by its mainboard, or by a built-in disk that does not hold `/config`. Without either, and always on Windows, the key stays readable and Einstellungen > Sperre says so.
+Set a password under Einstellungen > Sperre before you make it reachable from outside. That also encrypts the backups, including those already in the backup folder, and seals the file `key`, so that a copy of `/config` opens only with your password or a recovery code. The passwords of people you invite don't open it. If you move the folder to another machine, CashCalibur asks for your password or a recovery code once. CashCalibur recognizes a machine by its mainboard, or by a built-in disk that does not hold `/config`. Without either, and always on Windows, the key stays readable and Einstellungen > Sperre says so.
 
-If somebody may know your old password, set a new one and turn on "Jemand kennt vielleicht mein altes Passwort" in the window that opens next. CoinRealm makes a backup, encrypts everything with a new key and gives you five new recovery codes in place of the old ones. The app is closed while it does that, usually for a few minutes. Copies of `/config` and backups you keep elsewhere still open with the old password.
+If somebody may know your old password, set a new one and turn on "Jemand kennt vielleicht mein altes Passwort" in the window that opens next. CashCalibur makes a backup, encrypts everything with a new key and gives you five new recovery codes in place of the old ones. The app is closed while it does that, usually for a few minutes. Copies of `/config` and backups you keep elsewhere still open with the old password.
 
 The fingerprint or face lock on the same page keeps out curious glances and anyone who picks up your unlocked phone. It does not stop somebody who knows their way around a browser.
 

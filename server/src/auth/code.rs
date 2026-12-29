@@ -27,7 +27,7 @@ const RECOVERY_CODES: usize = 10;
 const DIGITS: usize = 6;
 const STEP: i64 = 30;
 /// The secret of an app that has not shown its first code yet.
-const PENDING: Cookie = Cookie { name: "coinrealm-setup", path: "/api/signin/v1/me/totp", seconds: 10 * 60 };
+const PENDING: Cookie = Cookie { name: "cashcalibur-setup", path: "/api/signin/v1/me/totp", seconds: 10 * 60 };
 
 type Secret = [u8; 20];
 

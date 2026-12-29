@@ -2,7 +2,7 @@ mod common;
 
 use std::time::Duration;
 
-use coinrealm::log;
+use cashcalibur::log;
 use common::{Client, Console, FORM, form};
 use serde_json::{Value, json};
 
@@ -165,10 +165,10 @@ async fn of_two_first_passwords_at_once_only_one_counts() {
 async fn a_cookie_from_before_the_sign_in_is_worth_nothing_after_it() {
     let owner = Client::new().await.locked(OWNERS).await;
     let victim = owner.guest();
-    victim.plant("coinrealm", "planted-by-somebody-else");
+    victim.plant("cashcalibur", "planted-by-somebody-else");
     victim.signin("POST", "login", json!({ "password": OWNERS })).await;
     let attacker = owner.guest();
-    attacker.plant("coinrealm", "planted-by-somebody-else");
+    attacker.plant("cashcalibur", "planted-by-somebody-else");
     assert!(!attacker.is_in().await);
 
     // Signing in again leaves no second session behind.
@@ -181,7 +181,7 @@ async fn a_cookie_from_before_the_sign_in_is_worth_nothing_after_it() {
 #[tokio::test]
 async fn only_the_cookie_signs_in_and_the_database_does_not_hold_it() {
     let owner = Client::new().await.locked(OWNERS).await;
-    let token = owner.cookie("coinrealm").unwrap();
+    let token = owner.cookie("cashcalibur").unwrap();
     let (status, ..) = owner.guest().asking("GET", "/state", &[("authorization", &format!("Bearer {token}"))], vec![]).await;
     assert_eq!(status, 401);
     let stored: Vec<u8> = owner.app.db().query_row("SELECT token_hash FROM session", [], |r| r.get(0)).unwrap();

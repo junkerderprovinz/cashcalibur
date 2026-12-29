@@ -84,7 +84,7 @@ function BackupCard(props: { settings: Settings; hueIndex: number }) {
     <AutoBackupCard
       value={typed() ?? props.settings.plan} onChange={change} locked={state.locked}
       credentials={props.settings.carry} onCredentials={(carry) => void tell({ do: "backups", patch: { carry } })} latest={latest()} stored={kept.latest?.list.length} failures={failures()} folderError={folderError()}
-      text={TEXT} app="CoinRealm" lang="de" folderPlaceholder="/config/backups" hueIndex={props.hueIndex}
+      text={TEXT} app="CashCalibur" lang="de" folderPlaceholder="/config/backups" hueIndex={props.hueIndex}
     >
       <Action label="Exportieren" glyph="IconExport" disabled={busy()} onClick={() => void run(() => download("backup", "Die Sicherung", "POST")).then(() => refetch())} />
       <Action label="Importieren" glyph="IconImport" disabled={busy()} onClick={() => open({ kind: "backups" })} />

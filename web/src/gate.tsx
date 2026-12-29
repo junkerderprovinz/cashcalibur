@@ -27,7 +27,7 @@ function SignIn() {
   onCleanup(() => setUsedLink(false));
   return (
     <SignInCard
-      class="gate" logo={<Mark />} appName="CoinRealm" text={CARD} note={usedLink() ? USED_LINK : undefined} autoFocus reset minPassword={offer()?.minPassword}
+      class="gate" logo={<Mark />} appName="CashCalibur" text={CARD} note={usedLink() ? USED_LINK : undefined} autoFocus reset minPassword={offer()?.minPassword}
       onSignIn={(typed) => card.onSignIn(typed).then(inside)} onPasskeyOffer={offer()?.passkeys ? (signal) => card.onPasskeyOffer(signal).then(inside) : undefined}
       onAskCode={card.onAskCode} onSetPassword={card.onSetPassword}
       step={<Show when={removed()}>{(gone) => <ResetDone removed={gone()} />}</Show>}
@@ -47,7 +47,7 @@ export function Moved() {
   onCleanup(() => clearInterval(again));
   return (
     <SignInCard
-      class="gate" logo={<Mark />} appName="CoinRealm" autoFocus note="CoinRealm läuft jetzt auf einem anderen Server und kann die Daten dort noch nicht öffnen. Gib dafür einmal das Passwort der Person ein, die CoinRealm eingerichtet hat, oder einen der Codes, die sie unter Verschlüsselung gesichert hat."
+      class="gate" logo={<Mark />} appName="CashCalibur" autoFocus note="CashCalibur läuft jetzt auf einem anderen Server und kann die Daten dort noch nicht öffnen. Gib dafür einmal das Passwort der Person ein, die CashCalibur eingerichtet hat, oder einen der Codes, die sie unter Verschlüsselung gesichert hat."
       text={{ ...CARD, password: "Passwort oder Wiederherstellungscode", signIn: "Daten öffnen", signingIn: "Wird geöffnet" }} labelKeys={{ signIn: "unlock" }} onSignIn={({ password }) => unlock(password)}
     />
   );
@@ -58,7 +58,7 @@ export function Invitation(props: { code: string }) {
   const note = () => `${name() ? `Hallo ${name()}, such` : "Such"} dir ein Passwort aus. Damit meldest du dich künftig an.`;
   return (
     <SignInCard
-      class="gate" logo={<Mark />} appName="CoinRealm" autoFocus newPassword note={note()} text={{ ...CARD, signIn: "Einladung annehmen" }}
+      class="gate" logo={<Mark />} appName="CashCalibur" autoFocus newPassword note={note()} text={{ ...CARD, signIn: "Einladung annehmen" }}
       onSignIn={async ({ password }) => {
         const said = await accept(props.code, password);
         if ("ok" in said) {
@@ -96,14 +96,14 @@ export function Offline() {
 export function Renewing() {
   const again = setInterval(() => void sync(), AGAIN);
   onCleanup(() => clearInterval(again));
-  return <Start glyph="IconTabSecurity" title="CoinRealm wird neu verschlüsselt." said="Das dauert meist nur ein paar Minuten. Danach geht es hier von selbst weiter.">{null}</Start>;
+  return <Start glyph="IconTabSecurity" title="CashCalibur wird neu verschlüsselt." said="Das dauert meist nur ein paar Minuten. Danach geht es hier von selbst weiter.">{null}</Start>;
 }
 
 /** Without a password the server only answers under addresses that nobody outside can point at it. */
 export const Stranger = () => (
   <Start
     glyph="IconTabSecurity" title="Hier fehlt noch ein Passwort."
-    said={`Öffne CoinRealm einmal über die Adresse in deinem Heimnetz, zum Beispiel über die IP des Servers, und setz unter Einstellungen > Sperre ein Passwort. Danach geht es auch unter ${location.hostname}.`}
+    said={`Öffne CashCalibur einmal über die Adresse in deinem Heimnetz, zum Beispiel über die IP des Servers, und setz unter Einstellungen > Sperre ein Passwort. Danach geht es auch unter ${location.hostname}.`}
   ><Again /></Start>
 );
 
@@ -222,7 +222,7 @@ export function Curtain(props: { children: JSX.Element }) {
 function Front(props: { onUnlock: () => void; onPassword: () => void }) {
   onMount(() => onCleanup(cover((page) => {
     const clear = render(() => (
-      <Start glyph="IconTabSecurity" title="CoinRealm ist gesperrt.">
+      <Start glyph="IconTabSecurity" title="CashCalibur ist gesperrt.">
         <Action label="Entsperren" glyph="IconCheck" main wide onClick={props.onUnlock} /><Action label="Mit Passwort anmelden" glyph="IconKey" wide onClick={props.onPassword} />
       </Start>
     ), page);

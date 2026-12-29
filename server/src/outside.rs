@@ -23,7 +23,7 @@ pub struct Outside {
 
 impl Default for Outside {
     fn default() -> Outside {
-        let client = || Client::builder().timeout(Duration::from_secs(60)).user_agent("CoinRealm");
+        let client = || Client::builder().timeout(Duration::from_secs(60)).user_agent("CashCalibur");
         // A proxy would look names up itself, past the resolver.
         let guarded = client().dns_resolver(PublicOnly).redirect(Policy::none()).no_proxy().build();
         // Keys go along in headers that reqwest would hand on to another host.

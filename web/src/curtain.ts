@@ -1,4 +1,4 @@
-const KEY = "coinrealm-passkey";
+const KEY = "cashcalibur-passkey";
 const pack = (b: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(b)));
 const unpack = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
@@ -9,7 +9,7 @@ export const canAsk = async () => window.isSecureContext && !!window.PublicKeyCr
 /** Ties the lock to this device. Resolves to whether the user went through with it. */
 export async function remember(name: string) {
   const made = await navigator.credentials.create({ publicKey: {
-    challenge: random(32), rp: { name: "CoinRealm" }, user: { id: random(16), name: name || "CoinRealm", displayName: name || "CoinRealm" },
+    challenge: random(32), rp: { name: "CashCalibur" }, user: { id: random(16), name: name || "CashCalibur", displayName: name || "CashCalibur" },
     pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
     authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required" },
   } }).catch(() => null);

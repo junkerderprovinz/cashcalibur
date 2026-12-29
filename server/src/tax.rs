@@ -140,7 +140,7 @@ pub async fn folder(State(app): State<App>, Extension(who): Extension<Who>, Quer
     });
     let headers = [
         (header::CONTENT_TYPE, "application/zip".to_owned()),
-        (header::CONTENT_DISPOSITION, format!("attachment; filename=\"coinrealm-steuer-{year}.zip\"")),
+        (header::CONTENT_DISPOSITION, format!("attachment; filename=\"cashcalibur-steuer-{year}.zip\"")),
         (header::CACHE_CONTROL, "private, no-store".to_owned()),
         (header::CONTENT_ENCODING, "identity".to_owned()),
     ];

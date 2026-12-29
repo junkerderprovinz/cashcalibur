@@ -15,7 +15,7 @@ use crate::error::Result;
 use crate::{log, outside, people, settings};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const LATEST: &str = "https://api.github.com/repos/junkerderprovinz/coinrealm/releases/latest";
+const LATEST: &str = "https://api.github.com/repos/junkerderprovinz/cashcalibur/releases/latest";
 /// The setting that holds the newest release somebody looked for.
 const SEEN: &str = "release";
 
@@ -61,7 +61,7 @@ fn known(db: &Connection) -> Result<Json<Version>> {
 pub async fn report(State(app): State<App>, Extension(who): Extension<Who>) -> Result<Json<String>> {
     who.must_own()?;
     let db = app.read(&who)?;
-    let mut text = format!("CoinRealm {VERSION}\nSQLite {}\n{} {}\n\n", rusqlite::version(), std::env::consts::OS, std::env::consts::ARCH);
+    let mut text = format!("CashCalibur {VERSION}\nSQLite {}\n{} {}\n\n", rusqlite::version(), std::env::consts::OS, std::env::consts::ARCH);
     for table in ["account", "booking", "contract", "category", "rule", "goal", "loan", "project"] {
         let count: i64 = db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))?;
         writeln!(text, "{table}: {count}")?;

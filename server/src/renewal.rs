@@ -21,7 +21,7 @@ use crate::secrets::{Vault, reseal};
 use crate::{backups, db, receipts};
 
 /// The database with the new key, until it takes over.
-const COPY: &str = "coinrealm.db.next";
+const COPY: &str = "cashcalibur.db.next";
 
 #[derive(Deserialize)]
 pub struct Passwords {

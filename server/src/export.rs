@@ -17,7 +17,7 @@ const ROWS: usize = 5000;
 
 /// All bookings as a table.
 pub async fn table(State(app): State<App>, Extension(who): Extension<Who>) -> Result<Response> {
-    let name = format!("coinrealm-{}.csv", app.today());
+    let name = format!("cashcalibur-{}.csv", app.today());
     let head = sheet(&["Tag", "Name", "Betrag", "Kategorie", "Unterkategorie", "Konto", "Notiz"])?.into_inner()?;
     let first = Some(("9999-12-31".to_owned(), i64::MAX));
     let rows = stream::try_unfold(first, move |before| {

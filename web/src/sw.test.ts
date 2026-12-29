@@ -2,7 +2,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import worker from "../public/sw.js?raw";
 
 const HOME = "https://coin.example";
-const ours = (body: string) => new Response(body, { headers: { "x-coinrealm": "app" } });
+const ours = (body: string) => new Response(body, { headers: { "x-cashcalibur": "app" } });
 const theirs = (body: string, status = 200) => new Response(body, { status });
 const away = () => { throw new TypeError("no network"); };
 const PAGE = '<script type="module" src="/assets/index-a1.js"></script><link href="/assets/index-b2.css">';

@@ -141,16 +141,16 @@ test("a sum that is too large is refused before it goes out", async () => {
 
 test("hiding the figures reaches the other tabs", () => {
   followTabs();
-  changed({ key: "coinrealm-hide", newValue: "true" });
-  changed({ key: "coinrealm-head", newValue: "kreis" });
+  changed({ key: "cashcalibur-hide", newValue: "true" });
+  changed({ key: "cashcalibur-head", newValue: "kreis" });
   expect([state.hide, state.lock, state.head]).toEqual([true, false, "weg"]);
 });
 
 test("signing out reaches the other tabs, even while the server is out of reach", async () => {
   followTabs();
   serve(() => Response.error());
-  localStorage.setItem("coinrealm-leaving", "true");
-  changed({ key: "coinrealm-leaving", newValue: "true" });
+  localStorage.setItem("cashcalibur-leaving", "true");
+  changed({ key: "cashcalibur-leaving", newValue: "true" });
   untouched();
   expect([names(), state.person.id]).toEqual([[], ""]);
   await vi.waitFor(() => expect(state.stage).toBe("offline"));
@@ -158,7 +158,7 @@ test("signing out reaches the other tabs, even while the server is out of reach"
 
 test("a tab that missed a sign-out shows nothing once it asks again", async () => {
   serve(() => Response.error());
-  localStorage.setItem("coinrealm-leaving", "true");
+  localStorage.setItem("cashcalibur-leaving", "true");
   await sync();
   untouched();
   expect([names(), state.stage]).toEqual([[], "offline"]);

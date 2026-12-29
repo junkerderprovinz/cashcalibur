@@ -16,9 +16,9 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use tempfile::TempDir;
 
-use super::file::{self, BROKEN, Key};
+use super::file::{self, BROKEN, DATABASE, Key};
 use super::{GUARDED, KEY, LAST, OPEN, OWN, SETTINGS, blocking, key, lock_with, seal_kept, staging, store};
-use crate::app::{App, DATABASE, KEY_FILE, scope};
+use crate::app::{App, KEY_FILE, scope};
 use crate::auth::{self, Caller, Refusal, Who};
 use crate::error::{Error, Result};
 use crate::secrets::{Vault, reseal};

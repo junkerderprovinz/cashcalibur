@@ -13,7 +13,10 @@ use crate::db;
 use crate::error::{Error, Result};
 use crate::secrets::{Stretch, random};
 
+/// Every backup starts with these bytes, so they stay as they are whatever the app is called.
 const MAGIC: &[u8] = b"CoinRealm backup\n";
+/// What the database is called in a backup, which has to stay the same for the same reason.
+pub const DATABASE: &str = "coinrealm.db";
 const FORMAT: u32 = 1;
 const PIECE: usize = 64 << 10;
 const SEALED: usize = PIECE + 16;

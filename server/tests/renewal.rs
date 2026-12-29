@@ -7,12 +7,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use coinrealm::app::App;
-use coinrealm::disk::Space;
-use coinrealm::keybox::{Ids, Keybox};
-use coinrealm::renewal::{settle, swap};
-use coinrealm::secrets::Vault;
-use coinrealm::{db, locked};
+use cashcalibur::app::App;
+use cashcalibur::disk::Space;
+use cashcalibur::keybox::{Ids, Keybox};
+use cashcalibur::renewal::{settle, swap};
+use cashcalibur::secrets::Vault;
+use cashcalibur::{db, locked};
 use common::Client;
 use http_body_util::BodyExt;
 use jiff::civil::date;
@@ -83,7 +83,7 @@ impl Home {
         db.execute("INSERT INTO consent (state_hash, person_id, until) VALUES (x'02', 1, '2099-01-01')", []).unwrap();
         drop(db);
         client.app.keybox.new_codes().unwrap();
-        let session = client.cookie("coinrealm").unwrap();
+        let session = client.cookie("cashcalibur").unwrap();
         Home { folder, receipts, session, _app: client.app }
     }
 
@@ -105,7 +105,7 @@ impl Home {
             assert!(sealed.iter().any(|sealed| key.unseal::<Value>(sealed).unwrap() == table), "{what}: {table}");
         }
         let client = Client::of(app, None);
-        client.plant("coinrealm", &self.session);
+        client.plant("cashcalibur", &self.session);
         assert_eq!(client.bookings().await.len(), 2, "{what}");
         for (id, file) in &self.receipts {
             assert_eq!(client.raw("GET", &format!("/bookings/{id}/receipt"), vec![]).await, (StatusCode::OK, file.to_vec()), "{what}");
@@ -153,7 +153,7 @@ async fn a_start_finishes_a_new_key_or_goes_on_with_the_old_one() {
         ("the key is ready", false, &|folder| on(folder, "server-one").prepare(WORD).unwrap()),
         ("half a copy", false, &|folder| {
             on(folder, "server-one").prepare(WORD).unwrap();
-            for name in ["coinrealm.db.next", "coinrealm.db.next-journal"] {
+            for name in ["cashcalibur.db.next", "cashcalibur.db.next-journal"] {
                 std::fs::write(folder.join(name), "half").unwrap();
             }
         }),
@@ -196,7 +196,7 @@ async fn a_start_finishes_a_new_key_or_goes_on_with_the_old_one() {
             assert_eq!(keybox.key("vault") != old, renewed, "{what}");
             assert!(!keybox.is_prepared() && keybox.older("vault").is_none(), "{what}");
             assert_eq!(keybox.renewed().is_some(), renewed, "{what}");
-            assert_eq!(names(folder.path()), ["backups", "coinrealm.db", "key", "receipts"], "{what}");
+            assert_eq!(names(folder.path()), ["backups", "cashcalibur.db", "key", "receipts"], "{what}");
             let vault = Vault::with(keybox.key("vault").unwrap());
             assert!(receipts(folder.path()).iter().all(|(name, file)| vault.unseal_bytes(file, name.as_bytes()).is_ok()));
         }
@@ -213,7 +213,7 @@ async fn an_old_key_opens_nothing_any_more() {
     swap(folder.path(), &keybox).unwrap();
     settle(folder.path(), &keybox).unwrap();
 
-    let path = folder.path().join("coinrealm.db");
+    let path = folder.path().join("cashcalibur.db");
     assert!(!db::opens(&path, &database).unwrap());
     let new = db::keyed(&path, &keybox.key("database").unwrap()).unwrap();
     for (table, column) in SEALED {
@@ -241,7 +241,7 @@ async fn a_database_somebody_still_uses_keeps_its_key() {
     let home = Home::new().await;
     let folder = home.copy();
     let keybox = on(folder.path(), "server-one");
-    let used = db::open(&folder.path().join("coinrealm.db"), &keybox.key("database").unwrap()).unwrap();
+    let used = db::open(&folder.path().join("cashcalibur.db"), &keybox.key("database").unwrap()).unwrap();
     used.execute("UPDATE clock SET rev = rev + 1", params![]).unwrap();
     keybox.prepare(WORD).unwrap();
     assert!(swap(folder.path(), &keybox).is_err());
@@ -289,7 +289,7 @@ async fn a_key_that_fits_no_database_changes_nothing() {
     let home = Home::new().await;
     let folder = home.copy();
     on(folder.path(), "server-one").prepare(WORD).unwrap();
-    let path = folder.path().join("coinrealm.db");
+    let path = folder.path().join("cashcalibur.db");
     let mut bytes = std::fs::read(&path).unwrap();
     bytes[..4096].fill(7);
     std::fs::write(&path, &bytes).unwrap();
@@ -381,7 +381,7 @@ async fn the_owner_has_everything_sealed_with_a_new_key() {
     assert!(seen["codes"] == 0 && seen["sealed"] == true && !seen["renewed"].is_null(), "{seen}");
     assert_eq!(server.client.ok("POST", "/encryption/codes", Value::Null).await["codes"].as_array().unwrap().len(), 5);
     let old = on(stolen.path(), "server-one").key("database").unwrap();
-    assert!(!db::opens(&server.path().join("coinrealm.db"), &old).unwrap());
+    assert!(!db::opens(&server.path().join("cashcalibur.db"), &old).unwrap());
     server.client.sign_in(NEW_WORD).await;
 }
 

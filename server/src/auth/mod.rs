@@ -42,7 +42,7 @@ pub use refusal::Refusal;
 use session::find;
 pub use session::{enter, is_in, must_be_fresh, sweep};
 
-const NAME: &str = "CoinRealm";
+const NAME: &str = "CashCalibur";
 const OWNER: i64 = 1;
 /// The most a body may have where nobody has signed in yet.
 pub const LARGEST: usize = 64 << 10;

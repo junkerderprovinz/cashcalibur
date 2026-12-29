@@ -22,7 +22,7 @@ export const forwardFoot = (back: () => void, label: string, glyph: string, go: 
 /** What stands in the place of a setup that is the owner's to do. */
 export const ownersPart = (title: string, back: () => void, missing: string): FrameParts => ({
   title, back,
-  body: <p class="said">{missing} fehlt hier noch. Frag am besten, wer CoinRealm eingerichtet hat. Danach kannst du deine Bank verbinden.</p>,
+  body: <p class="said">{missing} fehlt hier noch. Frag am besten, wer CashCalibur eingerichtet hat. Danach kannst du deine Bank verbinden.</p>,
   foot: <Action label="Zurück" glyph="IconBack" onClick={back} />,
 });
 export const HandHint = () => <Show when={byHand().length}><p class="note">Führst du das Konto hier schon von Hand? Nach dem Verbinden kannst du es auswählen, dann hast du es nicht doppelt.</p></Show>;

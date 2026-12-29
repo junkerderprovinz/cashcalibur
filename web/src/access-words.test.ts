@@ -45,6 +45,6 @@ test("whoever has passkeys reads what a new password does to them, before and af
 });
 
 test("a key that stays readable is never called safe", () => {
-  const band = encryptionBand({ sealed: true, readable: true, codes: 0 }, true, KEY, "CoinRealm");
+  const band = encryptionBand({ sealed: true, readable: true, codes: 0 }, true, KEY, "CashCalibur");
   expect(band).toMatchObject({ tone: "warn", title: "Der Schlüssel liegt offen" });
 });

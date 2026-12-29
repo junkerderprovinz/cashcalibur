@@ -196,7 +196,7 @@ fn migrated(mut db: Connection, to: usize) -> anyhow::Result<Connection> {
     db.create_aggregate_function("sum", 1, flags | FunctionFlags::SQLITE_INNOCUOUS, Sum)?;
     let done: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
     if done > newest() {
-        bail!("the database was written by a newer version of CoinRealm");
+        bail!("the database was written by a newer version of CashCalibur");
     }
     for (version, sql) in (1i64..).zip(&MIGRATIONS[..to]).skip(done as usize) {
         let tx = db.transaction()?;
