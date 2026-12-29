@@ -23,8 +23,8 @@ export async function smaller(file: Blob): Promise<Blob> {
   canvas.getContext("2d")!.drawImage(picture, 0, 0, canvas.width, canvas.height);
   return new Promise((done) => canvas.toBlob((small) => done(small ?? file), "image/jpeg", 0.85));
 }
-/** Names the booking the photo hangs on, since whoever holds its account decides whether the assistant may know of it. */
-export const readReceipt = (photo: Blob, booking?: string) => attempt(ask<Reading>("POST", booking ? `ki/receipt?booking=${booking}` : "ki/receipt", photo));
+/** Names the booking the photo hangs on or the account of a new one, since whoever holds the account decides whether the assistant may know of it. */
+export const readReceipt = (photo: Blob, on: { booking?: string; account?: string }) => attempt(ask<Reading>("POST", `ki/receipt?${new URLSearchParams({ ...on })}`, photo));
 export const attachReceipt = (id: string, file: Blob) => attempt(send(`bookings/${id}/receipt`, file, "PUT").then(() => true));
 
 /** Hands over a photo from the camera or a file, unless the user thinks better of it. */
@@ -41,7 +41,7 @@ export function useReceipt(b: Accessor<Booking>, done: () => void) {
   const name = () => nameOfBooking(b());
   const [dating, setDating] = createSignal(false);
   const read = (id: string, photo: Blob) => reader.run(async () => {
-    const reading = await readReceipt(photo, id);
+    const reading = await readReceipt(photo, { booking: id });
     if (reading) set({ readings: { ...state.readings, [id]: reading } });
   });
   const take = async (file: File) => {

@@ -134,12 +134,12 @@ describe("finds", () => {
   });
 });
 
-test("the assistant only looks at bookings whose holder uses it too", async () => {
+test("the assistant only looks at accounts whose holder uses it too", async () => {
   const accounts = [{ id: "1", name: "Haushalt", withheld: true }, { id: "2", name: "Giro" }];
   const lines: Line[] = [["2026-12-05", "Kino", -1200]];
-  const looks = () => ["1", "2"].map((account) => confided({ ...state.state.bookings[0], account }));
+  const looks = () => ["1", "2", null].map((account) => confided({ account }));
   await fill(lines, { accounts, ki: { on: true } });
-  expect(looks()).toEqual([false, true]);
+  expect(looks()).toEqual([false, true, true]);
   await fill(lines, { accounts, ki: { on: false } });
-  expect(looks()).toEqual([false, false]);
+  expect(looks()).toEqual([false, false, false]);
 });

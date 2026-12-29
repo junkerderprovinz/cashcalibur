@@ -15,7 +15,7 @@ import { heldBy } from "./persons.ts";
 import { attachReceipt, pickReceipt, readReceipt, smaller } from "./receipt.tsx";
 import { RHYTHMS, rhythmFor } from "./rhythm.ts";
 import { act, actAll, state, type Place } from "./state.ts";
-import { accountsAt, active, attempt, close, isMine, ruleFor, say, sayDone, synced, worthOf } from "./store.ts";
+import { accountsAt, active, attempt, close, confided, isMine, ruleFor, say, sayDone, synced, worthOf } from "./store.ts";
 import { Action, Row, Seg, SheetFrame, Tile, Typing, accountName, go, steps, type FrameParts } from "./ui.tsx";
 import { Hearing, hears, useVoice } from "./voice.tsx";
 import { DateWheels } from "./wheels.tsx";
@@ -124,7 +124,8 @@ export function AddSheet(props: { monthly?: boolean; account?: string }) {
 
   const shoot = (file: File) => reading.run(async () => {
     const small = await smaller(file);
-    const seen = await readReceipt(small);
+    const id = account();
+    const seen = confided({ account: id }) ? await readReceipt(small, id ? { account: id } : {}) : undefined;
     setPhoto(small);
     setPaper(seen ? "read" : "kept");
     if (!seen) return;

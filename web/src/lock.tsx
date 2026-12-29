@@ -1,7 +1,7 @@
 import { ENCRYPTION_CARD_KEYS, createEncryptionCardFlow, type EncryptionKey, type SignInTileCard } from "@glimstone/core";
 import { Button, ConnectionRow, EncryptionCard, SignInTile, Toggle, Window } from "@glimstone/solid";
 import { For, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup } from "solid-js";
-import { KEY, OFFER, SHARING, TILE, losing } from "./access-words.ts";
+import { INVITED, KEY, OFFER, SHARING, TILE, losing } from "./access-words.ts";
 import { newCodes, ownSignIn, signIn } from "./access.ts";
 import { canAsk, remember } from "./curtain.ts";
 import { Glyph } from "./glyph.tsx";
@@ -12,8 +12,6 @@ import { ask } from "./wire.ts";
 
 const CARDS: SignInTileCard[] = ["password", "askPassword", "twoFactor", "passkeys", "sessions"];
 const FINGER = "Mit Fingerabdruck öffnen";
-/** Only the owner can take the password away, so the window says that before anybody types one. */
-const INVITED: typeof TILE = { ...SHARING, password: { ...TILE.password, removeText: "Das darf nur, wer CoinRealm eingerichtet hat. Dein Passwort kannst du aber jederzeit ändern.", removeGoes: "Für dich bleibt alles beim Alten:", goes: { ...TILE.password.goes, twoFactor: "Die Zwei-Faktor-Authentifizierung bleibt an.", passkeys: { one: "{count} Passkey bleibt.", other: "{count} Passkeys bleiben." } } } };
 const NO_SERVICES = { groups: [], entries: [] };
 
 const makeCodes = () => attempt(newCodes()).then((codes) => codes ?? null);

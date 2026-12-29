@@ -197,7 +197,7 @@ fn open_up(app: &App, member: &Member) -> Answer {
         // Without a password the owner's view would be open to the other person.
         return refuse(StatusCode::CONFLICT, "passwordNeeded");
     }
-    if !me::asks(&tx)? {
+    if !me::asks(&tx)? || code::is_on(&tx, OWNER)? {
         member.session.must_be_fresh(&tx)?;
     }
     let (cookie, _) = member.end_others(app, &tx)?;
