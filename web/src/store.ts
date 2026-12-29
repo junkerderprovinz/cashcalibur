@@ -34,12 +34,13 @@ export function linger() {
 }
 /** Keeps the toast while the pointer or the focus is on it. */
 export const holdToast = () => clearTimeout(timer);
-export function say(toast: string, undo: string | null = null) {
+function show(toast: string, undo: string | null) {
   set({ toast, undo });
   linger();
 }
+export const say = (toast: string) => show(toast, null);
 /** Says what has just been changed, with a button that takes it back. */
-export const sayDone = (toast: string) => say(toast, lastUndo);
+export const sayDone = (toast: string) => show(toast, lastUndo);
 export async function takeBack() {
   const id = state.undo;
   if (!id) return;

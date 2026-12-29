@@ -96,10 +96,10 @@
   ],
   "me": "Alex",
   "people": [
-    {"name": "Mara", "joined": true, "account": {"name": "Haushaltskonto", "kind": "giro", "art": "wohnen", "balance": 41250}, "shared": true, "bookings": [
+    {"name": "Mara", "joined": true, "account": {"name": "Haushaltskonto", "kind": "giro", "art": "wohnen", "balance": 41250, "iban": "DE02120300000000202051"}, "shared": true, "paid_as": "Haushaltskasse", "bookings": [
       {"day": "2026-12-14", "name": "Drogerie am Markt", "amount": -2340, "category": "Gesundheit & Pflege", "sub": "Drogerie"},
       {"day": "2026-12-19", "name": "Bio-Eck", "amount": -7485, "category": "Lebensmittel", "sub": "Supermarkt", "common": true}]},
-    {"name": "Luis", "joined": true, "account": {"name": "Girokonto", "kind": "giro", "art": null, "balance": 98000}, "shared": false, "bookings": [
+    {"name": "Luis", "joined": true, "account": {"name": "Girokonto", "kind": "giro", "art": null, "balance": 98000}, "offered": true, "bookings": [
       {"day": "2026-12-17", "name": "Getränke Hoffmann", "amount": -3630, "category": "Lebensmittel", "sub": "Getränke", "common": true}]},
     {"name": "Kim", "joined": false}
   ],
