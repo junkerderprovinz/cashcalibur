@@ -153,7 +153,13 @@ function CodeQuestion(props: { api: SignInApi }) {
   const [at, setAt] = createSignal(reauth.state());
   onCleanup(reauth.subscribe(() => setAt(reauth.state())));
   let refused: () => void = () => {};
-  createEffect(on(() => at().refused, () => { refused(); refused = shake(document.querySelector<HTMLElement>("[data-signin-reauth=confirm]")!); }, { defer: true }));
+  const refusals = createMemo(() => at().refused);
+  createEffect(on(refusals, () => {
+    refused();
+    // The question may be cancelled while the answer is on its way.
+    const button = document.querySelector<HTMLElement>("[data-signin-reauth=confirm]");
+    if (button) refused = shake(button);
+  }, { defer: true }));
   onCleanup(() => refused());
   const ready = () => at().password !== "" && !!signInCodeShape(typedCode());
   const go = () => { if (ready()) void reauth.submit(); };
