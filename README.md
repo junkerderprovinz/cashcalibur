@@ -31,7 +31,7 @@ Then open `http://<your server>:4480`. Everything it stores is in `/config`, enc
 | `TRUSTED_PROXY` | | IP addresses or networks of your reverse proxy, separated by commas. The app needs them to tell visitors apart |
 | `FINTS_PRODUCT` | | Your FinTS product number. You can also enter it in the settings. |
 
-Backups go to `/config/backups` every night. To use another folder, map it into the container before you enter it in the settings.
+Backups go to `/config/backups` every night. To use another folder, map it into the container before you enter it in the settings. A backup whose database is larger than 256 MB can't be uploaded. Put the file into the backup folder on the server and restore it from the list.
 
 ## With or without a password
 

@@ -8,6 +8,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use coinrealm::app::App;
 use coinrealm::clockwork;
+use coinrealm::load::Limits;
 use common::{Client, FORM, Fake, form, named, totp};
 use jiff::civil::{DateTime, date, datetime};
 use serde_json::{Value, json};
@@ -416,19 +417,24 @@ async fn the_plan_for_backups_is_that_of_the_server() {
 async fn a_backup_that_swells_without_end_is_turned_down() {
     use std::io::Write;
     let client = household().await;
-    let file = copy(&client).await;
-    let start = file.windows(2).position(|w| w == [0x1f, 0x8b]).unwrap();
-    let mut packed = flate2::write::GzEncoder::new(file[..start].to_vec(), flate2::Compression::fast());
-    let mut head = tar::Header::new_gnu();
-    head.set_path("coinrealm.db").unwrap();
-    head.set_size(200 << 20);
-    head.set_cksum();
-    packed.write_all(head.as_bytes()).unwrap();
+    let mut packed = begun(&copy(&client).await, 200 << 20);
     let nothing = vec![0; 1 << 20];
     for _ in 0..200 {
         packed.write_all(&nothing).unwrap();
     }
     assert_eq!(turned_down(&client, "", &packed.finish().unwrap()).await, "backup_too_large");
+}
+
+/// The start of a backup, up to a database that calls itself this large.
+fn begun(file: &[u8], size: u64) -> flate2::write::GzEncoder<Vec<u8>> {
+    let start = file.windows(2).position(|w| w == [0x1f, 0x8b]).unwrap();
+    let mut packed = flate2::write::GzEncoder::new(file[..start].to_vec(), flate2::Compression::fast());
+    let mut head = tar::Header::new_gnu();
+    head.set_path("coinrealm.db").unwrap();
+    head.set_size(size);
+    head.set_cksum();
+    std::io::Write::write_all(&mut packed, head.as_bytes()).unwrap();
+    packed
 }
 
 /// A backup with another database in it, and `after` behind its end.
@@ -452,13 +458,19 @@ fn with_database(file: &[u8], database: &[u8], after: &[u8]) -> Vec<u8> {
     [new.into_inner().unwrap().finish().unwrap(), after.to_vec()].concat()
 }
 
-/// A backup whose database went through some SQL.
-fn changed(file: &[u8], sql: &str) -> Vec<u8> {
+/// The bytes of the database in a backup.
+fn database(file: &[u8]) -> Vec<u8> {
     let start = file.windows(2).position(|w| w == [0x1f, 0x8b]).unwrap();
     let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(&file[start..]));
     let mut database = tar.entries().unwrap().map(Result::unwrap).find(|e| e.path().unwrap().to_str() == Some("coinrealm.db")).unwrap();
     let mut bytes = vec![];
     std::io::Read::read_to_end(&mut database, &mut bytes).unwrap();
+    bytes
+}
+
+/// A backup whose database went through some SQL.
+fn changed(file: &[u8], sql: &str) -> Vec<u8> {
+    let bytes = database(file);
     let mut db = rusqlite::Connection::open_in_memory().unwrap();
     db.deserialize_read_exact("main", bytes.as_slice(), bytes.len(), false).unwrap();
     db.execute_batch(sql).unwrap();
@@ -502,7 +514,39 @@ async fn bytes_behind_a_backup_make_no_room_for_a_larger_database() {
     let client = household().await;
     let file = copy(&client).await;
     let swollen = with_database(&file, &vec![0; 300 << 20], &vec![7; 8 << 20]);
-    assert_eq!(turned_down(&client, "", &swollen).await, "backup_too_large");
+    assert_eq!(turned_down(&client, "", &swollen).await, "backup_too_large_to_send");
+}
+
+/// Puts a file among the backups on the server and restores it from there.
+async fn restore_from_folder(client: &Client, file: &[u8]) -> (StatusCode, Value) {
+    let name = "coinrealm-2026-12-20-030000.backup";
+    std::fs::create_dir_all(folder(client).join("backups")).unwrap();
+    std::fs::write(folder(client).join("backups").join(name), file).unwrap();
+    client.send("POST", &format!("/backups/{name}/restore"), json!({})).await
+}
+
+#[tokio::test]
+async fn a_backup_too_large_to_send_is_restored_from_the_folder() {
+    let file = copy(&household().await).await;
+    let size = database(&file).len() as u64;
+    let server = |uploaded| {
+        let folder = Arc::new(tempfile::TempDir::new().unwrap());
+        let app = App::open(folder.path(), || date(2026, 12, 22)).unwrap();
+        Client::of(app.holding(Limits { uploaded, ..Limits::default() }), Some(folder))
+    };
+    assert_eq!(restore(&server(size), "", &file).await.0, StatusCode::OK);
+
+    let client = server(size - 1);
+    assert_eq!(turned_down(&client, "", &file).await, "backup_too_large_to_send");
+    assert_eq!(restore_from_folder(&client, &file).await.0, StatusCode::OK);
+    assert_eq!(client.booking("Kamera").await["receipt"], true);
+}
+
+#[tokio::test]
+async fn a_backup_in_the_folder_may_not_swell_without_end() {
+    let client = household().await;
+    let file = begun(&copy(&client).await, 1 << 50).finish().unwrap();
+    assert_eq!(restore_from_folder(&client, &file).await, (StatusCode::UNPROCESSABLE_ENTITY, json!({ "error": "backup_too_large" })));
 }
 
 #[tokio::test]

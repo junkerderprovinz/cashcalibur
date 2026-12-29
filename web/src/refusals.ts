@@ -107,6 +107,7 @@ const SENTENCES: Record<string, string> = {
   backup_broken: "Diese Sicherung ist beschädigt.",
   backup_newer: "Diese Sicherung stammt aus einer neueren Version. Aktualisier zuerst CoinRealm.",
   backup_too_large: "Diese Sicherung ist größer, als sie sein dürfte. Eingelesen wurde nichts.",
+  backup_too_large_to_send: "Diese Sicherung ist zu groß zum Hochladen. Leg die Datei auf dem Server in den Ordner für die Sicherungen, dann steht sie hier in der Liste.",
   backup_locked: "Diese Sicherung ist mit einem Passwort geschützt.",
   backups_plan: "Mit diesen Angaben geht der Plan nicht auf.",
   folder_unusable: "In diesen Ordner kann ich nicht schreiben.",

@@ -24,8 +24,6 @@ use crate::error::{Error, Result};
 use crate::secrets::{Vault, reseal};
 use crate::{bookings, db, goals, keybox, pot, rates, receipts, settings, state, undo, ways};
 
-/// Several times what a hundred thousand bookings come to. It stays in memory.
-const LARGEST_DATABASE: u64 = 256 << 20;
 /// A real one takes seconds, a made up one could keep the server busy for good.
 const LONGEST_CHECK: Duration = Duration::from_secs(300);
 /// Leaves room to count on from, in the numbers of a browser too.
@@ -40,26 +38,27 @@ const MOST_ROWS: usize = 50_000;
 
 /// Replaces everything with what is in a backup, after a backup of what was here.
 /// The answer names that one and whoever has lost a second factor, and signs the
-/// owner in where a password came along.
+/// owner in where a password came along. A backup whose database has more than
+/// `database` bytes is turned down.
 /// Goes on to the end even if the caller hangs up, since a password that has
 /// arrived must not leave older backups readable.
-pub async fn run(app: App, file: File, password: Option<String>, caller: Caller) -> Result<Response, Refusal> {
+pub async fn run(app: App, file: File, password: Option<String>, caller: Caller, database: u64) -> Result<Response, Refusal> {
     let turn = app.sign_in_turn.clone().lock_owned().await;
     tokio::spawn(async move {
         let _turn = turn;
         if !auth::is_in(&app, &caller) {
             return Err(Error::SignedOut.into());
         }
-        Ok(replace(app, file, password, &caller).await?)
+        Ok(replace(app, file, password, &caller, database).await?)
     })
     .await?
 }
 
-async fn replace(app: App, file: File, password: Option<String>, caller: &Caller) -> Result<Response> {
+async fn replace(app: App, file: File, password: Option<String>, caller: &Caller, database: u64) -> Result<Response> {
     let session = caller.session();
     let inner = app.clone();
     let (taken, before, unguarded) = blocking(move || {
-        let unpacked = unpack(&inner, file, password.as_deref())?;
+        let unpacked = unpack(&inner, file, password.as_deref(), database)?;
         let _files = inner.files.blocking_lock();
         // Without a password here the one of the backup comes along.
         let (key, taken) = if auth::password_set(&inner.db())? { (key(&inner)?, None) } else { (unpacked.key.clone(), password) };
@@ -108,7 +107,7 @@ struct Unpacked {
     folder: TempDir,
 }
 
-fn unpack(app: &App, file: File, password: Option<&str>) -> Result<Unpacked> {
+fn unpack(app: &App, file: File, password: Option<&str>, database: u64) -> Result<Unpacked> {
     // Far more than what a database of bookings can be pressed together.
     let largest = (64 << 20) + 50 * file.metadata()?.len();
     let mut file = BufReader::new(file);
@@ -126,7 +125,7 @@ fn unpack(app: &App, file: File, password: Option<&str>) -> Result<Unpacked> {
     };
     let body = file::body(file, head.lock.as_ref().zip(key.as_ref()), start).map_err(|e| if own { BROKEN } else { e })?;
     let folder = staging(app)?;
-    let found = extract(body, largest, &app.vault, folder.path())?;
+    let found = extract(body, largest, database, &app.vault, folder.path())?;
     let vault = found.key.map(|key| Ok::<_, Error>(Vault::with(key.try_into().map_err(|_| BROKEN)?))).transpose()?;
     if head.access && vault.is_none() {
         return Err(BROKEN);
@@ -146,15 +145,15 @@ struct Found {
 }
 
 /// Takes the files a backup has and no other, unless they come to more than
-/// `largest` bytes. Receipts are sealed for this server on their way into the
-/// folder.
-fn extract(body: Box<dyn Read>, largest: u64, seal: &Vault, to: &Path) -> Result<Found> {
+/// `largest` bytes or its database to more than `database`. Receipts are sealed
+/// for this server on their way into the folder.
+fn extract(body: Box<dyn Read>, largest: u64, database: u64, seal: &Vault, to: &Path) -> Result<Found> {
     let mut body = GzDecoder::new(body).take(largest);
-    let done = read_out(&mut body, seal, to);
+    let done = read_out(&mut body, largest, database, seal, to);
     if body.limit() == 0 { Err(Error::Invalid("backup_too_large")) } else { done }
 }
 
-fn read_out(body: &mut impl Read, seal: &Vault, to: &Path) -> Result<Found> {
+fn read_out(body: &mut impl Read, largest: u64, database: u64, seal: &Vault, to: &Path) -> Result<Found> {
     std::fs::create_dir(to.join(receipts::FOLDER))?;
     let mut found = Found::default();
     let mut tar = tar::Archive::new(body);
@@ -163,10 +162,13 @@ fn read_out(body: &mut impl Read, seal: &Vault, to: &Path) -> Result<Found> {
         let mut entry = entry.map_err(|_| BROKEN)?;
         let name = String::from_utf8(entry.path_bytes().into_owned()).map_err(|_| BROKEN)?;
         let size = entry.size();
-        if size > if name == DATABASE { LARGEST_DATABASE } else { receipts::LARGEST as u64 } {
+        if size > if name == DATABASE { largest } else { receipts::LARGEST as u64 } {
             return Err(Error::Invalid("backup_too_large"));
         }
         if name == DATABASE {
+            if size > database {
+                return Err(Error::Invalid("backup_too_large_to_send"));
+            }
             if found.database.is_some() {
                 return Err(BROKEN);
             }
