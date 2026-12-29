@@ -1,8 +1,9 @@
 import { ENCRYPTION_CARD_KEYS, createEncryptionCardFlow, type EncryptionKey, type SignInTileCard } from "@glimstone/core";
 import { Button, ConnectionRow, EncryptionCard, SignInTile, Toggle, Window } from "@glimstone/solid";
-import { For, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup } from "solid-js";
-import { KEY, OFFER, SHARING, TILE, losing } from "./access-words.ts";
-import { newCodes, ownSignIn, signIn } from "./access.ts";
+import { For, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount } from "solid-js";
+import { KEY, OFFER, RENEW, SHARING, TILE, losing } from "./access-words.ts";
+import { forgetPasswords, newCodes, ownSignIn, renewKey, signIn } from "./access.ts";
+import { useBusy } from "./busy.ts";
 import { canAsk, remember } from "./curtain.ts";
 import { Glyph } from "./glyph.tsx";
 import { others } from "./persons.ts";
@@ -30,20 +31,28 @@ function Encryption(props: { hueIndex: number }) {
   return <Show when={key.latest}>{(k) => <EncryptionCard encryption={k()} passwordSet={state.locked} onNewCodes={make} notify={say} text={KEY} app="CoinRealm" hueIndex={props.hueIndex} />}</Show>;
 }
 
-/** Offers new codes and shows them the way the card does. It stays open after a failure, since the answer may be lost and the old codes with it. */
-export function CodesWindow(props: { had: boolean }) {
+/** Offers new codes and shows them the way the card does. After a new password it offers a new key as well, and after that one it makes the codes by itself. It stays open after a failure, since the answer may be lost and the old codes with it. */
+export function CodesWindow(props: { had: boolean; renewable?: boolean; renewed?: boolean }) {
   const flow = createEncryptionCardFlow(() => ({ onNewCodes: makeCodes, notify: say, text: KEY, app: "CoinRealm" }));
   const [at, setAt] = createSignal(flow.state());
   onCleanup(flow.subscribe(() => setAt(flow.state())));
+  onCleanup(forgetPasswords);
+  onMount(() => { if (props.renewed) void flow.make(); });
+  const [known, setKnown] = createSignal(false);
+  const { busy, run } = useBusy();
+  const renew = () => run(async () => { if (await attempt(renewKey()) === false) say(RENEW.failed); });
   const { create, copy, download, saved } = ENCRYPTION_CARD_KEYS;
   // Codes that arrive after the window is gone would be lost.
-  const leave = () => { if (!at().busy) close(); };
+  const leave = () => { if (!at().busy && !busy()) close(); };
   return (
     <Show when={at().codes} fallback={
       <Window title={KEY.codes} text={{ cancel: OFFER.later, close: OFFER.later }} onClose={leave}
-        actions={[{ label: props.had ? OFFER.again : KEY.codesNew, labelKey: create, primary: true, busy: at().busy, onClick: () => { void flow.make(); return false; } }]}
+        actions={[known() ? { label: RENEW.start, labelKey: null, primary: true, busy: busy(), onClick: () => { void renew(); return false; } } : { label: props.had ? OFFER.again : KEY.codesNew, labelKey: create, primary: true, busy: at().busy, onClick: () => { void flow.make(); return false; } }]}
       >
-        <div class="glim-signin-tile-body"><p class="glim-signin-tile-text">{props.had ? OFFER.had : OFFER.none}</p></div>
+        <div class="glim-signin-tile-body">
+          <p class="glim-signin-tile-text">{known() ? RENEW.text : props.renewed ? RENEW.done : props.had ? OFFER.had : OFFER.none}</p>
+          <Show when={props.renewable}><Toggle label={RENEW.known} checked={known()} disabled={busy()} onChange={setKnown} /></Show>
+        </div>
       </Window>
     }>
       {(codes) => (

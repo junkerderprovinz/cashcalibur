@@ -4,7 +4,7 @@ import { REFUSED } from "./access-words.ts";
 import { answer, shelf } from "./fake-state.ts";
 
 vi.stubGlobal("localStorage", shelf());
-const { accept, asksCode, confirmed, offerCodes, ownSignIn, question, signIn, typeCode, unlock } = await import("./access.ts");
+const { accept, asksCode, confirmed, forgetPasswords, offerCodes, ownSignIn, question, renewKey, signIn, typeCode, unlock } = await import("./access.ts");
 const { forget, set, signOut, state, sync } = await import("./state.ts");
 const { sentence } = await import("./refusals.ts");
 const { ask } = await import("./wire.ts");
@@ -201,7 +201,7 @@ test.each([[3, true], [0, false]])("a new password of the owner is followed by t
   await sync();
   server([200, {}], sealed(codes));
   expect(await change("geheim")).toMatchObject({ ok: true });
-  await vi.waitFor(() => expect(state.sheet).toEqual({ kind: "codes", had }));
+  await vi.waitFor(() => expect(state.sheet).toEqual({ kind: "codes", had, renewable: true }));
   expect(asked).toEqual(["PUT /api/signin/v1/me/password", "GET /api/encryption"]);
 });
 
@@ -217,6 +217,50 @@ test.each([
   await vi.advanceTimersByTimeAsync(0);
   expect(asked).toEqual(["PUT /api/signin/v1/me/password"]);
   expect(state.sheet).toBeNull();
+});
+
+/** The owner with a new password, whose key took over at this time. */
+async function changedPassword() {
+  server([200, answer()]);
+  await sync();
+  server([200, {}], sealed(3));
+  await change("geheim");
+  await vi.waitFor(() => expect(state.sheet).not.toBeNull());
+}
+const key = (renewed: string | null): Said => [200, { sealed: true, readable: false, codes: 0, renewed }];
+
+test.each([["2026-12-24T10:00:00Z", true, { kind: "codes", had: false, renewed: true }], [null, false, null]])("a new key is waited for, and one from %s counts as done: %s", async (renewed, done, sheet) => {
+  await changedPassword();
+  server(key(null), [200, {}], [503, { error: "renewing" }], [502, {}], [503, { error: "renewing" }], [200, answer()], key(renewed));
+  const renewal = renewKey();
+  await vi.waitFor(() => expect(state.stage).toBe("renewing"));
+  expect(state.sheet).toBeNull();
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(await renewal).toBe(done);
+  expect(state.sheet).toEqual(sheet);
+  expect(asked.slice(0, 3)).toEqual(["GET /api/encryption", "POST /api/encryption/renew", "GET /api/state?since=1"]);
+  expect(sent[1]).toEqual({ password: "ganz neue Worte", old: "geheim" });
+});
+
+test("a new key that was refused leaves the window open", async () => {
+  await changedPassword();
+  server(key(null), [422, { error: "disk_full" }]);
+  await expect(renewKey()).rejects.toMatchObject({ code: "disk_full" });
+  expect(state).toMatchObject({ stage: "ready", sheet: { kind: "codes" } });
+});
+
+test("no new key is asked for once the passwords are forgotten", async () => {
+  await changedPassword();
+  forgetPasswords();
+  server(key(null));
+  expect(await renewKey()).toBeUndefined();
+  expect(asked).toEqual(["GET /api/encryption"]);
+});
+
+test("a server that gets a new key is waited for on every device", async () => {
+  server([503, { error: "renewing" }]);
+  await sync();
+  expect(state.stage).toBe("renewing");
 });
 
 test.each([[200, { sealed: false, readable: true, codes: 0 }], [502, {}]] as Said[])("no codes are offered where the key takes none or cannot be read (%i)", async (...said) => {

@@ -154,6 +154,14 @@ export const OFFER = {
   none: "Mit einem Wiederherstellungscode kommst du auch dann an deine Daten, wenn du das Passwort einmal vergisst. Noch hast du keinen.",
   again: "Neue Codes erstellen", later: "Später",
 };
+/** The way to a new key, for when somebody may know the old password. */
+export const RENEW = {
+  known: "Jemand kennt vielleicht mein altes Passwort",
+  text: "CoinRealm macht erst eine Sicherung und verschlüsselt dann alles mit einem neuen Schlüssel. So lange ist die App zu, meist nur ein paar Minuten. Danach bekommst du fünf neue Codes, und die alten gelten nicht mehr. Sicherungen, die du woanders aufbewahrst, öffnest du weiterhin mit dem alten Passwort.",
+  start: "Neu verschlüsseln",
+  done: "Alles ist neu verschlüsselt. Deine alten Codes gelten nicht mehr, deshalb bekommst du hier fünf neue.",
+  failed: "Das Verschlüsseln hat nicht geklappt. Deine Daten sind alle da, und der bisherige Schlüssel gilt weiter.",
+};
 export const KEY = {
   ...words.encryptionCard,
   codesHint: "Wenn du das Passwort verlierst, öffnet einer dieser Codes deine Daten auf einem anderen Server. Jeder gilt einmal.",

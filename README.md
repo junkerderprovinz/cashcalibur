@@ -39,6 +39,8 @@ You can use CoinRealm at home without a password. Until you set one, it only ans
 
 Set a password under Einstellungen > Sperre before you make it reachable from outside. That also encrypts the backups, including those already in the backup folder, and seals the file `key`, so that a copy of `/config` opens only with your password or a recovery code. The passwords of people you invite don't open it. If you move the folder to another machine, CoinRealm asks for your password or a recovery code once. CoinRealm recognizes a machine by its mainboard, or by a built-in disk that does not hold `/config`. Without either, and always on Windows, the key stays readable and Einstellungen > Sperre says so.
 
+If somebody may know your old password, set a new one and turn on "Jemand kennt vielleicht mein altes Passwort" in the window that opens next. CoinRealm makes a backup, encrypts everything with a new key and gives you five new recovery codes in place of the old ones. The app is closed while it does that, usually for a few minutes. Copies of `/config` and backups you keep elsewhere still open with the old password.
+
 The fingerprint or face lock on the same page keeps out curious glances and anyone who picks up your unlocked phone. It does not stop somebody who knows their way around a browser.
 
 To use a domain without a password, list it in `ALLOWED_HOSTS`.
