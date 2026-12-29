@@ -345,6 +345,7 @@ section > .rows { padding-inline: 8px; }
 .start-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; justify-content: safe center; gap: 18px; padding: 16px 8px; }
 .start-body > .glim-panel { margin-top: 10px; }
 .start-body h1 { font-size: 1.75rem; line-height: 2.125rem; font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
+.start-body > .field { flex: none; }
 .start-body > .said { color: var(--stone-text-sub); }
 .start-foot { flex: none; display: grid; gap: 8px; padding: 8px; }
 .start-foot .btn { width: 100%; min-height: var(--btn-h-transport); }
