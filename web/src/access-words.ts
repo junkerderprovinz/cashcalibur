@@ -154,7 +154,7 @@ export const WITH_CODE = {
 /** Offered right after a new password. */
 export const OFFER = {
   had: "Deine alten Codes öffnen deine Daten weiterhin, bis du neue erstellst. Kennt sie sonst niemand, kannst du sie behalten.",
-  none: "Mit einem Wiederherstellungscode kommst du auch dann an deine Daten, wenn du das Passwort einmal vergisst. Noch hast du keinen.",
+  none: "Für die Verschlüsselung hast du noch keine Wiederherstellungscodes. Mit einem davon kommst du auch dann an deine Daten, wenn du das Passwort einmal vergisst.",
   again: "Neue Codes erstellen", later: "Später",
 };
 /** The way to a new key, for when somebody may know the old password. */
