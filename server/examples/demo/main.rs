@@ -2,15 +2,16 @@
 //! data folder takes up goes when the server stops.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use anyhow::{Context, ensure};
 use axum::Router;
 use axum::body::Body;
 use axum::http::Request;
 use coinrealm::app::App;
-use coinrealm::clockwork;
+use coinrealm::{clockwork, locked};
 use http_body_util::BodyExt;
-use jiff::civil::date;
+use jiff::civil::{Date, date};
 use rusqlite::{Connection, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -26,16 +27,37 @@ type Ids = HashMap<String, String>;
 async fn main() -> anyhow::Result<()> {
     let port = std::env::var("PORT").ok().map_or(Ok(4481), |p| p.parse::<u16>()).context("PORT is not a port number")?;
     let folder = tempfile::tempdir()?;
-    let app = App::open(folder.path(), || date(2026, 12, 22))?.answering_to(&std::env::var("ALLOWED_HOSTS").unwrap_or_default());
-    fill(&app).await?;
+    let keybox = Arc::new(App::keybox(folder.path())?);
+    fill(&App::unlocked(folder.path(), keybox.clone(), today)?).await?;
+    let start = {
+        let (dir, keybox) = (folder.path().to_owned(), keybox.clone());
+        move || {
+            let app = App::unlocked(&dir, keybox.clone(), today)?.answering_to(&std::env::var("ALLOWED_HOSTS").unwrap_or_default());
+            tokio::spawn(watch(app.clone()));
+            Ok(app)
+        }
+    };
+    let router = locked::router(keybox, "", start)?;
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
-    tokio::spawn(clockwork::watch(app.clone()));
     println!("The demo runs on http://localhost:{port}");
     tokio::select! {
-        done = axum::serve(listener, app.router()).into_future() => done?,
+        done = axum::serve(listener, router).into_future() => done?,
         done = tokio::signal::ctrl_c() => done?,
     }
     Ok(())
+}
+
+fn today() -> Date {
+    date(2026, 12, 22)
+}
+
+/// Lets go of the app when it closes to get a new key.
+async fn watch(app: App) {
+    let mut closing = app.closing();
+    tokio::select! {
+        () = clockwork::watch(app) => {}
+        _ = closing.begun() => {}
+    }
 }
 
 async fn fill(app: &App) -> anyhow::Result<()> {
