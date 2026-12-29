@@ -1,6 +1,7 @@
 //! Room on the disk that is kept free, so that the app can still write when
 //! people have filled up the rest.
 
+use std::fs::File;
 use std::path::Path;
 
 use crate::auth::Who;
@@ -63,6 +64,13 @@ impl Space {
         let everyday = bytes <= SMALL && (matches!(from, Filler::Owner) || self.free >= self.spare());
         // It goes to the log of the database first.
         if bytes == 0 || everyday { Ok(()) } else { self.must_take(2 * bytes, from) }
+    }
+}
+
+/// Makes the names in a folder outlast a power cut, where a folder can be synced.
+pub fn sync_folder(folder: &Path) {
+    if let Ok(folder) = File::open(folder) {
+        let _ = folder.sync_all();
     }
 }
 

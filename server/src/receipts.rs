@@ -2,6 +2,8 @@
 //! guess.
 
 use std::collections::HashSet;
+use std::fs::File;
+use std::io::Write;
 
 use axum::Json;
 use axum::body::Bytes;
@@ -17,10 +19,10 @@ use crate::app::App;
 use crate::auth::{self, Caller, Who};
 use crate::bookings;
 use crate::commands::Answer;
-use crate::disk::Filler;
+use crate::disk::{Filler, sync_folder};
 use crate::error::{Error, Result};
 use crate::ids::Id;
-use crate::secrets::random;
+use crate::secrets::{Vault, random};
 use crate::state::Since;
 use crate::undo;
 
@@ -117,6 +119,37 @@ pub async fn show(State(app): State<App>, Extension(who): Extension<Who>, Path(i
         head.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'; sandbox"));
     }
     Ok((head, bytes).into_response())
+}
+
+/// Seals every file with another key. A crash leaves each of them with one of the
+/// two, and what neither opens stays as it is.
+pub fn seal_again(folder: &std::path::Path, from: &Vault, to: &Vault) -> anyhow::Result<()> {
+    if !folder.exists() {
+        return Ok(());
+    }
+    let new = folder.join("next");
+    for entry in std::fs::read_dir(folder)?.collect::<std::io::Result<Vec<_>>>()? {
+        let Some(name) = entry.file_name().to_str().filter(|name| is_name(name)).map(str::to_owned) else { continue };
+        let sealed = std::fs::read(entry.path())?;
+        if to.unseal_bytes(&sealed, name.as_bytes()).is_ok() {
+            continue;
+        }
+        match from.unseal_bytes(&sealed, name.as_bytes()) {
+            Ok(plain) => {
+                let mut out = File::create(&new)?;
+                out.write_all(&to.seal_bytes(&plain, name.as_bytes())?)?;
+                out.sync_all()?;
+                std::fs::rename(&new, entry.path())?;
+            }
+            Err(e) => tracing::warn!("{FOLDER}/{name} stays as it is: {e}"),
+        }
+    }
+    // A crash may have left one behind that nothing has replaced since.
+    if new.exists() {
+        std::fs::remove_file(&new)?;
+    }
+    sync_folder(folder);
+    Ok(())
 }
 
 /// Deletes the files that belong to no booking, whichever way it went, unless it

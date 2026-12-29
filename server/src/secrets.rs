@@ -43,11 +43,18 @@ impl Stretch {
 pub struct Vault {
     pub key: [u8; 32],
     cipher: XChaCha20Poly1305,
+    /// Opens what is still sealed with the key before this one.
+    older: Option<XChaCha20Poly1305>,
 }
 
 impl Vault {
     pub fn with(key: [u8; 32]) -> Vault {
-        Vault { key, cipher: XChaCha20Poly1305::new(&key.into()) }
+        Vault { key, cipher: XChaCha20Poly1305::new(&key.into()), older: None }
+    }
+
+    /// Opens what this older key has sealed as well.
+    pub fn or(self, older: Option<[u8; 32]>) -> Vault {
+        Vault { older: older.map(|key| XChaCha20Poly1305::new(&key.into())), ..self }
     }
 
     pub fn seal<T: Serialize>(&self, value: &T) -> anyhow::Result<Vec<u8>> {
@@ -67,7 +74,8 @@ impl Vault {
 
     pub fn unseal_bytes(&self, sealed: &[u8], what: &[u8]) -> anyhow::Result<Vec<u8>> {
         let (nonce, sealed) = sealed.split_first_chunk::<NONCE>().context("too short to be encrypted")?;
-        self.cipher.decrypt(&XNonce::from(*nonce), Payload { msg: sealed, aad: what }).map_err(|_| anyhow::anyhow!("sealed with another key"))
+        let open = |cipher: &XChaCha20Poly1305| cipher.decrypt(&XNonce::from(*nonce), Payload { msg: sealed, aad: what }).ok();
+        open(&self.cipher).or_else(|| open(self.older.as_ref()?)).context("sealed with another key")
     }
 
     pub fn read<T: DeserializeOwned>(&self, db: &Connection, key: &str) -> Result<Option<T>> {
@@ -99,6 +107,8 @@ pub fn reseal(db: &Connection, from: &Vault, to: &Vault) -> anyhow::Result<()> {
         ("SELECT key, value FROM secret", "UPDATE secret SET value = ?2 WHERE key = ?1"),
         ("SELECT id, access FROM bank WHERE access IS NOT NULL", "UPDATE bank SET access = ?2 WHERE id = ?1"),
         ("SELECT person_id, secret FROM second_factor", "UPDATE second_factor SET secret = ?2 WHERE person_id = ?1"),
+        ("SELECT rowid, outcome FROM press", "UPDATE press SET outcome = ?2 WHERE rowid = ?1"),
+        ("SELECT rowid, code FROM consent WHERE code IS NOT NULL", "UPDATE consent SET code = ?2 WHERE rowid = ?1"),
     ] {
         let mut read = db.prepare(read)?;
         let sealed = read.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(Value, Vec<u8>)>>>()?;

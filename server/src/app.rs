@@ -21,7 +21,7 @@ use crate::load::{self, Load};
 use crate::outside::Outside;
 use crate::patience::Late;
 use crate::secrets::Vault;
-use crate::{about, backups, commands, db, export, import, ki, move_in, patience, people, pot, push, receipts, state, tax, undo, ways, web};
+use crate::{about, backups, commands, db, export, import, ki, move_in, patience, people, pot, push, receipts, renewal, state, tax, undo, ways, web};
 
 pub const DATABASE: &str = "coinrealm.db";
 pub const KEY_FILE: &str = "key";
@@ -81,6 +81,7 @@ impl App {
     /// Opens a data folder with its key.
     pub fn unlocked(dir: &Path, keybox: Arc<Keybox>, today: fn() -> Date) -> anyhow::Result<App> {
         backups::sweep(dir)?;
+        renewal::settle(dir, &keybox)?;
         let db = db::open(&dir.join(DATABASE), &keybox.key(keybox::DATABASE).context("the key is locked")?)?;
         if let Err(e) = keybox::follow(&keybox, &db) {
             tracing::error!("take old passwords off the key: {e:?}");
@@ -93,7 +94,7 @@ impl App {
     }
 
     fn with(db: Connection, keybox: Arc<Keybox>, dir: Option<PathBuf>, today: fn() -> Date) -> anyhow::Result<App> {
-        let vault = Vault::with(keybox.key(keybox::VAULT).context("the key is locked")?);
+        let vault = Vault::with(keybox.key(keybox::VAULT).context("the key is locked")?).or(keybox.older(keybox::VAULT));
         Ok(App(Arc::new(Inner {
             db: Mutex::new(db),
             today,

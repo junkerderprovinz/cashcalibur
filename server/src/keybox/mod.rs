@@ -28,6 +28,7 @@ use tempfile::Builder;
 
 use crate::app::App;
 use crate::auth::{self, Caller, Refusal, Who};
+use crate::disk::sync_folder;
 use crate::error::{Error, Result};
 use crate::secrets::{Stretch, Vault, random};
 pub use machine::Ids;
@@ -467,10 +468,7 @@ impl Keybox {
         new.write_all(&serde_json::to_vec(&File { version, ..file.clone() })?)?;
         new.as_file().sync_all()?;
         new.persist(path)?;
-        // Makes the new name last where a folder can be synced.
-        if let Ok(folder) = std::fs::File::open(folder) {
-            let _ = folder.sync_all();
-        }
+        sync_folder(folder);
         Ok(())
     }
 }
