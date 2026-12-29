@@ -366,7 +366,7 @@ async fn the_key_is_readable_again_without_a_password() {
 #[tokio::test]
 async fn the_owner_sees_how_the_key_lies_and_gets_new_codes() {
     let client = Client::on_disk();
-    assert_eq!(client.ok("GET", "/encryption", Value::Null).await, json!({ "sealed": false, "readable": true, "codes": 0 }));
+    assert_eq!(client.ok("GET", "/encryption", Value::Null).await, json!({ "sealed": false, "readable": true, "codes": 0, "renewed": null }));
     assert_eq!(client.send("POST", "/encryption/codes", Value::Null).await, (StatusCode::UNPROCESSABLE_ENTITY, json!({ "error": "password_first" })));
 
     client.app.keybox.set_password(WORD).unwrap();
@@ -385,7 +385,7 @@ async fn a_key_sealed_to_the_disk_with_the_data_is_called_readable() {
     let app = start(folder.path(), keybox);
     write_down(&app, None);
     let seen = Client::of(app, Some(folder)).ok("GET", "/encryption", Value::Null).await;
-    assert_eq!(seen, json!({ "sealed": true, "readable": true, "codes": 0 }));
+    assert_eq!(seen, json!({ "sealed": true, "readable": true, "codes": 0, "renewed": null }));
 }
 
 #[tokio::test]

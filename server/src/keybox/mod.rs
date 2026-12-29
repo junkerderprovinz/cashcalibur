@@ -20,6 +20,7 @@ use axum::Json;
 use axum::extract::{Extension, State as Shared};
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
+use jiff::Timestamp;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -37,7 +38,7 @@ type Key = [u8; 32];
 pub const DATABASE: &str = "database";
 pub const VAULT: &str = "vault";
 
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 const OWNER: i64 = 1;
 const CODES: usize = 5;
 const CODE_LENGTH: usize = 20;
@@ -58,6 +59,8 @@ pub struct Keybox {
 struct Inner {
     /// None while nothing has opened the file.
     key: Option<Key>,
+    /// The one that is to take over, where there is one and it is open.
+    next: Option<Key>,
     file: File,
 }
 
@@ -86,6 +89,15 @@ struct File {
     codes: Option<Seal>,
     /// Tells a damaged key from the right one.
     check: Key,
+    /// What this file becomes once the database is sealed with the next key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    next: Option<Box<File>>,
+    /// The key before this one, sealed with it, for the receipts that still need it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    older: Option<Vec<u8>>,
+    /// When this key took over from another one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    renewed: Option<Timestamp>,
 }
 
 /// The key, sealed for any one of several secrets.
@@ -100,10 +112,10 @@ struct Seal {
 pub struct Coming(Vec<Vec<u8>>);
 
 impl Seal {
-    fn new(key: &Key, what: &str, secrets: &[String]) -> Result<Seal> {
+    fn new(key: &Key, what: &str, secrets: &[String]) -> anyhow::Result<Seal> {
         let stretch = Stretch::new()?;
-        let lock = |secret: &String| Ok(vault(&stretch, secret)?.seal_bytes(key, what.as_bytes())?);
-        Ok(Seal { boxes: secrets.iter().map(lock).collect::<Result<_>>()?, stretch })
+        let lock = |secret: &String| vault(&stretch, secret)?.seal_bytes(key, what.as_bytes());
+        Ok(Seal { boxes: secrets.iter().map(lock).collect::<anyhow::Result<_>>()?, stretch })
     }
 
     /// The key and which of the boxes the secret opened.
@@ -117,13 +129,52 @@ fn vault(stretch: &Stretch, secret: &str) -> anyhow::Result<Vault> {
     Ok(Vault::with(stretch.key(secret).context("the key file is damaged")?))
 }
 
+fn keep_older(key: &Key) -> Vault {
+    Vault::with(mac(key, "older"))
+}
+
 fn password_of(person: i64) -> String {
     format!("password {person}")
 }
 
+impl File {
+    fn holding(key: &Key) -> File {
+        File {
+            version: 1,
+            key: Some(*key),
+            machine: None,
+            sealed_to: None,
+            passwords: BTreeMap::new(),
+            codes: None,
+            check: mac(key, "check"),
+            next: None,
+            older: None,
+            renewed: None,
+        }
+    }
+
+    fn opened_on(&self, machine: &Ids) -> Option<Key> {
+        let seal = self.machine.as_ref()?;
+        machine.good.iter().chain(&machine.weak).find_map(|id| seal.open("machine", id)).map(|(key, _)| key)
+    }
+
+    fn opened_by(&self, password: &str) -> Option<Key> {
+        self.passwords.iter().find_map(|(person, seals)| seals.iter().find_map(|s| s.open(&password_of(*person), password))).map(|(key, _)| key)
+    }
+
+    fn is_damaged(&self, key: Option<Key>) -> bool {
+        key.is_some_and(|key| self.check != mac(&key, "check"))
+    }
+}
+
 impl Inner {
-    fn open_key(&self) -> Result<Key> {
-        Ok(self.key.context("the key is locked")?)
+    fn open_key(&self) -> anyhow::Result<Key> {
+        self.key.context("the key is locked")
+    }
+
+    /// What is sealed with a key that is about to go would go with it.
+    fn must_stay(&self) -> Result {
+        if self.file.next.is_some() { Err(Error::Busy) } else { Ok(()) }
     }
 }
 
@@ -149,20 +200,25 @@ impl Keybox {
             keybox.write(&first).with_context(|| format!("write {}", path.display()))?;
             return Ok(keybox);
         };
-        if file.version != VERSION {
+        if !(1..=VERSION).contains(&file.version) {
             bail!("{} was written by a newer version of CoinRealm", path.display());
         }
-        let sealed = file.machine.as_ref().and_then(|seal| machine.good.iter().chain(&machine.weak).find_map(|id| seal.open("machine", id)));
-        let key = file.key.or(sealed.map(|(key, _)| key));
-        if key.is_some_and(|key| file.check != mac(&key, "check")) {
+        let sealed = file.opened_on(&machine);
+        let mut key = file.key.or(sealed);
+        let next = file.next.as_ref().and_then(|next| next.key.or_else(|| next.opened_on(&machine)));
+        if file.is_damaged(key) || file.next.as_ref().is_some_and(|file| file.is_damaged(next)) {
             bail!("{} is damaged", path.display());
         }
-        let keybox = Keybox { path: Some(path.to_owned()), machine, held: sealed.is_some(), inner: Mutex::new(Inner { key, file }) };
+        // Either of the two may be the one that opens the database.
+        if file.next.is_some() && next.is_none() {
+            key = None;
+        }
+        let keybox = Keybox { path: Some(path.to_owned()), machine, held: sealed.is_some(), inner: Mutex::new(Inner { key, next, file }) };
         // The key is open either way, and the next start tries again.
         if key.is_some()
             && let Err(e) = keybox.change(&mut keybox.inner(), |_| {})
         {
-            tracing::warn!("seal the key to this machine: {}", e.code());
+            tracing::warn!("seal the key to this machine: {e:#}");
         }
         Ok(keybox)
     }
@@ -172,9 +228,7 @@ impl Keybox {
     }
 
     fn holding(key: Key, path: Option<PathBuf>, machine: Ids) -> Keybox {
-        let check = mac(&key, "check");
-        let file = File { version: VERSION, key: Some(key), machine: None, sealed_to: None, passwords: BTreeMap::new(), codes: None, check };
-        Keybox { path, machine, held: false, inner: Mutex::new(Inner { key: Some(key), file }) }
+        Keybox { path, machine, held: false, inner: Mutex::new(Inner { key: Some(key), next: None, file: File::holding(&key) }) }
     }
 
     fn inner(&self) -> MutexGuard<'_, Inner> {
@@ -200,19 +254,20 @@ impl Keybox {
     /// seals it to this machine. False if the secret is neither.
     pub fn unlock(&self, secret: &str) -> Result<bool> {
         let mut inner = self.inner();
-        if inner.key.is_some() {
+        if inner.key.is_some() && inner.next.is_some() == inner.file.next.is_some() {
             return Ok(true);
         }
-        let by_password = inner.file.passwords.iter().find_map(|(person, seals)| seals.iter().find_map(|s| s.open(&password_of(*person), secret)));
         let by_code = || inner.file.codes.as_ref()?.open("code", &plain_code(secret)?);
-        let (key, used) = match by_password {
-            Some((key, _)) => (key, None),
+        let (key, used) = match inner.file.opened_by(secret) {
+            Some(key) => (key, None),
             None => match by_code() {
                 Some((key, at)) => (key, Some(at)),
                 None => return Ok(false),
             },
         };
         inner.key = Some(key);
+        // No code opens this one, since nobody has been shown any for it.
+        inner.next = inner.file.next.as_ref().and_then(|next| next.opened_by(secret));
         let done = self.change(&mut inner, |file| {
             if let Some((codes, at)) = file.codes.as_mut().zip(used) {
                 codes.boxes.remove(at);
@@ -220,9 +275,10 @@ impl Keybox {
         });
         // Open but not written down, it would be locked again after a restart.
         if done.is_err() {
-            inner.key = None;
+            (inner.key, inner.next) = (None, None);
         }
-        done.map(|()| true)
+        done?;
+        Ok(true)
     }
 
     /// Lets a new password open the key beside the one so far, until
@@ -230,6 +286,7 @@ impl Keybox {
     /// returns.
     pub fn announce(&self, password: &str) -> Result<Coming> {
         let mut inner = self.inner();
+        inner.must_stay()?;
         let seal = Seal::new(&inner.open_key()?, &password_of(OWNER), &[password.to_owned()])?;
         let coming = Coming(seal.boxes.clone());
         let mut next = inner.file.clone();
@@ -241,13 +298,13 @@ impl Keybox {
 
     /// Takes an announced password off the key again.
     pub fn withdraw(&self, coming: &Coming) -> Result {
-        self.change(&mut self.inner(), |file| {
+        Ok(self.change(&mut self.inner(), |file| {
             let Some(seals) = file.passwords.get_mut(&OWNER) else { return };
             seals.retain(|seal| seal.boxes != coming.0);
             if seals.is_empty() {
                 file.passwords.remove(&OWNER);
             }
-        })
+        })?)
     }
 
     /// Makes this the one password that opens the key.
@@ -260,30 +317,31 @@ impl Keybox {
             Some(seal) => seal,
             None => Seal::new(&key, &what, &[password.to_owned()])?,
         };
-        self.change(&mut inner, |file| file.passwords = BTreeMap::from([(OWNER, vec![seal])]))
+        Ok(self.change(&mut inner, |file| file.passwords = BTreeMap::from([(OWNER, vec![seal])]))?)
     }
 
     /// Takes the passwords of invited people away, but only beside the owner's,
     /// so that one is left that opens the key elsewhere.
     pub fn keep_to_owner(&self) -> Result {
-        self.change(&mut self.inner(), |file| {
+        Ok(self.change(&mut self.inner(), |file| {
             if file.passwords.contains_key(&OWNER) {
                 file.passwords.retain(|person, _| *person == OWNER);
             }
-        })
+        })?)
     }
 
     /// Takes every password and the recovery codes away.
     pub fn forget_passwords(&self) -> Result {
-        self.change(&mut self.inner(), |file| {
+        Ok(self.change(&mut self.inner(), |file| {
             file.passwords.clear();
             file.codes = None;
-        })
+        })?)
     }
 
     /// Fresh recovery codes in place of the ones so far, kept nowhere else.
     pub fn new_codes(&self) -> Result<Vec<String>> {
         let mut inner = self.inner();
+        inner.must_stay()?;
         let key = inner.open_key()?;
         if inner.file.passwords.is_empty() {
             return Err(Error::Invalid("password_first"));
@@ -294,9 +352,73 @@ impl Keybox {
         Ok(codes.iter().map(|code| grouped(code)).collect())
     }
 
+    /// Has another key ready beside the one so far, which this password opens. It
+    /// counts from `take_over` on.
+    pub fn prepare(&self, password: &str) -> Result {
+        let mut inner = self.inner();
+        inner.must_stay()?;
+        if inner.file.older.is_some() {
+            return Err(Error::Busy);
+        }
+        let key = random()?;
+        let mut next = File::holding(&key);
+        next.passwords = BTreeMap::from([(OWNER, vec![Seal::new(&key, &password_of(OWNER), &[password.to_owned()])?])]);
+        self.fit(&key, &mut next)?;
+        self.change(&mut inner, |file| file.next = Some(Box::new(next)))?;
+        inner.next = Some(key);
+        Ok(())
+    }
+
+    /// Whether another key is ready.
+    pub fn is_prepared(&self) -> bool {
+        self.inner().file.next.is_some()
+    }
+
+    /// The key that is ready, for one purpose, or None while it is locked.
+    pub fn next(&self, purpose: &str) -> Option<Key> {
+        self.inner().next.map(|key| mac(&key, purpose))
+    }
+
+    /// Puts the key that is ready in the place of the one so far, and takes all
+    /// that opened that one away.
+    pub fn take_over(&self) -> anyhow::Result<()> {
+        let mut inner = self.inner();
+        let old = inner.open_key()?;
+        let (key, next) = inner.next.zip(inner.file.next.as_deref()).context("no other key is open")?;
+        let mut file = File { older: Some(keep_older(&key).seal_bytes(&old, b"")?), renewed: Some(Timestamp::now()), ..next.clone() };
+        self.fit(&key, &mut file)?;
+        self.write(&file)?;
+        *inner = Inner { key: Some(key), next: None, file };
+        Ok(())
+    }
+
+    /// Goes on with the key so far.
+    pub fn give_up(&self) -> anyhow::Result<()> {
+        let mut inner = self.inner();
+        self.change(&mut inner, |file| file.next = None)?;
+        inner.next = None;
+        Ok(())
+    }
+
+    /// The key before this one, for one purpose, while something may need it.
+    pub fn older(&self, purpose: &str) -> Option<Key> {
+        let inner = self.inner();
+        let older = keep_older(&inner.key?).unseal_bytes(inner.file.older.as_ref()?, b"").ok()?;
+        Some(mac(&older.try_into().ok()?, purpose))
+    }
+
+    pub fn forget_older(&self) -> anyhow::Result<()> {
+        self.change(&mut self.inner(), |file| file.older = None)
+    }
+
+    /// When the key took over from another one.
+    pub fn renewed(&self) -> Option<Timestamp> {
+        self.inner().file.renewed
+    }
+
     /// Writes the file with an edit, unless it stays as it is, and only then
     /// goes by it.
-    fn change(&self, inner: &mut Inner, edit: impl FnOnce(&mut File)) -> Result {
+    fn change(&self, inner: &mut Inner, edit: impl FnOnce(&mut File)) -> anyhow::Result<()> {
         let mut next = inner.file.clone();
         edit(&mut next);
         self.fit(&inner.open_key()?, &mut next)?;
@@ -308,7 +430,7 @@ impl Keybox {
     }
 
     /// Seals the key to this machine as soon as a password opens it elsewhere.
-    fn fit(&self, key: &Key, file: &mut File) -> Result {
+    fn fit(&self, key: &Key, file: &mut File) -> anyhow::Result<()> {
         if file.passwords.is_empty() {
             (file.key, file.machine, file.sealed_to) = (Some(*key), None, None);
             return Ok(());
@@ -340,7 +462,9 @@ impl Keybox {
         let folder = path.parent().context("the key file has no folder")?;
         // Only its owner can read what tempfile makes.
         let mut new = Builder::new().prefix(UNFINISHED).tempfile_in(folder)?;
-        new.write_all(&serde_json::to_vec(file)?)?;
+        // A version that knows nothing of a second key would lose it.
+        let version = if file.next.is_some() || file.older.is_some() { 2 } else { 1 };
+        new.write_all(&serde_json::to_vec(&File { version, ..file.clone() })?)?;
         new.as_file().sync_all()?;
         new.persist(path)?;
         // Makes the new name last where a folder can be synced.
@@ -397,8 +521,8 @@ async fn with<T: Send + 'static>(app: &App, work: impl FnOnce(&App) -> Result<T>
 
 pub async fn look(Shared(app): Shared<App>, Extension(who): Extension<Who>) -> Result<Json<Value>> {
     who.must_own()?;
-    let state = with(&app, |app| Ok(app.keybox.state())).await?;
-    Ok(Json(json!({ "sealed": state.recoverable, "readable": state.readable, "codes": state.codes })))
+    let (state, renewed) = with(&app, |app| Ok((app.keybox.state(), app.keybox.renewed()))).await?;
+    Ok(Json(json!({ "sealed": state.recoverable, "readable": state.readable, "codes": state.codes, "renewed": renewed })))
 }
 
 /// Shows new recovery codes this one time.
@@ -779,13 +903,141 @@ mod tests {
         }
     }
 
+    /// A home with a password and codes, where another key is ready.
+    fn prepared(disk: &Disk) -> (Keybox, Vec<String>) {
+        let keybox = disk.on(&[HOME]);
+        keybox.set_password("new").unwrap();
+        let codes = keybox.new_codes().unwrap();
+        keybox.prepare("new").unwrap();
+        (keybox, codes)
+    }
+
+    #[test]
+    fn a_key_that_is_ready_waits_beside_the_one_so_far() {
+        let disk = Disk::new();
+        let (keybox, _) = prepared(&disk);
+        let keys = (keybox.key("database"), keybox.next("database"));
+        assert!(keys.0.is_some() && keys.1.is_some() && keys.0 != keys.1);
+
+        let again = disk.on(&[HOME]);
+        assert_eq!((again.key("database"), again.next("database")), keys);
+        let file: File = serde_json::from_str(&disk.text()).unwrap();
+        assert!(file.version == 2 && file.key.is_none() && file.next.unwrap().key.is_none());
+
+        let moved = disk.on(&["elsewhere"]);
+        assert!(locked(&moved) && moved.next("database").is_none() && moved.is_prepared());
+        assert!(moved.unlock("new").unwrap());
+        assert_eq!((moved.key("database"), moved.next("database")), keys);
+    }
+
+    #[test]
+    fn a_key_takes_over_from_the_one_before() {
+        let disk = Disk::new();
+        let (keybox, codes) = prepared(&disk);
+        let (old, new) = (keybox.key("vault"), keybox.next("vault"));
+        assert!(keybox.renewed().is_none());
+        keybox.take_over().unwrap();
+        for keybox in [keybox, disk.on(&[HOME])] {
+            assert_eq!((keybox.key("vault"), keybox.older("vault"), keybox.is_prepared()), (new, old, false));
+            assert_eq!(keybox.state(), State { locked: false, readable: false, recoverable: true, codes: 0 });
+        }
+        assert!(!disk.on(&["elsewhere"]).unlock(&codes[0]).unwrap());
+        assert!(disk.on(&["elsewhere"]).unlock("new").unwrap());
+
+        let keybox = disk.on(&["elsewhere"]);
+        keybox.forget_older().unwrap();
+        for keybox in [keybox, disk.on(&["elsewhere"])] {
+            assert_eq!((keybox.key("vault"), keybox.older("vault")), (new, None));
+            assert!(keybox.renewed().is_some());
+        }
+        assert!(disk.text().contains("\"version\":1"));
+    }
+
+    #[test]
+    fn a_key_that_was_given_up_leaves_the_one_so_far() {
+        let disk = Disk::new();
+        let keybox = disk.on(&[HOME]);
+        keybox.set_password("new").unwrap();
+        let before = (disk.text(), keybox.key("vault"));
+        keybox.prepare("new").unwrap();
+        assert_ne!(disk.text(), before.0);
+        keybox.give_up().unwrap();
+        assert_eq!((disk.text(), keybox.key("vault")), before);
+        assert!(keybox.next("vault").is_none() && keybox.renewed().is_none());
+    }
+
+    #[test]
+    fn nothing_is_sealed_with_a_key_that_is_about_to_go() {
+        let disk = Disk::new();
+        let (keybox, _) = prepared(&disk);
+        assert_eq!(keybox.prepare("newer").unwrap_err().code(), "busy");
+        assert_eq!(keybox.new_codes().unwrap_err().code(), "busy");
+        assert!(keybox.announce("newer").is_err_and(|e| e.code() == "busy"));
+        keybox.take_over().unwrap();
+        keybox.new_codes().unwrap();
+        keybox.set_password("newer").unwrap();
+        assert!(keybox.older("vault").is_some());
+        assert_eq!(keybox.prepare("newer").unwrap_err().code(), "busy", "a receipt may need the older one");
+        keybox.forget_older().unwrap();
+        keybox.prepare("newer").unwrap();
+    }
+
+    #[test]
+    fn a_recovery_code_does_not_open_the_key_that_is_ready() {
+        let disk = Disk::new();
+        let (_, codes) = prepared(&disk);
+        let moved = disk.on(&["elsewhere"]);
+        assert!(moved.unlock(&codes[0]).unwrap());
+        assert!(moved.key("database").is_some() && moved.next("database").is_none());
+        let again = disk.on(&["elsewhere"]);
+        assert!(locked(&again), "the database may need the other one");
+        assert!(!moved.unlock("wrong").unwrap());
+        for keybox in [moved, again] {
+            assert!(keybox.unlock("new").unwrap());
+            assert!(keybox.next("database").is_some());
+        }
+    }
+
+    #[test]
+    fn both_keys_are_readable_where_nothing_tells_the_machine_apart() {
+        let disk = Disk::new();
+        let keybox = disk.on(&[]);
+        keybox.set_password("new").unwrap();
+        keybox.prepare("new").unwrap();
+        assert!(keybox.next("database").is_some());
+        assert_eq!(disk.on(&["elsewhere"]).next("database"), keybox.next("database"));
+        keybox.take_over().unwrap();
+        assert_eq!(keybox.state(), State { locked: false, readable: true, recoverable: true, codes: 0 });
+        assert!(!disk.on(&[HOME]).state().readable);
+    }
+
+    #[test]
+    fn a_second_key_that_cannot_be_written_changes_nothing() {
+        let disk = Disk::new();
+        let gone = Some(disk.0.path().join("gone/key"));
+        let mut keybox = disk.on(&[HOME]);
+        keybox.set_password("new").unwrap();
+        keybox.path = gone.clone();
+        let before = disk.text();
+        assert!(keybox.prepare("new").is_err());
+        assert!(!keybox.is_prepared() && keybox.next("vault").is_none() && disk.text() == before);
+
+        keybox.path = Some(disk.path());
+        keybox.prepare("new").unwrap();
+        let (text, keys) = (disk.text(), (keybox.key("vault"), keybox.next("vault")));
+        keybox.path = gone;
+        assert!(keybox.take_over().is_err() && keybox.give_up().is_err());
+        assert_eq!((keybox.key("vault"), keybox.next("vault")), keys);
+        assert_eq!(disk.text(), text);
+    }
+
     #[test]
     fn a_damaged_file_is_neither_opened_nor_replaced() {
         let disk = Disk::new();
         disk.on(&[HOME]);
         let mut other: File = serde_json::from_str(&disk.text()).unwrap();
         other.key.as_mut().unwrap()[0] ^= 1;
-        let newer = disk.text().replace("\"version\":1", "\"version\":2");
+        let newer = disk.text().replace("\"version\":1", "\"version\":3");
         for text in ["", "{", "{}", &newer, &serde_json::to_string(&other).unwrap()] {
             std::fs::write(disk.path(), text).unwrap();
             assert!(Keybox::on(&disk.path(), Ids::default()).is_err(), "{text}");
