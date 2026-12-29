@@ -9,7 +9,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::Request;
 use coinrealm::app::App;
-use coinrealm::{clockwork, locked};
+use coinrealm::{clockwork, locked, log};
 use http_body_util::BodyExt;
 use jiff::civil::{Date, date};
 use rusqlite::{Connection, params};
@@ -25,6 +25,7 @@ type Ids = HashMap<String, String>;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    log::start();
     let port = std::env::var("PORT").ok().map_or(Ok(4481), |p| p.parse::<u16>()).context("PORT is not a port number")?;
     let folder = tempfile::tempdir()?;
     let keybox = Arc::new(App::keybox(folder.path())?);
@@ -95,8 +96,8 @@ async fn fill(app: &App) -> anyhow::Result<()> {
     app.db().execute("UPDATE rule SET by = 'ki'", [])?;
     // /?arrived=123456 asks whether to connect this bank. No code opens it, since there is none behind it.
     app.db().execute(
-        "INSERT INTO consent (state_hash, person_id, until, bank, code, tries) VALUES (x'', 1, '2100-01-01T00:00:00Z', 'Sparkasse', x'', -1000000)",
-        [],
+        "INSERT INTO consent (state_hash, person_id, until, bank, code, tries) VALUES (x'', 1, '2100-01-01T00:00:00Z', 'Sparkasse', ?, -1000000)",
+        [app.vault.seal(&"")?],
     )?;
     app.db().execute("UPDATE booking SET idea_id = (SELECT id FROM category WHERE name = 'Werkstatt & HU'), looked = 1 WHERE category_id IS NULL AND name = 'Werkstatt Peters'", [])?;
     let address = std::env::var("OLLAMA_URL").unwrap_or_else(|_| "http://ki-server.local:11434".into());
