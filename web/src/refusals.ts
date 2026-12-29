@@ -59,6 +59,7 @@ const SENTENCES: Record<string, string> = {
   start_secret: "Das ist weder das Passwort noch einer der Wiederherstellungscodes.",
   start_busy: "Zu viele Versuche. Warte kurz und versuch es dann noch einmal.",
   start_locked: "CoinRealm kann seine Daten noch nicht öffnen. Gib zuerst auf der Startseite das Passwort ein.",
+  renewing: "CoinRealm wird gerade neu verschlüsselt. Warte noch kurz, dann geht es weiter.",
   invitation_gone: "Dieser Link wurde schon benutzt oder ist abgelaufen.",
   ki_off: "Die KI ist dafür gerade ausgeschaltet.",
   ki_unclear: "Darauf kam keine brauchbare Antwort. Frag bitte noch einmal.",

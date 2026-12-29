@@ -122,8 +122,13 @@ impl<W: Write> Write for Writer<W> {
 /// Copies a backup that anybody can read and seals it on the way.
 pub fn seal(mut from: impl Read, to: impl Write, key: &Key) -> Result {
     let (head, _) = head(&mut from)?;
+    pack(head, from, to, key)
+}
+
+/// Seals the archive of a backup behind its head.
+pub fn pack(head: Head, mut archive: impl Read, to: impl Write, key: &Key) -> Result {
     let mut sealed = Writer::new(to, head, Some(key))?;
-    io::copy(&mut from, &mut sealed)?;
+    io::copy(&mut archive, &mut sealed)?;
     Ok(sealed.finish()?.flush()?)
 }
 

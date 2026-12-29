@@ -77,6 +77,12 @@ impl Client {
         Client { router: app.clone().router(), app, cookies: Mutex::default(), address: None, folder }
     }
 
+    /// A browser that asks `router`, behind which an app comes and goes. `app` has
+    /// nothing to do with it.
+    pub fn through(router: Router, folder: Arc<TempDir>) -> Client {
+        Client { router, ..Client::of(App::in_memory(|| date(2026, 12, 22)).unwrap(), Some(folder)) }
+    }
+
     /// A server with a first set of categories and a giro account of 1,000 euros.
     pub async fn new() -> Client {
         Client::stranger().begun().await

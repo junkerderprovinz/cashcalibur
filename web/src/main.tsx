@@ -12,7 +12,7 @@ import { Bookings } from "./bookings.tsx";
 import { thisMonth } from "./calendar.ts";
 import { Contracts } from "./contracts.tsx";
 import { Analysis, CategoryPage } from "./evaluation.tsx";
-import { Arrived, Curtain, Invitation, Moved, Offline, Reauth, SignInOrCode, Stranger } from "./gate.tsx";
+import { Arrived, Curtain, Invitation, Moved, Offline, Reauth, Renewing, SignInOrCode, Stranger } from "./gate.tsx";
 import { Glyph } from "./glyph.tsx";
 import { Goals } from "./goals.tsx";
 import { shrink } from "./grow.ts";
@@ -256,6 +256,7 @@ function Root() {
         <Match when={state.stage === "ready"}><Curtain><Arrived><App width={width()} /></Arrived><Reauth /></Curtain></Match>
         <Match when={state.stage === "locked"}><SignInOrCode /></Match>
         <Match when={state.stage === "moved"}><Moved /></Match>
+        <Match when={state.stage === "renewing"}><Renewing /></Match>
         <Match when={state.stage === "offline"}><Offline /></Match>
         <Match when={state.stage === "stranger"}><Stranger /></Match>
       </Switch>

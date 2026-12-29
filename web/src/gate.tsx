@@ -93,6 +93,12 @@ export function Offline() {
   return <Start glyph="IconCloud" title="Der Server antwortet nicht." said="Läuft er, und bist du in seinem Netz?"><Again /></Start>;
 }
 
+export function Renewing() {
+  const again = setInterval(() => void sync(), AGAIN);
+  onCleanup(() => clearInterval(again));
+  return <Start glyph="IconTabSecurity" title="CoinRealm wird neu verschlüsselt." said="Das dauert meist nur ein paar Minuten. Danach geht es hier von selbst weiter.">{null}</Start>;
+}
+
 /** Without a password the server only answers under addresses that nobody outside can point at it. */
 export const Stranger = () => (
   <Start

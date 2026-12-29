@@ -261,6 +261,47 @@ fn seal_one(folder: &Path, name: &str, key: &Key) -> Result {
     Ok(())
 }
 
+/// Makes a backup that has proved to open, and seals those once more that still
+/// open with the old password.
+pub fn secure(app: &App, old: &str) -> Result {
+    let _files = app.files.blocking_lock();
+    let key = key(app)?.ok_or(Error::Invalid("password_first"))?;
+    let name = restore::keep_first(app, Some(&key))?;
+    let folder = settings(&app.db())?.plan.folder(app)?;
+    restore::prove(app, File::open(folder.join(name))?)?;
+    let mut opener = None;
+    for name in names(&folder)? {
+        if let Err(e) = seal_anew(app, &folder, &name, old, &mut opener, &key) {
+            tracing::error!("seal {name} with the new password: {e:?}");
+        }
+    }
+    Ok(())
+}
+
+/// Keeps what opens the backup for the next one, since most have it in common.
+fn seal_anew(app: &App, folder: &Path, name: &str, old: &str, opener: &mut Option<Key>, key: &Key) -> Result {
+    let path = folder.join(name);
+    let mut file = BufReader::new(File::open(&path)?);
+    let (head, start) = file::head(&mut file)?;
+    let Some(lock) = head.lock.as_ref().filter(|lock| !key.fits(lock)) else { return Ok(()) };
+    let opener = match opener.take().filter(|known| known.fits(lock)) {
+        Some(known) => opener.insert(known),
+        None => opener.insert(Key::of(old, lock)?),
+    };
+    let body = match file::body(file, Some((lock, opener)), start) {
+        Err(Error::Invalid("wrong_password")) => return Ok(()),
+        body => body?,
+    };
+    if let Some(space) = app.space(folder) {
+        space.must_take(path.metadata()?.len(), Filler::Backup)?;
+    }
+    let mut sealed = unfinished(folder)?;
+    file::pack(head, body, sealed.as_file_mut(), key)?;
+    sealed.as_file().sync_all()?;
+    sealed.persist(path)?;
+    Ok(())
+}
+
 /// Throws away what an interrupted backup or restore has left.
 pub fn sweep(dir: &Path) -> std::io::Result<()> {
     for entry in std::fs::read_dir(dir)? {

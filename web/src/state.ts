@@ -6,7 +6,7 @@ import type { Reading } from "./receipt-parts.ts";
 import { Refused, ask, readReply, toCents, type Reply } from "./wire.ts";
 
 export type Sheet =
-  | { kind: "free" } | { kind: "add"; monthly?: boolean; account?: string } | { kind: "connect"; way?: string; bank?: string; landed?: Landed } | { kind: "ki-connect"; edit?: boolean } | { kind: "category"; id?: string; assign?: string } | { kind: "sort-in"; id: string; hits: Hit[] } | { kind: "ki-month"; month: string } | { kind: "filter" } | { kind: "bulk" } | { kind: "widget" } | { kind: "range" } | { kind: "cards" } | { kind: "news" } | { kind: "goal"; id?: string; feed?: string } | { kind: "rule" | "loan" | "project"; id?: string } | { kind: "import" } | { kind: "tax" } | { kind: "invite" } | { kind: "backups" } | { kind: "unlock"; from: File | string } | { kind: "codes"; had: boolean }
+  | { kind: "free" } | { kind: "add"; monthly?: boolean; account?: string } | { kind: "connect"; way?: string; bank?: string; landed?: Landed } | { kind: "ki-connect"; edit?: boolean } | { kind: "category"; id?: string; assign?: string } | { kind: "sort-in"; id: string; hits: Hit[] } | { kind: "ki-month"; month: string } | { kind: "filter" } | { kind: "bulk" } | { kind: "widget" } | { kind: "range" } | { kind: "cards" } | { kind: "news" } | { kind: "goal"; id?: string; feed?: string } | { kind: "rule" | "loan" | "project"; id?: string } | { kind: "import" } | { kind: "tax" } | { kind: "invite" } | { kind: "backups" } | { kind: "unlock"; from: File | string } | { kind: "codes"; had: boolean; renewable?: boolean; renewed?: boolean }
   | { kind: "settle"; from: string; to: string }
   | { kind: "settled" | "coming" | "person" | "booking" | "contract" | "limit" | "position" | "bank" | "account" | "balance" | "cancel" | "notice" | "shared" | "collect" | "offer"; id: string };
 /** A bank that has just been allowed, and the number of the newest account from before. */
@@ -43,8 +43,8 @@ type Server = Omit<Reply, "full" | "gone" | "prefs" | "ki"> & Prefs & { ki: Ki }
 
 /** What only this device knows, most of it until the app is closed. */
 export interface View {
-  /** Nothing to show yet, the password is missing, the server cannot open its data, or it cannot be reached. */
-  stage: "loading" | "locked" | "moved" | "offline" | "stranger" | "ready";
+  /** Nothing to show yet, the password is missing, the server cannot open its data or seals it with a new key, or it cannot be reached. */
+  stage: "loading" | "locked" | "moved" | "renewing" | "offline" | "stranger" | "ready";
   sheet: Sheet | null; toast: string | null;
   /** What takes the change back that the toast tells of. */
   undo: string | null; picked: string[]; filter: Filter;
@@ -164,6 +164,7 @@ export function sync(): Promise<void> {
     if (from !== era) return;
     if (e.code === "signed_out") set({ stage: "locked" });
     else if (e.code === "start_locked") set({ stage: "moved" });
+    else if (e.code === "renewing") set({ stage: "renewing" });
     else if (e.code === "host_unknown") set({ stage: "stranger" });
     else if (state.stage === "loading") set({ stage: "offline" });
   }).finally(() => { if (asking === mine) asking = null; });

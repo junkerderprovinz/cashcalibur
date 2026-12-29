@@ -54,17 +54,39 @@ export async function confirmed<T>(run: () => Promise<T>): Promise<T | undefined
 }
 
 export const newCodes = () => confirmed(() => ask<{ codes: string[] }>("POST", "encryption/codes")).then((made) => made?.codes);
+/** `renewed` is when the key took over from another one. */
+type Key = EncryptionKey & { renewed: string | null };
+const lookAtKey = () => ask<Key>("GET", "encryption").catch(() => undefined);
+/** The new password and the one before, for as long as the window that follows them is open. */
+let changed: { password: string; old: string } | undefined;
 /** Offers new codes for the key, where it can have any. */
 export async function offerCodes() {
-  const key = await ask<EncryptionKey>("GET", "encryption").catch(() => undefined);
-  if (key?.sealed) set({ sheet: { kind: "codes", had: key.codes > 0 } });
+  const key = await lookAtKey();
+  if (key?.sealed) set({ sheet: { kind: "codes", had: key.codes > 0, renewable: !!changed } });
+  else forgetPasswords();
 }
+/** Has everything sealed with a new key and waits for the app, which is closed meanwhile. False if the old key is still the one, and nothing if it did not come to that. */
+export async function renewKey(): Promise<boolean | undefined> {
+  const [passwords, before] = [changed, await lookAtKey()];
+  if (!passwords || !before || !(await confirmed(() => ask("POST", "encryption/renew", passwords)))) return;
+  set({ sheet: null });
+  for (await sync(); state.stage === "renewing"; await sync()) await nap(STEP);
+  const now = state.stage === "ready" && await lookAtKey();
+  if (!now) return;
+  const done = now.renewed !== before.renewed;
+  if (done) set({ sheet: { kind: "codes", had: false, renewed: true } });
+  return done;
+}
+export const forgetPasswords = () => { changed = undefined; };
 /** The sign-in as the settings use it. The codes of the key outlive a new password, and whoever knew the old one may have them too. */
 export const ownSignIn: SignInApi = {
   ...signIn,
   async setPassword(input) {
     const said = await signIn.setPassword(input);
-    if (said.ok && input.current !== undefined && state.person.owner) void offerCodes();
+    if (said.ok && input.current !== undefined && state.person.owner) {
+      changed = { password: input.next, old: input.current };
+      void offerCodes();
+    }
     return said;
   },
 };

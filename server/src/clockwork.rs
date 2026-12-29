@@ -9,7 +9,7 @@ use jiff::{Timestamp, ZonedDateTime};
 use rusqlite::params;
 use tokio::task::JoinHandle;
 
-use crate::app::App;
+use crate::app::{App, Closing};
 use crate::auth;
 use crate::error::Result;
 use crate::ids::Id;
@@ -28,25 +28,39 @@ const CHORES: Duration = Duration::from_secs(10 * 60);
 /// Whose banks are being fetched.
 type Busy = Arc<Mutex<HashMap<i64, JoinHandle<()>>>>;
 
-/// Four rounds side by side, so that a slow service only holds up its own.
+/// Four rounds side by side, so that a slow service only holds up its own. What
+/// is under way when the app closes is finished, except for the watch.
 pub async fn run(app: App) {
     let busy = Busy::default();
+    let closing = app.closing();
+    let watched = || {
+        let (app, mut closing) = (app.clone(), app.closing());
+        async move {
+            tokio::select! {
+                () = watch(app) => {}
+                _ = closing.begun() => {}
+            }
+        }
+    };
     tokio::join!(
-        round(LOOKS, || watch(app.clone())),
-        round(BANKS, || fetch_banks(app.clone(), busy.clone())),
-        round(PRICES, || {
+        round(LOOKS, closing.clone(), watched),
+        round(BANKS, closing.clone(), || fetch_banks(app.clone(), busy.clone())),
+        round(PRICES, closing.clone(), || {
             let app = app.clone();
             async move { follow_prices(&app).await }
         }),
-        round(CHORES, || chores(app.clone())),
+        round(CHORES, closing, || chores(app.clone())),
     );
 }
 
-/// Does something over and over. A panic costs one turn and not the rest.
-async fn round<F: Future<Output = ()> + Send + 'static>(pause: Duration, turn: impl Fn() -> F) {
+/// Does something over and over until the app closes. A panic costs one turn and
+/// not the rest.
+async fn round<F: Future<Output = ()> + Send + 'static>(pause: Duration, mut closing: Closing, turn: impl Fn() -> F) {
     loop {
         unbroken(turn()).await;
-        tokio::time::sleep(pause).await;
+        if tokio::time::timeout(pause, closing.begun()).await.is_ok() {
+            return;
+        }
     }
 }
 
@@ -123,12 +137,13 @@ mod tests {
 
     #[tokio::test]
     async fn a_round_goes_on_after_a_panic() {
+        let app = App::in_memory(|| jiff::civil::date(2026, 12, 22)).unwrap();
         let turns = Arc::new(AtomicUsize::new(0));
         let turn = || {
             let turns = turns.clone();
             async move { assert!(turns.fetch_add(1, Ordering::Relaxed) > 0, "the first one") }
         };
-        let _ = tokio::time::timeout(Duration::from_millis(500), round(Duration::from_millis(1), turn)).await;
+        let _ = tokio::time::timeout(Duration::from_millis(500), round(Duration::from_millis(1), app.closing(), turn)).await;
         assert!(turns.load(Ordering::Relaxed) > 1);
     }
 }

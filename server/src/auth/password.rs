@@ -101,9 +101,13 @@ pub fn wait<T>(work: impl Future<Output = T>) -> T {
 
 /// Asks a signed-in person for the own password again.
 fn ask_again(app: &App, member: &Member, password: &str) -> Result<(), Refusal> {
-    let key = [Key::Person(member.who.person)];
+    must_know(app, member.who.person, password)
+}
+
+pub fn must_know(app: &App, person: i64, password: &str) -> Result<(), Refusal> {
+    let key = [Key::Person(person)];
     app.door.limits.check(&key)?;
-    let hash: String = app.db().query_row("SELECT coalesce(password, '') FROM person WHERE id = ?", [member.who.person], |r| r.get(0))?;
+    let hash: String = app.db().query_row("SELECT coalesce(password, '') FROM person WHERE id = ?", [person], |r| r.get(0))?;
     if matches(password, &hash) {
         return Ok(());
     }

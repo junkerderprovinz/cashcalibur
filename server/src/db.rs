@@ -2,8 +2,8 @@ use std::io::Read;
 use std::path::Path;
 
 use anyhow::{Context, bail};
-use rusqlite::Connection;
 use rusqlite::functions::FunctionFlags;
+use rusqlite::{Connection, ErrorCode, OpenFlags};
 
 use crate::sorting::holds;
 use crate::sorts::guessed_kind;
@@ -79,6 +79,26 @@ pub fn keyed(path: &Path, key: &Key) -> anyhow::Result<Connection> {
     let db = Connection::open(path).with_context(|| format!("open {}", path.display()))?;
     db.pragma_update(None, "key", raw(key))?;
     Ok(db)
+}
+
+/// Whether a database opens with this key. Leaves its files as they are.
+pub fn opens(path: &Path, key: &Key) -> anyhow::Result<bool> {
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).with_context(|| format!("open {}", path.display()))?;
+    db.pragma_update(None, "key", raw(key))?;
+    match db.query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(())) {
+        Err(e) if e.sqlite_error_code() == Some(ErrorCode::NotADatabase) => Ok(false),
+        done => Ok(done.map(|()| true)?),
+    }
+}
+
+/// Fails unless every page of a database opens. Unlike an `integrity_check` it
+/// reads them in order, which even a hard disk does quickly.
+pub fn check(db: &Connection) -> anyhow::Result<()> {
+    let mut read = db.prepare("PRAGMA cipher_integrity_check")?;
+    match read.query([])?.next()? {
+        Some(wrong) => bail!("{}", wrong.get::<_, String>(0)?),
+        None => Ok(()),
+    }
 }
 
 /// The form in which SQLCipher takes a key as it is.

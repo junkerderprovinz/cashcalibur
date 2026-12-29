@@ -59,7 +59,7 @@ function windowOf(sheet: Sheet): JSX.Element {
     case "tax": return <TaxWindow />;
     case "backups": return <ImportWindow />;
     case "unlock": return <UnlockWindow from={sheet.from} />;
-    case "codes": return <CodesWindow had={sheet.had} />;
+    case "codes": return <CodesWindow had={sheet.had} renewable={sheet.renewable} renewed={sheet.renewed} />;
     case "invite": return <InviteWindow />;
     case "offer": return <OfferWindow id={sheet.id} />;
     case "person": return <PersonWindow id={sheet.id} />;

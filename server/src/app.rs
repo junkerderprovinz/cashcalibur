@@ -21,7 +21,7 @@ use crate::load::{self, Load};
 use crate::outside::Outside;
 use crate::patience::Late;
 use crate::secrets::Vault;
-use crate::{about, backups, commands, db, export, import, ki, move_in, patience, people, pot, push, receipts, state, tax, undo, ways, web};
+use crate::{about, backups, commands, db, export, import, ki, move_in, patience, people, pot, push, receipts, renewal, state, tax, undo, ways, web};
 
 pub const DATABASE: &str = "coinrealm.db";
 pub const KEY_FILE: &str = "key";
@@ -54,6 +54,28 @@ pub struct Inner {
     pub files: tokio::sync::Mutex<()>,
     changed: broadcast::Sender<i64>,
     sessions: watch::Sender<()>,
+    /// The last field, so that it tells of the end when the database is closed.
+    closing: watch::Sender<bool>,
+}
+
+/// Follows an app to its end without holding on to it.
+#[derive(Clone)]
+pub struct Closing(watch::Receiver<bool>);
+
+impl Closing {
+    /// Waits until the app is to close. False if it went without being told to.
+    pub async fn begun(&mut self) -> bool {
+        self.0.wait_for(|closing| *closing).await.is_ok()
+    }
+
+    pub fn has_begun(&self) -> bool {
+        *self.0.borrow()
+    }
+
+    /// Waits until nothing uses the app any more.
+    pub async fn over(&mut self) {
+        while self.0.changed().await.is_ok() {}
+    }
 }
 
 impl std::ops::Deref for App {
@@ -81,6 +103,7 @@ impl App {
     /// Opens a data folder with its key.
     pub fn unlocked(dir: &Path, keybox: Arc<Keybox>, today: fn() -> Date) -> anyhow::Result<App> {
         backups::sweep(dir)?;
+        renewal::settle(dir, &keybox)?;
         let db = db::open(&dir.join(DATABASE), &keybox.key(keybox::DATABASE).context("the key is locked")?)?;
         if let Err(e) = keybox::follow(&keybox, &db) {
             tracing::error!("take old passwords off the key: {e:?}");
@@ -93,7 +116,7 @@ impl App {
     }
 
     fn with(db: Connection, keybox: Arc<Keybox>, dir: Option<PathBuf>, today: fn() -> Date) -> anyhow::Result<App> {
-        let vault = Vault::with(keybox.key(keybox::VAULT).context("the key is locked")?);
+        let vault = Vault::with(keybox.key(keybox::VAULT).context("the key is locked")?).or(keybox.older(keybox::VAULT));
         Ok(App(Arc::new(Inner {
             db: Mutex::new(db),
             today,
@@ -115,6 +138,7 @@ impl App {
             files: tokio::sync::Mutex::new(()),
             changed: broadcast::channel(16).0,
             sessions: watch::Sender::default(),
+            closing: watch::Sender::default(),
         })))
     }
 
@@ -224,6 +248,15 @@ impl App {
         self.sessions.send_replace(());
     }
 
+    /// Has everything let go of the app, which starts again once it is gone.
+    pub fn close(&self) {
+        self.closing.send_replace(true);
+    }
+
+    pub fn closing(&self) -> Closing {
+        Closing(self.closing.subscribe())
+    }
+
     pub fn endings(&self) -> watch::Receiver<()> {
         self.sessions.subscribe()
     }
@@ -267,6 +300,7 @@ impl App {
             .route("/backups/{name}/restore", post(backups::restore_kept))
             .route("/encryption", get(keybox::look))
             .route("/encryption/codes", post(keybox::renew_codes))
+            .route("/encryption/renew", post(renewal::renew).layer(middleware::from_fn(patience::keep)))
             .route("/version", get(about::version).post(about::look))
             .route("/report", get(about::report))
             .route("/export.csv", get(export::table).layer(turn))

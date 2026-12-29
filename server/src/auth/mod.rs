@@ -37,6 +37,7 @@ pub use code::{KEY as RECOVERY_KEY, use_up as use_up_codes};
 pub use invitation::{accept, invite, look};
 pub use limits::{Key, Limits, block};
 pub use me::ASK;
+pub use password::must_know;
 pub use refusal::Refusal;
 use session::find;
 pub use session::{enter, is_in, must_be_fresh, sweep};
