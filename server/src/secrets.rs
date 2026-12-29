@@ -92,11 +92,13 @@ pub fn random<const N: usize>() -> anyhow::Result<[u8; N]> {
     Ok(raw)
 }
 
-/// Seals the secrets and the bank access in a database with another key.
+/// Seals the secrets, the bank access and the second factors in a database with
+/// another key.
 pub fn reseal(db: &Connection, from: &Vault, to: &Vault) -> anyhow::Result<()> {
     for (read, write) in [
         ("SELECT key, value FROM secret", "UPDATE secret SET value = ?2 WHERE key = ?1"),
         ("SELECT id, access FROM bank WHERE access IS NOT NULL", "UPDATE bank SET access = ?2 WHERE id = ?1"),
+        ("SELECT person_id, secret FROM second_factor", "UPDATE second_factor SET secret = ?2 WHERE person_id = ?1"),
     ] {
         let mut read = db.prepare(read)?;
         let sealed = read.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(Value, Vec<u8>)>>>()?;

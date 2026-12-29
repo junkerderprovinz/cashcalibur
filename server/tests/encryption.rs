@@ -51,9 +51,9 @@ fn write_down(app: &App, hash: Option<&str>) {
 async fn folder_of(machine: &str) -> TempDir {
     let folder = TempDir::new().unwrap();
     let app = start(folder.path(), on(folder.path(), machine));
-    keybox::password_coming(&app, 1, WORD).await.unwrap();
+    keybox::password_coming(&app, WORD).await.unwrap();
     write_down(&app, Some("a hash"));
-    keybox::password_used(&app, 1, WORD).await;
+    keybox::password_used(&app, WORD).await;
     folder
 }
 
@@ -331,7 +331,7 @@ async fn a_recovery_code_stands_in_for_the_password() {
 async fn a_crash_while_a_password_changes_locks_nobody_out() {
     let folder = folder_of("server-one").await;
     let app = start(folder.path(), on(folder.path(), "server-one"));
-    keybox::password_coming(&app, 1, NEW_WORD).await.unwrap();
+    keybox::password_coming(&app, NEW_WORD).await.unwrap();
     drop(app);
     let halfway = std::fs::read(folder.path().join("key")).unwrap();
     for (word, there) in [(WORD, "server-two"), (NEW_WORD, "server-three")] {
@@ -346,7 +346,7 @@ async fn a_crash_while_a_password_changes_locks_nobody_out() {
 async fn a_first_password_that_never_arrived_asks_for_nothing() {
     let folder = TempDir::new().unwrap();
     let app = start(folder.path(), on(folder.path(), "server-one"));
-    keybox::password_coming(&app, 1, WORD).await.unwrap();
+    keybox::password_coming(&app, WORD).await.unwrap();
     drop(app);
     start(folder.path(), on(folder.path(), "server-one"));
     let state = on(folder.path(), "server-two").state();
@@ -369,7 +369,7 @@ async fn the_owner_sees_how_the_key_lies_and_gets_new_codes() {
     assert_eq!(client.ok("GET", "/encryption", Value::Null).await, json!({ "sealed": false, "readable": true, "codes": 0 }));
     assert_eq!(client.send("POST", "/encryption/codes", Value::Null).await, (StatusCode::UNPROCESSABLE_ENTITY, json!({ "error": "password_first" })));
 
-    client.app.keybox.set_password(1, WORD).unwrap();
+    client.app.keybox.set_password(WORD).unwrap();
     let (status, head, answer) = client.full("POST", "/encryption/codes", "", vec![]).await;
     assert_eq!((status, &head["cache-control"]), (StatusCode::OK, &"no-store".parse().unwrap()));
     assert_eq!(serde_json::from_slice::<Value>(&answer).unwrap()["codes"].as_array().unwrap().len(), 5);
@@ -417,13 +417,14 @@ async fn a_reset_password_opens_the_key_in_place_of_the_forgotten_one() {
 }
 
 #[tokio::test]
-async fn a_partner_opens_the_key_from_the_invitation_until_the_owner_drops_them() {
+async fn the_password_of_a_partner_never_opens_the_key() {
     let client = at_home().await.locked(WORD).await;
     let code = client.act(json!({ "do": "invite", "name": "Kim", "sees": [] })).await["code"].clone();
-    client.accept(&code, PARTNERS).await;
-    assert!(opens_with(&client, PARTNERS));
-    client.act(json!({ "do": "all", "commands": [{ "do": "dropPerson", "person": "2" }] })).await;
-    assert!(!opens_with(&client, PARTNERS) && opens_with(&client, WORD));
+    let kim = client.accept(&code, PARTNERS).await;
+    assert!(!opens_with(&client, PARTNERS));
+    kim.change_password(PARTNERS, "kims neues Wort").await;
+    client.sign_in("kims neues Wort").await;
+    assert!(!opens_with(&client, "kims neues Wort") && opens_with(&client, WORD));
 }
 
 #[tokio::test]
@@ -438,7 +439,7 @@ async fn without_the_password_the_key_is_readable_again() {
 #[tokio::test]
 async fn signing_in_settles_which_password_opens_the_key() {
     let client = at_home().await.locked(WORD).await;
-    keybox::password_coming(&client.app, 1, NEW_WORD).await.unwrap();
+    keybox::password_coming(&client.app, NEW_WORD).await.unwrap();
     assert!(opens_with(&client, NEW_WORD));
     client.sign_in(WORD).await;
     assert!(!opens_with(&client, NEW_WORD) && opens_with(&client, WORD));

@@ -66,12 +66,12 @@ pub fn taken(app: &App, person: i64, password: &str, key: Key) -> Result<bool, R
     Ok(others.iter().any(|hash| matches(password, hash)))
 }
 
-/// Writes a new password down together with everything else that changes. The
-/// password opens the key before it counts, so a crash locks nobody out.
+/// Writes a new password down together with everything else that changes. That of
+/// the owner opens the key before it counts, so a crash locks nobody out.
 pub fn store<T>(app: &App, person: i64, password: &str, change: impl FnOnce(&Connection) -> Result<T, Refusal>) -> Result<T, Refusal> {
     let hash = Argon2::default().hash_password(password.as_bytes()).map_err(|e| anyhow::anyhow!("hash the password: {e}"))?.to_string();
-    let backups_key = if person == OWNER { Some(backups::Key::new(password)?) } else { None };
-    let coming = wait(keybox::password_coming(app, person, password))?;
+    let (backups_key, coming) =
+        if person == OWNER { (Some(backups::Key::new(password)?), Some(wait(keybox::password_coming(app, password))?)) } else { (None, None) };
     let write = || {
         let mut db = app.db();
         let tx = db.transaction()?;
@@ -84,9 +84,11 @@ pub fn store<T>(app: &App, person: i64, password: &str, change: impl FnOnce(&Con
         Ok(done)
     };
     let done = write();
-    match done {
-        Ok(_) => wait(keybox::password_used(app, person, password)),
-        Err(_) => wait(keybox::password_refused(app, person, coming)),
+    if let Some(coming) = coming {
+        match done {
+            Ok(_) => wait(keybox::password_used(app, password)),
+            Err(_) => wait(keybox::password_refused(app, coming)),
+        }
     }
     done
 }

@@ -37,7 +37,7 @@ Backups go to `/config/backups` every night. To use another folder, map it into 
 
 You can use CoinRealm at home without a password. Until you set one, it only answers under an IP address or a local name such as `server.local` or `server.fritz.box`, which stops other websites from reaching it through your browser. Anyone in your network can still open it, though.
 
-Set a password under Einstellungen > Sperre before you make it reachable from outside. That also encrypts the backups, including those already in the backup folder, and seals the file `key`, so that a copy of `/config` opens only with the password. If you move the folder to another machine, CoinRealm asks for the password or a recovery code once. On Windows and other machines CoinRealm cannot identify, the key stays readable.
+Set a password under Einstellungen > Sperre before you make it reachable from outside. That also encrypts the backups, including those already in the backup folder, and seals the file `key`, so that a copy of `/config` opens only with your password or a recovery code. The passwords of people you invite don't open it. If you move the folder to another machine, CoinRealm asks for your password or a recovery code once. On Windows and other machines CoinRealm cannot identify, the key stays readable.
 
 The fingerprint or face lock on the same page keeps out curious glances and anyone who picks up your unlocked phone. It does not stop somebody who knows their way around a browser.
 

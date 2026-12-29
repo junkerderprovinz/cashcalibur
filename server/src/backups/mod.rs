@@ -42,7 +42,7 @@ const LAST: &str = "backups_last";
 /// The receipts by name that could not be read for the last backup.
 const LOST: &str = "backups_lost";
 const OPEN: &str = "backups_open";
-/// In a backup: the people whose second factor it leaves out.
+/// In a backup: the people who have a second factor, whether it goes along or not.
 const GUARDED: &str = "backups_guarded";
 const STAGING: &str = "staging-";
 const NAME: &str = "coinrealm-%Y-%m-%d-%H%M%S.backup";

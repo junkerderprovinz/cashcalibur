@@ -2,7 +2,7 @@
 //! the folder alone does not open.
 //!
 //! The same machine opens the file by itself, so work by the clock goes on after
-//! a restart. On another machine it takes a password of the app or a recovery
+//! a restart. On another machine it takes the owner's password or a recovery
 //! code, which seals the key to the new machine. Until there is a password, or
 //! where nothing tells the machine from others, the key stays readable.
 
@@ -36,6 +36,7 @@ pub const DATABASE: &str = "database";
 pub const VAULT: &str = "vault";
 
 const VERSION: u32 = 1;
+const OWNER: i64 = 1;
 const CODES: usize = 5;
 const CODE_LENGTH: usize = 20;
 /// Without the letters and digits that look alike.
@@ -61,7 +62,7 @@ pub struct State {
     pub locked: bool,
     /// The key lies in the file as it is.
     pub readable: bool,
-    /// A password opens the key on another machine.
+    /// The owner's password opens the key on another machine.
     pub recoverable: bool,
     pub codes: usize,
 }
@@ -75,7 +76,8 @@ struct File {
     /// Tells whether `machine` still fits the parts of this machine. The key
     /// goes into it, so it gives nothing away.
     sealed_to: Option<Key>,
-    /// By person. There are two for one while a new password is on its way.
+    /// The owner's, and two of them while a new one is on its way. Older files
+    /// have those of invited people too.
     passwords: BTreeMap<i64, Vec<Seal>>,
     codes: Option<Seal>,
     /// Tells a damaged key from the right one.
@@ -186,7 +188,7 @@ impl Keybox {
         State {
             locked: inner.key.is_none(),
             readable: inner.file.key.is_some(),
-            recoverable: !inner.file.passwords.is_empty(),
+            recoverable: inner.file.passwords.contains_key(&OWNER),
             codes: inner.file.codes.as_ref().map_or(0, |c| c.boxes.len()),
         }
     }
@@ -223,51 +225,56 @@ impl Keybox {
     /// Lets a new password open the key beside the one so far, until
     /// `set_password` tells which of them it is. `withdraw` takes back what this
     /// returns.
-    pub fn announce(&self, person: i64, password: &str) -> Result<Coming> {
+    pub fn announce(&self, password: &str) -> Result<Coming> {
         let mut inner = self.inner();
-        let seal = Seal::new(&inner.open_key()?, &password_of(person), &[password.to_owned()])?;
+        let seal = Seal::new(&inner.open_key()?, &password_of(OWNER), &[password.to_owned()])?;
         let coming = Coming(seal.boxes.clone());
         let mut next = inner.file.clone();
-        next.passwords.entry(person).or_default().push(seal);
+        next.passwords.entry(OWNER).or_default().push(seal);
         self.write(&next)?;
         inner.file = next;
         Ok(coming)
     }
 
     /// Takes an announced password off the key again.
-    pub fn withdraw(&self, person: i64, coming: &Coming) -> Result {
+    pub fn withdraw(&self, coming: &Coming) -> Result {
         self.change(&mut self.inner(), |file| {
-            let Some(seals) = file.passwords.get_mut(&person) else { return };
+            let Some(seals) = file.passwords.get_mut(&OWNER) else { return };
             seals.retain(|seal| seal.boxes != coming.0);
             if seals.is_empty() {
-                file.passwords.remove(&person);
+                file.passwords.remove(&OWNER);
             }
         })
     }
 
-    /// Makes this the one password of the person that opens the key.
-    pub fn set_password(&self, person: i64, password: &str) -> Result {
+    /// Makes this the one password that opens the key.
+    pub fn set_password(&self, password: &str) -> Result {
         let mut inner = self.inner();
         let key = inner.open_key()?;
-        let what = password_of(person);
-        let known = inner.file.passwords.get(&person).and_then(|seals| seals.iter().find(|s| s.open(&what, password).is_some())).cloned();
+        let what = password_of(OWNER);
+        let known = inner.file.passwords.get(&OWNER).and_then(|seals| seals.iter().find(|s| s.open(&what, password).is_some())).cloned();
         let seal = match known {
             Some(seal) => seal,
             None => Seal::new(&key, &what, &[password.to_owned()])?,
         };
-        self.change(&mut inner, |file| {
-            file.passwords.insert(person, vec![seal]);
+        self.change(&mut inner, |file| file.passwords = BTreeMap::from([(OWNER, vec![seal])]))
+    }
+
+    /// Takes the passwords of invited people away, but only beside the owner's,
+    /// so that one is left that opens the key elsewhere.
+    pub fn keep_to_owner(&self) -> Result {
+        self.change(&mut self.inner(), |file| {
+            if file.passwords.contains_key(&OWNER) {
+                file.passwords.retain(|person, _| *person == OWNER);
+            }
         })
     }
 
-    /// Takes the passwords of everybody else away. The recovery codes go with
-    /// the last one.
-    pub fn keep_passwords_of(&self, people: &[i64]) -> Result {
+    /// Takes every password and the recovery codes away.
+    pub fn forget_passwords(&self) -> Result {
         self.change(&mut self.inner(), |file| {
-            file.passwords.retain(|person, _| people.contains(person));
-            if file.passwords.is_empty() {
-                file.codes = None;
-            }
+            file.passwords.clear();
+            file.codes = None;
         })
     }
 
@@ -328,33 +335,33 @@ impl Keybox {
     }
 }
 
-/// Before a password is written into the database: lets it open the key beside
-/// the one so far, so that whatever breaks off in between, the password that
-/// counts still opens the key. The change must not go on without it.
-pub async fn password_coming(app: &App, person: i64, password: &str) -> Result<Coming> {
+/// Before the owner's password is written into the database: lets it open the
+/// key beside the one so far, so that whatever breaks off in between, the
+/// password that counts still opens the key. The change must not go on without it.
+pub async fn password_coming(app: &App, password: &str) -> Result<Coming> {
     let password = password.to_owned();
-    with(app, move |app| app.keybox.announce(person, &password)).await
+    with(app, move |app| app.keybox.announce(&password)).await
 }
 
-/// After a password was written into the database, and after everyone who signs
-/// in with one: from then on it is the only one of this person that opens the
-/// key. The next sign-in makes up for a failure.
-pub async fn password_used(app: &App, person: i64, password: &str) {
+/// After the owner's password was written into the database, and whenever the
+/// owner signs in with it: from then on it is the only one that opens the key.
+/// The next sign-in makes up for a failure.
+pub async fn password_used(app: &App, password: &str) {
     let password = password.to_owned();
-    if let Err(e) = with(app, move |app| app.keybox.set_password(person, &password)).await {
+    if let Err(e) = with(app, move |app| app.keybox.set_password(&password)).await {
         tracing::error!("seal the key with a password: {e:?}");
     }
 }
 
 /// After a password that was announced did not get into the database.
-pub async fn password_refused(app: &App, person: i64, coming: Coming) {
-    if let Err(e) = with(app, move |app| app.keybox.withdraw(person, &coming)).await {
+pub async fn password_refused(app: &App, coming: Coming) {
+    if let Err(e) = with(app, move |app| app.keybox.withdraw(&coming)).await {
         tracing::error!("take a refused password off the key: {e:?}");
     }
     password_gone(app).await;
 }
 
-/// After a password or a person was taken out of the database. The next start
+/// After the owner's password was taken out of the database. The next start
 /// makes up for a failure.
 pub async fn password_gone(app: &App) {
     if let Err(e) = with(app, |app| follow(&app.keybox, &app.db())).await {
@@ -362,11 +369,9 @@ pub async fn password_gone(app: &App) {
     }
 }
 
-/// Leaves the key to the passwords that are in the database.
+/// Leaves the key to the owner's password, or readable where there is none.
 pub fn follow(keybox: &Keybox, db: &Connection) -> Result {
-    let mut read = db.prepare("SELECT id FROM person WHERE password IS NOT NULL")?;
-    let people = read.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?;
-    keybox.keep_passwords_of(&people)
+    if auth::password_set(db)? { keybox.keep_to_owner() } else { keybox.forget_passwords() }
 }
 
 async fn with<T: Send + 'static>(app: &App, work: impl FnOnce(&App) -> Result<T> + Send + 'static) -> Result<T> {
@@ -438,6 +443,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::db;
 
     const HOME: &str = "server-one";
 
@@ -470,7 +476,7 @@ mod tests {
         let disk = Disk::new();
         let keybox = disk.on(&[HOME]);
         let key = keybox.key("database");
-        keybox.set_password(1, "open sesame").unwrap();
+        keybox.set_password("open sesame").unwrap();
         assert!(!disk.text().contains(HOME));
         assert!(serde_json::from_str::<File>(&disk.text()).unwrap().key.is_none());
         let again = disk.on(&[HOME]);
@@ -490,14 +496,13 @@ mod tests {
         let disk = Disk::new();
         let keybox = disk.on(&[HOME]);
         let key = keybox.key("database");
-        keybox.set_password(1, "open sesame").unwrap();
-        keybox.set_password(2, "correct horse").unwrap();
+        keybox.set_password("open sesame").unwrap();
 
         let moved = disk.on(&["server-two"]);
         assert!(locked(&moved) && moved.key("database").is_none());
-        assert!(moved.set_password(1, "mine").is_err());
+        assert!(moved.set_password("mine").is_err());
         assert!(!moved.unlock("wrong").unwrap());
-        assert!(moved.unlock("correct horse").unwrap());
+        assert!(moved.unlock("open sesame").unwrap());
         assert_eq!(moved.key("database"), key);
         assert_eq!(disk.on(&["server-two"]).key("database"), key);
         assert!(locked(&disk.on(&[HOME])));
@@ -508,7 +513,7 @@ mod tests {
         let disk = Disk::new();
         let keybox = disk.on(&[HOME]);
         for password in ["first", "second"] {
-            keybox.set_password(1, password).unwrap();
+            keybox.set_password(password).unwrap();
         }
         assert!(!disk.on(&["elsewhere"]).unlock("first").unwrap());
         assert!(disk.on(&["elsewhere"]).unlock("second").unwrap());
@@ -518,8 +523,8 @@ mod tests {
     fn a_password_on_its_way_opens_the_key_beside_the_one_so_far() {
         let disk = Disk::new();
         let keybox = disk.on(&[HOME]);
-        keybox.set_password(1, "first").unwrap();
-        keybox.announce(1, "second").unwrap();
+        keybox.set_password("first").unwrap();
+        keybox.announce("second").unwrap();
         let crashed = disk.text();
         for password in ["first", "second"] {
             std::fs::write(disk.path(), &crashed).unwrap();
@@ -528,7 +533,7 @@ mod tests {
         // Whichever of them the next sign-in proves is the one that stays.
         for (used, gone) in [("first", "second"), ("second", "first")] {
             std::fs::write(disk.path(), &crashed).unwrap();
-            disk.on(&[HOME]).set_password(1, used).unwrap();
+            disk.on(&[HOME]).set_password(used).unwrap();
             assert!(!disk.on(&["elsewhere"]).unlock(gone).unwrap(), "{gone}");
             assert!(disk.on(&["elsewhere"]).unlock(used).unwrap(), "{used}");
         }
@@ -538,13 +543,13 @@ mod tests {
     fn a_refused_password_opens_nothing() {
         let disk = Disk::new();
         let keybox = disk.on(&[HOME]);
-        let refused = keybox.announce(1, "too early").unwrap();
-        keybox.withdraw(1, &refused).unwrap();
+        let refused = keybox.announce("too early").unwrap();
+        keybox.withdraw(&refused).unwrap();
         assert_eq!(keybox.state(), State { locked: false, readable: true, recoverable: false, codes: 0 });
 
-        keybox.set_password(1, "first").unwrap();
-        let refused = keybox.announce(1, "second").unwrap();
-        keybox.withdraw(1, &refused).unwrap();
+        keybox.set_password("first").unwrap();
+        let refused = keybox.announce("second").unwrap();
+        keybox.withdraw(&refused).unwrap();
         assert!(!disk.on(&["elsewhere"]).unlock("second").unwrap());
         assert!(disk.on(&["elsewhere"]).unlock("first").unwrap());
     }
@@ -554,11 +559,11 @@ mod tests {
         let disk = Disk::new();
         let keybox = disk.on(&[HOME]);
         let key = keybox.key("database");
-        keybox.announce(1, "never taken").unwrap();
+        keybox.announce("never taken").unwrap();
         assert!(keybox.state().readable);
         assert_eq!(disk.on(&["elsewhere"]).key("database"), key);
         let again = disk.on(&["elsewhere"]);
-        again.keep_passwords_of(&[]).unwrap();
+        again.forget_passwords().unwrap();
         assert!(again.state().readable);
         assert_eq!(disk.on(&[HOME]).key("database"), key);
     }
@@ -566,11 +571,11 @@ mod tests {
     #[test]
     fn a_known_password_leaves_the_file_alone() {
         let disk = Disk::new();
-        disk.on(&["disk one", "disk two"]).set_password(1, "open sesame").unwrap();
+        disk.on(&["disk one", "disk two"]).set_password("open sesame").unwrap();
         let before = disk.text();
         let keybox = disk.on(&["disk one", "disk two"]);
-        keybox.set_password(1, "open sesame").unwrap();
-        keybox.keep_passwords_of(&[1]).unwrap();
+        keybox.set_password("open sesame").unwrap();
+        keybox.keep_to_owner().unwrap();
         assert_eq!(disk.text(), before);
     }
 
@@ -578,7 +583,7 @@ mod tests {
     fn a_recovery_code_opens_the_key_once() {
         let disk = Disk::new();
         let keybox = disk.on(&[HOME]);
-        keybox.set_password(1, "forgotten").unwrap();
+        keybox.set_password("forgotten").unwrap();
         let codes = keybox.new_codes().unwrap();
         assert_eq!((codes.len(), keybox.state().codes), (5, 5));
         for (used, code) in codes.iter().enumerate() {
@@ -595,7 +600,7 @@ mod tests {
         let disk = Disk::new();
         let keybox = disk.on(&[HOME]);
         assert_eq!(keybox.new_codes().unwrap_err().code(), "password_first");
-        keybox.set_password(1, "forgotten").unwrap();
+        keybox.set_password("forgotten").unwrap();
         let old = keybox.new_codes().unwrap();
         let new = keybox.new_codes().unwrap();
         assert!(!disk.on(&["elsewhere"]).unlock(&old[0]).unwrap());
@@ -603,25 +608,88 @@ mod tests {
     }
 
     #[test]
-    fn the_codes_go_with_the_last_password() {
+    fn the_codes_go_with_the_password() {
         let disk = Disk::new();
         let keybox = disk.on(&[HOME]);
-        keybox.set_password(1, "mine").unwrap();
-        keybox.set_password(2, "yours").unwrap();
+        keybox.set_password("mine").unwrap();
         keybox.new_codes().unwrap();
-        keybox.keep_passwords_of(&[1]).unwrap();
         assert_eq!(keybox.state(), State { locked: false, readable: false, recoverable: true, codes: 5 });
-        assert!(!disk.on(&["elsewhere"]).unlock("yours").unwrap());
-        keybox.keep_passwords_of(&[]).unwrap();
+        keybox.forget_passwords().unwrap();
         assert_eq!(keybox.state(), State { locked: false, readable: true, recoverable: false, codes: 0 });
         assert_eq!(disk.on(&["elsewhere"]).key("database"), keybox.key("database"));
+    }
+
+    /// Writes the file the way older versions did, which sealed the key with the
+    /// password of everybody.
+    fn seal_for(disk: &Disk, people: &[(i64, &str)]) {
+        let keybox = disk.on(&[HOME]);
+        let mut inner = keybox.inner();
+        let key = inner.open_key().unwrap();
+        let seal = |(person, password): &(i64, &str)| (*person, vec![Seal::new(&key, &password_of(*person), &[password.to_string()]).unwrap()]);
+        keybox.change(&mut inner, |file| file.passwords = people.iter().map(seal).collect()).unwrap();
+    }
+
+    fn household(owner: Option<&str>) -> Connection {
+        let db = db::in_memory().unwrap();
+        db.execute("UPDATE person SET password = ? WHERE owner", [owner]).unwrap();
+        db.execute("INSERT INTO person (name, password) VALUES ('Kim', 'a hash')", []).unwrap();
+        db
+    }
+
+    #[test]
+    fn invited_people_lose_the_key_at_the_next_start() {
+        let disk = Disk::new();
+        seal_for(&disk, &[(1, "mine"), (2, "yours")]);
+        let codes = disk.on(&[HOME]).new_codes().unwrap();
+        follow(&disk.on(&[HOME]), &household(Some("a hash"))).unwrap();
+        for (secret, opens) in [("yours", false), ("mine", true), (&codes[0], true)] {
+            let copy = Disk::new();
+            std::fs::copy(disk.path(), copy.path()).unwrap();
+            assert_eq!(copy.on(&["elsewhere"]).unlock(secret).unwrap(), opens, "{secret}");
+        }
+        assert!(!locked(&disk.on(&[HOME])));
+    }
+
+    #[test]
+    fn the_password_of_an_invited_person_stays_until_the_owner_has_signed_in() {
+        let disk = Disk::new();
+        seal_for(&disk, &[(2, "yours")]);
+        let keybox = disk.on(&["elsewhere"]);
+        assert!(keybox.unlock("yours").unwrap());
+        follow(&keybox, &household(Some("a hash"))).unwrap();
+        assert_eq!(keybox.state(), State { locked: false, readable: false, recoverable: false, codes: 0 });
+        assert!(disk.on(&["further"]).unlock("yours").unwrap());
+
+        disk.on(&["further"]).set_password("mine").unwrap();
+        assert!(!disk.on(&["elsewhere"]).unlock("yours").unwrap());
+        assert!(disk.on(&["elsewhere"]).unlock("mine").unwrap());
+    }
+
+    #[test]
+    fn the_key_is_readable_where_only_an_invited_person_has_a_password() {
+        let disk = Disk::new();
+        seal_for(&disk, &[(2, "yours")]);
+        follow(&disk.on(&[HOME]), &household(None)).unwrap();
+        assert!(disk.on(&["elsewhere"]).state().readable);
+    }
+
+    #[test]
+    fn invited_people_keep_the_key_when_the_file_cannot_be_written() {
+        let disk = Disk::new();
+        seal_for(&disk, &[(1, "mine"), (2, "yours")]);
+        let before = disk.text();
+        let mut keybox = disk.on(&[HOME]);
+        keybox.path = Some(disk.0.path().join("gone/key"));
+        assert!(follow(&keybox, &household(Some("a hash"))).is_err());
+        assert_eq!(disk.text(), before);
+        assert!(!locked(&disk.on(&[HOME])));
     }
 
     #[test]
     fn a_machine_nothing_tells_apart_keeps_the_key_readable() {
         let disk = Disk::new();
         let keybox = disk.on(&[]);
-        keybox.set_password(1, "open sesame").unwrap();
+        keybox.set_password("open sesame").unwrap();
         assert_eq!(keybox.state(), State { locked: false, readable: true, recoverable: true, codes: 0 });
         assert!(!disk.on(&[HOME]).state().readable);
         assert!(locked(&disk.on(&["elsewhere"])));
@@ -631,7 +699,7 @@ mod tests {
     fn the_seal_follows_the_disks_as_they_are_replaced() {
         let disk = Disk::new();
         let keybox = disk.on(&["disk one", "disk two"]);
-        keybox.set_password(1, "open sesame").unwrap();
+        keybox.set_password("open sesame").unwrap();
         for disks in [["disk two", "disk three"], ["disk three", "disk four"]] {
             assert_eq!(disk.on(&disks).key("database"), keybox.key("database"), "{disks:?}");
         }
@@ -657,12 +725,12 @@ mod tests {
     #[test]
     fn a_change_that_cannot_be_written_changes_nothing() {
         let disk = Disk::new();
-        disk.on(&[HOME]).set_password(1, "open sesame").unwrap();
+        disk.on(&[HOME]).set_password("open sesame").unwrap();
         let before = disk.text();
         let mut keybox = disk.on(&[HOME]);
         keybox.path = Some(disk.0.path().join("gone/key"));
-        assert!(keybox.announce(1, "another").is_err());
-        assert!(keybox.set_password(1, "another").is_err());
+        assert!(keybox.announce("another").is_err());
+        assert!(keybox.set_password("another").is_err());
         assert!(keybox.new_codes().is_err());
         assert_eq!(keybox.state(), State { locked: false, readable: false, recoverable: true, codes: 0 });
         let mut moved = disk.on(&["elsewhere"]);
@@ -687,7 +755,7 @@ mod tests {
     fn nobody_else_on_the_server_reads_the_file() {
         use std::os::unix::fs::PermissionsExt;
         let disk = Disk::new();
-        disk.on(&[HOME]).set_password(1, "open sesame").unwrap();
+        disk.on(&[HOME]).set_password("open sesame").unwrap();
         assert_eq!(disk.path().metadata().unwrap().permissions().mode() & 0o777, 0o600);
     }
 }
