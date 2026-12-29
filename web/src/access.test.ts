@@ -47,6 +47,25 @@ test("a session that was renewed meanwhile stays", async () => {
   expect(state.stage).toBe("ready");
 });
 
+test("a session stays while the answer to a new password takes its time", async () => {
+  server([200, answer()]);
+  await sync();
+  let renewed = false;
+  vi.stubGlobal("fetch", async (_: string, { method }: RequestInit = {}) => {
+    if (method === "PUT") {
+      await new Promise((go) => setTimeout(go, 2000));
+      renewed = true;
+      return Response.json({});
+    }
+    return renewed ? Response.json(answer()) : Response.json({ error: "signed_out" }, { status: 401 });
+  });
+  const changed = signIn.setPassword({ current: "geheim", next: "ganz neue Worte" });
+  const synced = sync();
+  await vi.advanceTimersByTimeAsync(3000);
+  await Promise.all([changed, synced]);
+  expect(state.stage).toBe("ready");
+});
+
 test("signing out forgets the bookings and leads to the sign-in", async () => {
   server([200, {}], [401, { error: "signed_out" }]);
   const out = signOut();

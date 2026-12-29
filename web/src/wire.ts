@@ -52,11 +52,15 @@ export class Refused extends Error {
 
 const ENDED = ["signed_out", "signInFirst"];
 const RENEWED = 250;
-/** Fetches, and asks once more where the session is said to be over. Another request may just have renewed it, and its answer is still under way. */
+/** Changes to the sign-in that are under way. The server ends the old session before the answer brings the cookie of the new one. */
+const renewals = new Set<Promise<Response>>();
+/** Fetches, and asks once more where the session is said to be over. This page may just be renewing it, or another tab, whose answer is still under way. */
 export async function reach(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const answer = await fetch(input, init);
+  const asked = fetch(input, init);
+  if (init?.method && init.method !== "GET" && String(input).includes("/signin/")) renewals.add(asked);
+  const answer = await asked.finally(() => renewals.delete(asked));
   if (answer.status !== 401 || !ENDED.includes((await answer.clone().json().catch(() => ({}))).error)) return answer;
-  await new Promise((go) => setTimeout(go, RENEWED));
+  await Promise.allSettled([new Promise((go) => setTimeout(go, RENEWED)), ...renewals]);
   return fetch(input, init);
 }
 
