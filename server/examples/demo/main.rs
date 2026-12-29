@@ -71,6 +71,11 @@ async fn fill(app: &App) -> anyhow::Result<()> {
         act(&router, json!({ "do": "putRule", "words": rule["words"], "place": rule["place"], "old": false, "was": null })).await?;
     }
     app.db().execute("UPDATE rule SET by = 'ki'", [])?;
+    // /?arrived=123456 asks whether to connect this bank. No code opens it, since there is none behind it.
+    app.db().execute(
+        "INSERT INTO consent (state_hash, person_id, until, bank, code, tries) VALUES (x'', 1, '2100-01-01T00:00:00Z', 'Sparkasse', x'', -1000000)",
+        [],
+    )?;
     app.db().execute("UPDATE booking SET idea_id = (SELECT id FROM category WHERE name = 'Werkstatt & HU'), looked = 1 WHERE category_id IS NULL AND name = 'Werkstatt Peters'", [])?;
     let address = std::env::var("OLLAMA_URL").unwrap_or_else(|_| "http://ki-server.local:11434".into());
     let ki = json!({
@@ -129,12 +134,13 @@ fn people(db: &Connection, plans: &Value) -> anyhow::Result<Vec<i64>> {
         let account = &person["account"];
         let spent: i64 = list(&person["bookings"]).iter().filter_map(|b| b["amount"].as_i64()).sum();
         db.execute(
-            "INSERT INTO account (name, kind, art, opening, holder) VALUES (?, ?, ?, ?, (SELECT id FROM person WHERE name = ?))",
+            "INSERT INTO account (name, kind, art, opening, iban, holder) VALUES (?, ?, ?, ?, ?, (SELECT id FROM person WHERE name = ?))",
             params![
                 account["name"].as_str(),
                 account["kind"].as_str(),
                 account["art"].as_str(),
                 account["balance"].as_i64().unwrap_or_default() - spent,
+                account["iban"].as_str(),
                 person["name"].as_str()
             ],
         )?;
@@ -145,6 +151,10 @@ fn people(db: &Connection, plans: &Value) -> anyhow::Result<Vec<i64>> {
                 [id],
             )?;
         }
+        if person["offered"] == true {
+            db.execute("INSERT INTO offer (person_id, account_id) VALUES (1, ?)", [id])?;
+        }
+        db.execute("UPDATE booking SET iban = ? WHERE name = ?", params![account["iban"].as_str(), person["paid_as"].as_str()])?;
         for b in list(&person["bookings"]) {
             let name = b["name"].as_str().unwrap_or_default();
             db.execute(

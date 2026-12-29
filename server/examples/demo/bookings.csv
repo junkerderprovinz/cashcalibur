@@ -1947,6 +1947,7 @@ day;name;cents;category;sub;account;contract;project;purpose;hint;art;route;posi
 2026-12-04;Kino am Ring;-2300;Freizeit & Reisen;Kino;giro;;;;;;;
 2026-12-05;Sparplan Weltfonds;-15000;Ersparnisse & Anlagen;ETF-Sparplan;tr;;;;;;;
 2026-12-05;Markthalle Süd;-7135;Lebensmittel;Supermarkt;giro;;;;;;;
+2026-12-05;Haushaltskasse;-20000;Wohnen;;giro;;;;;;;
 2026-12-07;Stadtapotheke;-1895;Gesundheit & Pflege;Apotheke;giro;;;;;;;
 2026-12-08;Modehaus Lindner;-6490;Einkäufe;Kleidung;giro;;;;;;;
 2026-12-08;Musik-Abo;-1099;Telefon & Medien;Musik & Hörbücher;giro;Musik-Abo;;;;;;
@@ -1967,4 +1968,5 @@ day;name;cents;category;sub;account;contract;project;purpose;hint;art;route;posi
 2026-12-19;Restaurant Olivenhain;-5480;Gastronomie;Restaurant;giro;;;;;;;
 2026-12-20;Werkstatt Peters;-4600;;;giro;;;Rechnung 2207 OELWECHSEL;Ölwechsel;f-motoroel;;
 2026-12-21;Bäckerei Korn;-610;Lebensmittel;Bäcker;giro;;;;;;;
+2026-12-21;Stadtwerke Lindenhof;-8400;Wohnen;Strom & Heizung;giro;;;;;;;
 2026-12-22;Markthalle Süd;-3866;Lebensmittel;Supermarkt;giro;;;;;;;
