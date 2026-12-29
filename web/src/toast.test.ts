@@ -70,3 +70,9 @@ test("what cannot be taken back any more says so", async () => {
   await takeBack();
   expect([state.toast, state.undo]).toEqual(["Daran hat sich inzwischen etwas geändert, deshalb lasse ich alles, wie es ist.", null]);
 });
+
+test("a word from the sign-in card has no button, though the card says how good the news is", () => {
+  const notify: (message: string, severity: string) => void = say;
+  notify("Das Passwort ist gespeichert.", "success");
+  expect([state.toast, state.undo]).toEqual(["Das Passwort ist gespeichert.", null]);
+});
