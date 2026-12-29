@@ -7,6 +7,7 @@ use serde_json::json;
 
 use super::choices::{Choices, number_or_null, text_or_null};
 use super::{Model, Picture, Question, Setup, ask_for, confided, object};
+use crate::accounts;
 use crate::app::App;
 use crate::auth::Who;
 use crate::bookings;
@@ -59,6 +60,8 @@ struct Line {
 pub struct Of {
     /// The booking the photo hangs on. None for one that is yet to be made.
     booking: Option<Id>,
+    /// The account that booking is to go on.
+    account: Option<Id>,
 }
 
 pub async fn read(State(app): State<App>, Extension(who): Extension<Who>, Query(of): Query<Of>, photo: Bytes) -> Result<Json<Receipt>> {
@@ -68,6 +71,9 @@ pub async fn read(State(app): State<App>, Extension(who): Extension<Who>, Query(
         // Whoever holds its account may have kept the assistant away from it.
         if let Some(booking) = of.booking {
             bookings::must_see(&db, booking).map_err(|_| Error::Invalid("ki_off"))?;
+        }
+        if let Some(account) = of.account {
+            accounts::must_see(&db, account).map_err(|_| Error::Invalid("ki_off"))?;
         }
         (Model::kept(&app, &db)?, Choices::read(&db)?)
     };
