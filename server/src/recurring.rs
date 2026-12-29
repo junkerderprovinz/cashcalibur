@@ -54,6 +54,8 @@ impl Candidate {
             papers: None,
             account: Some(self.account),
             with: None,
+            theirs: false,
+            fitting: vec![],
         })
     }
 }

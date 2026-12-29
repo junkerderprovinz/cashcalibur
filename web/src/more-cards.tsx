@@ -77,7 +77,7 @@ function DeadlineCard() {
     <Card title="Kündigungsfristen" hueIndex={2}>
       <div class="rows">
         <For each={deadlines().slice(0, 3)}>
-          {({ c, by }) => <Row name={c.name} sub={`bis ${farDay(by)}`} tile={<CategoryTile name={c.category} sub={lastDebit(c.name)?.sub} />} value={left(by) <= 60 ? (left(by) === 1 ? "1 Tag" : `${left(by)} Tage`) : undefined} ask={left(by) <= 14} onClick={() => open({ kind: "cancel", id: c.name })} />}
+          {({ c, by }) => <Row name={c.name} sub={`bis ${farDay(by)}`} tile={<CategoryTile name={c.category} sub={lastDebit(c.name)?.sub} />} value={left(by) <= 60 ? (left(by) === 1 ? "1 Tag" : `${left(by)} Tage`) : undefined} ask={left(by) <= 14} onClick={() => open({ kind: c.theirs ? "contract" : "cancel", id: c.name })} />}
         </For>
       </div>
     </Card>

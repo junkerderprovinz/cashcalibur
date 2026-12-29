@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::show_accounts;
 use crate::calendar::{days_later, month, months_later};
+use crate::contracts::is_false;
 use crate::error::{Error, Result};
 use crate::ids::{Id, given};
 use crate::intake::{self, Origin, Statement};
@@ -52,22 +53,36 @@ pub struct Account {
     /// Who else sees it, for whoever holds it.
     #[serde(skip_serializing_if = "Option::is_none")]
     shared: Option<Vec<Id>>,
+    /// Who has been asked and has not answered so far, and who does not want to
+    /// see it, also for whoever holds it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    asked: Vec<Id>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    declined: Vec<Id>,
+    /// Whoever holds it keeps the assistant away, for others who use it.
+    #[serde(skip_serializing_if = "is_false")]
+    withheld: bool,
 }
 
 pub fn list(db: &Connection) -> Result<Vec<Account>> {
     let mut coins = db.prepare("SELECT sign, amount FROM coin WHERE account_id = ? ORDER BY sign")?;
     let mut shared = db.prepare("SELECT person_id FROM sees WHERE account_id = ? ORDER BY person_id")?;
+    let mut offered = db.prepare("SELECT person_id FROM offer WHERE account_id = ? AND declined = ? ORDER BY person_id")?;
     let mut read = db.prepare(&format!(
         "SELECT a.id, a.name, a.bank_name, a.opening + coalesce(sum(b.amount), 0), {KIND}, a.address, a.art, a.archived, a.bank_id IS NOT NULL, a.rates,
                 a.holder, a.holder = (SELECT person_id FROM temp.me), a.sort,
-                (SELECT nullif(sum(saved), 0) FROM goal WHERE account_id = a.id AND person_id <> (SELECT person_id FROM temp.me))
+                (SELECT nullif(sum(saved), 0) FROM goal WHERE account_id = a.id AND person_id <> (SELECT person_id FROM temp.me)),
+                NOT (SELECT assisted FROM person WHERE id = a.holder) AND (SELECT assisted FROM person WHERE id = (SELECT person_id FROM temp.me))
+                    AND EXISTS (SELECT 1 FROM setting WHERE key = 'ki' AND value ->> 'on')
          FROM account a LEFT JOIN booking b ON b.account_id = a.id
          WHERE a.id IN temp.visible GROUP BY a.id ORDER BY a.id",
     ))?;
     let list = read.query_map([], |r| {
         let id: Id = r.get(0)?;
         let coins = coins.query_map([id], |c| Ok((c.get(0)?, c.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
-        let shared = if r.get(11)? { Some(shared.query_map([id], |p| p.get(0))?.collect::<rusqlite::Result<_>>()?) } else { None };
+        let mine = r.get(11)?;
+        let shared = if mine { Some(shared.query_map([id], |p| p.get(0))?.collect::<rusqlite::Result<_>>()?) } else { None };
+        let mut offered = |declined: bool| if mine { offered.query_map(params![id, declined], |p| p.get(0))?.collect() } else { Ok(vec![]) };
         let (name, kind): (String, String) = (r.get(1)?, r.get(4)?);
         Ok(Account {
             id,
@@ -84,6 +99,9 @@ pub fn list(db: &Connection) -> Result<Vec<Account>> {
             meant: r.get(13)?,
             holder: r.get(10)?,
             shared,
+            asked: offered(false)?,
+            declined: offered(true)?,
+            withheld: r.get(14)?,
             rates: r.get::<_, Option<String>>(9)?.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default(),
         })
     })?;
@@ -100,7 +118,7 @@ pub struct New {
     /// Decides the kind.
     sort: Option<String>,
     art: Option<String>,
-    /// The people who see it from the start.
+    /// The people who are asked whether they want to see it.
     #[serde(default)]
     pub shared: Vec<Id>,
 }
@@ -355,6 +373,8 @@ fn absorb(db: &Connection, booking: Id, known: Id) -> Result {
     let contract = |id: Id| db.query_row("SELECT contract_id FROM booking WHERE id = ?", [id], |r| r.get::<_, Option<i64>>(0));
     if let (Some(first), Some(second)) = (contract(known)?, contract(booking)?)
         && first != second
+        && contracts::is_open(db, first)?
+        && contracts::is_open(db, second)?
     {
         contracts::unite(db, first, second)?;
     }

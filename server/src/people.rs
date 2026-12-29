@@ -8,7 +8,7 @@ use base64::engine::general_purpose::STANDARD;
 use jiff::civil::Date;
 use rusqlite::{Connection, Params, params};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::app::{App, show_accounts};
 use crate::auth::{self, Who};
@@ -24,6 +24,8 @@ const LARGEST_PICTURE: usize = 512 << 10;
 /// How many parts a figure may have, and how long their names may be.
 const MOST_PARTS: usize = 32;
 const LONGEST_PART: usize = 40;
+/// How many accounts one person can offer another before they have answered.
+const MOST_OPEN: i64 = 50;
 
 pub fn prefs(db: &Connection, who: &Who) -> Result<BTreeMap<String, Value>> {
     let mut read = db.prepare("SELECT key, value FROM pref WHERE person_id = ?")?;
@@ -122,7 +124,7 @@ pub struct Invited {
     code: String,
 }
 
-/// Invites somebody, who sees these accounts of the owner from the start.
+/// Invites somebody, who is asked about these accounts of the owner at first.
 pub fn invite(db: &Connection, who: &Who, name: &str, sees: &[Id], today: Date) -> Result<Invited> {
     who.must_own()?;
     db.execute("INSERT INTO person (name) VALUES (?)", [limits::name(name)?])?;
@@ -130,7 +132,7 @@ pub fn invite(db: &Connection, who: &Who, name: &str, sees: &[Id], today: Date) 
     let code = auth::invite(db, id.0, today)?;
     for account in sees {
         accounts::must_hold(db, *account)?;
-        db.execute("INSERT OR IGNORE INTO sees VALUES (?, ?)", params![id, account])?;
+        offer(db, *account, &json!([id.0]).to_string())?;
     }
     Ok(Invited { id, code })
 }
@@ -231,23 +233,78 @@ pub fn must_be_others(db: &Connection, people: &[Id]) -> Result {
     Ok(())
 }
 
-/// Shares an account with just these people. The devices of those who come or go
-/// start over, since the past of the account comes and goes with it.
+/// Shares an account with just these people. Whoever is new to it is asked
+/// first. The devices of those who go start over, since the past of the account
+/// goes with it.
 pub fn share(db: &Connection, account: Id, with: &[Id]) -> Result {
     accounts::must_hold(db, account)?;
     must_be_others(db, with)?;
     let with = serde_json::to_string(&with.iter().map(|p| p.0).collect::<Vec<_>>())?;
-    db.execute(
-        "UPDATE person SET fresh_from = (SELECT rev FROM clock)
-         WHERE (id IN (SELECT value FROM json_each(?1))) <> (id IN (SELECT person_id FROM sees WHERE account_id = ?2))",
-        params![with, account],
-    )?;
     let gone = "SELECT json_group_array(person_id) FROM sees WHERE account_id = ?2 AND person_id NOT IN (SELECT value FROM json_each(?1))";
-    goals::forget_feeds_of(db, account, &db.query_row(gone, params![with, account], |r| r.get::<_, String>(0))?)?;
-    db.execute("DELETE FROM sees WHERE account_id = ?", [account])?;
-    db.execute("INSERT OR IGNORE INTO sees SELECT value, ?2 FROM json_each(?1)", params![with, account])?;
+    let gone: String = db.query_row(gone, params![with, account], |r| r.get(0))?;
+    db.execute("UPDATE person SET fresh_from = (SELECT rev FROM clock) WHERE id IN (SELECT value FROM json_each(?))", [&gone])?;
+    goals::forget_feeds_of(db, account, &gone)?;
+    db.execute("DELETE FROM sees WHERE account_id = ?2 AND person_id IN (SELECT value FROM json_each(?1))", params![gone, account])?;
+    db.execute("DELETE FROM offer WHERE account_id = ?2 AND NOT declined AND person_id NOT IN (SELECT value FROM json_each(?1))", params![with, account])?;
+    offer(db, account, &with)?;
     goals::untie_unseen(db)?;
     let_go(db, "b.account_id = ?", [account])
+}
+
+/// Asks those of these people about an account who do not see it.
+fn offer(db: &Connection, account: Id, to: &str) -> Result {
+    db.execute(
+        "INSERT INTO offer (person_id, account_id) SELECT value, ?2 FROM json_each(?1) WHERE value NOT IN (SELECT person_id FROM sees WHERE account_id = ?2)
+         ON CONFLICT DO UPDATE SET declined = 0",
+        params![to, account],
+    )?;
+    let flooded = "SELECT EXISTS (SELECT 1 FROM offer o JOIN account a ON a.id = o.account_id
+                                  WHERE NOT o.declined AND a.holder = (SELECT person_id FROM temp.me) GROUP BY o.person_id HAVING count(*) > ?)";
+    if db.query_row(flooded, [MOST_OPEN], |r| r.get(0))? { Err(Error::Invalid("too_many")) } else { Ok(()) }
+}
+
+/// An account that somebody would like to share with this person.
+#[derive(Serialize)]
+pub struct Offer {
+    account: Id,
+    name: String,
+    from: Id,
+}
+
+pub fn offers(db: &Connection) -> Result<Vec<Offer>> {
+    let mut read = db.prepare(
+        "SELECT a.id, a.name, a.holder FROM offer o JOIN account a ON a.id = o.account_id
+         WHERE o.person_id = (SELECT person_id FROM temp.me) AND NOT o.declined ORDER BY a.id",
+    )?;
+    let list = read.query_map([], |r| Ok(Offer { account: r.get(0)?, name: r.get(1)?, from: r.get(2)? }))?;
+    Ok(list.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Lets an account in that was offered, or not. The devices of this person
+/// start over with its past.
+pub fn answer(db: &Connection, who: &Who, account: Id, agree: bool) -> Result {
+    let sql = if agree { "DELETE FROM offer" } else { "UPDATE offer SET declined = 1" };
+    if db.execute(&format!("{sql} WHERE person_id = ? AND account_id = ? AND NOT declined"), params![who.person, account])? == 0 {
+        return Err(Error::NotFound);
+    }
+    if agree {
+        db.execute("INSERT INTO sees VALUES (?, ?)", params![who.person, account])?;
+        db.execute("UPDATE person SET fresh_from = (SELECT rev FROM clock) WHERE id = ?", [who.person])?;
+        show_accounts(db)?;
+    }
+    Ok(())
+}
+
+/// Whether only its maker may change a contract or a collection `t`, which is so
+/// once somebody who sees it does not see all of its bookings.
+pub fn makers_alone(table: &str) -> String {
+    let theirs = format!("SELECT account_id FROM booking WHERE {table}_id = t.id");
+    format!(
+        "(t.made_by IS NOT (SELECT person_id FROM temp.me)
+          AND EXISTS (SELECT 1 FROM person p
+                      WHERE (p.id = t.made_by OR EXISTS (SELECT 1 FROM temp.reach WHERE person_id = p.id AND account_id IN ({theirs})))
+                        AND EXISTS ({theirs} AND account_id NOT IN (SELECT account_id FROM temp.reach WHERE person_id = p.id))))"
+    )
 }
 
 /// Parts these bookings `b` from what belongs to people who do not see them any

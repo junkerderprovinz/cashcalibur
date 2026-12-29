@@ -44,6 +44,7 @@ pub struct State {
     upcoming: Vec<recurring::Expected>,
     worth: Vec<accounts::Worth>,
     people: Vec<people::Person>,
+    offers: Vec<people::Offer>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pot: Option<pot::Pot>,
     prefs: BTreeMap<String, Value>,
@@ -127,6 +128,7 @@ pub fn of(db: &Connection, who: &Who, since: i64, today: Date) -> Result<State> 
         contracts,
         worth: accounts::worth(db, today)?,
         people: people::everybody(db)?,
+        offers: people::offers(db)?,
         pot: pot::of(db, who)?,
         prefs: people::prefs(db, who)?,
         ki: people::ki(db, who)?,

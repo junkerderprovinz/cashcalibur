@@ -4,6 +4,7 @@ import { finished, thisMonth, today } from "./calendar.ts";
 import { INCOME, moved, total, type Account, type Booking, type Contract, type Expected } from "./data.ts";
 import { daysBetween, farMonth, hasAmount, money, shortDay } from "./format.ts";
 import { isRunning } from "./guarantee.ts";
+import { given } from "./persons.ts";
 import { dayIn, dayOpen } from "./rhythm.ts";
 import { SPANS, lastMonths, monthRange, monthsOf, nextDayOf, thisYear, within, type Range, type Span } from "./periods.ts";
 import { sentence } from "./refusals.ts";
@@ -14,6 +15,8 @@ import { Refused } from "./wire.ts";
 
 export const open = (sheet: Sheet) => set({ sheet });
 export const close = () => set({ sheet: null });
+/** Whether the assistant may look at a booking, which whoever holds its account decides. */
+export const confided = (b: Booking) => !!state.ki.on && !state.accounts.find((a) => a.id === b.account)?.withheld;
 /** Finds a thing by its name and keeps to its id from then on, so a window stays with it when another device renames it. */
 export function held<T extends { id?: string; name: string }>(list: () => T[], name: string | undefined) {
   const id = untrack(() => list().find((x) => x.name === name)?.id);
@@ -215,8 +218,8 @@ export const openComing = (b: Pick<Expected, "id" | "contract">) => open(b.contr
 export const kindOf = (category: string | null) => state.categories.find((c) => c.name === category)?.kind;
 export const active = () => state.accounts.filter((a) => !a.archived);
 export const isMine = (a: Account) => a.holder === state.person.id;
-/** My accounts that somebody can be shown, and the archived ones they already see. */
-export const shareable = (person: string) => state.accounts.filter((a) => isMine(a) && (!a.archived || a.shared?.includes(person)));
+/** My accounts that somebody can be shown, and the archived ones that are shared with them already. */
+export const shareable = (person: string) => state.accounts.filter((a) => isMine(a) && (!a.archived || given(a).includes(person)));
 /** A correction has no name of its own. */
 export const nameOfBooking = (b: Pick<Booking, "name" | "fix">) => b.name || "Korrektur";
 /** The note a booking shows, and whether the assistant wrote it. */

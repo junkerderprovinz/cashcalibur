@@ -25,6 +25,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0010.sql"),
     include_str!("../migrations/0011.sql"),
     include_str!("../migrations/0012.sql"),
+    include_str!("../migrations/0013.sql"),
 ];
 
 /// Who is asking and what they may see, filled anew for every request. People
@@ -467,6 +468,16 @@ mod tests {
         assert_eq!(read("SELECT group_concat(length(name) ORDER BY id) FROM category"), "502,502,600");
         assert_eq!(read("SELECT count(DISTINCT name) || '-' || max(length(name)) FROM account"), "2-502");
         assert_eq!(read("SELECT length(name) || '-' || length(alias) FROM contract"), "502-502");
+    }
+
+    #[test]
+    fn whoever_saw_an_account_before_people_were_asked_goes_on_seeing_it() {
+        let db = migrated(
+            include_str!("../migrations/0013.sql"),
+            "INSERT INTO person (id, name) VALUES (2, 'Mara'); INSERT INTO account (name) VALUES ('Giro'); INSERT INTO sees VALUES (2, 1);",
+        );
+        let read = |sql: &str| db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!((read("SELECT count(*) FROM temp.reach WHERE person_id = 2"), read("SELECT count(*) FROM offer")), (1, 0));
     }
 
     #[test]

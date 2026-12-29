@@ -909,12 +909,15 @@ async fn a_receipt_stays_here_while_the_holder_keeps_the_assistant_away() {
     mara.share("Haushalt", &[&owner]).await;
     fake.answer(OLLAMA, says(json!({ "total": 31.0, "day": null, "shop": null, "category": null, "items": [] })));
     let path = format!("/ki/receipt?booking={}", owner.booking("Zoohandlung Korn").await["id"].as_str().unwrap());
+    assert_eq!((&owner.account("Haushalt").await["withheld"], &owner.account("Giro Lina").await["withheld"]), (&json!(true), &Value::Null));
+    assert!(mara.state().await["accounts"].as_array().unwrap().iter().all(|a| a["withheld"].is_null()));
     let photo = [&[0xff, 0xd8, 0xff][..], b"pixels"].concat();
     let (_, answer) = owner.raw("POST", &path, photo.clone()).await;
     assert_eq!(serde_json::from_slice::<Value>(&answer).unwrap(), json!({ "error": "ki_off" }));
     assert!(fake.asked().iter().all(|a| a.what != OLLAMA));
     mara.act(json!({ "do": "assist", "on": true })).await;
     assert_eq!(owner.raw("POST", &path, photo).await.0, StatusCode::OK);
+    assert_eq!(owner.account("Haushalt").await["withheld"], Value::Null);
 }
 
 #[tokio::test]

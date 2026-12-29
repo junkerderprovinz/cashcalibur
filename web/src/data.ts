@@ -65,8 +65,11 @@ export type Sort = "giro" | "gemeinschaft" | "geschaeft" | "kinder" | "kreditkar
 /** An account without a bank is kept by hand. */
 /** `bank` keeps its name where the bank has stopped bringing the account, with `connected` off. `rates` says what one unit of the other currencies in it is worth. */
 /** `meant` is what others have put aside on it for goals of their own. */
-/** `holder` is the person it belongs to. Only they are told in `shared` who else sees it. */
-export interface Account { id: string; holder: string; shared?: string[]; name: string; bank: string | null; connected: boolean; balance: number; meant?: number; rates?: Record<string, number>; kind: AccountKind; sort?: Sort; coins?: [sign: string, amount: number][]; address?: string; art?: Art; archived?: boolean }
+/** `holder` is the person it belongs to. Only they are told in `shared` who else sees it, in `asked` who has not answered yet, and in `declined` who does not want to see it.
+ *  `withheld` says that the holder keeps the assistant away from it. */
+export interface Account { id: string; holder: string; shared?: string[]; asked?: string[]; declined?: string[]; name: string; bank: string | null; connected: boolean; balance: number; meant?: number; rates?: Record<string, number>; kind: AccountKind; sort?: Sort; coins?: [sign: string, amount: number][]; address?: string; art?: Art; archived?: boolean; withheld?: boolean }
+/** An account that the person in `from` would like to show the user. */
+export interface Offer { account: string; name: string; from: string }
 /** `via` is a way or the exchange it comes from, `until` the day the user has to allow the access again. While `loading`, older bookings are still on their way.
  *  A bank that is `givenUp` has refused so often that the server waits for the user. */
 export interface Bank { name: string; via: string; until: string | null; synced: string | null; trouble: string | null; loading?: boolean; givenUp?: boolean }
@@ -93,18 +96,18 @@ export interface Debit { name: string; amount: number; day: string; category?: s
 /** `rate` is the interest of a year in percent, `pay` the first monthly payment, `from` its month. What is left follows from these. */
 export interface Loan { id: string; name: string; art: Art; sum: number; rate: number; pay: number; from: string; extras: Extra[];
   /** What it can be tied to, for as long as none of its debits is known. */
-  debits?: Debit[] }
+  debits?: Debit[]; theirs?: boolean }
 /** Bookings of any category that belong together, such as those of one holiday. */
 export interface Project { id: string; name: string; art: Art; from: string; to: string; budget: number | null;
   /** Bookings with one of these words come in by themselves, `early` also those from before its first day. */
-  words?: string[]; early?: boolean }
+  words?: string[]; early?: boolean; theirs?: boolean }
 /** The months from one debit to the next. */
 export type Rhythm = number;
 /** One that is only offered has no `id`. `remindIn` says how long before the deadline the reminder comes. Without a deadline it counts from the day in `remindFrom`.
  *  `amount` is what one debit takes, `every` how many months lie between two, `from` the month of the first. `reserve` puts a yearly one aside month by month,
  *  and `saved` is what that has come to. `start` is the day it began, `term` how many months it runs at least from there. `next` is the regular day of the next debit, which is missing after the last one. */
-/** `with` says who bears how much of every debit, for whoever has it shared. */
-export interface Contract { id?: string; name: string; amount: number; before?: { amount: number; until: string }; day: number; category: string | null; sub?: string; from: string; until?: string; every?: Rhythm; reserve?: boolean; saved?: number; next?: string; start?: string; term?: number; notice: string; remind: boolean; remindIn?: string; remindFrom?: string; papers?: Papers; account?: string; with?: Portion[] }
+/** `with` says who bears how much of every debit, for whoever has it shared, and `theirs` that only whoever made it can change it. `fitting` has the bookings that may belong to it as well. */
+export interface Contract { id?: string; name: string; amount: number; before?: { amount: number; until: string }; day: number; category: string | null; sub?: string; from: string; until?: string; every?: Rhythm; reserve?: boolean; saved?: number; next?: string; start?: string; term?: number; notice: string; remind: boolean; remindIn?: string; remindFrom?: string; papers?: Papers; account?: string; with?: Portion[]; theirs?: boolean; fitting?: string[] }
 /** Who fills in a category by itself: every booking whose name contains `name` or one of the words in `also`. */
 export interface Rule { id: string; name: string; also?: string[]; category: string; sub?: string; by: "ki" | "du" }
 /** Somebody who uses this app. `joined` is false until the invitation is accepted. `photo` names their picture and changes with every new one. If they built it here, `figure` says from what. */

@@ -11,9 +11,11 @@ use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::limits;
 use crate::payee::Payee;
+use crate::people;
 use crate::places::{self, Place};
 use crate::pot::{self, Portion};
 use crate::recurring::{self, Candidate};
+use crate::strays::Strays;
 
 /// How many contracts one person can have, and how many of them for one payee.
 const MOST: i64 = 1000;
@@ -71,6 +73,16 @@ pub struct Contract {
     /// Who bears how much of every debit, for whoever has it shared alone.
     #[serde(skip_serializing_if = "Option::is_none", skip_deserializing)]
     pub with: Option<Vec<Portion>>,
+    /// Only somebody else may change it.
+    #[serde(skip_serializing_if = "is_false", skip_deserializing)]
+    pub theirs: bool,
+    /// Debits that may belong to it, for whoever made it to say so.
+    #[serde(skip_serializing_if = "Vec::is_empty", skip_deserializing)]
+    pub fitting: Vec<Id>,
+}
+
+pub fn is_false(flag: &bool) -> bool {
+    !flag
 }
 
 fn monthly() -> i32 {
@@ -84,10 +96,12 @@ pub struct Before {
 }
 
 pub fn list(db: &Connection, today: Date) -> Result<Vec<Contract>> {
-    let mut read = db.prepare(
-        "SELECT id, shown, price, day, category_id, since, until, every, saving_from, notice, remind, remind_in, remind_from, papers, start, term
-         FROM temp.seen_contract ORDER BY price / every DESC",
-    )?;
+    let mut read = db.prepare(&format!(
+        "SELECT id, shown, price, day, category_id, since, until, every, saving_from, notice, remind, remind_in, remind_from, papers, start, term, {}
+         FROM temp.seen_contract t ORDER BY price / every DESC",
+        people::makers_alone("contract")
+    ))?;
+    let strays = Strays::of(db, today)?;
     let mut rows = read.query([])?;
     let mut list = vec![];
     while let Some(r) = rows.next()? {
@@ -134,6 +148,8 @@ pub fn list(db: &Connection, today: Date) -> Result<Vec<Contract>> {
             papers: papers.map(|p| serde_json::from_str(&p)).transpose()?,
             account: last.map(|l| l.account),
             with: pot::of_contract(db, id, amount)?,
+            theirs: r.get(16)?,
+            fitting: strays.fitting(db, id)?,
         });
     }
     Ok(list)
@@ -212,6 +228,7 @@ pub fn put(db: &Connection, was: Option<&str>, new: Contract, today: Date) -> Re
     let amount = new.amount.abs();
     let id = match old {
         Some(id) => {
+            must_be_open(db, id)?;
             let same = "SELECT (price, until, category_id) IS (?, ?, ?) FROM temp.seen_contract WHERE id = ?";
             if !db.query_row(same, params![amount, new.until, category, id], |r| r.get(0))? {
                 pot::must_not_be_split(db, id)?;
@@ -343,14 +360,19 @@ pub fn delete(db: &Connection, id: i64) -> Result {
     Ok(())
 }
 
-/// Whether this person may delete a contract they see. One that somebody else
-/// has made can have debits they know nothing of.
+/// Whether this person may delete a contract they see.
 pub fn may_go(db: &Connection, id: i64) -> Result {
     pot::must_not_be_split(db, id)?;
-    let hides = "SELECT made_by IS NOT (SELECT person_id FROM temp.me)
-                        AND EXISTS (SELECT 1 FROM booking WHERE contract_id = contract.id AND account_id NOT IN temp.visible)
-                 FROM contract WHERE id = ?";
-    if db.query_row(hides, [id], |r| r.get(0))? { Err(Error::Invalid("contract_hidden")) } else { Ok(()) }
+    must_be_open(db, id)
+}
+
+/// Whether this person may change a contract they see.
+pub fn is_open(db: &Connection, id: i64) -> Result<bool> {
+    Ok(db.query_row(&format!("SELECT NOT {} FROM contract t WHERE id = ?", people::makers_alone("contract")), [id], |r| r.get(0))?)
+}
+
+pub fn must_be_open(db: &Connection, id: i64) -> Result {
+    if is_open(db, id)? { Ok(()) } else { Err(Error::Invalid("contract_hidden")) }
 }
 
 fn candidate(db: &Connection, name: &str, today: Date) -> Result<Candidate> {

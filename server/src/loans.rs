@@ -10,7 +10,7 @@ use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::payee::Payee;
 use crate::places::Place;
-use crate::{contracts, limits, pot, recurring};
+use crate::{contracts, limits, people, pot, recurring};
 
 /// How many loans one person can have.
 const MOST: i64 = 100;
@@ -30,6 +30,9 @@ pub struct Loan {
     /// What the user can tie it to, for as long as none of its debits is known.
     #[serde(skip_serializing_if = "Option::is_none", skip_deserializing)]
     debits: Option<Vec<Offer>>,
+    /// Only whoever made its contract may change it.
+    #[serde(skip_serializing_if = "contracts::is_false", skip_deserializing)]
+    theirs: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -84,8 +87,10 @@ const CONTRACT: &str = "(SELECT id FROM temp.seen_contract WHERE id = contract_i
 
 pub fn list(db: &Connection) -> Result<Vec<Loan>> {
     let mut read = db.prepare(&format!(
-        "SELECT l.id, iif(k.alias IS NULL, l.name, k.shown), l.art, l.sum, l.rate, l.pay, l.since, l.extras
-         FROM ({SEEN}) l LEFT JOIN temp.seen_contract k ON k.id = l.contract_id ORDER BY l.id"
+        "SELECT l.id, iif(k.alias IS NULL, l.name, k.shown), l.art, l.sum, l.rate, l.pay, l.since, l.extras,
+                EXISTS (SELECT 1 FROM temp.seen_contract t WHERE t.id = l.contract_id AND {})
+         FROM ({SEEN}) l LEFT JOIN temp.seen_contract k ON k.id = l.contract_id ORDER BY l.id",
+        people::makers_alone("contract")
     ))?;
     let mut rows = read.query([])?;
     let mut payments = None;
@@ -102,6 +107,7 @@ pub fn list(db: &Connection) -> Result<Vec<Loan>> {
             from: r.get(6)?,
             extras: serde_json::from_str(&extras)?,
             debits: offers(db, r.get(0)?, &mut payments)?,
+            theirs: r.get(8)?,
         });
     }
     Ok(list)
@@ -170,12 +176,13 @@ struct Payments {
 impl Payments {
     fn of(db: &Connection) -> Result<Option<Payments>> {
         let Some(newest) = db.query_row("SELECT max(day) FROM temp.seen_booking", [], |r| r.get::<_, Option<Date>>(0))? else { return Ok(None) };
-        let mut known = db.prepare(
-            "SELECT c.shown, c.price, max(b.day), b.account_id, c.id, c.payee_key, c.category_id
-             FROM temp.seen_contract c JOIN temp.seen_booking b ON b.contract_id = c.id AND b.payee_key = c.payee_key AND b.route_from IS NULL
-             WHERE c.every = 1 AND c.until IS NULL AND c.id NOT IN (SELECT contract_id FROM loan WHERE contract_id IS NOT NULL)
-             GROUP BY c.id HAVING max(b.day) >= ?",
-        )?;
+        let mut known = db.prepare(&format!(
+            "SELECT t.shown, t.price, max(b.day), b.account_id, t.id, t.payee_key, t.category_id
+             FROM temp.seen_contract t JOIN temp.seen_booking b ON b.contract_id = t.id AND b.payee_key = t.payee_key AND b.route_from IS NULL
+             WHERE t.every = 1 AND t.until IS NULL AND t.id NOT IN (SELECT contract_id FROM loan WHERE contract_id IS NOT NULL) AND NOT {}
+             GROUP BY t.id HAVING max(b.day) >= ?",
+            people::makers_alone("contract")
+        ))?;
         // One whose last payment is longer ago has stopped.
         let known = known.query_map([days_later(newest, -41)], |r| {
             Ok(Offer {
@@ -241,6 +248,7 @@ fn pays(db: &Connection, contract: Option<i64>, name: &str, from: &str, now: &No
     contracts::free(db, name, known)?;
     let id = match known {
         Some(id) => {
+            contracts::must_be_open(db, id)?;
             contracts::rename(db, id, name)?;
             id
         }

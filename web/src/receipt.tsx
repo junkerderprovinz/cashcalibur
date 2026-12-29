@@ -6,7 +6,7 @@ import { usualEnd } from "./guarantee.ts";
 import { pickFile } from "./pick-file.ts";
 import { othersOn, partsOf, whyWhole, type Reading } from "./receipt-parts.ts";
 import { send, set, state } from "./state.ts";
-import { attempt, nameOfBooking, patchBooking, sayDone, setKi, tell } from "./store.ts";
+import { attempt, confided, nameOfBooking, patchBooking, sayDone, setKi, tell } from "./store.ts";
 import { Action, CategoryTile, Drop, Row, Tile, Typing, type FrameParts } from "./ui.tsx";
 import { DateWheels } from "./wheels.tsx";
 import { ask } from "./wire.ts";
@@ -37,7 +37,7 @@ export async function pickReceipt(from: "camera" | "files", then: (file: File) =
 export function useReceipt(b: Accessor<Booking>, done: () => void) {
   const upload = useBusy();
   const reader = useBusy();
-  const reads = () => state.ki.on && state.ki.receipts;
+  const reads = () => confided(b()) && state.ki.receipts;
   const name = () => nameOfBooking(b());
   const [dating, setDating] = createSignal(false);
   const read = (id: string, photo: Blob) => reader.run(async () => {
@@ -101,7 +101,7 @@ export function useReceipt(b: Accessor<Booking>, done: () => void) {
           </Match>
           <Match when={b().split}>{null}</Match>
           <Match when={reading()}>{(r) => <p class="from center">{whyWhole(r(), b(), known())}</p>}</Match>
-          <Match when={state.ki.on && !paper()}><div class="rows"><Row name="Von der KI lesen lassen" tile={<Tile art="c-ki" />} plain onClick={again} /></div></Match>
+          <Match when={confided(b()) && !paper()}><div class="rows"><Row name="Von der KI lesen lassen" tile={<Tile art="c-ki" />} plain onClick={again} /></div></Match>
         </Switch>
       </div>
     ) };

@@ -2,9 +2,11 @@ use rusqlite::{Connection, ToSql, params};
 use serde::{Deserialize, Serialize};
 
 use crate::bookings::NAMER;
+use crate::contracts::is_false;
 use crate::error::{Error, Result};
 use crate::ids::Id;
 use crate::limits;
+use crate::people;
 
 /// How many collections one person can have.
 const MOST: i64 = 200;
@@ -24,10 +26,16 @@ pub struct Project {
     words: Vec<String>,
     #[serde(default)]
     early: bool,
+    /// Only somebody else may change it.
+    #[serde(skip_serializing_if = "is_false", skip_deserializing)]
+    theirs: bool,
 }
 
 pub fn list(db: &Connection) -> Result<Vec<Project>> {
-    let mut read = db.prepare("SELECT id, name, art, first, last, budget, words, early FROM temp.seen_project ORDER BY id")?;
+    let mut read = db.prepare(&format!(
+        "SELECT id, name, art, first, last, budget, words, early, {} FROM temp.seen_project t ORDER BY id",
+        people::makers_alone("project")
+    ))?;
     let mut rows = read.query([])?;
     let mut list = vec![];
     while let Some(r) = rows.next()? {
@@ -41,6 +49,7 @@ pub fn list(db: &Connection) -> Result<Vec<Project>> {
             budget: r.get(5)?,
             words: serde_json::from_str(&words)?,
             early: r.get(7)?,
+            theirs: r.get(8)?,
         });
     }
     Ok(list)
@@ -48,6 +57,13 @@ pub fn list(db: &Connection) -> Result<Vec<Project>> {
 
 pub fn find(db: &Connection, id: &str) -> Result<Id> {
     Ok(db.query_row("SELECT id FROM temp.seen_project WHERE id = CAST(? AS INTEGER)", [id], |r| r.get(0))?)
+}
+
+/// Finds a collection for a change of it.
+fn find_open(db: &Connection, id: Id) -> Result<Id> {
+    let id = find(db, &id.to_string())?;
+    let theirs = format!("SELECT {} FROM project t WHERE id = ?", people::makers_alone("project"));
+    if db.query_row(&theirs, [id], |r| r.get(0))? { Err(Error::Invalid("project_hidden")) } else { Ok(id) }
 }
 
 #[derive(Serialize)]
@@ -64,7 +80,7 @@ pub fn put(db: &Connection, new: Project) -> Result<Saved> {
     limits::written_day(&new.to)?;
     let words = limits::words(&new.words)?;
     let id = match new.id {
-        Some(id) => find(db, &id.to_string())?,
+        Some(id) => find_open(db, id)?,
         None => {
             if db.query_row("SELECT count(*) >= ? FROM project WHERE made_by = (SELECT person_id FROM temp.me)", [MOST], |r| r.get(0))? {
                 return Err(Error::Invalid("too_many"));
@@ -111,13 +127,6 @@ fn fill(db: &Connection, only: &str, known: &str, id: impl ToSql) -> Result<usiz
 }
 
 pub fn remove(db: &Connection, id: Id) -> Result {
-    let id = find(db, &id.to_string())?;
-    let hides =
-        "SELECT made_by <> (SELECT person_id FROM temp.me) AND EXISTS (SELECT 1 FROM booking WHERE project_id = project.id AND account_id NOT IN temp.visible)
-                 FROM project WHERE id = ?";
-    if db.query_row(hides, [id], |r| r.get(0))? {
-        return Err(Error::Invalid("project_hidden"));
-    }
-    db.execute("DELETE FROM project WHERE id = ?", [id])?;
+    db.execute("DELETE FROM project WHERE id = ?", [find_open(db, id)?])?;
     Ok(())
 }

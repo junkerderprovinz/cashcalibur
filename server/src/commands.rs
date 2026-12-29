@@ -12,7 +12,7 @@ use crate::ids::Id;
 use crate::places::Place;
 use crate::press::Press;
 use crate::state;
-use crate::{accounts, backups, bookings, categories, contracts, goals, keybox, limits, loans, people, pot, projects, receipts, rules, undo, ways};
+use crate::{accounts, backups, bookings, categories, contracts, goals, keybox, limits, loans, people, pot, projects, receipts, rules, strays, undo, ways};
 
 #[derive(Deserialize)]
 pub struct Request {
@@ -145,6 +145,11 @@ enum Command {
     DeclineCandidate {
         name: String,
     },
+    /// Ties one of the debits that a contract suggests to it.
+    TieDebit {
+        name: String,
+        booking: Id,
+    },
 
     PutLoan {
         loan: loans::Loan,
@@ -211,6 +216,11 @@ enum Command {
         account: Id,
         with: Vec<Id>,
     },
+    /// Whether they want to see an account that was offered to them.
+    AnswerOffer {
+        account: Id,
+        agree: bool,
+    },
 
     PutCommon {
         /// A booking.
@@ -258,7 +268,8 @@ impl Command {
             Command::PutGoal { goal } => !goal.shared.is_empty(),
             // Whoever sees the one kept by hand sees what the bank has from then on.
             Command::JoinAccount { with, .. } => {
-                let sql = "SELECT EXISTS (SELECT 1 FROM sees s JOIN account a ON a.id = s.account_id WHERE a.id = ? AND a.holder = ?)";
+                let sql = "SELECT EXISTS (SELECT 1 FROM account a WHERE id = ? AND holder = ?
+                               AND (id IN (SELECT account_id FROM sees) OR id IN (SELECT account_id FROM offer WHERE NOT declined)))";
                 app.db().query_row(sql, params![with, who.person], |r| r.get(0))?
             }
             Command::All { commands } => {
@@ -279,7 +290,14 @@ impl Command {
         match self {
             PatchBooking(_) | EditBooking(_) | DeleteBooking { .. } | Sort { .. } | SortMany { .. } | SortIn { .. } | Split { .. } | Join { .. } => true,
             LinkRefund { .. } | UnlinkRefund { .. } | DeleteCategory { .. } | PutRule { .. } | DeleteRule { .. } | DeleteContract { .. } => true,
-            TakeCandidate { .. } | DeclineCandidate { .. } | PutLoan { .. } | DeleteLoan { .. } | PutGoal { .. } | PayIn { .. } | DeleteGoal { .. } => true,
+            TakeCandidate { .. }
+            | DeclineCandidate { .. }
+            | TieDebit { .. }
+            | PutLoan { .. }
+            | DeleteLoan { .. }
+            | PutGoal { .. }
+            | PayIn { .. }
+            | DeleteGoal { .. } => true,
             DeleteProject { .. } | DeleteCommon { .. } | DeleteCommonContract { .. } | Unsettle { .. } => true,
             All { commands } => commands.iter().all(Command::slips),
             _ => false,
@@ -370,6 +388,7 @@ fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Valu
         Command::DeleteContract { name } => nothing(contracts::remove(db, &name)?),
         Command::TakeCandidate { name } => nothing(contracts::take(db, &name, today)?),
         Command::DeclineCandidate { name } => nothing(contracts::decline(db, &name, today)?),
+        Command::TieDebit { name, booking } => nothing(strays::tie(db, &name, booking, today)?),
 
         Command::PutLoan { loan, now, debit } => json!(loans::put(db, loan, now, debit)?),
         Command::DeleteLoan { id } => nothing(loans::remove(db, id)?),
@@ -390,6 +409,7 @@ fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Valu
         Command::Assist { on } => nothing(people::assist(db, who, on)?),
         Command::PutPerson { id, name, picture } => nothing(people::put(db, who, id, &name, picture.as_ref())?),
         Command::Share { account, with } => nothing(people::share(db, account, &with)?),
+        Command::AnswerOffer { account, agree } => nothing(people::answer(db, who, account, agree)?),
 
         Command::PutCommon { id, with } => nothing(pot::put(db, id, &with, today)?),
         Command::DeleteCommon { id } => nothing(pot::remove(db, id)?),

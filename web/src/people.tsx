@@ -1,16 +1,16 @@
-import { For, Show, createSignal, type Accessor } from "solid-js";
+import { For, Show, createMemo, createSignal, untrack, type Accessor } from "solid-js";
 import { Card } from "@glimstone/solid";
 import { confirmed } from "./access.ts";
 import { AccountTile } from "./bank-tile.tsx";
 import { useBusy } from "./busy.ts";
-import type { Account, Figure, Person } from "./data.ts";
+import type { Account, Figure, Offer, Person } from "./data.ts";
 import { goesTo } from "./at-home.ts";
 import { Face } from "./face.tsx";
 import { Field } from "./fields.tsx";
 import { toClipboard } from "./files.ts";
 import { savers } from "./goal-end.ts";
 import { canShare, invitationFor, linkOf, mailTo, type Message } from "./invitation.ts";
-import { nameOf, others, portraitOf, seers } from "./persons.ts";
+import { answerOf, given, nameOf, others, portraitOf, seers } from "./persons.ts";
 import { portraitFrom } from "./photo.ts";
 import { pickFile } from "./pick-file.ts";
 import { OpenSums } from "./pot.tsx";
@@ -25,28 +25,28 @@ const admit = <T,>(command: Parameters<typeof act>[0]) => attempt(confirmed(() =
 const INVITED = "Eingeladen, aber noch nicht dabei";
 export const turned = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
 
-function Sees(props: { among: Account[]; value: string[]; onTurn: (id: string) => void }) {
+function Sees(props: { among: Account[]; value: string[]; person?: string; onTurn: (id: string) => void }) {
   return (
     <div class="rows">
-      <For each={props.among}>{(a) => <Switch label={a.name} sub={(a.archived ? "Archiviert" : a.bank) ?? undefined} tile={<AccountTile a={a} />} checked={props.value.includes(a.id)} onChange={() => props.onTurn(a.id)} />}</For>
+      <For each={props.among}>{(a) => <Switch label={a.name} sub={(props.person && answerOf(props.person, [a])) ?? (a.archived ? "Archiviert" : a.bank) ?? undefined} tile={<AccountTile a={a} />} checked={props.value.includes(a.id)} onChange={() => props.onTurn(a.id)} />}</For>
     </div>
   );
 }
 
-/** The step in which somebody says who else sees an account, or saves for a goal. */
-export const Seers = (props: { value: string[]; note?: string; onTurn: (id: string) => void }) => (
+/** The step in which somebody says who else sees these accounts, or saves for a goal. */
+export const Seers = (props: { value: string[]; of?: Account[]; note?: string; onTurn: (id: string) => void }) => (
   <>
-    <div class="rows"><For each={others()}>{(p) => <Switch label={nameOf(p)} sub={p.joined ? undefined : INVITED} tile={<Face p={p} name={nameOf(p)} />} checked={props.value.includes(p.id)} onChange={() => props.onTurn(p.id)} />}</For></div>
-    <p class="from">{props.note ?? "Wer ein Konto sieht, kann darauf auch Buchungen ändern. Umbenennen oder löschen kannst nur du es."}</p>
+    <div class="rows"><For each={others()}>{(p) => <Switch label={nameOf(p)} sub={p.joined ? answerOf(p.id, props.of ?? []) : INVITED} tile={<Face p={p} name={nameOf(p)} />} checked={props.value.includes(p.id)} onChange={() => props.onTurn(p.id)} />}</For></div>
+    <p class="from">{props.note ?? "Wer neu dazukommt, wird vorher gefragt. Wer ein Konto sieht, kann darauf auch Buchungen ändern. Umbenennen oder löschen kannst nur du es."}</p>
   </>
 );
 /** Leads to that step. It is only there once somebody else is. */
 export const ShareRow = (props: { value: string[]; sub?: string; onClick: () => void }) => <Show when={others().length}><div class="rows"><Row name="Freigeben" sub={props.sub ?? seers(props.value)} tile={<Tile glyph="IconAccounts" />} onClick={() => props.onClick()} /></div></Show>;
-/** Shows accounts to somebody, or hides them again once every one is shown. */
+/** Offers accounts to somebody, or takes them back once every one is offered. */
 export const turnFor = (ids: string[], person: string) => inTurn(async () => {
   const list = state.accounts.filter((a) => ids.includes(a.id));
-  const all = list.every((a) => a.shared!.includes(person));
-  const commands = list.filter((a) => a.shared!.includes(person) === all).map((a) => ({ do: "share", account: a.id, with: turned(a.shared!, person) }));
+  const all = list.every((a) => given(a).includes(person));
+  const commands = list.filter((a) => given(a).includes(person) === all).map((a) => ({ do: "share", account: a.id, with: turned(given(a), person) }));
   await attempt(confirmed(() => actAll(commands)));
 });
 
@@ -55,7 +55,8 @@ function standing(p: Person) {
   if (p.id === state.person.id) return p.name ? "Das bist du" : "Name und Bild";
   if (!p.joined) return INVITED;
   const [first, ...more] = seenBy(p.id);
-  return first ? `Sieht ${first.name}${more.length ? ` und ${more.length} mehr` : ""}` : "Sieht nichts von dir";
+  if (first) return `Sieht ${first.name}${more.length ? ` und ${more.length} mehr` : ""}`;
+  return state.accounts.some((a) => a.asked?.includes(p.id)) ? "Hat noch nicht geantwortet" : "Sieht nichts von dir";
 }
 
 export function People() {
@@ -187,8 +188,8 @@ function Other(props: { p: Person }) {
         <div class="stack">
           <Show when={state.person.owner}><div class="rows"><Row name="Name und Bild" tile={<Face p={props.p} name={name} />} onClick={() => setStep("looks")} /></div></Show>
           <Show when={mine().length} fallback={<p class="said">Du hast noch keine eigenen Konten, die du freigeben könntest.</p>}>
-            <div class="labelled"><span class="cap">Darf diese Konten sehen</span><Sees among={mine()} value={seenBy(props.p.id).map((a) => a.id)} onTurn={(id) => void turnFor([id], props.p.id)} /></div>
-            <p class="from">Zu einem Konto gehören auch seine Buchungen und Verträge.</p>
+            <div class="labelled"><span class="cap">Darf diese Konten sehen</span><Sees among={mine()} person={props.p.id} value={mine().filter((a) => given(a).includes(props.p.id)).map((a) => a.id)} onTurn={(id) => void turnFor([id], props.p.id)} /></div>
+            <p class="from">Zu einem Konto gehören auch seine Buchungen und Verträge. {name} wird vorher gefragt.</p>
           </Show>
           <Show when={state.person.owner}>
             <Action label="Neuer Einladungslink" glyph="IconLink" wide disabled={busy()} onClick={() => void again()} />
@@ -233,4 +234,31 @@ export function InviteWindow() {
     };
   });
   return <SheetFrame steady title={parts().title!} at={parts().at} foot={parts().foot}>{parts().body}</SheetFrame>;
+}
+
+/** Asks whether the user wants to see what somebody would like to show them, one account after the other. */
+export function OfferWindow(props: { id: string }) {
+  const { busy, run } = useBusy();
+  const [id, setId] = createSignal(untrack(() => props.id));
+  const offer = createMemo<Offer | undefined>((shown) => state.offers.find((o) => o.account === id()) ?? (busy() ? shown : undefined));
+  closeWithout(offer);
+  const from = () => { const p = state.people.find((x) => x.id === offer()?.from); return p ? nameOf(p) : "Jemand"; };
+  const answer = (agree: boolean) => run(async () => {
+    const { account, name } = offer()!;
+    if (!(await tell({ do: "answerOffer", account, agree }))) return;
+    say(agree ? `${name} steht jetzt bei deinen Konten.` : `In Ordnung, du siehst ${name} nicht.`);
+    if (state.offers.length) setId(state.offers[0].account);
+  });
+  return (
+    <Show when={offer()}>
+      {(o) => (
+        <SheetFrame title="Möchtest du dieses Konto sehen?" at={o().account} foot={<><Action label="Nein" glyph="IconClose" disabled={busy()} onClick={() => void answer(false)} /><Action label="Ja" glyph="IconCheck" main disabled={busy()} onClick={() => void answer(true)} /></>}>
+          <div class="stack">
+            <p class="said">{from()} möchte dir das Konto {o().name} zeigen. Du siehst dann auch die Buchungen und Verträge darauf.</p>
+            <p class="from">{from()} erfährt, wie du dich entscheidest.</p>
+          </div>
+        </SheetFrame>
+      )}
+    </Show>
+  );
 }

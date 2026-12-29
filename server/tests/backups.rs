@@ -737,6 +737,27 @@ async fn a_restore_shares_no_account_that_is_not_shared_any_more() {
     assert_eq!((seen.as_array().unwrap().len(), &seen[0]["id"]), (1, &giro));
 }
 
+#[tokio::test]
+async fn a_restore_lets_nobody_see_an_account_they_have_not_agreed_to() {
+    let client = household().await;
+    client.change_password("", WORD).await;
+    let mara = client.invites("Mara", &[]).await;
+    let mut ids = vec![];
+    for name in ["Offen", "Angenommen", "Abgelehnt", "Zurückgenommen"] {
+        ids.push(client.act(json!({ "do": "addAccount", "name": name, "shared": ["2"] })).await);
+    }
+    let file = copy(&client).await;
+    for (id, agree) in [(&ids[1], true), (&ids[2], false)] {
+        mara.act(json!({ "do": "answerOffer", "account": id, "agree": agree })).await;
+    }
+    client.act(json!({ "do": "share", "account": ids[3], "with": [] })).await;
+
+    assert_eq!(restore(&client, "", &file).await.0, StatusCode::OK);
+    let state = client.sign_in("Mara mag das meer").await.state().await;
+    let offered: Vec<&Value> = state["offers"].as_array().unwrap().iter().map(|o| &o["name"]).collect();
+    assert_eq!((&state["accounts"], offered), (&json!([]), vec![&json!("Offen"), &json!("Angenommen")]));
+}
+
 /// Lina and Mara with a common goal, to which both have added something.
 async fn savers() -> (Client, Client) {
     let lina = household().await;

@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Account, Person } from "./data.ts";
-import { heldBy, ownFigure, portraitOf, seers } from "./persons.ts";
+import { answerOf, given, heldBy, ownFigure, portraitOf, seers, sharedWith } from "./persons.ts";
 
 const { shared } = vi.hoisted(() => ({ shared: { today: "2026-12-24", bookings: [], person: { id: "1" }, people: [] as Person[] } }));
 vi.mock("./state.ts", () => ({ state: shared }));
@@ -13,6 +13,19 @@ test("an account says who else sees it", () => {
   expect(seers([])).toBe("Nur ich");
   expect(seers(["3"])).toBe("Kim");
   expect(seers(["2", "3"])).toBe("Mara und Kim");
+});
+test("nobody counts as seeing an account before they have answered", () => {
+  expect(sharedWith(account({ shared: [] }))).toBe("Nur ich");
+  expect(sharedWith(account({ shared: ["2"] }))).toBe("Mara");
+  expect(sharedWith(account({ shared: [], asked: ["2", "3"] }))).toBe("Wartet auf Mara und Kim");
+  expect(sharedWith(account({ shared: ["2"], asked: ["3"] }))).toBe("Mara, wartet auf Kim");
+  expect(sharedWith(account({ shared: [], declined: ["2"] }))).toBe("Nur ich");
+  expect(given(account({ shared: ["2"], asked: ["3"], declined: ["4"] }))).toEqual(["2", "3"]);
+});
+test("whoever shares an account learns what the others have said to it", () => {
+  const list = [account({ shared: ["2"], declined: ["3"] }), account({ shared: [], asked: ["2"] })];
+  expect(["2", "3", "4"].map((p) => answerOf(p, list))).toEqual(["Hat noch nicht geantwortet", "Möchte es nicht sehen", undefined]);
+  expect(answerOf("2", list.slice(0, 1))).toBeUndefined();
 });
 test("only what somebody else holds carries a name", () => {
   expect(heldBy(account({}))).toBeUndefined();

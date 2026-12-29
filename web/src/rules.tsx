@@ -26,7 +26,7 @@ export function Rules() {
       </Card>
       <Show when={gather().length > 0}>
         <Card title="Für Sammlungen" hint="Passende Buchungen kommen von selbst in die Sammlung, ihre Kategorie behalten sie." hueIndex={1}>
-          <div class="rows"><For each={gather()}>{(p) => <Row name={p.words!.join(", ")} sub={p.name} tile={<Tile art={p.art} />} onClick={() => open({ kind: "project", id: p.id })} />}</For></div>
+          <div class="rows"><For each={gather()}>{(p) => <Row name={p.words!.join(", ")} sub={p.name} tile={<Tile art={p.art} />} onClick={p.theirs ? undefined : () => open({ kind: "project", id: p.id })} />}</For></div>
         </Card>
       </Show>
       <Action label="Neue Regel" glyph="IconAdd" main wide onClick={() => open({ kind: "rule" })} />

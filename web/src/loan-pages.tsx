@@ -137,7 +137,7 @@ function LoanSteps(props: { old?: Accessor<Loan> }) {
       case "form": return { title: start ? "Kredit bearbeiten" : "Kredit eintragen", back: start && view, body: formBody(), foot: <><Show when={start}><Drop ask="Wirklich löschen?" disabled={busy()} onClick={drop} /></Show>{saveFoot(start ? "Speichern" : "Eintragen", save, () => !typed().l.name || !typed().now || twice() || busy(), start ? "IconSave" : "IconCheck")}</> };
       case "extra": return extraStep(loan!, view);
       case "debit": return debitStep(loan!, view);
-      case "view": return { get title() { return loan!().name; }, body: <LoanView l={loan!()} onDebit={() => setStep("debit")} />, foot: <><Shut /><Action label="Bearbeiten" glyph="IconPencil" onClick={edit} /><Show when={loanNow(loan!()).left > 0}><Action class="at-extra" label="Einmalzahlung" glyph="IconCoins" main onClick={() => setStep("extra")} /></Show></> };
+      case "view": return { get title() { return loan!().name; }, body: <LoanView l={loan!()} onDebit={() => setStep("debit")} />, foot: <><Shut /><Show when={!loan!().theirs}><Action label="Bearbeiten" glyph="IconPencil" onClick={edit} /></Show><Show when={!loan!().theirs && loanNow(loan!()).left > 0}><Action class="at-extra" label="Einmalzahlung" glyph="IconCoins" main onClick={() => setStep("extra")} /></Show></> };
     }
   });
   return <SheetFrame steady title={parts().title!} at={at()} back={parts().back} foot={parts().foot}>{parts().body}</SheetFrame>;
@@ -169,13 +169,14 @@ function LoanView(props: { l: Loan; onDebit: () => void }) {
       <Show when={n().left > 0} fallback={<p class="note ok">Geschafft! Dieser Kredit ist abbezahlt.</p>}>
         <Ahead left={n().left} ahead={n().ahead} at={at()} onPick={setAt} />
         <Facts list={facts()} />
-        <Show when={props.l.debits}><div class="rows"><Row class="at-debit" name="Abbuchung" sub="Noch keine gefunden" tile={<Tile art="z-rechnung" />} onClick={() => props.onDebit()} /></div></Show>
+        <Show when={!props.l.theirs && props.l.debits}><div class="rows"><Row class="at-debit" name="Abbuchung" sub="Noch keine gefunden" tile={<Tile art="z-rechnung" />} onClick={() => props.onDebit()} /></div></Show>
       </Show>
       <Show when={props.l.extras.length}>
         <div class="rows">
-          <For each={props.l.extras}>{(e) => <Row name={`${money(e.amount)} extra gezahlt`} sub={`${shortDay(e.day)}, ${e.mode === "less" ? "Rate gesenkt" : "früher fertig"}`} tile={<Tile art="z-muenzstapel" />} end={<Action label="Entfernen" ask="Wirklich?" glyph="IconTrash" disabled={busy()} onClick={() => drop(e)} />} />}</For>
+          <For each={props.l.extras}>{(e) => <Row name={`${money(e.amount)} extra gezahlt`} sub={`${shortDay(e.day)}, ${e.mode === "less" ? "Rate gesenkt" : "früher fertig"}`} tile={<Tile art="z-muenzstapel" />} end={props.l.theirs ? undefined : <Action label="Entfernen" ask="Wirklich?" glyph="IconTrash" disabled={busy()} onClick={() => drop(e)} />} />}</For>
         </div>
       </Show>
+      <Show when={props.l.theirs}><p class="from">Ändern kann diesen Kredit nur, wer den Vertrag dazu angelegt hat.</p></Show>
     </div>
   );
 }
