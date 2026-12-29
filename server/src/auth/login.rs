@@ -108,12 +108,7 @@ pub async fn with_code(State(app): State<App>, caller: Caller, Body(given): Body
     if !same || !code::is_on(&tx, person)? {
         return refuse(StatusCode::UNAUTHORIZED, "stepExpired");
     }
-    let tries = code::tries(&app, &tx, person, &caller, &given.code)?;
-    app.door.limits.check(&tries)?;
-    if !code::spend(&app, &tx, person, &given.code)? {
-        app.door.limits.count(&tries);
-        return refuse(StatusCode::UNAUTHORIZED, "wrongCode");
-    }
+    code::must_have(&app, &tx, person, &caller, &given.code)?;
     let mut reply = welcome(&app, &tx, person, "password", &caller)?;
     tx.commit()?;
     reply.cookies.push(STEP.clear(&caller));

@@ -4,23 +4,26 @@ import { REFUSED } from "./access-words.ts";
 import { answer, shelf } from "./fake-state.ts";
 
 vi.stubGlobal("localStorage", shelf());
-const { accept, confirmed, question, signIn, unlock } = await import("./access.ts");
+const { accept, asksCode, confirmed, offerCodes, ownSignIn, question, signIn, typeCode, unlock } = await import("./access.ts");
 const { forget, set, signOut, state, sync } = await import("./state.ts");
 const { sentence } = await import("./refusals.ts");
 const { ask } = await import("./wire.ts");
 
 type Said = [status: number, body: object];
 let asked: string[];
+let sent: unknown[];
 /** Lets the server say one thing after the other, the last one for good. */
 function server(...said: Said[]) {
   asked = [];
+  sent = [];
   vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
     asked.push(`${init.method ?? "GET"} ${url}`);
+    sent.push(init.body && JSON.parse(init.body as string));
     const [status, body] = said.length > 1 ? said.shift()! : said[0];
     return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   });
 }
-beforeEach(() => { vi.useFakeTimers(); set({ stage: "ready" }); });
+beforeEach(() => { vi.useFakeTimers(); set({ stage: "ready", sheet: null }); });
 afterEach(() => { vi.useRealTimers(); forget(); });
 
 test("a session that was ended elsewhere leads to the sign-in", async () => {
@@ -134,6 +137,37 @@ test("a change that an old sign-in may not make waits for the password and goes 
   stop();
 });
 
+test("somebody with a second factor gives a code beside the password", async () => {
+  server(again(true), [200, { fresh: false, twoFactor: true }], [401, { error: "wrongCode" }], [200, {}], [200, { fresh: true }], [200, { result: "code" }]);
+  const { shared, stop } = await asking();
+  expect(asksCode()).toBe(true);
+  question.reauth.set("geheim");
+  typeCode("000000");
+  await question.reauth.submit();
+  expect(question.reauth.state()).toMatchObject({ asking: true, error: "wrongCode" });
+  typeCode(" 123456 ");
+  await question.reauth.submit();
+  expect(await shared).toEqual({ result: "code" });
+  expect(sent.slice(2, 4)).toEqual([{ password: "geheim", code: "000000" }, { password: "geheim", code: "123456" }]);
+  stop();
+});
+
+test("the sign-in's own question wants a code only from those who have a second factor", async () => {
+  for (const askCode of [true, undefined]) {
+    server([403, { error: "signInAgain", askPassword: true, askCode }], [200, {}], [200, { codes: [] }]);
+    const stop = signIn.reauth.subscribe(() => {});
+    const renewed = signIn.newRecoveryCodes();
+    await vi.waitFor(() => expect(signIn.reauth.state().asking).toBe(true));
+    expect(asksCode()).toBe(!!askCode);
+    signIn.reauth.set("geheim");
+    if (askCode) typeCode("123456");
+    await signIn.reauth.submit();
+    expect(await renewed).toMatchObject({ ok: true });
+    expect(sent[1]).toEqual(askCode ? { password: "geheim", code: "123456" } : { password: "geheim" });
+    stop();
+  }
+});
+
 test("nothing is sent again once the question is closed", async () => {
   server(again(true), [200, { fresh: false }]);
   const { shared, stop } = await asking();
@@ -157,4 +191,36 @@ test("a server that fails behind the question is told", async () => {
 
 test.each(["password_missing", "password_too_long"])("an invitation refused with %s says why", (code) => {
   expect(sentence(code)).toMatch(/Passwort/);
+});
+
+const change = (current?: string) => ownSignIn.setPassword({ current, next: "ganz neue Worte" });
+const sealed = (codes: number): Said => [200, { sealed: true, readable: false, codes }];
+
+test.each([[3, true], [0, false]])("a new password of the owner is followed by the offer of new codes, with %i left", async (codes, had) => {
+  server([200, answer()]);
+  await sync();
+  server([200, {}], sealed(codes));
+  expect(await change("geheim")).toMatchObject({ ok: true });
+  await vi.waitFor(() => expect(state.sheet).toEqual({ kind: "codes", had }));
+  expect(asked).toEqual(["PUT /api/signin/v1/me/password", "GET /api/encryption"]);
+});
+
+test.each([
+  ["of somebody else", { person: { id: "2", name: "Mara", owner: false } }, "geheim", [200, {}]],
+  ["that is the first one", {}, undefined, [200, {}]],
+  ["that was refused", {}, "falsch", [401, { error: "wrongPassword" }]],
+] as [string, object, string | undefined, Said][])("a password %s brings no offer of codes", async (_, who, current, said) => {
+  server([200, answer(who)]);
+  await sync();
+  server(said, sealed(3));
+  await change(current);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(asked).toEqual(["PUT /api/signin/v1/me/password"]);
+  expect(state.sheet).toBeNull();
+});
+
+test.each([[200, { sealed: false, readable: true, codes: 0 }], [502, {}]] as Said[])("no codes are offered where the key takes none or cannot be read (%i)", async (...said) => {
+  server(said);
+  await offerCodes();
+  expect(state.sheet).toBeNull();
 });

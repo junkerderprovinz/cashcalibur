@@ -225,6 +225,11 @@ pub async fn remove(State(app): State<App>, member: Member, Path(id): Path<Strin
     changed(gone)
 }
 
+pub fn forget(db: &Connection, person: i64) -> Result {
+    db.execute("DELETE FROM passkey WHERE person_id = ?", [person])?;
+    Ok(())
+}
+
 fn changed(rows: usize) -> Answer {
     if rows == 0 { refuse(StatusCode::NOT_FOUND, "notFound") } else { Ok(json!({}).into()) }
 }

@@ -212,8 +212,7 @@ pub fn password_set(db: &Connection) -> Result<bool> {
 /// Takes the second factor and the passkeys of a person away.
 fn forget_factors(db: &Connection, person: i64) -> Result {
     code::forget(db, person)?;
-    db.execute("DELETE FROM passkey WHERE person_id = ?", [person])?;
-    Ok(())
+    passkeys::forget(db, person)
 }
 
 pub fn digest(token: &str) -> Vec<u8> {

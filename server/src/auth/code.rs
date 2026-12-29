@@ -68,12 +68,12 @@ fn mac(app: &App, db: &Connection, code: &str) -> Result<Vec<u8>> {
 
 /// Whose count a wrong code goes to. A recovery code is too long to guess, so it
 /// still gets its owner in when somebody else has used up the tries.
-pub fn tries(app: &App, db: &Connection, person: i64, caller: &Caller, code: &str) -> Result<Vec<Key>> {
+fn tries(app: &App, db: &Connection, person: i64, caller: &Caller, code: &str) -> Result<Vec<Key>> {
     Ok(if typed(code).len() == DIGITS { vec![Key::code(person, caller.known(app, db)?)] } else { vec![] })
 }
 
 /// Whether a code is right, which uses it up.
-pub fn spend(app: &App, db: &Connection, person: i64, code: &str) -> Result<bool> {
+fn spend(app: &App, db: &Connection, person: i64, code: &str) -> Result<bool> {
     let code = typed(code);
     if code.len() != DIGITS {
         return Ok(db.execute("DELETE FROM recovery_code WHERE person_id = ? AND mac = ?", params![person, mac(app, db, &code)?])? > 0);
@@ -83,6 +83,17 @@ pub fn spend(app: &App, db: &Connection, person: i64, code: &str) -> Result<bool
     let Some(step) = step_of(&app.vault.unseal(&sealed)?, &code) else { return Ok(false) };
     // Whoever saw the code being typed cannot use it again.
     Ok(db.execute("UPDATE second_factor SET step = ?1 WHERE person_id = ?2 AND step < ?1", params![step, person])? > 0)
+}
+
+/// Turns somebody down who has no right code. A right one is used up.
+pub fn must_have(app: &App, db: &Connection, person: i64, caller: &Caller, code: &str) -> Result<(), Refusal> {
+    let tries = tries(app, db, person, caller, code)?;
+    app.door.limits.check(&tries)?;
+    if spend(app, db, person, code)? {
+        return Ok(());
+    }
+    app.door.limits.count(&tries);
+    refuse(StatusCode::UNAUTHORIZED, "wrongCode")
 }
 
 /// Replaces the recovery codes and returns the new ones, which are not
@@ -160,12 +171,7 @@ pub async fn turn_off(State(app): State<App>, member: Member, Body(given): Body<
     if !is_on(&tx, person)? {
         return Ok(json!({}).into());
     }
-    let tries = tries(&app, &tx, person, &member.caller, &given.code)?;
-    app.door.limits.check(&tries)?;
-    if !spend(&app, &tx, person, &given.code)? {
-        app.door.limits.count(&tries);
-        return refuse(StatusCode::UNAUTHORIZED, "wrongCode");
-    }
+    must_have(&app, &tx, person, &member.caller, &given.code)?;
     let (cookie, _) = member.end_others(&app, &tx)?;
     forget(&tx, person)?;
     tx.commit()?;

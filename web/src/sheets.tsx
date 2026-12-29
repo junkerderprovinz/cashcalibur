@@ -12,6 +12,7 @@ import { AddSheet } from "./entry.tsx";
 import { GoalWindow } from "./goals.tsx";
 import { KiConnect } from "./ki-connect.tsx";
 import { KiMonth } from "./ask.tsx";
+import { CodesWindow } from "./lock.tsx";
 import { LoanWindow } from "./loan-pages.tsx";
 import { RangeWindow } from "./monthline.tsx";
 import { MoveInWindow } from "./move-in.tsx";
@@ -58,6 +59,7 @@ function windowOf(sheet: Sheet): JSX.Element {
     case "tax": return <TaxWindow />;
     case "backups": return <ImportWindow />;
     case "unlock": return <UnlockWindow from={sheet.from} />;
+    case "codes": return <CodesWindow had={sheet.had} />;
     case "invite": return <InviteWindow />;
     case "offer": return <OfferWindow id={sheet.id} />;
     case "person": return <PersonWindow id={sheet.id} />;

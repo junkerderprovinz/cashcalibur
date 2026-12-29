@@ -14,7 +14,7 @@ use super::login::welcome;
 use super::refusal::{Answer, Body, Refusal, Reply, refuse};
 use super::session::{Found, Member, find, known_to};
 use super::turn::{Place, in_turn};
-use super::{OWNER, forget_factors, me, password_set};
+use super::{OWNER, code, forget_factors, me, passkeys, password_set};
 use crate::app::App;
 use crate::backups;
 use crate::error::Result;
@@ -153,10 +153,13 @@ fn change(app: &App, member: &Member, new: &NewPassword) -> Answer {
     }
     member.must_still_be_in(&app.db())?;
     store(app, member.who.person, &new.next, |tx| {
-        if me::asks(tx)? {
+        // The current password alone does not make up for the code.
+        if me::asks(tx)? && !code::is_on(tx, member.who.person)? {
             member.prove(tx)?;
         }
         let (cookie, _) = member.end_others(app, tx)?;
+        // Whoever knew the old password may have added a passkey of their own.
+        passkeys::forget(tx, member.who.person)?;
         if member.who.owner {
             // Whoever knew the old password may have copied the link.
             tx.execute("DELETE FROM invitation", [])?;
@@ -204,13 +207,16 @@ fn open_up(app: &App, member: &Member) -> Answer {
 }
 
 #[derive(Deserialize)]
-pub struct Password {
+pub struct Proof {
     #[serde(default)]
     password: String,
+    /// Of the second factor, for those who have one.
+    #[serde(default)]
+    code: String,
 }
 
 /// Makes an old sign-in count as one from this moment.
-pub async fn confirm(State(app): State<App>, member: Member, Body(given): Body<Password>) -> Answer {
+pub async fn confirm(State(app): State<App>, member: Member, Body(given): Body<Proof>) -> Answer {
     if !me::asks(&app.db())? {
         return refuse(StatusCode::CONFLICT, "confirmOff");
     }
@@ -218,6 +224,9 @@ pub async fn confirm(State(app): State<App>, member: Member, Body(given): Body<P
         ask_again(app, &member, &given.password)?;
         let mut db = app.db();
         let tx = db.transaction()?;
+        if code::is_on(&tx, member.who.person)? {
+            code::must_have(app, &tx, member.who.person, &member.caller, &given.code)?;
+        }
         member.prove(&tx)?;
         let cookie = member.renewed(app, &tx)?;
         tx.commit()?;

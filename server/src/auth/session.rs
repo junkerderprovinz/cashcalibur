@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use super::caller::{Caller, Cookie};
 use super::login::hash_of;
 use super::refusal::{Answer, Refusal, Reply, refuse};
-use super::{By, Who, at_home, digest, me, password_set};
+use super::{By, Who, at_home, code, digest, me, password_set};
 use crate::app::App;
 use crate::error::{Error, Result};
 use crate::secrets::random;
@@ -29,6 +29,7 @@ pub struct Found {
 
 pub struct Session {
     token_hash: Vec<u8>,
+    person: i64,
     pub via: String,
     /// The person has proved moments ago who they are.
     pub fresh: bool,
@@ -36,9 +37,14 @@ pub struct Session {
 
 impl Session {
     /// Turns down a sensitive change unless the person signed in or gave the
-    /// password in the last ten minutes.
+    /// password in the last ten minutes, and a code with it where there is a
+    /// second factor.
     pub fn must_be_fresh(&self, db: &Connection) -> Result<(), Refusal> {
-        if self.fresh { Ok(()) } else { Err(Refusal::SignInAgain { ask_password: me::asks(db)? }) }
+        if self.fresh {
+            return Ok(());
+        }
+        let ask_password = me::asks(db)?;
+        Err(Refusal::SignInAgain { ask_password, ask_code: ask_password && code::is_on(db, self.person)? })
     }
 }
 
@@ -72,7 +78,7 @@ pub fn find(app: &App, db: &Connection, caller: &Caller) -> Result<Option<Found>
         );
         let read = |r: &rusqlite::Row| {
             let by = By::Session(token_hash.clone());
-            let session = Session { token_hash: token_hash.clone(), via: r.get(3)?, fresh: r.get(4)? };
+            let session = Session { token_hash: token_hash.clone(), person: r.get(0)?, via: r.get(3)?, fresh: r.get(4)? };
             Ok((Found { who: Who { person: r.get(0)?, name: r.get(1)?, owner: r.get(2)?, by }, session: Some(session) }, r.get(5)?))
         };
         if let Some((found, unnoted)) = db.query_row(&sql, [&token_hash], read).optional()? {
@@ -165,7 +171,7 @@ impl Member {
         if lives(db, &self.session.token_hash)? { Ok(()) } else { refuse(StatusCode::UNAUTHORIZED, "signInFirst") }
     }
 
-    /// Notes that the person has just given the password again. The cookie has to
+    /// Notes that the person has just proved again who they are. The cookie has to
     /// change with it, or a copy of it would gain from that as well.
     pub fn prove(&self, db: &Connection) -> Result {
         db.execute("UPDATE session SET signed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE token_hash = ?", [&self.session.token_hash])?;

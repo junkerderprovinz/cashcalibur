@@ -1,4 +1,5 @@
-import { createSignInApi, signInErrorText, type SignInFailure } from "@glimstone/core";
+import { createSignInApi, signInErrorText, type EncryptionKey, type SignInApi, type SignInFailure } from "@glimstone/core";
+import { createSignal } from "solid-js";
 import { REFUSED } from "./access-words.ts";
 import { sentence } from "./refusals.ts";
 import { enter, forget, set, state, sync } from "./state.ts";
@@ -7,11 +8,22 @@ import { Refused, ask, reach } from "./wire.ts";
 const LONG = 90;
 /** Says a long pause in minutes. */
 const pause = (retryAfter: number) => (retryAfter < LONG ? { error: "throttled", retryAfter: Math.max(2, retryAfter) } : { error: "throttledLong", retryAfter: Math.ceil(retryAfter / 60) });
+const [asksCode, setAsksCode] = createSignal(false);
+const [typedCode, typeCode] = createSignal("");
+/** Whether the question for the password wants a code of the second factor as well, and what was typed for it. */
+export { asksCode, typedCode, typeCode };
+function askFor(code: boolean) {
+  typeCode("");
+  setAsksCode(code);
+}
+/** The library answers the question with the password alone, so the code joins it on the way out. */
+const withCode = (input: RequestInfo | URL, init?: RequestInit) => (asksCode() && String(input).endsWith("/me/confirm") ? { ...init, body: JSON.stringify({ ...JSON.parse(init!.body as string), code: typedCode().trim() }) } : init);
 /** Sends a request and follows what its refusal says about the whole page. */
 async function send(input: RequestInfo | URL, init?: RequestInit) {
-  const answer = await reach(input, init);
+  const answer = await reach(input, withCode(input, init));
   if (answer.ok) return answer;
-  const { error, retryAfter } = await answer.clone().json().catch(() => ({}));
+  const { error, retryAfter, askCode } = await answer.clone().json().catch(() => ({}));
+  if (error === "signInAgain") askFor(!!askCode);
   if (error === "signInFirst") set({ stage: "locked" });
   // The password was removed on another device while this page asked for it.
   if (error === "setPasswordFirst" && state.stage === "locked") { forget(); void sync(); }
@@ -23,8 +35,10 @@ export const signIn = createSignInApi({ fetch: send });
 export const question = createSignInApi({
   fetch: async (input, init) => {
     const answer = await send(input, init);
-    const { fresh } = await answer.clone().json().catch(() => ({}));
-    return fresh === false ? Response.json({ error: "signInAgain", askPassword: true }, { status: 403 }) : answer;
+    const { fresh, twoFactor } = await answer.clone().json().catch(() => ({}));
+    if (fresh !== false) return answer;
+    askFor(!!twoFactor);
+    return Response.json({ error: "signInAgain", askPassword: true }, { status: 403 });
   },
 });
 /** Runs a request that needs a fresh sign-in, and once more after the question for the password. Resolves to nothing when somebody closes it. */
@@ -38,6 +52,22 @@ export async function confirmed<T>(run: () => Promise<T>): Promise<T | undefined
   if (said.ok) return run();
   if (said.error !== "reauthCancelled") throw new Refused(said.error);
 }
+
+export const newCodes = () => confirmed(() => ask<{ codes: string[] }>("POST", "encryption/codes")).then((made) => made?.codes);
+/** Offers new codes for the key, where it can have any. */
+export async function offerCodes() {
+  const key = await ask<EncryptionKey>("GET", "encryption").catch(() => undefined);
+  if (key?.sealed) set({ sheet: { kind: "codes", had: key.codes > 0 } });
+}
+/** The sign-in as the settings use it. The codes of the key outlive a new password, and whoever knew the old one may have them too. */
+export const ownSignIn: SignInApi = {
+  ...signIn,
+  async setPassword(input) {
+    const said = await signIn.setPassword(input);
+    if (said.ok && input.current !== undefined && state.person.owner) void offerCodes();
+    return said;
+  },
+};
 
 /** Whom an invitation is for, if it still counts. */
 export const invitee = (code: string) => ask<{ name: string }>("POST", "invitation/look", { code }).then((said) => said.name, () => undefined);
