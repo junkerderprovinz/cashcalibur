@@ -1,6 +1,6 @@
 import { encryptionBand, signInReauthTextEn, signInTextEn, signInTileTextEn } from "@glimstone/core";
 import { expect, test } from "vitest";
-import { CARD, KEY, OFFER, REAUTH, REFUSED, SHARING, TILE, WITH_CODE, afterReset, losing } from "./access-words.ts";
+import { CARD, INVITED, KEY, OFFER, REAUTH, REFUSED, SHARING, TILE, WITH_CODE, afterReset, losing } from "./access-words.ts";
 
 test("every refusal the sign-in can meet here has a sentence", () => {
   const met = ["wrongPassword", "wrongCode", "throttled", "stepExpired", "setupExpired", "signInAgain", "signInFirst", "confirmOff", "setPasswordFirst", "passwordMissing", "passwordLong", "passwordNeeded", "passwordTaken", "nameInvalid", "passkeyRefused", "passkeyUnknown", "passkeysUnavailable", "twoFactorOn", "twoFactorOff", "resetRefused", "notFound", "offline", "cancelled", "passkeyExists"];
@@ -24,6 +24,8 @@ test("its words keep to plain punctuation", () => {
 
 test("the hint about the password names every change that asks for it", () => {
   for (const text of [TILE, SHARING]) expect(text.askPassword.when).toMatch(/Passkey.*Zwei-Faktor.*Wiederherstellungscodes.*Sicherung/);
+  expect(INVITED.askPassword.when).toMatch(/Passkey.*Zwei-Faktor.*Wiederherstellungscodes.*Teilen/);
+  expect(INVITED.askPassword.when).not.toMatch(/Sicherung/);
 });
 
 test("a reset names only what it took away", () => {
