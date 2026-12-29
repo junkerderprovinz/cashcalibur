@@ -6,6 +6,7 @@ import { isCut } from "./bank-times.ts";
 import { useReorder } from "./cards.tsx";
 import { thisMonth, today } from "./calendar.ts";
 import { toCategory } from "./charts.tsx";
+import { unclear } from "./crossings.ts";
 import type { Bank } from "./data.ts";
 import { drag } from "./drag.ts";
 import { daysBetween, euros, money, monthName, shortDay, signed } from "./format.ts";
@@ -13,6 +14,7 @@ import { Glyph } from "./glyph.tsx";
 import { lastChances } from "./guarantee.ts";
 import { HEADS } from "./heads.tsx";
 import { MORE, type HomeCard } from "./more-cards.tsx";
+import { CrossingAsk } from "./parts.tsx";
 import { monthRange } from "./periods.ts";
 import { doubts } from "./prices.ts";
 import { sentence } from "./refusals.ts";
@@ -118,6 +120,7 @@ function TodoCard() {
         <For each={refundIdeas()}>
           {({ b, to }) => <Row name={b.name} sub={`${money(b.amount)} zurück für den ${shortDay(to.day)}?`} tile={<Tile art="tausch" />} end={<><button type="button" class="icon" aria-label="Nein" title="Nein" onClick={() => tell({ do: "unlinkRefund", id: b.id })}><Glyph name="IconClose" size={14} /></button><Action label="Ja" glyph="IconCheck" onClick={() => linkRefund(b.id, to.id)} /></>} />}
         </For>
+        <For each={unclear().slice(0, FEW)}>{(c) => <CrossingAsk c={c} />}</For>
         <Show when={state.candidates.length <= FEW} fallback={<Row name={`${state.candidates.length} mögliche Verträge`} tile={<Tile art="y-vertrag" />} onClick={() => go("vertraege")} />}>
           <For each={state.candidates}>{(c) => <Row name={c.name} sub="Ist das ein Vertrag?" tile={<PlaceTile b={c} />} onClick={() => go("vertraege")} />}</For>
         </Show>
@@ -144,7 +147,7 @@ const PARTS: Record<CardId, HomeCard> = {
   vermoegen: { body: () => <WorthCard /> },
   ki: { when: () => state.ki.on && (state.ki.review || noticed().length > 0), body: () => <KiCard /> },
   grenzen: { body: () => <LimitsCard /> },
-  offen: { when: () => state.offers.length > 0 || loose().length + ending().length + state.candidates.length > 0 || refundIdeas().length + lastChances().length > 0, body: () => <TodoCard /> },
+  offen: { when: () => state.offers.length > 0 || loose().length + ending().length + state.candidates.length > 0 || refundIdeas().length + unclear().length + lastChances().length > 0, body: () => <TodoCard /> },
   kommt: { when: () => due().length + salary().length > 0, body: () => <ComingCard /> },
 };
 

@@ -10,6 +10,7 @@ mod cipher;
 pub mod clockwork;
 mod commands;
 mod contracts;
+mod crossings;
 mod db;
 pub mod disk;
 mod error;

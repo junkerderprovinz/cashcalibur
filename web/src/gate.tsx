@@ -1,11 +1,15 @@
 import { signInCardHandlers, type SignInAnswer, type SignInRemoved } from "@glimstone/core";
 import { Button, SignInCard, SignInReauthWindow } from "@glimstone/solid";
-import { For, Show, createMemo, createResource, createSignal, onCleanup, onMount, type JSX } from "solid-js";
+import { For, Match, Show, Switch, createMemo, createResource, createSignal, onCleanup, onMount, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 import { CARD, REAUTH, REFUSED, SHORT, USED_LINK, afterReset } from "./access-words.ts";
 import { accept, invitee, question, signIn, unlock } from "./access.ts";
+import { useBusy } from "./busy.ts";
+import { arrival, code, confirmBank, drop } from "./came-back.ts";
 import { byPassword, cover, mayPass, recognise, signedIn } from "./curtain.ts";
+import { Field } from "./fields.tsx";
 import { Glyph } from "./glyph.tsx";
+import { sentence } from "./refusals.ts";
 import { AGAIN, enter, setOnDevice, signOut, state, sync } from "./state.ts";
 import { say } from "./store.ts";
 import { Action, go } from "./ui.tsx";
@@ -15,7 +19,7 @@ const [usedLink, setUsedLink] = createSignal(false);
 
 const Mark = () => <img src="/icons/logo.svg" alt="" width="96" height="96" />;
 const comeIn = () => { signedIn(); return enter(); };
-export function SignIn() {
+function SignIn() {
   const [offer] = createResource(async () => { const said = await signIn.options(); return said.ok ? said.value : undefined; });
   const [removed, setRemoved] = createSignal<SignInRemoved>();
   const card = signInCardHandlers(signIn, { words: REFUSED, onSignedIn: () => undefined, onReset: setRemoved });
@@ -74,10 +78,10 @@ export function Invitation(props: { code: string }) {
 /** Only a new start leads to the sign-in of a proxy in front of the server. It needs the kept page, or the browser would show an error of its own. */
 const retry = () => { if (navigator.serviceWorker?.controller) location.reload(); else void sync(); };
 const Again = () => <Action label="Noch einmal versuchen" glyph="IconRefresh" main wide onClick={retry} />;
-const Start = (props: { glyph: string; title: string; said?: string; children: JSX.Element }) => (
+const Start = (props: { glyph: string; title: string; said?: string; body?: JSX.Element; children: JSX.Element }) => (
   <div class="app">
     <div class="start glim-hue">
-      <div class="start-body"><span class="mark"><Glyph name={props.glyph} size={36} /></span><h1>{props.title}</h1><Show when={props.said}><p class="said">{props.said}</p></Show></div>
+      <div class="start-body"><span class="mark"><Glyph name={props.glyph} size={36} /></span><h1>{props.title}</h1><Show when={props.said}><p class="said">{props.said}</p></Show>{props.body}</div>
       <div class="start-foot">{props.children}</div>
     </div>
   </div>
@@ -96,6 +100,46 @@ export const Stranger = () => (
     said={`Öffne CoinRealm einmal über die Adresse in deinem Heimnetz, zum Beispiel über die IP des Servers, und setz unter Einstellungen > Sperre ein Passwort. Danach geht es auch unter ${location.hostname}.`}
   ><Again /></Start>
 );
+
+/** What a browser shows that came back from a bank and in which nobody is signed in. Only whoever has the app that sent them there can use the code. */
+const Code = (props: { onSignIn: () => void }) => (
+  <Start glyph="IconLink" title="Jetzt zurück in die App" said="Gib dort diesen Code ein, dann ist deine Bank verbunden." body={
+    <>
+      <p class="big glim-num">{code()!.replace(/^(\d{3})/, "$1 ")}</p>
+      <p class="note warn">Hat dir jemand einen Link zu deiner Bank geschickt? Dann schließ diese Seite und gib den Code niemandem. Ohne ihn wird nichts verbunden.</p>
+    </>
+  }><Action label="Im Browser anmelden" glyph="IconKey" wide onClick={props.onSignIn} /></Start>
+);
+/** Stands in front of the app until somebody back from their bank has said whether to connect it. */
+function Confirm() {
+  const [typed, setTyped] = createSignal("");
+  const [wrong, setWrong] = createSignal<string>();
+  const { busy, run } = useBusy();
+  const enters = () => arrival() === "enter";
+  const bank = () => state.consent || "Deine Bank";
+  const go = () => run(async () => { setWrong(await confirmBank(code() ?? typed())); });
+  return (
+    <Start
+      glyph="IconLink" title={`${bank()} verbinden?`}
+      said={enters() ? "Nach der Zustimmung bei deiner Bank ist eine Seite aufgegangen. Gib hier den Code ein, der dort steht. Ist dort keiner, tipp dort auf Verbinden." : "Bei deiner Bank hat alles geklappt. Tipp auf Verbinden, dann kommen deine Konten hierher."}
+      body={<>
+        <Show when={enters()}><Field label="Code" value={typed()} clean={(v) => v.replace(/\D/g, "").slice(0, 6)} number focus onChange={(v) => { setTyped(v); setWrong(); }} /></Show>
+        <Show when={wrong()}>{(why) => <p class="note warn" role="alert">{sentence(why())}</p>}</Show>
+      </>}
+    ><Action label="Verbinden" glyph="IconLink" main wide disabled={busy() || (enters() && typed().length < 6)} onClick={() => void go()} /><Action label="Nicht verbinden" glyph="IconClose" wide disabled={busy()} onClick={drop} /></Start>
+  );
+}
+/** The app, or what a return from a bank puts in front of it. */
+export const Arrived = (props: { children: JSX.Element }) => (
+  <Switch fallback={props.children}>
+    <Match when={arrival() === "confirm" || arrival() === "enter"}><Confirm /></Match>
+    <Match when={arrival() === "nothing"}><Start glyph="IconLink" title="Hier wartet keine Bank auf dich" said="Verbunden ist nichts. Entweder ist die Zeit abgelaufen, oder jemand anderes hat das Verbinden angefangen."><Action label="Zur App" glyph="IconForward" main wide onClick={drop} /></Start></Match>
+  </Switch>
+);
+export function SignInOrCode() {
+  const [here, setHere] = createSignal(false);
+  return <Show when={arrival() === "show" && !here()} fallback={<SignIn />}><Code onSignIn={() => setHere(true)} /></Show>;
+}
 
 /** Asks for the password before a sensitive change, on any page and above any window. */
 export function Reauth() {

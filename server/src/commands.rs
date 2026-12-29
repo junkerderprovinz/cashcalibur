@@ -12,7 +12,7 @@ use crate::ids::Id;
 use crate::places::Place;
 use crate::press::Press;
 use crate::state;
-use crate::{accounts, backups, bookings, categories, contracts, goals, keybox, limits, loans, people, pot, projects, receipts, rules, strays, undo, ways};
+use crate::{accounts, backups, bookings, categories, contracts, crossings, goals, keybox, limits, loans, people, pot, projects, receipts, rules, strays, undo, ways};
 
 #[derive(Deserialize)]
 pub struct Request {
@@ -87,6 +87,13 @@ enum Command {
     },
     DropBank {
         name: String,
+    },
+    /// Whether payments between an own account and one of somebody else are
+    /// transfers.
+    Crossing {
+        account: Id,
+        other: Id,
+        moves: bool,
     },
 
     AddBooking(bookings::New),
@@ -298,7 +305,7 @@ impl Command {
             | PutGoal { .. }
             | PayIn { .. }
             | DeleteGoal { .. } => true,
-            DeleteProject { .. } | DeleteCommon { .. } | DeleteCommonContract { .. } | Unsettle { .. } => true,
+            Crossing { .. } | DeleteProject { .. } | DeleteCommon { .. } | DeleteCommonContract { .. } | Unsettle { .. } => true,
             All { commands } => commands.iter().all(Command::slips),
             _ => false,
         }
@@ -368,6 +375,7 @@ fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Valu
         Command::JoinAccount { id, with } => nothing(accounts::join(db, id, with)?),
         Command::Balance { account, balance } => nothing(accounts::correct(db, account, balance, today)?),
         Command::DropBank { name } => nothing(ways::drop_bank(db, who, &name)?),
+        Command::Crossing { account, other, moves } => nothing(crossings::put(db, account, other, moves)?),
 
         Command::AddBooking(new) => json!(bookings::add(db, new, today)?),
         Command::PatchBooking(change) => nothing(bookings::change(db, change)?),

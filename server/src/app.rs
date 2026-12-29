@@ -250,6 +250,7 @@ impl App {
             .route("/enable", get(ways::enable::look).put(ways::enable::set_up).delete(ways::enable::forget))
             .route("/enable/banks", get(ways::enable::banks))
             .route("/enable/start", post(ways::enable::start))
+            .route("/enable/confirm", post(ways::enable::confirm))
             .route("/import/look", post(import::look).layer(DefaultBodyLimit::max(import::LARGEST)))
             .route("/import", post(import::take).layer(DefaultBodyLimit::max(import::LARGEST)))
             .route(

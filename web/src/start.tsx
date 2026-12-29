@@ -22,7 +22,7 @@ const leave = (to: string) => { nav.replaced = true; location.replace(`#/${to}`)
 
 /** What an empty server asks before there is anything to show. */
 export function Start() {
-  const [step, setStep] = createSignal<"hello" | "bank" | "found" | "life" | "ki">(untrack(() => (state.categories.length ? "ki" : landed() ? "bank" : allowed() ? "found" : cameBack.trouble ? "bank" : "hello")));
+  const [step, setStep] = createSignal<"hello" | "bank" | "found" | "life" | "ki">(untrack(() => (state.categories.length ? "ki" : landed() ? "bank" : allowed() ? "found" : cameBack().trouble ? "bank" : "hello")));
   const [life, setLife] = createSignal<string[]>([]);
   const [bank, setBank] = createSignal(untrack(allowed) ?? "");
   const { busy, run } = useBusy();

@@ -103,6 +103,21 @@ impl Set {
         response.headers()["location"].to_str().unwrap().to_owned()
     }
 
+    /// Comes back from the bank and confirms it in the app.
+    async fn confirmed(&self, query: &str) -> Value {
+        self.confirm(&self.arrived(query).await).await
+    }
+
+    /// Comes back from the bank and returns the code that the browser gets.
+    async fn arrived(&self, query: &str) -> String {
+        let back = self.back(query).await;
+        back.strip_prefix("/?arrived=").unwrap_or_else(|| panic!("{back}")).to_owned()
+    }
+
+    async fn confirm(&self, code: &str) -> Value {
+        self.c.send("POST", "/enable/confirm", json!({ "code": code })).await.1
+    }
+
     /// Waits until the fetch after a return has been written down.
     async fn settled(&self) -> Value {
         for _ in 0..200 {
@@ -116,7 +131,7 @@ impl Set {
     }
 
     /// Allows accounts, each with its id, its hash, its number and its name.
-    async fn allow(&self, body: Value, accounts: &[[&str; 4]]) -> String {
+    async fn allow(&self, body: Value, accounts: &[[&str; 4]]) -> Value {
         let list = accounts.iter().map(|[uid, hash, iban, name]| {
             json!({ "uid": uid, "identification_hash": hash, "account_id": { "iban": iban }, "product": name, "cash_account_type": "CACC", "currency": "EUR" })
         });
@@ -124,7 +139,7 @@ impl Set {
         new["accounts"] = list.collect();
         self.fake.answer("POST /sessions", new);
         let state = self.start(body).await;
-        self.back(&format!("state={state}&code=c")).await
+        self.confirmed(&format!("state={state}&code=c")).await
     }
 
     fn times(&self, what: &str) -> usize {
@@ -134,7 +149,7 @@ impl Set {
     async fn connected() -> Set {
         let set = Set::new().await;
         let state = set.start(json!({ "bank": "Sparhafen", "country": "DE", "address": HOME })).await;
-        assert_eq!(set.back(&format!("state={state}&code=c1")).await, "/?bank=Sparhafen&known=0");
+        assert_eq!(set.confirmed(&format!("state={state}&code=c1")).await, json!({ "bank": "Sparhafen", "known": "0" }));
         set.settled().await;
         set
     }
@@ -197,7 +212,7 @@ async fn a_bank_is_found_allowed_and_delivers() {
     );
     assert!(state.len() >= 32);
 
-    assert_eq!(set.back(&format!("state={state}&code=c1")).await, "/?bank=Sparhafen&known=0");
+    assert_eq!(set.confirmed(&format!("state={state}&code=c1")).await, json!({ "bank": "Sparhafen", "known": "0" }));
     assert_eq!(serde_json::from_str::<Value>(&set.fake.last("POST /sessions").body).unwrap(), json!({ "code": "c1" }));
     let all = set.settled().await;
     let giro = named(&all["accounts"], "Girokonto");
@@ -223,8 +238,8 @@ async fn a_return_counts_once_and_only_with_the_state_it_was_sent_with() {
     let state = set.start(json!({ "bank": "Sparhafen", "country": "DE", "address": HOME })).await;
     set.fake.answer("POST /sessions", json!({ "session_id": "s1", "psu_type": "personal", "aspsp": { "name": "Sparhafen", "country": "DE" }, "access": { "valid_until": "2027-06-20T10:00:00Z" }, "accounts": [] }));
     assert_eq!(
-        set.back(&format!("state={state}&code=c1")).await,
-        "/?trouble=no_accounts",
+        set.confirmed(&format!("state={state}&code=c1")).await,
+        json!({ "error": "no_accounts" }),
         "an application for one's own accounts knows only those linked to it"
     );
     assert_eq!(set.c.state().await["banks"], json!([]));
@@ -240,14 +255,14 @@ async fn an_expired_consent_is_renewed_without_doubling_anything() {
     set.fake.answer("POST /sessions", session("s2", "u2"));
     deliver(&set.fake, "u2");
     let state = set.start(json!({ "renew": "Sparhafen", "address": HOME })).await;
-    assert_eq!(set.back(&format!("state={state}&code=c2")).await, "/?bank=Sparhafen");
+    assert_eq!(set.confirmed(&format!("state={state}&code=c2")).await, json!({ "bank": "Sparhafen", "known": null }));
     let all = set.settled().await;
     assert_eq!((all["banks"].as_array().unwrap().len(), all["accounts"].as_array().unwrap().len(), all["bookings"].as_array().unwrap().len()), (1, 1, 2));
     assert_eq!(all["banks"][0]["trouble"], Value::Null);
     assert!(set.fake.last("GET /accounts/u2/transactions").query.contains("date_from=20"));
 
     let state = set.start(json!({ "bank": "Sparhafen", "country": "DE", "address": HOME })).await;
-    set.back(&format!("state={state}&code=c3")).await;
+    set.confirmed(&format!("state={state}&code=c3")).await;
     assert_eq!(set.settled().await["banks"].as_array().unwrap().len(), 1, "the same accounts are the same bank");
 }
 
@@ -265,9 +280,9 @@ async fn a_second_login_that_shares_an_account_is_a_connection_of_its_own() {
     for [uid, ..] in [JOINT, FIRST, SECOND] {
         deliver(&set.fake, uid);
     }
-    assert_eq!(set.allow(sparhafen(), &[JOINT, FIRST]).await, "/?bank=Sparhafen&known=0");
+    assert_eq!(set.allow(sparhafen(), &[JOINT, FIRST]).await, json!({ "bank": "Sparhafen", "known": "0" }));
     set.settled().await;
-    assert_eq!(set.allow(sparhafen(), &[JOINT, SECOND]).await, "/?bank=Sparhafen+2&known=2");
+    assert_eq!(set.allow(sparhafen(), &[JOINT, SECOND]).await, json!({ "bank": "Sparhafen 2", "known": "2" }));
     let state = set.settled().await;
     let banks: Vec<_> = ["Gemeinsam", "Alex", "Mara"].map(|name| named(&state["accounts"], name)["bank"].clone()).into();
     assert_eq!(banks, ["Sparhafen", "Sparhafen", "Sparhafen 2"]);
@@ -305,7 +320,7 @@ async fn a_card_is_known_as_one_unless_the_user_has_said_otherwise() {
     new["accounts"][0]["cash_account_type"] = json!("CARD");
     set.fake.answer("POST /sessions", new);
     let state = set.start(sparhafen()).await;
-    set.back(&format!("state={state}&code=c")).await;
+    set.confirmed(&format!("state={state}&code=c")).await;
     let id = named(&set.settled().await["accounts"], "Gold")["id"].clone();
     let fetched = async || {
         set.c.ok("POST", "/banks/Sparhafen/fetch", json!({ "since": 0 })).await;
@@ -325,7 +340,7 @@ async fn an_account_that_joins_later_brings_its_whole_past() {
     deliver(&set.fake, "joint");
     set.allow(sparhafen(), &[FIRST]).await;
     set.settled().await;
-    assert_eq!(set.allow(json!({ "renew": "Sparhafen", "address": HOME }), &[FIRST, JOINT]).await, "/?bank=Sparhafen&known=1");
+    assert_eq!(set.allow(json!({ "renew": "Sparhafen", "address": HOME }), &[FIRST, JOINT]).await, json!({ "bank": "Sparhafen", "known": "1" }));
     let state = set.settled().await;
     let first = |uid: &str| {
         set.fake.asked().into_iter().filter(|a| a.what == format!("GET /accounts/{uid}/transactions")).map(|a| a.query).rfind(|q| !q.contains("key")).unwrap()
@@ -374,7 +389,7 @@ async fn a_consent_that_has_brought_nothing_yet_is_replaced_by_the_next() {
     set.allow(sparhafen(), &[FIRST]).await;
     set.settled().await;
     deliver(&set.fake, "first");
-    assert_eq!(set.allow(sparhafen(), &[FIRST]).await, "/?bank=Sparhafen&known=0");
+    assert_eq!(set.allow(sparhafen(), &[FIRST]).await, json!({ "bank": "Sparhafen", "known": "0" }));
     let state = set.settled().await;
     assert_eq!((state["banks"].as_array().unwrap().len(), state["accounts"].as_array().unwrap().len()), (1, 1));
 }
@@ -480,7 +495,7 @@ async fn the_euro_stays_the_main_currency_whatever_the_bank_lists_first() {
     ]);
     set.fake.answer("POST /sessions", both);
     let state = set.start(sparhafen()).await;
-    set.back(&format!("state={state}&code=c1")).await;
+    set.confirmed(&format!("state={state}&code=c1")).await;
     let state = set.settled().await;
     assert_eq!(state["currency"], "EUR");
     assert_eq!((&named(&state["accounts"], "Giro")["balance"], &named(&state["accounts"], "Dollars")["balance"]), (&json!(50000), &json!(4000)));
@@ -517,7 +532,7 @@ async fn an_account_in_several_currencies_is_one() {
     dollars["transaction_amount"]["currency"] = json!("USD");
     set.fake.answer("GET /accounts/u1/transactions", json!({ "continuation_key": null, "transactions": [dollars] }));
     let state = set.start(json!({ "bank": "Sparhafen", "country": "DE", "address": HOME })).await;
-    set.back(&format!("state={state}&code=c1")).await;
+    set.confirmed(&format!("state={state}&code=c1")).await;
     let all = set.settled().await;
     assert_eq!((&named(&all["accounts"], "Girokonto")["balance"], &named(&all["bookings"], "Diner")["amount"]), (&json!(14000), &json!(-1000)));
 }
@@ -546,7 +561,7 @@ async fn two_people_with_one_shared_account_both_have_it_as_their_own() {
     deliver(&fake, "u2");
     let hers = Set { c: mara, fake, key };
     let state = hers.start(json!({ "bank": "Sparhafen", "country": "DE", "address": HOME })).await;
-    assert!(hers.back(&format!("state={state}&code=c2")).await.starts_with("/?bank=Sparhafen&known="));
+    assert_eq!(hers.confirmed(&format!("state={state}&code=c2")).await["bank"], "Sparhafen");
     let state = hers.settled().await;
     let hers = hers.c;
     assert_eq!((state["accounts"].as_array().unwrap().len(), state["banks"][0]["name"].as_str()), (1, Some("Sparhafen")));
@@ -578,7 +593,7 @@ async fn a_consent_only_goes_to_the_bank_it_was_asked_for() {
     let before = sealed();
     let state = set.start(json!({ "renew": "Sparhafen", "address": HOME })).await;
     set.c.app.db().execute("UPDATE bank SET way = 'fints'", []).unwrap();
-    assert_eq!(set.back(&format!("state={state}&code=c2")).await, "/?trouble=not_found");
+    assert_eq!(set.confirmed(&format!("state={state}&code=c2")).await, json!({ "error": "not_found" }));
     set.c.app.db().execute("UPDATE bank SET way = 'enable'", []).unwrap();
 
     let state = set.start(json!({ "renew": "Sparhafen", "address": HOME })).await;
@@ -591,6 +606,77 @@ async fn a_consent_only_goes_to_the_bank_it_was_asked_for() {
         set.c.app.db().execute("INSERT OR REPLACE INTO setting VALUES ('restored', '5')", []).unwrap();
         drop(held);
     };
-    assert_eq!(tokio::join!(set.back(&query), meanwhile).0, "/?trouble=authorization_failed");
+    assert_eq!(tokio::join!(set.confirmed(&query), meanwhile).0, json!({ "error": "authorization_failed" }));
     assert_eq!(sealed(), before);
+}
+
+/// The other person at the app of this set, with the owner signed in too.
+async fn beside_the_owner() -> (Client, Set) {
+    let Set { c, fake, key } = Set::new().await;
+    let owner = c.locked("correct horse").await;
+    let mara = owner.invites("Mara", &[]).await;
+    (owner, Set { c: mara, fake, key })
+}
+
+#[tokio::test]
+async fn nothing_is_asked_of_the_bank_before_the_app_confirms_the_return() {
+    let set = Set::new().await;
+    assert_eq!(set.confirm("123456").await, json!({ "error": "authorization_failed" }));
+    let state = set.start(sparhafen()).await;
+    assert_eq!(set.c.state().await["consent"], Value::Null);
+    let code = set.arrived(&format!("state={state}&code=c1")).await;
+    assert!(code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit()), "{code}");
+    assert_eq!((set.times("POST /sessions"), &set.c.state().await["consent"]), (0, &json!("Sparhafen")));
+
+    assert_eq!(set.back(&format!("state={state}&code=c2")).await, "/?trouble=authorization_failed");
+    assert_eq!(set.confirm(&code).await, json!({ "bank": "Sparhafen", "known": "0" }));
+    assert_eq!(serde_json::from_str::<Value>(&set.fake.last("POST /sessions").body).unwrap(), json!({ "code": "c1" }));
+    assert_eq!(set.c.state().await["consent"], Value::Null);
+    assert_eq!(set.confirm(&code).await, json!({ "error": "authorization_failed" }));
+}
+
+#[tokio::test]
+async fn a_link_that_somebody_else_opened_connects_nothing() {
+    let (owner, hers) = beside_the_owner().await;
+    let state = hers.start(sparhafen()).await;
+    let code = hers.arrived(&format!("state={state}&code=c1")).await;
+    assert_eq!(owner.state().await["consent"], Value::Null);
+    let (_, answer) = owner.send("POST", "/enable/confirm", json!({ "code": code })).await;
+    assert_eq!(answer, json!({ "error": "authorization_failed" }));
+    assert_eq!((hers.times("POST /sessions"), &hers.c.state().await["banks"]), (0, &json!([])));
+}
+
+#[tokio::test]
+async fn whoever_started_cannot_guess_the_code_of_the_other_browser() {
+    let (_, hers) = beside_the_owner().await;
+    let state = hers.start(sparhafen()).await;
+    let code = hers.arrived(&format!("state={state}&code=c1")).await;
+    let wrong = if code == "000000" { "111111" } else { "000000" };
+    for _ in 0..4 {
+        assert_eq!(hers.confirm(wrong).await, json!({ "error": "confirmation_wrong" }));
+    }
+    assert_eq!(hers.confirm(wrong).await, json!({ "error": "authorization_failed" }));
+    assert_eq!(hers.confirm(&code).await, json!({ "error": "authorization_failed" }));
+    assert_eq!((hers.times("POST /sessions"), &hers.c.state().await["consent"]), (0, &Value::Null));
+}
+
+#[tokio::test]
+async fn a_return_that_nobody_confirms_runs_out() {
+    let set = Set::new().await;
+    let state = set.start(sparhafen()).await;
+    let code = set.arrived(&format!("state={state}&code=c1")).await;
+    set.c.app.db().execute("UPDATE consent SET until = '2026-01-01T10:00:00Z'", []).unwrap();
+    assert_eq!(set.c.state().await["consent"], Value::Null);
+    assert_eq!(set.confirm(&code).await, json!({ "error": "authorization_failed" }));
+    assert_eq!(set.times("POST /sessions"), 0);
+}
+
+#[tokio::test]
+async fn a_consent_that_was_under_way_during_an_update_still_arrives() {
+    let set = Set::new().await;
+    let state = set.start(sparhafen()).await;
+    set.c.app.db().execute("UPDATE consent SET bank = ''", []).unwrap();
+    let code = set.arrived(&format!("state={state}&code=c1")).await;
+    assert_eq!(set.c.state().await["consent"], "");
+    assert_eq!(set.confirm(&code).await["bank"], "Sparhafen");
 }

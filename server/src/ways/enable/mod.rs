@@ -4,7 +4,7 @@
 mod consent;
 mod service;
 
-pub use consent::{back, banks, forget, look, set_up, start};
+pub use consent::{back, banks, confirm, forget, look, set_up, start, waiting};
 
 use jiff::Timestamp;
 use jiff::civil::Date;

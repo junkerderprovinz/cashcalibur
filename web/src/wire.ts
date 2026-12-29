@@ -1,11 +1,13 @@
-import type { Account, Bank, Booking, Category, Coin, Contract, Expected, Goal, Loan, Offer, Person, Position, Pot, Project, Rule } from "./data.ts";
+import type { Account, Bank, Booking, Category, Coin, Contract, Crossing, Expected, Goal, Loan, Offer, Person, Position, Pot, Project, Rule } from "./data.ts";
 
 /** What the server knows. Bookings come as changes, everything else comes whole. */
 export interface Reply {
   rev: number; full: boolean; today: string; currency: string; person: { id: string; name: string; owner: boolean };
-  bookings: Booking[]; gone: string[]; accounts: Account[]; banks: Bank[]; categories: Category[]; contracts: Contract[]; candidates: Contract[];
+  bookings: Booking[]; gone: string[]; accounts: Account[]; crossings: Crossing[]; banks: Bank[]; categories: Category[]; contracts: Contract[]; candidates: Contract[];
   rules: Rule[]; goals: Goal[]; loans: Loan[]; projects: Project[]; positions: Position[]; coins: Record<string, Coin>;
   upcoming: Expected[]; worth: { month: string; value: number }[]; people: Person[]; offers: Offer[]; pot?: Pot;
+  /** The bank whose consent waits to be confirmed, empty where its name is not known. */
+  consent?: string;
   prefs: Record<string, unknown>; ki: Record<string, unknown>; backups?: Record<string, unknown>; locked: boolean;
 }
 

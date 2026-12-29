@@ -10,7 +10,7 @@ import { useEdit } from "./entry.tsx";
 import { daysBetween, joined, longDay, money, monthName, shortDay, signed } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { goalStep } from "./goals.tsx";
-import { Amount, Ties, useLink, useSplit } from "./parts.tsx";
+import { Amount, CrossingRow, Ties, useLink, useSplit } from "./parts.tsx";
 import { guaranteeSaid, isRunning } from "./guarantee.ts";
 import { SPANS, type Span } from "./periods.ts";
 import { pictureOf } from "./pictures.ts";
@@ -89,6 +89,7 @@ function BookingSteps(props: { b: Accessor<Booking>; frame: Frame; shut?: boolea
     <div class="stack">
       <Show when={loose}><Amount b={b()} /></Show>
       <Show when={ideaOf(b())}>{(idea) => <Row name={`Gehört das zu ${idea().sub ?? idea().category}?`} sub={idea().sub ? `Vorschlag deiner KI, ${idea().category}` : "Vorschlag deiner KI"} tile={<CategoryTile name={idea().category} sub={idea().sub} />} end={<Action label="Ja" glyph="IconCheck" disabled={busy()} onClick={() => put(idea(), true)} />} />}</Show>
+      <Show when={loose}><CrossingRow b={b()} /></Show>
       <CategoryPick income value={b().category ? { category: b().category!, sub: b().sub } : null} onNew={() => open({ kind: "category", assign: b().id })} onPick={pick} />
       <Show when={loose}>{ties()}</Show>
     </div>
@@ -103,6 +104,7 @@ function BookingSteps(props: { b: Accessor<Booking>; frame: Frame; shut?: boolea
           <Row class="at-place" name={b().sub ?? b().category ?? "Ohne Kategorie"} sub="Wie beim Einkauf" tile={<CategoryTile name={b().category} sub={b().sub} />} onClick={bought() && (() => open({ kind: "booking", id: b().refundOf! }))} />
         </Show>
         <Show when={b().contract}>{(name) => <Row name="Zum Vertrag" tile={<Tile art="y-vertrag" />} onClick={() => open({ kind: "contract", id: name() })} />}</Show>
+        <CrossingRow b={b()} />
         <Show when={!kind() && !b().refundOf}><Switch label="Zählt als Ausgabe" art="b-kasse" checked={!b().aside} onChange={(on) => patchBooking(b().id, { aside: !on })} /></Show>
         <Show when={kind() !== "move" && !b().route && !b().refundOf}><Switch label="Für die Steuer" art="b-paragraf" checked={countsForTax(b())} onChange={(on) => patchBooking(b().id, { tax: on === byCategory(b()) ? null : on })} /></Show>
       </div>

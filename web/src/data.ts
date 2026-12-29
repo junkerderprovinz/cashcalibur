@@ -70,6 +70,8 @@ export type Sort = "giro" | "gemeinschaft" | "geschaeft" | "kinder" | "kreditkar
 export interface Account { id: string; holder: string; shared?: string[]; asked?: string[]; declined?: string[]; name: string; bank: string | null; connected: boolean; balance: number; meant?: number; rates?: Record<string, number>; kind: AccountKind; sort?: Sort; coins?: [sign: string, amount: number][]; address?: string; art?: Art; archived?: boolean; withheld?: boolean }
 /** An account that the person in `from` would like to show the user. */
 export interface Offer { account: string; name: string; from: string }
+/** What is paid between an account of mine and one that somebody else shares with me. `moves` says whether those are transfers, null until I have said so. */
+export interface Crossing { account: string; other: string; moves: boolean | null; bookings: string[] }
 /** `via` is a way or the exchange it comes from, `until` the day the user has to allow the access again. While `loading`, older bookings are still on their way.
  *  A bank that is `givenUp` has refused so often that the server waits for the user. */
 export interface Bank { name: string; via: string; until: string | null; synced: string | null; trouble: string | null; loading?: boolean; givenUp?: boolean }

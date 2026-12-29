@@ -79,6 +79,7 @@ const SENTENCES: Record<string, string> = {
   redirect_not_allowed: "Bei Enable Banking fehlt noch die Rückadresse dieser App.",
   bank_unknown: "Diese Bank ist nicht dabei.",
   authorization_declined: "Du hast den Zugriff bei der Bank nicht erlaubt. Verbunden ist deshalb nichts.",
+  confirmation_wrong: "Der Code stimmt nicht. Schau bitte noch einmal nach.",
   authorization_failed: "Die Freigabe ist abgelaufen. Fang bitte noch einmal an.",
   no_accounts: "Bei Enable Banking ist noch keines deiner Konten mit der Anwendung verknüpft.",
   access_missing: "Der Zugang zu dieser Bank fehlt hier. Verbinde sie bitte neu.",

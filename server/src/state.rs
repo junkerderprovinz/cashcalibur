@@ -16,7 +16,7 @@ use crate::app::App;
 use crate::auth::{self, Caller, Who};
 use crate::error::{Error, Result};
 use crate::ids::Id;
-use crate::{accounts, backups, bookings, categories, contracts, goals, loans, people, pot, projects, rates, recurring, rules, shares, ways};
+use crate::{accounts, backups, bookings, categories, contracts, crossings, goals, loans, people, pot, projects, rates, recurring, rules, shares, ways};
 
 /// What a client shows. Bookings come as changes since the revision it knows,
 /// the rest is small enough to come whole.
@@ -31,6 +31,7 @@ pub struct State {
     bookings: Vec<bookings::Booking>,
     gone: Vec<Id>,
     accounts: Vec<accounts::Account>,
+    crossings: Vec<crossings::Crossing>,
     banks: Vec<Bank>,
     categories: Vec<categories::Category>,
     contracts: Vec<contracts::Contract>,
@@ -51,6 +52,9 @@ pub struct State {
     ki: Map<String, Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     backups: Option<backups::Settings>,
+    /// The bank whose consent waits for this person to confirm it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    consent: Option<String>,
     /// Whether the app asks for a password.
     locked: bool,
 }
@@ -115,6 +119,7 @@ pub fn of(db: &Connection, who: &Who, since: i64, today: Date) -> Result<State> 
         bookings: bookings::since(db, since)?,
         gone: if full { vec![] } else { bookings::gone_since(db, since)? },
         accounts: accounts::list(db)?,
+        crossings: crossings::list(db)?,
         banks: banks(db)?,
         categories: categories::list(db)?,
         candidates: recurring::candidates(db, today)?.into_iter().map(|c| c.into_contract(db)).collect::<Result<_>>()?,
@@ -133,6 +138,7 @@ pub fn of(db: &Connection, who: &Who, since: i64, today: Date) -> Result<State> 
         prefs: people::prefs(db, who)?,
         ki: people::ki(db, who)?,
         backups: if who.owner { Some(backups::settings(db)?) } else { None },
+        consent: ways::enable::waiting(db, who)?,
         locked: auth::password_set(db)?,
     })
 }

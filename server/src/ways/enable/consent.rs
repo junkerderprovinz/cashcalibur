@@ -23,6 +23,11 @@ use crate::ways::{self, Delivered, RESTORED};
 
 /// Where a bank sends the browser back to.
 const RETURN: &str = "/api/enable/return";
+/// How many minutes a return waits to be confirmed. The code of the service does
+/// not live long either.
+const WAITS: i64 = 10;
+/// How many wrong secrets a return stands.
+const TRIES: i64 = 5;
 
 pub async fn look(State(app): State<App>) -> Result<Json<Value>> {
     let ready = app.vault.read::<Login>(&app.db(), LOGIN)?.is_some();
@@ -177,7 +182,10 @@ pub async fn start(State(app): State<App>, Extension(who): Extension<Who>, Json(
     let sent: Sent = service.post("/auth", &body).await?;
     let db = app.read(&who)?;
     db.execute("DELETE FROM consent WHERE julianday(until) < julianday(?)", [now])?;
-    db.execute("INSERT INTO consent VALUES (?, ?, ?, ?)", params![digest(&state), who.person, known, now + 1.hour()])?;
+    db.execute(
+        "INSERT INTO consent (state_hash, person_id, bank_id, until, bank) VALUES (?, ?, ?, ?, ?)",
+        params![digest(&state), who.person, known, now + 1.hour(), bank.name],
+    )?;
     Ok(Json(json!({ "url": sent.url })))
 }
 
@@ -189,18 +197,46 @@ pub struct Back {
     error: Option<String>,
 }
 
-/// Where the bank sends the browser. The cookie does not come along from
-/// another website, so the state has to vouch for the user.
+/// Where the bank sends the browser. That can be the one of somebody else who
+/// was given the link, so this only keeps the code of the service and hands the
+/// browser a secret. The cookie does not come along from another website, so
+/// the state alone says whose way this is.
 pub async fn back(State(app): State<App>, Query(back): Query<Back>) -> Redirect {
-    let said = match arrive(&app, back).await {
-        Ok((bank, known)) => vec![("bank", bank)].into_iter().chain(known.map(|id| ("known", id.to_string()))).collect(),
+    match arrive(&app, back) {
+        Ok(secret) => Redirect::to(&format!("/?arrived={secret}")),
         Err(e) => {
             tracing::warn!("return from a bank: {}", e.code());
-            vec![("trouble", e.code().to_owned())]
+            Redirect::to(&format!("/?trouble={}", e.code()))
         }
+    }
+}
+
+const FAILED: Error = Error::Upstream("authorization_failed");
+
+fn arrive(app: &App, back: Back) -> Result<String> {
+    let (state, now) = (digest(&back.state), Timestamp::now());
+    let sql = "SELECT person_id FROM consent WHERE state_hash = ? AND code IS NULL AND julianday(until) >= julianday(?)";
+    let person: Option<i64> = app.db().query_row(sql, params![state, now], |r| r.get(0)).optional()?;
+    let who = Who::of(&app.db(), person.ok_or(FAILED)?)?;
+    let Some(code) = back.code.filter(|_| back.error.is_none()) else {
+        app.db().execute("DELETE FROM consent WHERE state_hash = ?", [state])?;
+        return Err(if back.error.as_deref() == Some("access_denied") { Error::Upstream("authorization_declined") } else { FAILED });
     };
-    let query = Url::parse_with_params("http://here", said).ok().and_then(|u| u.query().map(str::to_owned));
-    Redirect::to(&format!("/?{}", query.unwrap_or_default()))
+    let secret = format!("{:06}", u64::from_le_bytes(random()?) % 1_000_000);
+    app.write(&who, |db| {
+        let sql = "UPDATE consent SET code = ?, secret_hash = ?, until = ? WHERE state_hash = ? AND code IS NULL";
+        match db.execute(sql, params![app.vault.seal(&code)?, digest(&secret), now + WAITS.minutes(), state])? {
+            0 => Err(FAILED),
+            _ => Ok(()),
+        }
+    })?;
+    Ok(secret)
+}
+
+/// The bank whose consent has arrived for this person.
+pub fn waiting(db: &Connection, who: &Who) -> Result<Option<String>> {
+    let sql = "SELECT bank FROM consent WHERE person_id = ? AND code IS NOT NULL AND julianday(until) >= julianday(?) ORDER BY until DESC LIMIT 1";
+    Ok(db.query_row(sql, params![who.person, Timestamp::now()], |r| r.get(0)).optional()?)
 }
 
 #[derive(Deserialize)]
@@ -217,52 +253,76 @@ struct Granted {
     valid_until: Timestamp,
 }
 
-/// Writes the new consent down and begins to fetch. Returns the bank's name and,
-/// where it brings an account that is new, the newest one from before.
-async fn arrive(app: &App, back: Back) -> Result<(String, Option<i64>)> {
-    let failed = Error::Upstream("authorization_failed");
-    let sql = "DELETE FROM consent WHERE state_hash = ?1 AND julianday(until) >= julianday(?2) RETURNING person_id, bank_id";
-    let (known, restored): (Option<(i64, Option<Id>)>, Option<i64>) = {
-        let db = app.db();
-        let known = db.query_row(sql, params![digest(&back.state), Timestamp::now()], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
-        (known, settings::read(&db, RESTORED)?)
-    };
-    let Some((person, known)) = known else { return Err(failed) };
-    if let Some(error) = back.error {
-        return Err(if error == "access_denied" { Error::Upstream("authorization_declined") } else { failed });
-    }
-    let Some(code) = back.code else { return Err(failed) };
-    let session: Session = Service::of(app)?.post("/sessions", &json!({ "code": code })).await?;
+#[derive(Deserialize)]
+pub struct Confirm {
+    /// The secret that the browser got which came back.
+    code: String,
+}
+
+#[derive(Serialize)]
+pub struct Confirmed {
+    bank: String,
+    /// Where the bank brings an account that is new, the newest one from before.
+    known: Option<Id>,
+}
+
+/// Whoever started says that the consent is theirs. Only then the service is
+/// asked for the accounts, and the app begins to fetch.
+pub async fn confirm(State(app): State<App>, Extension(who): Extension<Who>, Json(given): Json<Confirm>) -> Result<Json<Confirmed>> {
+    let kept = app.write(&who, |db| take(db, &who, &given.code))??;
+    // On its own, since the code works once and a phone may hang up meanwhile.
+    Ok(Json(tokio::spawn(redeem(app, who, kept)).await??))
+}
+
+async fn redeem(app: App, who: Who, (known, code, restored): Kept) -> Result<Confirmed> {
+    let code: String = app.vault.unseal(&code)?;
+    let session: Session = Service::of(&app)?.post("/sessions", &json!({ "code": code })).await?;
     if session.accounts.is_empty() {
         return Err(Error::Upstream("no_accounts"));
     }
     let until = day_of(session.access.valid_until);
     let access = Access { bank: session.aspsp, business: session.psu_type == "business", accounts: session.accounts };
-    let who = Who::of(&app.db(), person)?;
     let (bank, name, known) = app.write(&who, |db| {
         // A backup can have other people and banks behind the same numbers.
         if settings::read::<i64>(db, RESTORED)? != restored {
-            return Err(failed);
+            return Err(FAILED);
         }
-        let (bank, name) = place(app, db, &who, known, &access)?;
+        let (bank, name) = place(&app, db, &who, known, &access)?;
         let mut new = false;
         for a in access.accounts.iter().filter(|a| a.uid.is_some()) {
             new |= ways::find(db, bank, &a.reference(), a.iban())?.is_none();
         }
-        let newest = db.query_row("SELECT coalesce(max(id), 0) FROM account WHERE holder = ?", [person], |r| r.get(0))?;
+        let newest = db.query_row("SELECT coalesce(max(id), 0) FROM account WHERE holder = ?", [who.person], |r| r.get(0))?;
         db.execute(
             "UPDATE bank SET access = ?, valid_until = ?, trouble = NULL, loading = 1, due_at = ? WHERE id = ?",
             params![app.vault.seal(&access)?, until, Timestamp::now() + 1.hour(), bank],
         )?;
         Ok((bank, name, new.then_some(newest)))
     })?;
-    let app = app.clone();
     tokio::spawn(async move {
         if let Err(e) = ways::refresh_anew(&app, bank).await {
             tracing::warn!("fetch a new bank: {}", e.code());
         }
     });
-    Ok((name, known))
+    Ok(Confirmed { bank: name, known })
+}
+
+/// What a return has left for the person: the bank to renew, the sealed code of
+/// the service, and which backup is in place.
+type Kept = (Option<Id>, Vec<u8>, Option<i64>);
+
+/// Takes a return out for whoever knows its secret. A wrong one counts against
+/// all that wait for this person, so the refusal must not undo the change.
+fn take(db: &Connection, who: &Who, secret: &str) -> Result<Result<Kept>> {
+    db.execute("DELETE FROM consent WHERE julianday(until) < julianday(?)", [Timestamp::now()])?;
+    let sql = "DELETE FROM consent WHERE person_id = ? AND secret_hash = ? AND code IS NOT NULL RETURNING bank_id, code";
+    let kept = db.query_row(sql, params![who.person, digest(secret)], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+    if let Some((bank, code)) = kept {
+        return Ok(Ok((bank, code, settings::read(db, RESTORED)?)));
+    }
+    db.execute("UPDATE consent SET tries = tries + 1 WHERE person_id = ? AND code IS NOT NULL", [who.person])?;
+    db.execute("DELETE FROM consent WHERE tries >= ?", [TRIES])?;
+    Ok(Err(if waiting(db, who)?.is_some() { Error::Invalid("confirmation_wrong") } else { FAILED }))
 }
 
 /// The bank to renew, or the one that has these accounts already, or a new one.
