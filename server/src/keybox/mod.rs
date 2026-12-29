@@ -3,8 +3,9 @@
 //!
 //! The same machine opens the file by itself, so work by the clock goes on after
 //! a restart. On another machine it takes the owner's password or a recovery
-//! code, which seals the key to the new machine. Until there is a password, or
-//! where nothing tells the machine from others, the key stays readable.
+//! code, which seals the key to the new machine. Until there is a password the
+//! key stays readable, and so it does where nothing tells the machine from the
+//! disk with the data.
 
 mod machine;
 
@@ -28,6 +29,7 @@ use crate::app::App;
 use crate::auth::{self, Caller, Refusal, Who};
 use crate::error::{Error, Result};
 use crate::secrets::{Stretch, Vault, random};
+pub use machine::Ids;
 
 type Key = [u8; 32];
 
@@ -47,7 +49,9 @@ const UNFINISHED: &str = ".key-";
 pub struct Keybox {
     /// None keeps the key in memory.
     path: Option<PathBuf>,
-    machine: Vec<String>,
+    machine: Ids,
+    /// Whether the machine seal in the file has opened here.
+    held: bool,
     inner: Mutex<Inner>,
 }
 
@@ -127,11 +131,12 @@ impl Keybox {
     /// Reads the file or makes one with a new key. It comes back locked where
     /// this machine does not open it.
     pub fn open(path: &Path) -> anyhow::Result<Keybox> {
-        Keybox::on(path, machine::ids(Path::new("/sys")))
+        let data = path.parent().and_then(machine::device);
+        Keybox::on(path, machine::ids(Path::new("/sys"), data.as_deref()))
     }
 
     /// The same on a machine that is known by these identifiers.
-    pub fn on(path: &Path, machine: Vec<String>) -> anyhow::Result<Keybox> {
+    pub fn on(path: &Path, machine: Ids) -> anyhow::Result<Keybox> {
         clear_unfinished(path)?;
         let file: Option<File> = match std::fs::read(path) {
             Ok(text) => Some(serde_json::from_slice(&text).with_context(|| format!("{} is damaged", path.display()))?),
@@ -147,14 +152,12 @@ impl Keybox {
         if file.version != VERSION {
             bail!("{} was written by a newer version of CoinRealm", path.display());
         }
-        let key = file.key.or_else(|| {
-            let seal = file.machine.as_ref()?;
-            machine.iter().find_map(|id| seal.open("machine", id)).map(|(key, _)| key)
-        });
+        let sealed = file.machine.as_ref().and_then(|seal| machine.good.iter().chain(&machine.weak).find_map(|id| seal.open("machine", id)));
+        let key = file.key.or(sealed.map(|(key, _)| key));
         if key.is_some_and(|key| file.check != mac(&key, "check")) {
             bail!("{} is damaged", path.display());
         }
-        let keybox = Keybox { path: Some(path.to_owned()), machine, inner: Mutex::new(Inner { key, file }) };
+        let keybox = Keybox { path: Some(path.to_owned()), machine, held: sealed.is_some(), inner: Mutex::new(Inner { key, file }) };
         // The key is open either way, and the next start tries again.
         if key.is_some()
             && let Err(e) = keybox.change(&mut keybox.inner(), |_| {})
@@ -165,13 +168,13 @@ impl Keybox {
     }
 
     pub fn in_memory() -> Keybox {
-        Keybox::holding([0; 32], None, vec![])
+        Keybox::holding([0; 32], None, Ids::default())
     }
 
-    fn holding(key: Key, path: Option<PathBuf>, machine: Vec<String>) -> Keybox {
+    fn holding(key: Key, path: Option<PathBuf>, machine: Ids) -> Keybox {
         let check = mac(&key, "check");
         let file = File { version: VERSION, key: Some(key), machine: None, sealed_to: None, passwords: BTreeMap::new(), codes: None, check };
-        Keybox { path, machine, inner: Mutex::new(Inner { key: Some(key), file }) }
+        Keybox { path, machine, held: false, inner: Mutex::new(Inner { key: Some(key), file }) }
     }
 
     fn inner(&self) -> MutexGuard<'_, Inner> {
@@ -187,7 +190,7 @@ impl Keybox {
         let inner = self.inner();
         State {
             locked: inner.key.is_none(),
-            readable: inner.file.key.is_some(),
+            readable: inner.key.is_some_and(|key| inner.file.key.is_some() || inner.file.sealed_to != self.mark(&key)),
             recoverable: inner.file.passwords.contains_key(&OWNER),
             codes: inner.file.codes.as_ref().map_or(0, |c| c.boxes.len()),
         }
@@ -306,16 +309,29 @@ impl Keybox {
 
     /// Seals the key to this machine as soon as a password opens it elsewhere.
     fn fit(&self, key: &Key, file: &mut File) -> Result {
-        if self.machine.is_empty() || file.passwords.is_empty() {
+        if file.passwords.is_empty() {
             (file.key, file.machine, file.sealed_to) = (Some(*key), None, None);
             return Ok(());
         }
+        let here = self.mark(key);
+        if here.is_none() {
+            // A seal that opens here beats a readable key, however weak it is.
+            if !self.held || file.machine.is_none() {
+                (file.key, file.machine, file.sealed_to) = (Some(*key), None, None);
+            }
+            return Ok(());
+        }
         file.key = None;
-        let here = mac(key, &format!("machine {}", self.machine.join("|")));
-        if file.sealed_to != Some(here) {
-            (file.machine, file.sealed_to) = (Some(Seal::new(key, "machine", &self.machine)?), Some(here));
+        if file.sealed_to != here {
+            (file.machine, file.sealed_to) = (Some(Seal::new(key, "machine", &self.machine.good)?), here);
         }
         Ok(())
+    }
+
+    /// What tells a seal to the good names of this machine, if it has any.
+    fn mark(&self, key: &Key) -> Option<Key> {
+        let good = &self.machine.good;
+        (!good.is_empty()).then(|| mac(key, &format!("machine {}", good.join("|"))))
     }
 
     /// A crash leaves either the old file or the new one.
@@ -459,7 +475,12 @@ mod tests {
         }
 
         fn on(&self, machine: &[&str]) -> Keybox {
-            Keybox::on(&self.path(), machine.iter().map(|id| id.to_string()).collect()).unwrap()
+            self.known_by(machine, &[])
+        }
+
+        fn known_by(&self, good: &[&str], weak: &[&str]) -> Keybox {
+            let list = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect();
+            Keybox::on(&self.path(), Ids { good: list(good), weak: list(weak) }).unwrap()
         }
 
         fn text(&self) -> String {
@@ -696,6 +717,56 @@ mod tests {
     }
 
     #[test]
+    fn a_seal_to_a_weak_name_is_not_swapped_for_a_readable_key() {
+        let disk = Disk::new();
+        let keybox = disk.on(&["disk one", "disk two"]);
+        keybox.set_password("open sesame").unwrap();
+        let before = disk.text();
+        let again = disk.known_by(&[], &["disk two"]);
+        assert_eq!(again.key("database"), keybox.key("database"));
+        assert_eq!(disk.text(), before);
+        assert_eq!(again.state(), State { locked: false, readable: true, recoverable: true, codes: 0 });
+
+        again.new_codes().unwrap();
+        again.set_password("another").unwrap();
+        assert!(serde_json::from_str::<File>(&disk.text()).unwrap().key.is_none());
+        assert!(!locked(&disk.known_by(&[], &["disk one"])));
+        assert!(locked(&disk.on(&["elsewhere"])));
+    }
+
+    #[test]
+    fn a_good_name_takes_the_place_of_a_weak_one() {
+        let disk = Disk::new();
+        disk.on(&["data disk"]).set_password("open sesame").unwrap();
+        let before = disk.text();
+        let mut keybox = disk.known_by(&[], &["data disk"]);
+        keybox.machine = Ids { good: vec!["board".into()], weak: vec!["data disk".into()] };
+        keybox.path = Some(disk.0.path().join("gone/key"));
+        assert!(keybox.keep_to_owner().is_err());
+        assert_eq!((disk.text(), keybox.state().readable), (before, true));
+
+        assert!(!disk.known_by(&["board"], &["data disk"]).state().readable);
+        assert!(!locked(&disk.on(&["board"])));
+        assert!(locked(&disk.on(&["data disk"])));
+    }
+
+    #[test]
+    fn a_machine_without_a_good_name_asks_for_the_password_once() {
+        let disk = Disk::new();
+        disk.on(&[HOME]).set_password("open sesame").unwrap();
+        assert!(disk.known_by(&[], &["data disk"]).unlock("open sesame").unwrap());
+        assert_eq!(disk.on(&[]).state(), State { locked: false, readable: true, recoverable: true, codes: 0 });
+    }
+
+    #[test]
+    fn a_weak_name_never_seals_the_key() {
+        let disk = Disk::new();
+        let keybox = disk.known_by(&[], &["data disk"]);
+        keybox.set_password("open sesame").unwrap();
+        assert!(keybox.state().readable && !locked(&disk.on(&["elsewhere"])));
+    }
+
+    #[test]
     fn the_seal_follows_the_disks_as_they_are_replaced() {
         let disk = Disk::new();
         let keybox = disk.on(&["disk one", "disk two"]);
@@ -717,7 +788,7 @@ mod tests {
         let newer = disk.text().replace("\"version\":1", "\"version\":2");
         for text in ["", "{", "{}", &newer, &serde_json::to_string(&other).unwrap()] {
             std::fs::write(disk.path(), text).unwrap();
-            assert!(Keybox::on(&disk.path(), vec![]).is_err(), "{text}");
+            assert!(Keybox::on(&disk.path(), Ids::default()).is_err(), "{text}");
             assert_eq!(disk.text(), text);
         }
     }

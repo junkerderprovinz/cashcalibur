@@ -14,7 +14,7 @@ use axum::http::{Request, StatusCode};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use coinrealm::app::App;
-use coinrealm::keybox::{self, Keybox};
+use coinrealm::keybox::{self, Ids, Keybox};
 use coinrealm::locked;
 use common::{Client, Console};
 use futures_util::future::join_all;
@@ -35,7 +35,7 @@ fn has(bytes: &[u8], text: &[u8]) -> bool {
 }
 
 fn on(folder: &Path, machine: &str) -> Arc<Keybox> {
-    Arc::new(Keybox::on(&folder.join("key"), vec![machine.to_owned()]).unwrap())
+    Arc::new(Keybox::on(&folder.join("key"), Ids { good: vec![machine.to_owned()], weak: vec![] }).unwrap())
 }
 
 fn start(folder: &Path, keybox: Arc<Keybox>) -> App {
@@ -190,7 +190,7 @@ async fn a_missing_key_is_not_replaced_beside_a_database() {
     assert!(App::open(folder.path(), || date(2026, 12, 22)).is_err());
     assert!(!key.exists());
 
-    Keybox::on(&key, vec![]).unwrap();
+    Keybox::on(&key, Ids::default()).unwrap();
     assert!(App::open(folder.path(), || date(2026, 12, 22)).is_err(), "the key of another folder");
     std::fs::rename(&aside, &key).unwrap();
     assert_eq!(Client::in_folder(folder).account("Giro").await["name"], "Giro");
@@ -375,6 +375,17 @@ async fn the_owner_sees_how_the_key_lies_and_gets_new_codes() {
     assert_eq!(serde_json::from_slice::<Value>(&answer).unwrap()["codes"].as_array().unwrap().len(), 5);
     let seen = client.ok("GET", "/encryption", Value::Null).await;
     assert_eq!((&seen["sealed"], &seen["codes"]), (&json!(true), &json!(5)));
+}
+
+#[tokio::test]
+async fn a_key_sealed_to_the_disk_with_the_data_is_called_readable() {
+    let folder = Arc::new(folder_of("data disk").await);
+    let known = Ids { good: vec![], weak: vec!["data disk".into()] };
+    let keybox = Arc::new(Keybox::on(&folder.path().join("key"), known).unwrap());
+    let app = start(folder.path(), keybox);
+    write_down(&app, None);
+    let seen = Client::of(app, Some(folder)).ok("GET", "/encryption", Value::Null).await;
+    assert_eq!(seen, json!({ "sealed": true, "readable": true, "codes": 0 }));
 }
 
 #[tokio::test]

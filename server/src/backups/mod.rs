@@ -528,7 +528,9 @@ pub async fn restore_kept(
     who.must_own()?;
     auth::must_be_fresh(&app, &caller)?;
     let file = File::open(find(&app, &name)?)?;
-    restore::run(app, file, given.password, caller).await
+    // Whoever can put a file there has the server anyway, so it may be as large as
+    // a backup gets.
+    restore::run(app, file, given.password, caller, u64::MAX).await
 }
 
 /// Takes a form with the password, if there is one, before the file.
@@ -550,7 +552,8 @@ pub async fn restore_upload(State(app): State<App>, Extension(who): Extension<Wh
                 let mut file = out.into_std().await;
                 file.seek(SeekFrom::Start(0))?;
                 fresh?;
-                return restore::run(app, file, password, caller).await;
+                let most = app.load.limits.uploaded;
+                return restore::run(app, file, password, caller, most).await;
             }
             _ => {}
         }

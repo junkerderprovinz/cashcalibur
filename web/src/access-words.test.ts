@@ -1,4 +1,4 @@
-import { signInReauthTextEn, signInTextEn, signInTileTextEn } from "@glimstone/core";
+import { encryptionBand, signInReauthTextEn, signInTextEn, signInTileTextEn } from "@glimstone/core";
 import { expect, test } from "vitest";
 import { CARD, KEY, OFFER, REAUTH, REFUSED, SHARING, TILE, WITH_CODE, afterReset, losing } from "./access-words.ts";
 
@@ -40,4 +40,9 @@ test("whoever has passkeys reads what a new password does to them, before and af
   expect(many.hint).toBe(`${TILE.password.hint} Deine 3 Passkeys werden dabei gelöscht.`);
   expect(one.saved).toBe("Das Passwort ist gespeichert. Alle anderen Geräte sind abgemeldet. Dein Passkey ist gelöscht. Unter Einstellungen > Sperre kannst du das wieder einrichten.");
   expect(many.saved).toContain("Deine 3 Passkeys sind gelöscht.");
+});
+
+test("a key that stays readable is never called safe", () => {
+  const band = encryptionBand({ sealed: true, readable: true, codes: 0 }, true, KEY, "CoinRealm");
+  expect(band).toMatchObject({ tone: "warn", title: "Der Schlüssel liegt offen" });
 });

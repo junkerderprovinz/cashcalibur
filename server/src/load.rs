@@ -30,17 +30,20 @@ pub struct Limits {
     pub requests: usize,
     /// How long a request waits for the ones before it.
     pub patience: Duration,
+    /// The database of a backup that is sent here. It stays in memory, and while
+    /// there is no password anybody in the network can send one.
+    pub uploaded: u64,
 }
 
 impl Default for Limits {
     fn default() -> Limits {
-        Limits { bytes: 64 << 20, requests: 96, patience: Duration::from_secs(20) }
+        Limits { bytes: 64 << 20, requests: 96, patience: Duration::from_secs(20), uploaded: 256 << 20 }
     }
 }
 
 #[derive(Default)]
 pub struct Load {
-    limits: Limits,
+    pub limits: Limits,
     people: Mutex<HashMap<i64, Person>>,
     freed: Notify,
     /// Held while a file is unpacked.
