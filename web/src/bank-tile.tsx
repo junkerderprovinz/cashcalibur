@@ -10,11 +10,11 @@ import { SORTS, guessSort, sortOf } from "./sorts.ts";
 import { Tile } from "./ui.tsx";
 
 /** The colours and the mark a bank is known by. `word` is its name as the bank writes it. */
-export interface Look { ground: string; ink: string; text?: string; mark?: string; word?: string; plain?: boolean }
+export interface Look { ground: string; ink: string; text?: string; mark?: string; word?: string }
 const LOOKS: Record<string, Look> = {
   Raiffeisenbank: { ground: "#FFE800", ink: "#1C1B1A", mark: M.raiffeisenMark },
   comdirect: { ground: "#33383D", ink: "#FFF500", text: "#FFFFFF", mark: M.comdirectMark, word: M.comdirectWord },
-  "Trade Republic": { ground: "#E9E8E4", ink: "#0C0C0C", mark: M.tradeMark, word: M.tradeWord, plain: true },
+  "Trade Republic": { ground: "#E9E8E4", ink: "#0C0C0C", mark: M.tradeMark, word: M.tradeWord },
   N26: { ground: "#36A18B", ink: "#FFFFFF", mark: M.n26 },
   Revolut: { ground: "#191C1F", ink: "#FFFFFF", mark: M.revolut },
   bunq: { ground: "#1B1B1B", ink: "#FFFFFF", mark: M.bunq },
@@ -110,6 +110,11 @@ const brandLook = (a: Seen): Look | undefined => {
 export const accountLook = (a: Seen): Look => (a.bank === null ? (brandLook(a) ?? UNDER.get(accountArt(a)) ?? OTHER) : lookOf(a.bank));
 /** Whether an account shows a picture of ours instead of a mark. */
 export const isPictured = (a: Seen) => a.bank === null && !accountLook(a).mark;
+/** What stands large and faint behind an account: its mark, its picture, or the sign of any bank. */
+export const backdrop = (a: Seen): { mark?: string; art?: Art; glyph?: string } => {
+  const { mark } = accountLook(a);
+  return mark ? { mark } : a.bank === null ? { art: accountArt(a) } : { glyph: "IconBank" };
+};
 
 export const AccountTile = (props: { a: Seen }) => <Show when={isPictured(props.a)} fallback={<LookTile look={accountLook(props.a)} />}><Tile art={accountArt(props.a)} /></Show>;
 export const BankTile = (props: { bank: string }) => <LookTile look={lookOf(props.bank)} />;

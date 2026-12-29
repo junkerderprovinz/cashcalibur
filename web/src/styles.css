@@ -117,6 +117,7 @@ p, h1, h2, h3, dl, dd { margin: 0; }
 .nm { font-size: 0.875rem; font-weight: 500; overflow-wrap: anywhere; }
 .sb { color: var(--stone-text-sub); font-size: 0.8125rem; line-height: 1.125rem; font-weight: 400; }
 .sb.ask { color: var(--accent-ink); font-weight: 500; }
+.answers { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .sb.over { color: var(--status-fail-text); }
 .val { flex: none; display: grid; justify-items: end; font-weight: 500; text-align: end; white-space: nowrap; }
 /* A list that is filled in: the names keep their width, what stands behind them takes the rest. */
@@ -206,6 +207,7 @@ p, h1, h2, h3, dl, dd { margin: 0; }
 .view .chip { background: var(--stone-surface3); }
 .app .chip[aria-pressed="true"] { background: var(--accent); color: var(--accent-contrast); }
 .cap { margin: 8px 0 -4px; color: var(--stone-text-sub); font-size: 0.8125rem; font-weight: 500; }
+.hint { margin-inline-start: 6px; }
 .sheet-body > .cap { margin: 18px 0 8px; }
 .sheet-body > .cap:first-child { margin-top: 0; }
 .badge { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: var(--radius-pill); background: var(--status-neutral-bg); color: var(--stone-text-sub); font-size: 0.75rem; font-weight: 500; }
@@ -432,6 +434,9 @@ section > .rows { padding-inline: 8px; }
 .app .tiles .glim-brand-tile:is(:focus-visible, :active) .glim-mark-hover { display: block; }
 .app .glim-connection .glim-connection-name { flex-basis: 6rem; }
 .app .glim-connection .glim-connection-foot > .glim-connection-about { flex-basis: 100%; }
+.app .finger .glim-connection-head { flex-wrap: nowrap; }
+.app .finger .glim-connection-name { flex: 0 1 auto; }
+.finger .glim-connection-badges { flex: none; margin-inline-end: auto; }
 .app .glim-connection-actions .glim-btn { min-height: 44px; }
 /* A question that lies over the row takes its width from the buttons under it. */
 .app .glim-connection-actions .glim-btn:not(.glim-confirm-button--armed) { min-width: 44px; }
@@ -464,9 +469,8 @@ section > .rows { padding-inline: 8px; }
 .account-word svg { display: block; width: auto; height: 20px; }
 .account-ghost { position: absolute; inset-block: -22px; inset-inline-end: -26px; opacity: 0.08; }
 .account-ghost svg { display: block; height: 100%; width: 168px; }
-.account-art { position: absolute; top: 6px; inset-inline-end: 12px; width: 76px; height: 76px; }
-.account-art + .account-top { padding-inline-end: 68px; }
-.account-art img { width: 100%; height: 100%; object-fit: contain; }
+.account-ghost.pictured { inset-block: -14px; inset-inline-end: -20px; opacity: 0.2; }
+.account-ghost img { display: block; width: 168px; height: 100%; object-fit: cover; }
 .app .tile.bank { background: var(--bank); color: var(--bank-ink); }
 .bank-mark svg { display: block; width: 22px; height: 22px; }
 .artpick .tile.bank { border-radius: var(--radius-card); }
@@ -791,7 +795,5 @@ section > .rows { padding-inline: 8px; }
 .sublist { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .sublist .field, .sublist input { min-width: 0; }
 .app .subfield .grip { flex: none; display: grid; place-items: center; width: 32px; min-height: 48px; margin-inline: -8px -4px; color: var(--stone-text-muted); cursor: grab; touch-action: none; }
-.rhythm > .from, .reserve-why { margin-top: 0; }
-.reserve-why { margin-bottom: 10px; }
 .bare { position: fixed; inset: 0; }
 .gate { height: 100%; overflow-y: auto; }

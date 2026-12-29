@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { ACCOUNT_PICTURES, accountArt, accountLook, isPictured, lookOf, type Look } from "./bank-tile.tsx";
+import { ACCOUNT_PICTURES, accountArt, accountLook, backdrop, isPictured, lookOf, type Look } from "./bank-tile.tsx";
 import type { Account } from "./data.ts";
 import { RESERVE } from "./reserve-list.ts";
 
@@ -62,6 +62,12 @@ test("a guessed picture gives way to the brand and a chosen one stays", () => {
   expect(isPictured(byHand("Sparkasse Urlaub", { art: "reisen", sort: "sparkonto" }))).toBe(false);
   expect(isPictured(byHand("PayPal", { art: "t-katze", sort: "online" }))).toBe(true);
   expect(accountLook(byHand("PayPal", { art: "t-katze", sort: "online" }))).toEqual(under("t-katze"));
+});
+test("every account has something large behind it, connected or not", () => {
+  expect(backdrop(byHand("Depot", { bank: "Trade Republic" }))).toEqual({ mark: lookOf("Trade Republic").mark });
+  expect(backdrop(byHand("PayPal"))).toEqual({ mark: lookOf("PayPal").mark });
+  expect(backdrop(byHand("Haushaltskasse", { art: "wohnen" }))).toEqual({ art: "wohnen" });
+  expect(backdrop(byHand("Giro", { bank: "Meine Bank" }))).toEqual({ glyph: "IconBank" });
 });
 test("a connected account keeps the look of its bank, whatever it is called", () => {
   const a = byHand("PayPal", { bank: "Meine Bank" });

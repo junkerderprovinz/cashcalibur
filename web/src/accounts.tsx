@@ -1,6 +1,6 @@
 import { Show, type JSX } from "solid-js";
 import { fetched, isCut, soon } from "./bank-times.ts";
-import { Svg, accountArt, accountLook, isPictured, paint, type Look } from "./bank-tile.tsx";
+import { Svg, accountArt, accountLook, backdrop, isPictured, paint, type Look } from "./bank-tile.tsx";
 import type { Account } from "./data.ts";
 import { euros } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
@@ -23,8 +23,15 @@ const Letterhead = (props: { look: Look; name: string }) => (
     {(word) => <><Svg code={word()} class="account-word" /><span class="glim-sr-only">{props.name}</span></>}
   </Show>
 );
-/** The mark once more, large and faint behind the card. */
-const Ghost = (props: { look: Look }) => <Show when={!props.look.plain && props.look.mark}>{(code) => <Svg code={code()} class="account-ghost" />}</Show>;
+/** The mark or the picture once more, large and faint behind the card. */
+const Ghost = (props: { a: Account }) => {
+  const behind = () => backdrop(props.a);
+  return (
+    <Show when={behind().mark} fallback={<span class={behind().art ? "account-ghost pictured" : "account-ghost"} aria-hidden="true"><Show when={behind().art} fallback={<Glyph name={behind().glyph!} />}>{(art) => <Picture art={art()} />}</Show></span>}>
+      {(code) => <Svg code={code()} class="account-ghost" />}
+    </Show>
+  );
+};
 
 const Holder = (props: { a: Account }) => <Show when={heldBy(props.a)}>{(said) => <span class="holder">{said()}</span>}</Show>;
 const spoken = (a: Account) => [a.name, heldBy(a)].filter(Boolean).join(", ");
@@ -44,8 +51,8 @@ export function AccountCard(props: { a: Account }) {
   const name = () => (props.a.archived ? (hand() ? "Archiviert" : `${props.a.name}, archiviert`) : hand() ? "Von Hand geführt" : props.a.name);
   return (
     <button type="button" class={props.a.archived ? "account archived" : "account"} style={paint(accountLook(props.a))} data-konto={props.a.id} onClick={(e) => grow(e.currentTarget, `konto/${props.a.id}`)}>
-      <Show when={isPictured(props.a)} fallback={<Ghost look={accountLook(props.a)} />}><Portrait a={props.a} class="account-art" /></Show>
-      <span class="account-top"><Show when={!isPictured(props.a)} fallback={<b>{props.a.name}</b>}><Letterhead look={accountLook(props.a)} name={props.a.bank ?? props.a.name} /></Show></span>
+      <Ghost a={props.a} />
+      <span class="account-top"><Show when={!isPictured(props.a)} fallback={<><Portrait a={props.a} class="accounthead-art" /><b>{props.a.name}</b></>}><Letterhead look={accountLook(props.a)} name={props.a.bank ?? props.a.name} /></Show></span>
       <span class="account-foot">
         <span>
           <span class="account-name">{name()}</span>
@@ -80,7 +87,7 @@ export const AccountPocket = (props: { a: Account }) => (
 /** The head of an account's page, in the colours of its bank. Its card grows into it. */
 export const AccountHead = (props: { a: Account; children: JSX.Element }) => (
   <section class={props.a.archived ? "accounthead archived" : "accounthead"} style={paint(accountLook(props.a))} data-grown={props.a.id}>
-    <Ghost look={accountLook(props.a)} />
+    <Ghost a={props.a} />
     <span class="account-top">
       <Show when={!isPictured(props.a)} fallback={<><Portrait a={props.a} class="accounthead-art" /><b>Von Hand geführt</b></>}><Letterhead look={{ ...accountLook(props.a), ...(props.a.bank === null && { word: undefined }) }} name={props.a.bank ?? "Von Hand geführt"} /></Show>
       <Show when={props.a.archived}><span class="badge">Archiviert</span></Show>
