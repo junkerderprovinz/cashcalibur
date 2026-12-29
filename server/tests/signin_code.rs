@@ -245,6 +245,20 @@ async fn an_old_sign_in_wants_a_code_beside_the_password() {
 }
 
 #[tokio::test]
+async fn an_old_sign_in_wants_a_code_before_the_password_goes() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    let (secret, _) = guarded(&owner).await;
+    age(&owner);
+    let (status, answer) = owner.send("DELETE", "/signin/v1/me/password", json!({ "current": OWNERS })).await;
+    assert_eq!((status.as_u16(), answer), (403, json!({ "error": "signInAgain", "askPassword": true, "askCode": true })));
+    assert!(!owner.guest().is_in().await);
+
+    owner.signin("POST", "me/confirm", both(OWNERS, &totp(&secret, 1))).await;
+    owner.remove_password(OWNERS).await;
+    assert!(owner.guest().is_in().await);
+}
+
+#[tokio::test]
 async fn a_recovery_code_confirms_an_old_sign_in_once() {
     let owner = Client::new().await.locked(OWNERS).await;
     let (_, codes) = guarded(&owner).await;
