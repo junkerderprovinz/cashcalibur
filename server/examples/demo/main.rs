@@ -1,5 +1,6 @@
 //! Runs the server with a made-up household on a day that never ends. What the
-//! data folder takes up goes when the server stops.
+//! data folder takes up goes when the server stops. `DEMO_LANGUAGE=en` gives the
+//! shops, accounts and goals English names.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -19,9 +20,34 @@ use tower::ServiceExt;
 
 const PLANS: &str = include_str!("plans.json");
 const BOOKINGS: &str = include_str!("bookings.csv");
+const ENGLISH: &str = include_str!("english.csv");
 
 /// Names in the files, and the numbers the database gave them.
 type Ids = HashMap<String, String>;
+
+/// The made-up names in the language of the demo.
+struct Names(HashMap<&'static str, &'static str>);
+
+impl Names {
+    fn chosen() -> Self {
+        let english = std::env::var("DEMO_LANGUAGE").is_ok_and(|l| l == "en");
+        Self(ENGLISH.lines().filter(|_| english).filter_map(|l| l.split_once(';')).collect())
+    }
+
+    fn of<'a>(&self, name: &'a str) -> &'a str {
+        self.0.get(name).copied().unwrap_or(name)
+    }
+
+    /// Leaves the categories alone, since the app translates those itself.
+    fn put_into(&self, value: &mut Value) {
+        match value {
+            Value::String(text) => *text = self.of(text).to_owned(),
+            Value::Array(all) => all.iter_mut().for_each(|v| self.put_into(v)),
+            Value::Object(all) => all.iter_mut().filter(|(k, _)| !matches!(k.as_str(), "categories" | "category" | "sub")).for_each(|(_, v)| self.put_into(v)),
+            _ => {}
+        }
+    }
+}
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -62,7 +88,9 @@ async fn watch(app: App) {
 }
 
 async fn fill(app: &App) -> anyhow::Result<()> {
-    let plans: Value = serde_json::from_str(PLANS)?;
+    let names = Names::chosen();
+    let mut plans: Value = serde_json::from_str(PLANS)?;
+    names.put_into(&mut plans);
     let router = app.clone().router();
     act(&router, json!({ "do": "start", "categories": plans["categories"] })).await?;
     let accounts = accounts(&app.db(), &plans)?;
@@ -77,7 +105,7 @@ async fn fill(app: &App) -> anyhow::Result<()> {
         let saved = act(&router, json!({ "do": "putProject", "project": project["project"] })).await?;
         projects.insert(text(&project["key"]), text(&saved["id"]));
     }
-    bookings(&app.db(), &accounts, &projects)?;
+    bookings(&app.db(), &accounts, &projects, &names)?;
     balances(&app.db(), &plans, &accounts)?;
     for goal in list(&plans["goals"]) {
         let mut new = goal["goal"].clone();
@@ -99,7 +127,10 @@ async fn fill(app: &App) -> anyhow::Result<()> {
         "INSERT INTO consent (state_hash, person_id, until, bank, code, tries) VALUES (x'', 1, '2100-01-01T00:00:00Z', 'Sparkasse', ?, -1000000)",
         [app.vault.seal(&"")?],
     )?;
-    app.db().execute("UPDATE booking SET idea_id = (SELECT id FROM category WHERE name = 'Werkstatt & HU'), looked = 1 WHERE category_id IS NULL AND name = 'Werkstatt Peters'", [])?;
+    app.db().execute(
+        "UPDATE booking SET idea_id = (SELECT id FROM category WHERE name = 'Werkstatt & HU'), looked = 1 WHERE category_id IS NULL AND name = ?",
+        [names.of("Werkstatt Peters")],
+    )?;
     let address = std::env::var("OLLAMA_URL").unwrap_or_else(|_| "http://ki-server.local:11434".into());
     let ki = json!({
         "on": true, "service": "ollama", "address": address, "model": "qwen3:14b", "ask": true, "review": true, "sort": true,
@@ -109,7 +140,7 @@ async fn fill(app: &App) -> anyhow::Result<()> {
 
     // Only the gym is new enough to be asked about.
     let state = send(&router, "GET", "/api/state", Value::Null).await?;
-    for candidate in list(&state["candidates"]).iter().filter(|c| c["name"] != "Fitnessclub Nord") {
+    for candidate in list(&state["candidates"]).iter().filter(|c| c["name"] != names.of("Fitnessclub Nord")) {
         act(&router, json!({ "do": "declineCandidate", "name": candidate["name"] })).await?;
     }
 
@@ -270,7 +301,7 @@ struct Line {
     position: Option<String>,
 }
 
-fn bookings(db: &Connection, accounts: &Ids, projects: &Ids) -> anyhow::Result<()> {
+fn bookings(db: &Connection, accounts: &Ids, projects: &Ids, names: &Names) -> anyhow::Result<()> {
     let mut insert = db.prepare(
         "INSERT INTO booking (day, name, payee_key, amount, category_id, account_id, contract_id, project_id, purpose, hint, hint_art,
                               route_from, route_to, aside, holding_id, looked)
@@ -280,25 +311,26 @@ fn bookings(db: &Connection, accounts: &Ids, projects: &Ids) -> anyhow::Result<(
     )?;
     for line in csv::ReaderBuilder::new().delimiter(b';').from_reader(BOOKINGS.as_bytes()).deserialize() {
         let b: Line = line?;
-        let key = b.name.to_lowercase().replace('-', " ");
+        let name = names.of(&b.name);
+        let key = name.to_lowercase().replace('-', " ");
         let route = b.route.as_deref().and_then(|r| r.split_once('>')).map(|(from, to)| (&accounts[from], &accounts[to]));
         let project = b.project.map(|p| &projects[&p]);
         insert.execute(params![
             b.day,
-            b.name,
+            name,
             key,
             b.cents,
             b.category,
             b.sub,
             accounts[&b.account],
-            b.contract,
+            b.contract.as_deref().map(|c| names.of(c)),
             project,
-            b.purpose,
-            b.hint,
+            names.of(&b.purpose),
+            b.hint.as_deref().map(|h| names.of(h)),
             b.art,
             route.map(|r| r.0),
             route.map(|r| r.1),
-            b.position
+            b.position.as_deref().map(|p| names.of(p))
         ])?;
     }
     Ok(())
