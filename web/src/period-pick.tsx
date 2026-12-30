@@ -2,9 +2,10 @@ import { Show, createSignal, onCleanup, untrack } from "solid-js";
 import { NumberField } from "@glimstone/solid";
 import { Select } from "@glimstone/solid/Select";
 import { Glyph } from "./glyph.tsx";
+import { t } from "./i18n.ts";
 
 type Unit = "d" | "w" | "m";
-const UNITS: Record<Unit, [name: string, most: number]> = { d: ["Tage", 180], w: ["Wochen", 52], m: ["Monate", 60] };
+const UNITS: Record<Unit, [name: string, most: number]> = { d: [t("Days"), 180], w: [t("Weeks"), 52], m: [t("Months"), 60] };
 const OWN = "own";
 const PAUSE = 600;
 
@@ -37,14 +38,14 @@ export function PeriodPick(props: { label: string; list: [period: string, label:
     else props.onChange(put(parseInt(props.value) || 1, unit()), true);
   };
   const change = (to: string) => { waiting = null; props.onChange(put(parseInt(text() || props.value) || 1, to as Unit), true); };
-  const options = () => [...props.list, [OWN, "Eigene Angabe"]].map(([value, label]) => ({ value, label, glyph: () => <Glyph name={value === OWN ? "IconPencil" : (props.glyph ?? "IconCalendar")} size={16} /> }));
+  const options = () => [...props.list, [OWN, t("Your own choice")]].map(([value, label]) => ({ value, label, glyph: () => <Glyph name={value === OWN ? "IconPencil" : (props.glyph ?? "IconCalendar")} size={16} /> }));
   return (
     <>
       <Select label={props.label} hideLabel width="fill" options={options()} value={own() ? OWN : props.value} onChange={pick} />
       <Show when={own()}>
         <div class="ownpick">
-          <NumberField aria-label={`${props.label}, Anzahl`} min={1} max={UNITS[unit()][1]} inputMode="numeric" unit={props.units.length > 1 ? undefined : UNITS[unit()][0]} value={text() ?? parseInt(props.value)} onChange={(e) => type(e.currentTarget)} onBlur={() => { flush(); setText(null); }} />
-          <Show when={props.units.length > 1}><Select label={`${props.label}, Einheit`} hideLabel width="fill" options={props.units.map((u) => ({ value: u, label: UNITS[u][0] }))} value={unit()} onChange={change} /></Show>
+          <NumberField aria-label={t("{name}, number", { name: props.label })} min={1} max={UNITS[unit()][1]} inputMode="numeric" unit={props.units.length > 1 ? undefined : UNITS[unit()][0]} value={text() ?? parseInt(props.value)} onChange={(e) => type(e.currentTarget)} onBlur={() => { flush(); setText(null); }} />
+          <Show when={props.units.length > 1}><Select label={t("{name}, unit", { name: props.label })} hideLabel width="fill" options={props.units.map((u) => ({ value: u, label: UNITS[u][0] }))} value={unit()} onChange={change} /></Show>
         </div>
       </Show>
     </>

@@ -1,8 +1,13 @@
 import { createMemo, createRoot } from "solid-js";
+import { language } from "./i18n.ts";
 import { state } from "./state.ts";
 
 export const today = () => state.today;
 export const thisMonth = () => today().slice(0, 7);
+const ORDINALS = new Intl.PluralRules("en", { type: "ordinal" });
+const ENDINGS: Partial<Record<Intl.LDMLPluralRule, string>> = { one: "st", two: "nd", few: "rd", other: "th" };
+/** A day of the month as people say it, such as the 22nd. */
+export const nth = (day: number) => `${day}${language === "de" ? "." : ENDINGS[ORDINALS.select(day)]}`;
 
 /** A stored booking can have a day from long before, and the months since then would run into thousands. */
 const EARLIEST = "1900";

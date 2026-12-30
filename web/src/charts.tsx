@@ -1,10 +1,11 @@
 import { For, Show, createMemo, createSignal, untrack } from "solid-js";
 import { Card, EmptyState } from "@glimstone/solid";
-import { finished, isPartial, today } from "./calendar.ts";
+import { finished, isPartial, nth, today } from "./calendar.ts";
 import type { Tint } from "./data.ts";
 import { currencySign, euros, longDay, money, monthName, monthShort, shortDay } from "./format.ts";
 import { byDay, changes, course, flowOf, ordinary, spentAll } from "./flows.ts";
 import { tap } from "./hints.ts";
+import { filled, named, t } from "./i18n.ts";
 import { DayLine, MonthLine, WEEK, leadOf, monthSteps, useDay } from "./monthline.tsx";
 import { isLong, monthCount, monthOf, monthsOf, nameOf, running, when, within, type Range } from "./periods.ts";
 import { state } from "./state.ts";
@@ -37,10 +38,10 @@ function MoneyFlow(props: { range: Range }) {
     const shown = all() || spent.length <= 6 ? spent : spent.slice(0, 5);
     const rest = spent.slice(shown.length);
     const streams: Stream[] = [
-      ...shown.map((p) => ({ name: p.name ?? "Ohne Kategorie", sum: p.sum, tint: state.categories.find((c) => c.name === p.name)?.hue, category: p.name, run: () => toCategory(p.name, range) })),
-      ...(rest.length ? [{ name: `${rest.length} weitere`, sum: rest.reduce((s, p) => s + p.sum, 0), glyph: "IconViewList", run: () => { setAll(true); } }] : []),
-      ...(saved > 0 ? [{ name: "Zurückgelegt", sum: saved, tint: save?.hue ?? SAVED, picture: "sparen", run: save && (() => toCategory(save.name, range)) }] : []),
-      ...(left > 0 ? [{ name: "Bleibt übrig", sum: left, picture: "geldbeutel" }] : []),
+      ...shown.map((p) => ({ name: named(p.name ?? "Ohne Kategorie"), sum: p.sum, tint: state.categories.find((c) => c.name === p.name)?.hue, category: p.name, run: () => toCategory(p.name, range) })),
+      ...(rest.length ? [{ name: t("{n} more", { n: rest.length }), sum: rest.reduce((s, p) => s + p.sum, 0), glyph: "IconViewList", run: () => { setAll(true); } }] : []),
+      ...(saved > 0 ? [{ name: t("Set aside"), sum: saved, tint: save?.hue ?? SAVED, picture: "sparen", run: save && (() => toCategory(save.name, range)) }] : []),
+      ...(left > 0 ? [{ name: t("Left over"), sum: left, picture: "geldbeutel" }] : []),
     ];
     const thick = (n: number) => Math.max(3, (n / whole()) * TALL);
     const slots = streams.map((s) => Math.max(52, thick(s.sum) + 10));
@@ -58,9 +59,18 @@ function MoneyFlow(props: { range: Range }) {
     });
     return { bands, height, trunk, own: (f().own / whole()) * trunk };
   });
+  const sum = (n: number) => <b class="glim-num">{euros(n)}</b>;
+  const origin = () => {
+    const { back, own } = f();
+    const p = pay();
+    const income = p ? filled("{amount} of income, with your salary on the {day}", { amount: sum(f().income), day: nth(Number(p.day.slice(8))) }) : filled("{amount} of income", { amount: sum(f().income) });
+    if (back > 0 && own > 0) return filled("{income}, another {back} in refunds and {own} from savings", { income, back: sum(back), own: sum(own) });
+    if (back > 0) return filled("{income}, and another {back} in refunds", { income, back: sum(back) });
+    return own > 0 ? filled("{income}, and another {own} from savings", { income, own: sum(own) }) : income;
+  };
   return (
-    <Show when={whole() > 0} fallback={<EmptyState nested art="empty" title="In dieser Zeit gab es nichts." />}>
-      <p class="flow-head"><b class="glim-num">{euros(f().income)}</b> <Show when={pay()} fallback="Einnahmen">{(p) => <>Einnahmen, mit dem Gehalt am {Number(p().day.slice(8))}.</>}</Show><Show when={f().back > 0}>, dazu <b class="glim-num">{euros(f().back)}</b> Gutschriften</Show><Show when={f().own > 0}>{f().back > 0 ? " und" : ", dazu"} <b class="glim-num">{euros(f().own)}</b> vom Ersparten</Show></p>
+    <Show when={whole() > 0} fallback={<EmptyState nested art="empty" title={t("There was nothing in this period.")} />}>
+      <p class="flow-head">{origin()}</p>
       <div class="flow" style={{ height: `${drawn().height}px` }}>
         <span class="flow-in" style={{ top: `${(drawn().height - drawn().trunk) / 2}px`, height: `${drawn().trunk}px` }} aria-hidden="true"><i style={{ height: `${drawn().trunk - drawn().own}px` }} /><Show when={drawn().own > 0}><i class="own" /></Show></span>
         <svg viewBox={`0 0 100 ${drawn().height}`} preserveAspectRatio="none" aria-hidden="true">
@@ -88,11 +98,11 @@ function MoneyFlow(props: { range: Range }) {
 
 function Hundred(props: { range: Range }) {
   const f = createMemo(() => flowOf(props.range));
-  const list = () => ([["Verträge", f().fixed, FIXED], ["Alles andere", f().out - f().fixed, DAILY], ["Zurückgelegt", f().saved, SAVED], ["Übrig", Math.max(0, f().left), undefined]] as [string, number, number | undefined][]).filter(([, sum]) => sum > 0);
+  const list = () => ([[t("Contracts"), f().fixed, FIXED], [t("Everything else"), f().out - f().fixed, DAILY], [t("Set aside"), f().saved, SAVED], [t("Left over|of a hundred"), Math.max(0, f().left), undefined]] as [string, number, number | undefined][]).filter(([, sum]) => sum > 0);
   const whole = () => list().reduce((s, [, sum]) => s + sum, 0);
   return (
     <Show when={whole() > 0}>
-      <Card title={`Von 100 ${currencySign()}`} hint={f().left < 0 ? "Gerechnet auf alles, was du ausgegeben hast. Das war mehr als deine Einnahmen." : `So verteilen sich je 100 ${currencySign()} ${f().own > 0 ? "aus Einnahmen und Erspartem" : "deiner Einnahmen"}.`} hueIndex={1}>
+      <Card title={t("Out of 100 {currency}", { currency: currencySign() })} hint={f().left < 0 ? t("Based on everything you spent. That was more than your income.") : t(f().own > 0 ? "How every 100 {currency} from income and savings is split." : "How every 100 {currency} of your income is split.", { currency: currencySign() })} hueIndex={1}>
         <div class="split" aria-hidden="true"><For each={list()}>{([, sum, tint]) => <i class={tint === undefined ? undefined : "glim-hue-own"} style={{ ...hue(tint), "flex-grow": sum }} />}</For></div>
         <dl class="legend"><For each={list()}>{([name, sum, tint]) => <div><dt><i class={tint === undefined ? undefined : "glim-hue-own"} style={hue(tint)} aria-hidden="true" />{name}</dt><dd class="glim-num">{euros((sum / whole()) * 100)}</dd></div>}</For></dl>
       </Card>
@@ -105,39 +115,39 @@ export function FlowTop() {
   const f = createMemo(() => flowOf(shown()));
   return (
     <div class="stack">
-      <Hero label={f().left < 0 ? `Mehr raus als rein ${when(shown())}` : running(shown()) ? `Bleibt ${when(shown())} wohl übrig` : `Übrig ${when(shown())}`} value={Math.abs(f().left)} format={money} months={monthSteps(range())}>
-        <span class="hero-line">{f().saved > 0 ? `dazu ${euros(f().saved)} zurückgelegt` : "nichts zurückgelegt"}</span>
+      <Hero label={t(f().left < 0 ? "Overspent {when}" : running(shown()) ? "Probably left over {when}" : "Left over {when}", { when: when(shown()) })} value={Math.abs(f().left)} format={money} months={monthSteps(range())}>
+        <span class="hero-line">{f().saved > 0 ? t("and {amount} set aside", { amount: euros(f().saved) }) : t("nothing set aside")}</span>
       </Hero>
-      <Show when={isLong(range())}><MonthLine series={[{ name: "Einnahmen", of: (r) => flowOf(r).income, quiet: true }, { name: "Ausgaben", of: (r) => flowOf(r).out }]} /></Show>
+      <Show when={isLong(range())}><MonthLine series={[{ name: t("Income|all of it"), of: (r) => flowOf(r).income, quiet: true }, { name: t("Spending"), of: (r) => flowOf(r).out }]} /></Show>
     </div>
   );
 }
 export function FlowCards() {
   return (
     <>
-      <Card title="Wohin dein Geld fließt" hint={shownRange().to > today() ? `Was im ${monthName(today().slice(0, 7))} noch kommt, ist schon mitgerechnet.` : undefined} hueIndex={0}><Show when={nameOf(shownRange())} keyed>{(_) => <MoneyFlow range={shownRange()} />}</Show></Card>
+      <Card title={t("Where your money goes")} hint={shownRange().to > today() ? t("What is still to come in {month} is already counted.", { month: monthName(today().slice(0, 7)) }) : undefined} hueIndex={0}><Show when={nameOf(shownRange())} keyed>{(_) => <MoneyFlow range={shownRange()} />}</Show></Card>
       <Hundred range={shownRange()} />
     </>
   );
 }
 
-const past = (r: Range) => (r.kind === "12" ? "dem Jahr davor" : r.kind === "6" ? "den 6 Monaten davor" : "der Zeit davor");
+const against = (r: Range) => (r.kind === "12" ? t("Compared with the year before, per month.") : r.kind === "6" ? t("Compared with the 6 months before, per month.") : t("Compared with the time before, per month."));
 function Changes(props: { range: Range }) {
   const list = createMemo(() => changes(props.range).slice(0, 6));
   const top = () => Math.max(...list().map((c) => Math.abs(c.more)));
   const month = () => monthOf(props.range);
-  const hint = () => (!month() ? `Verglichen mit ${past(props.range)}, auf den Monat gerechnet.` : running(props.range) ? `Verglichen mit dem, was du sonst bis zum ${Number(today().slice(8))}. ausgibst.` : "Verglichen mit einem gewöhnlichen Monat.");
+  const hint = () => (!month() ? against(props.range) : running(props.range) ? t("Compared with what you usually spend by the {day}.", { day: nth(Number(today().slice(8))) }) : t("Compared with an ordinary month."));
   return (
     <Show when={list().length || (month() && finished().length)}>
-      <Card title={month() ? "Mehr oder weniger als sonst" : "Mehr oder weniger als davor"} hint={hint()} hueIndex={2}>
-        <Show when={list().length} fallback={<EmptyState nested art="empty" title="Alles wie sonst." />}>
+      <Card title={month() ? t("More or less than usual") : t("More or less than before")} hint={hint()} hueIndex={2}>
+        <Show when={list().length} fallback={<EmptyState nested art="empty" title={t("Everything as usual.")} />}>
           <div class="rows">
             <For each={list()}>
               {(c) => (
                 <button type="button" class="row change" onClick={() => toCategory(c.name, props.range)}>
                   <CategoryTile name={c.name} />
                   <span class="tx">
-                    <span class="change-text"><span class="nm">{c.name}</span><span class="glim-num">{euros(Math.abs(c.more))} {c.more > 0 ? "mehr" : "weniger"}</span></span>
+                    <span class="change-text"><span class="nm">{named(c.name)}</span><span class="glim-num">{t(c.more > 0 ? "{amount} more" : "{amount} less", { amount: euros(Math.abs(c.more)) })}</span></span>
                     <span class={c.more > 0 ? "diverge more" : "diverge"} aria-hidden="true"><i style={{ width: `${(Math.abs(c.more) / top()) * 50}%` }} /></span>
                   </span>
                 </button>
@@ -156,8 +166,8 @@ function Days(props: { range: Range }) {
   const top = () => Math.max(1, ...days().map((d) => d.sum));
   const [at, setAt] = createSignal(untrack(() => days().findIndex((d) => d.sum === top())));
   return (
-    <Card title="Deine Tage" hint="Je kräftiger die Farbe, desto mehr hast du an dem Tag ausgegeben. Verträge zählen hier nicht mit." hueIndex={3}>
-      <div class="days glim-hue" role="group" aria-label={`Tage ${when(props.range)}`}>
+    <Card title={t("Your days")} hint={t("The stronger the colour, the more you spent that day. Contracts don't count here.")} hueIndex={3}>
+      <div class="days glim-hue" role="group" aria-label={t("Days {when}", { when: when(props.range) })}>
         <For each={WEEK}>{(w) => <span aria-hidden="true">{w}</span>}</For>
         <For each={days()}>{(d, i) => <button type="button" data-level={level(d.sum, top())} style={{ "grid-column-start": i() ? undefined : leadOf(props.range.from) + 1 }} aria-pressed={i() === at()} disabled={d.day > today()} aria-label={`${shortDay(d.day)}, ${euros(d.sum)}`} onClick={() => setAt(i())}>{Number(d.day.slice(8))}</button>}</For>
       </div>
@@ -165,7 +175,7 @@ function Days(props: { range: Range }) {
         {(here) => (
           <>
             <p class="day-head"><span>{longDay(here().day)}</span><b class="glim-num">{money(here().sum)}</b></p>
-            <Show when={here().list.length} fallback={<p class="quiet">An dem Tag hast du nichts ausgegeben.</p>}><div class="rows"><For each={here().list}>{(b) => <BookingRow b={b} />}</For></div></Show>
+            <Show when={here().list.length} fallback={<p class="quiet">{t("You spent nothing that day.")}</p>}><div class="rows"><For each={here().list}>{(b) => <BookingRow b={b} />}</For></div></Show>
           </>
         )}
       </Show>
@@ -179,7 +189,7 @@ function Months(props: { range: Range }) {
   const low = () => Math.min(...list().map((x) => x.sum));
   const shade = (sum: number) => 1 + Math.min(3, Math.floor(((sum - low()) / Math.max(1, top() - low())) * 3.999));
   return (
-    <Card title="Deine Monate" hint={`Je kräftiger die Farbe, desto mehr hast du ausgegeben. ${tap()} einen Monat an, dann siehst du seine Tage.`} hueIndex={3}>
+    <Card title={t("Your months")} hint={t("The stronger the colour, the more you spent. {tap} a month to see its days.", { tap: tap() })} hueIndex={3}>
       <For each={[...new Set(list().map((x) => x.m.slice(0, 4)))]}>
         {(y) => (
           <section class="labelled years">
@@ -204,13 +214,16 @@ function CourseDays(props: { range: Range }) {
   const whole = () => at() === last() && !running(props.range);
   const line = () => {
     const often = usual();
-    if (!often) return `${euros(mine()[at()] / (at() + 1))} am Tag`;
+    if (!often) return t("{amount} a day", { amount: euros(mine()[at()] / (at() + 1)) });
     const less = often[at()] - mine()[at()];
-    return Math.abs(less) < 1 ? "so viel wie sonst" : `${euros(Math.abs(less))} ${less > 0 ? "weniger" : "mehr"} als sonst ${whole() ? "im Monat" : "bis dahin"}`;
+    if (Math.abs(less) < 1) return t("as much as usual");
+    const amount = euros(Math.abs(less));
+    if (whole()) return t(less > 0 ? "{amount} less than in a usual month" : "{amount} more than in a usual month", { amount });
+    return t(less > 0 ? "{amount} less than usual by then" : "{amount} more than usual by then", { amount });
   };
   return (
     <div class="stack">
-      <Hero label={whole() ? `Ausgegeben ${when(props.range)}` : `Ausgegeben bis ${shortDay(day())}`} value={mine()[at()]} format={money} months={monthSteps(props.range)}>
+      <Hero label={whole() ? t("Spent {when}", { when: when(props.range) }) : t("Spent up to {day}", { day: shortDay(day()) })} value={mine()[at()]} format={money} months={monthSteps(props.range)}>
         <span class="hero-line">{line()}</span>
       </Hero>
       <DayLine range={props.range} list={spending(bookingsIn(props.range))} at={at()} onPick={pick} usual={usual()} />
@@ -223,15 +236,15 @@ function CourseLong(props: { range: Range }) {
   const full = createMemo(() => spentAll(shown()));
   const sums = createMemo(() => monthsOf(props.range).map((m) => ({ m, r: within(props.range, m) })).filter(({ m, r }) => r.kind === "month" && !running(r) && !isPartial(m)).map(({ m, r }) => ({ m, sum: spentAll(r) })).sort((a, b) => b.sum - a.sum));
   const line = () => {
-    if (state.focus) return `${euros(Math.abs(full() - average()))} ${full() > average() ? "mehr" : "weniger"} als im Schnitt`;
-    return sums().length > 1 ? `Am meisten im ${monthName(sums()[0].m)}, am wenigsten im ${monthName(sums().at(-1)!.m)}` : nameOf(props.range);
+    if (state.focus) return t(full() > average() ? "{amount} more than average" : "{amount} less than average", { amount: euros(Math.abs(full() - average())) });
+    return sums().length > 1 ? t("Most in {most}, least in {least}", { most: monthName(sums()[0].m), least: monthName(sums().at(-1)!.m) }) : nameOf(props.range);
   };
   return (
     <div class="stack">
-      <Hero label={state.focus ? `Ausgegeben ${when(shown())}` : `Im Schnitt pro Monat, ${nameOf(props.range)}`} value={state.focus ? full() : average()} format={money}>
+      <Hero label={state.focus ? t("Spent {when}", { when: when(shown()) }) : t("Monthly average, {range}", { range: nameOf(props.range) })} value={state.focus ? full() : average()} format={money}>
         <span class="hero-line">{line()}</span>
       </Hero>
-      <MonthLine series={[{ name: "Ausgaben", of: spentAll }]} limit={average()} limitName="Schnitt" />
+      <MonthLine series={[{ name: t("Spending"), of: spentAll }]} limit={average()} limitName={t("Average")} />
     </div>
   );
 }

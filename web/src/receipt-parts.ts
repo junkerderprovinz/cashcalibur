@@ -1,5 +1,6 @@
 import type { Booking } from "./data.ts";
 import { money } from "./format.ts";
+import { t } from "./i18n.ts";
 import type { Place } from "./state.ts";
 
 /** What the assistant read on a receipt, with its sums in cents. `complete` means that the items add up to the total. */
@@ -17,9 +18,9 @@ export function othersOn(reading: Reading, b: Paid, known: string[]) {
 }
 /** Why a receipt offers nothing to split. */
 export function whyWhole(reading: Reading, b: Paid, known: string[]) {
-  if (!reading.complete) return "Deine KI konnte nicht alles auf dem Zettel lesen.";
-  if (!fits(reading, b)) return `Auf dem Zettel stehen ${money(reading.total / 100)}, gebucht sind ${money(-b.amount)}. Deshalb kann ich das nicht aufteilen.`;
-  return elsewhere(reading, b, known).length ? "Alles auf dem Zettel gehört in eine andere Kategorie." : "Auf dem Zettel ist nichts, was woanders hingehört.";
+  if (!reading.complete) return t("Your AI could not read everything on the receipt.");
+  if (!fits(reading, b)) return t("The receipt says {total}, the transaction {amount}. That is why I can't split it.", { total: money(reading.total / 100), amount: money(-b.amount) });
+  return elsewhere(reading, b, known).length ? t("Everything on the receipt belongs to another category.") : t("Nothing on the receipt belongs anywhere else.");
 }
 /** One part for each place, in euros. A discount lowers the place it belongs to. */
 export function partsOf(items: (Item & { place: Place })[]) {

@@ -6,6 +6,7 @@ import { euros, money, shortDay, signed } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { inside } from "./goal-end.ts";
 import { guaranteeSaid } from "./guarantee.ts";
+import { locale, named, t } from "./i18n.ts";
 import { monthRange } from "./periods.ts";
 import { found, withLatest, type Setting } from "./search.ts";
 import { settingGlyph, settingName } from "./settings.tsx";
@@ -22,8 +23,8 @@ export function SearchHead() {
   return (
     <label class="field headfind">
       <Glyph name="IconSearch" size={18} />
-      <input ref={box} type="search" enterkeyhint="search" aria-label="Alles durchsuchen" placeholder="Was suchst du?" value={state.seek} onInput={(e) => set({ seek: e.currentTarget.value })} onKeyDown={(e) => { if (e.key === "Enter") box.blur(); }} />
-      <Show when={state.seek}><button type="button" class="icon" aria-label="Eingabe löschen" title="Eingabe löschen" onClick={() => { set({ seek: "" }); box.focus(); }}><Glyph name="IconClose" size={16} /></button></Show>
+      <input ref={box} type="search" enterkeyhint="search" aria-label={t("Search everything")} placeholder={t("What are you looking for?")} value={state.seek} onInput={(e) => set({ seek: e.currentTarget.value })} onKeyDown={(e) => { if (e.key === "Enter") box.blur(); }} />
+      <Show when={state.seek}><button type="button" class="icon" aria-label={t("Clear the search")} title={t("Clear the search")} onClick={() => { set({ seek: "" }); box.focus(); }}><Glyph name="IconClose" size={16} /></button></Show>
     </label>
   );
 }
@@ -35,7 +36,7 @@ function Hits<T>(props: { name: string; items: T[]; first?: number; all?: () => 
   return (
     <Show when={props.items.length}>
       <section>
-        <h2 class="month"><span>{props.name}</span><Show when={props.items.length > first() && !more()}><button type="button" class="aside" onClick={() => (props.all ? props.all() : setMore(true))}>Alle {props.items.length.toLocaleString("de-DE")}<Glyph name={props.all ? "IconForward" : "IconMoveDown"} size={12} /></button></Show></h2>
+        <h2 class="month"><span>{props.name}</span><Show when={props.items.length > first() && !more()}><button type="button" class="aside" onClick={() => (props.all ? props.all() : setMore(true))}>{t("All {n}", { n: props.items.length.toLocaleString(locale) })}<Glyph name={props.all ? "IconForward" : "IconMoveDown"} size={12} /></button></Show></h2>
         <div class="rows"><For each={more() ? props.items : props.items.slice(0, first())}>{props.row}</For></div>
       </section>
     </Show>
@@ -70,21 +71,21 @@ export function SearchPage() {
   return (
     <div class="finder glim-hue">
       <Show when={!state.seek.trim()}>
-        <Show when={state.searched.length} fallback={<p class="nothing">Such nach Buchungen, Verträgen, Beträgen oder Einstellungen.</p>}>
-          <h2 class="month"><span>Zuletzt gesucht</span><button type="button" class="aside" onClick={() => void prefer({ searched: [] })}>Leeren</button></h2>
+        <Show when={state.searched.length} fallback={<p class="nothing">{t("Search for transactions, contracts, amounts or settings.")}</p>}>
+          <h2 class="month"><span>{t("Recent searches")}</span><button type="button" class="aside" onClick={() => void prefer({ searched: [] })}>{t("Clear")}</button></h2>
           <div class="rows"><For each={state.searched}>{(word) => <Row name={word} tile={<Tile glyph="IconSearch" />} onClick={() => set({ seek: word })} />}</For></div>
         </Show>
       </Show>
-      <Hits name="Konten" items={hits().accounts} row={(a) => <Row name={a.name} sub={a.archived ? "Archiviert" : (a.bank ?? "Von Hand geführt")} tile={<AccountTile a={a} />} value={money(worthOf(a))} onClick={then(() => go(`konto/${a.id}`))} />} />
-      <Hits name="Verträge" items={hits().contracts} row={(c) => <Row name={c.name} sub={c.sub ?? c.category ?? undefined} tile={<CategoryTile name={c.category} sub={c.sub} />} value={money(c.amount)} onClick={then(() => open({ kind: "contract", id: c.name }))} />} />
-      <Hits name="Kredite" items={hits().loans} row={(l) => <Row name={l.name} sub={`${money(l.pay)} im Monat`} tile={<Tile art={l.art} />} onClick={then(() => open({ kind: "loan", id: l.id }))} />} />
-      <Hits name="Sparziele" items={hits().goals} row={(g) => <Row name={g.name} sub={`von ${euros(g.target)}`} tile={<Tile art={g.art} />} value={euros(inside(g))} onClick={then(() => open({ kind: "goal", id: g.id }))} />} />
-      <Hits name="Sammlungen" items={hits().projects} row={(p) => <Row name={p.name} tile={<Tile art={p.art} />} onClick={then(() => go(`projekte/${p.id}`))} />} />
-      <Hits name="Kategorien" items={hits().categories} row={({ c, sub, name }) => <Row name={name} sub={sub && c.name} tile={<CategoryTile name={c.name} sub={sub} />} value={c.kind ? undefined : money(spentOn(c.name, today().slice(0, 7), sub))} under={c.kind ? undefined : "diesen Monat"} onClick={then(() => toCategory(c.name, monthRange(today().slice(0, 7))))} />} />
-      <Hits name="Einstellungen" items={hits().settings} row={(s) => <Row name={s.name} sub={settingName(s.page)} tile={<Tile glyph={settingGlyph(s.page)} />} onClick={then(() => toSetting(s))} />} />
-      <Hits name="Belege mit Garantie" items={hits().receipts} all={then(() => showBookings({ guarantee: true }))} row={(b) => <Row name={nameOfBooking(b)} sub={guaranteeSaid(b.guarantee!)} tile={<BookingTile b={b} />} value={signed(b.amount)} onClick={then(() => open({ kind: "booking", id: b.id }))} />} />
-      <Hits name="Buchungen" items={hits().bookings} first={5} all={then(allBookings)} row={(b) => <Row name={nameOfBooking(b)} sub={`${shortDay(b.day)}, ${b.sub ?? b.category ?? (b.fix ? "Stand angepasst" : "ohne Kategorie")}`} tile={b.fix ? <Tile art="a-waage" /> : <BookingTile b={b} />} value={signed(b.amount)} onClick={then(() => open({ kind: "booking", id: b.id }))} />} />
-      <Show when={none()}><p class="nothing">{`Nichts gefunden zu „${state.seek.trim()}“.`}</p></Show>
+      <Hits name={t("Accounts")} items={hits().accounts} row={(a) => <Row name={named(a.name)} sub={a.archived ? t("Archived") : (a.bank ?? t("Kept by hand"))} tile={<AccountTile a={a} />} value={money(worthOf(a))} onClick={then(() => go(`konto/${a.id}`))} />} />
+      <Hits name={t("Contracts")} items={hits().contracts} row={(c) => <Row name={c.name} sub={named(c.sub ?? c.category ?? "") || undefined} tile={<CategoryTile name={c.category} sub={c.sub} />} value={money(c.amount)} onClick={then(() => open({ kind: "contract", id: c.name }))} />} />
+      <Hits name={t("Loans")} items={hits().loans} row={(l) => <Row name={l.name} sub={t("{amount} a month", { amount: money(l.pay) })} tile={<Tile art={l.art} />} onClick={then(() => open({ kind: "loan", id: l.id }))} />} />
+      <Hits name={t("Savings goals")} items={hits().goals} row={(g) => <Row name={g.name} sub={t("of {amount}", { amount: euros(g.target) })} tile={<Tile art={g.art} />} value={euros(inside(g))} onClick={then(() => open({ kind: "goal", id: g.id }))} />} />
+      <Hits name={t("Collections")} items={hits().projects} row={(p) => <Row name={p.name} tile={<Tile art={p.art} />} onClick={then(() => go(`projekte/${p.id}`))} />} />
+      <Hits name={t("Categories")} items={hits().categories} row={({ c, sub, name }) => <Row name={name} sub={sub && named(c.name)} tile={<CategoryTile name={c.name} sub={sub} />} value={c.kind ? undefined : money(spentOn(c.name, today().slice(0, 7), sub))} under={c.kind ? undefined : t("this month")} onClick={then(() => toCategory(c.name, monthRange(today().slice(0, 7))))} />} />
+      <Hits name={t("Settings")} items={hits().settings} row={(s) => <Row name={s.name} sub={settingName(s.page)} tile={<Tile glyph={settingGlyph(s.page)} />} onClick={then(() => toSetting(s))} />} />
+      <Hits name={t("Receipts with a warranty")} items={hits().receipts} all={then(() => showBookings({ guarantee: true }))} row={(b) => <Row name={nameOfBooking(b)} sub={guaranteeSaid(b.guarantee!)} tile={<BookingTile b={b} />} value={signed(b.amount)} onClick={then(() => open({ kind: "booking", id: b.id }))} />} />
+      <Hits name={t("Transactions")} items={hits().bookings} first={5} all={then(allBookings)} row={(b) => <Row name={nameOfBooking(b)} sub={`${shortDay(b.day)}, ${b.sub || b.category ? named(b.sub ?? b.category!) : b.fix ? t("Balance adjusted") : t("without a category")}`} tile={b.fix ? <Tile art="a-waage" /> : <BookingTile b={b} />} value={signed(b.amount)} onClick={then(() => open({ kind: "booking", id: b.id }))} />} />
+      <Show when={none()}><p class="nothing">{t("Nothing found for “{text}”.", { text: state.seek.trim() })}</p></Show>
     </div>
   );
 }

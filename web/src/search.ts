@@ -1,43 +1,45 @@
 import type { Category } from "./data.ts";
 import { hasAmount } from "./format.ts";
 import { isRunning } from "./guarantee.ts";
+import { named, t } from "./i18n.ts";
 import { state } from "./state.ts";
 import { mentions } from "./store.ts";
+import { bothNames } from "./stored-names.ts";
 
 /** Something to switch or start in the settings. `card` is the heading it stands under, `words` is what else people call it. */
 export interface Setting { name: string; page: string; card?: string; words?: string; when?: () => boolean }
 const owner = () => state.person.owner;
 const asks = () => owner() && state.ki.on;
 const SETTINGS: Setting[] = [
-  { name: "Sprache", page: "allgemein", card: "Sprache" },
-  { name: "Mitteilungen", page: "allgemein", card: "Mitteilungen", words: "benachrichtigung hinweis push erinnerung" },
-  { name: "Automatische Sicherung", page: "allgemein", card: "Automatische Sicherungen", words: "backup sichern", when: () => !!state.backups },
-  { name: "Sicherung exportieren oder importieren", page: "allgemein", card: "Automatische Sicherungen", words: "backup wiederherstellen", when: () => !!state.backups },
-  { name: "Als Tabelle speichern", page: "allgemein", card: "Automatische Sicherungen", words: "excel csv export", when: () => !!state.backups },
-  { name: "Hell oder dunkel", page: "aussehen", card: "Darstellung", words: "helligkeit design modus nacht oled schwarz" },
-  { name: "Beträge verbergen", page: "aussehen", card: "Darstellung", words: "ausblenden verstecken schütteln" },
-  { name: "Farben", page: "aussehen", card: "Darstellung", words: "akzentfarbe palette grundton bunt" },
-  { name: "Ecken, Licht und Symbole", page: "aussehen", card: "Darstellung", words: "layout zeilenhöhe beschriftung knöpfe" },
-  { name: "Animationen", page: "aussehen", card: "Darstellung", words: "bewegung" },
-  { name: "Karten der Übersicht", page: "aussehen", card: "Anordnung", words: "anordnen sortieren" },
-  { name: "Konto hinzufügen", page: "banken", words: "bank verbinden krypto börse wallet anbinden depot" },
-  { name: "Kategorien bearbeiten", page: "kategorien", words: "unterkategorie anlegen löschen" },
-  { name: "Buchungen automatisch zuordnen", page: "regeln", words: "regel" },
-  { name: "KI verbinden", page: "ki", words: "assistent künstliche intelligenz", when: owner },
-  { name: "Was die KI macht", page: "ki", card: "Was sie macht", words: "assistent kassenzettel lesen diktieren fragen", when: asks },
-  { name: "Jemanden einladen", page: "personen", words: "teilen familie wg partner", when: owner },
-  { name: "Name und Bild", page: "personen", words: "profilbild foto figur", when: () => state.people.length > 1 },
-  { name: "Widget für den Startbildschirm", page: "widget" },
-  { name: "Passwort", page: "sperre", card: "Anmeldung", words: "kennwort ändern sperre" },
-  { name: "Zwei-Faktor-Authentifizierung", page: "sperre", card: "Anmeldung", words: "2fa code authenticator" },
-  { name: "Passkeys und Fingerabdruck", page: "sperre", card: "Anmeldung", words: "gesicht face id touch passwort anmelden" },
-  { name: "Angemeldete Geräte", page: "sperre", card: "Sitzungen", words: "sitzungen abmelden", when: () => state.locked },
-  { name: "Verschlüsselung", page: "sperre", card: "Verschlüsselung", words: "schlüssel wiederherstellungscodes", when: owner },
-  { name: "Aus einer anderen App umziehen", page: "daten", card: "Umziehen", words: "import finanzguru wallet ynab" },
-  { name: "Kontoauszug einlesen", page: "daten", card: "Buchungen", words: "import csv datei camt mt940 qif ofx" },
-  { name: "Für die Steuer", page: "daten", card: "Buchungen", words: "steuererklärung finanzamt belege export" },
-  { name: "Version und Update", page: "info", words: "neuigkeiten aktualisieren" },
-  { name: "Hilfe und Fehlerbericht", page: "info", card: "Hilfe", words: "github support problem protokoll" },
+  { name: t("Language"), page: "allgemein", card: t("Language") },
+  { name: t("Notifications"), page: "allgemein", card: t("Notifications"), words: t("notice alert push reminder") },
+  { name: t("Automatic backup"), page: "allgemein", card: t("Automatic backups"), words: t("back up save copy"), when: () => !!state.backups },
+  { name: t("Export or import a backup"), page: "allgemein", card: t("Automatic backups"), words: t("restore recover"), when: () => !!state.backups },
+  { name: t("Save as a spreadsheet"), page: "allgemein", card: t("Automatic backups"), words: t("excel csv export table"), when: () => !!state.backups },
+  { name: t("Light or dark"), page: "aussehen", card: t("Appearance"), words: t("brightness design theme mode night oled black") },
+  { name: t("Hide amounts"), page: "aussehen", card: t("Appearance"), words: t("conceal privacy shake") },
+  { name: t("Colours"), page: "aussehen", card: t("Appearance"), words: t("accent color palette tone colourful") },
+  { name: t("Corners, light and icons"), page: "aussehen", card: t("Appearance"), words: t("layout row height labels buttons") },
+  { name: t("Animations"), page: "aussehen", card: t("Appearance"), words: t("motion movement") },
+  { name: t("Cards on the overview"), page: "aussehen", card: t("Arrangement"), words: t("arrange order sort") },
+  { name: t("Add an account"), page: "banken", words: t("connect bank crypto exchange wallet link investment") },
+  { name: t("Edit categories"), page: "kategorien", words: t("subcategory create delete") },
+  { name: t("Categorise transactions automatically"), page: "regeln", words: t("rule sort") },
+  { name: t("Connect an AI"), page: "ki", words: t("assistant artificial intelligence"), when: owner },
+  { name: t("What the AI does"), page: "ki", card: t("What it does"), words: t("assistant read receipt dictate ask question"), when: asks },
+  { name: t("Invite someone"), page: "personen", words: t("share family flatmate partner"), when: owner },
+  { name: t("Name and picture"), page: "personen", words: t("profile photo avatar figure"), when: () => state.people.length > 1 },
+  { name: t("Widget for the home screen"), page: "widget" },
+  { name: t("Password"), page: "sperre", card: t("Sign-in"), words: t("change password lock login") },
+  { name: t("Two-factor authentication"), page: "sperre", card: t("Sign-in"), words: t("2fa code authenticator") },
+  { name: t("Passkeys and fingerprint"), page: "sperre", card: t("Sign-in"), words: t("face id touch password sign in login biometric") },
+  { name: t("Signed-in devices"), page: "sperre", card: t("Sessions"), words: t("sessions sign out log out"), when: () => state.locked },
+  { name: t("Encryption"), page: "sperre", card: t("Encryption"), words: t("key recovery codes"), when: owner },
+  { name: t("Move from another app"), page: "daten", card: t("Moving in"), words: t("import finanzguru wallet ynab") },
+  { name: t("Import a bank statement"), page: "daten", card: t("Transactions"), words: t("import csv file camt mt940 qif ofx") },
+  { name: t("For your tax return"), page: "daten", card: t("Transactions"), words: t("tax office receipts export") },
+  { name: t("Version and updates"), page: "info", words: t("news upgrade release") },
+  { name: t("Help and error reports"), page: "info", card: t("Help"), words: t("github support problem log bug") },
 ];
 
 /** How well a name fits: it begins with the word, a later part of it does, it holds the word, or only something beside the name fits. */
@@ -50,23 +52,23 @@ const has = (word: string, ...texts: (string | null | undefined)[]) => texts.som
 
 export const settingsFor = (word: string) => best(SETTINGS.filter((s) => (s.when?.() ?? true) && has(word, s.name, s.words)), word);
 
-const partsOf = (c: Category, word: string) => [...(has(word, c.name) ? [{ c, sub: undefined, name: c.name }] : []), ...c.subs.filter((s) => has(word, s.name)).map((s) => ({ c, sub: s.name, name: s.name }))];
+const partsOf = (c: Category, word: string) => [...(has(word, ...bothNames(c.name)) ? [{ c, sub: undefined, name: named(c.name) }] : []), ...c.subs.filter((s) => has(word, ...bothNames(s.name))).map((s) => ({ c, sub: s.name, name: named(s.name) }))];
 const NOTHING = { accounts: [], contracts: [], loans: [], goals: [], projects: [], categories: [], settings: [], receipts: [], bookings: [] };
 
 /** Everything the word fits. What it says about bookings holds for their list as well, where the same word shows the same ones. */
 export function found(typed: string) {
   const word = typed.trim().toLowerCase();
   if (!word) return NOTHING;
-  const hits = best(state.accounts.filter((a) => has(word, a.name, a.bank)), word);
+  const hits = best(state.accounts.filter((a) => has(word, ...bothNames(a.name), a.bank)), word);
   return {
     accounts: hits.toSorted((a, b) => Number(!!a.archived) - Number(!!b.archived)),
-    contracts: best(state.contracts.filter((c) => !state.loans.some((l) => l.name === c.name) && (has(word, c.name, c.category, c.sub) || hasAmount(word, c.amount))), word),
+    contracts: best(state.contracts.filter((c) => !state.loans.some((l) => l.name === c.name) && (has(word, c.name, ...bothNames(c.category), ...bothNames(c.sub)) || hasAmount(word, c.amount))), word),
     loans: best(state.loans.filter((l) => has(word, l.name) || hasAmount(word, l.pay)), word),
     goals: best(state.goals.filter((g) => has(word, g.name)), word),
     projects: best(state.projects.filter((p) => has(word, p.name)), word),
     categories: best(state.categories.flatMap((c) => partsOf(c, word)), word),
     settings: settingsFor(word),
-    receipts: has(word, "garantie", "gewährleistung") ? state.bookings.filter(isRunning) : [],
+    receipts: has(word, t("warranty"), t("guarantee")) ? state.bookings.filter(isRunning) : [],
     bookings: state.bookings.filter((b) => mentions(b, word)),
   };
 }

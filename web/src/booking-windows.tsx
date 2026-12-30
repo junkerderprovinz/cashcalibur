@@ -12,6 +12,7 @@ import { Glyph } from "./glyph.tsx";
 import { goalStep } from "./goals.tsx";
 import { Amount, CrossingRow, Ties, useLink, useSplit } from "./parts.tsx";
 import { guaranteeSaid, isRunning } from "./guarantee.ts";
+import { named, plural, t } from "./i18n.ts";
 import { SPANS, type Span } from "./periods.ts";
 import { pictureOf } from "./pictures.ts";
 import { PotRow, potStep } from "./pot.tsx";
@@ -76,19 +77,19 @@ function BookingSteps(props: { b: Accessor<Booking>; frame: Frame; shut?: boolea
     <Show when={b().own || !change}>
       <Drop ask={dropAsk(b())} disabled={busy()} onClick={drop} />
       <Show when={props.shut}><Shut /></Show>
-      <Show when={change}><Action label="Bearbeiten" glyph="IconPencil" class="at-edit" onClick={() => { edit.fill(); setStep("edit"); }} /></Show>
+      <Show when={change}><Action label={t("Edit")} glyph="IconPencil" class="at-edit" onClick={() => { edit.fill(); setStep("edit"); }} /></Show>
     </Show>
   );
   const drop = () => run(async () => {
     const said = dropSaid(b());
     if (await tell({ do: "deleteBooking", id: b().id })) sayDone(said);
   });
-  const back = () => <Action label="Zurück" glyph="IconBack" onClick={home} />;
+  const back = () => <Action label={t("Back")} glyph="IconBack" onClick={home} />;
 
   const choosing = (loose: boolean): FrameParts => ({ at: "choose", back: loose ? undefined : home, foot: loose ? ownFoot(true) : back(), body: (
     <div class="stack">
       <Show when={loose}><Amount b={b()} /></Show>
-      <Show when={ideaOf(b())}>{(idea) => <Row name={`Gehört das zu ${idea().sub ?? idea().category}?`} sub={idea().sub ? `Vorschlag deiner KI, ${idea().category}` : "Vorschlag deiner KI"} tile={<CategoryTile name={idea().category} sub={idea().sub} />} end={<Action label="Ja" glyph="IconCheck" disabled={busy()} onClick={() => put(idea(), true)} />} />}</Show>
+      <Show when={ideaOf(b())}>{(idea) => <Row name={t("Does this belong to {place}?", { place: named(idea().sub ?? idea().category) })} sub={idea().sub ? t("Suggested by your AI, {category}", { category: named(idea().category) }) : t("Suggested by your AI")} tile={<CategoryTile name={idea().category} sub={idea().sub} />} end={<Action label={t("Yes")} glyph="IconCheck" disabled={busy()} onClick={() => put(idea(), true)} />} />}</Show>
       <Show when={loose}><CrossingRow b={b()} /></Show>
       <CategoryPick income value={b().category ? { category: b().category!, sub: b().sub } : null} onNew={() => open({ kind: "category", assign: b().id })} onPick={pick} />
       <Show when={loose}>{ties()}</Show>
@@ -98,27 +99,27 @@ function BookingSteps(props: { b: Accessor<Booking>; frame: Frame; shut?: boolea
     <div class="stack">
       <Show when={!b().route}><SymbolButton art={art()} onClick={() => setStep("art")} /></Show>
       <Amount b={b()} />
-      <Show when={b().amount > 0 && b().category && !kind()}><p class="note">Geld zurück. Der Betrag wird bei {b().category} abgezogen.</p></Show>
+      <Show when={b().amount > 0 && b().category && !kind()}><p class="note">{t("Money back. The amount comes off {category}.", { category: named(b().category!) })}</p></Show>
       <div class="rows">
-        <Show when={b().refundOf} fallback={<Row class="at-place" name={b().sub ?? b().category} sub={b().sub ? b().category : "Kategorie"} tile={<CategoryTile name={b().category} sub={b().sub} />} onClick={() => setStep("choose")} />}>
-          <Row class="at-place" name={b().sub ?? b().category ?? "Ohne Kategorie"} sub="Wie beim Einkauf" tile={<CategoryTile name={b().category} sub={b().sub} />} onClick={bought() && (() => open({ kind: "booking", id: b().refundOf! }))} />
+        <Show when={b().refundOf} fallback={<Row class="at-place" name={named(b().sub ?? b().category ?? "")} sub={b().sub ? named(b().category!) : t("Category")} tile={<CategoryTile name={b().category} sub={b().sub} />} onClick={() => setStep("choose")} />}>
+          <Row class="at-place" name={named(b().sub ?? b().category ?? "Ohne Kategorie")} sub={t("Same as the purchase")} tile={<CategoryTile name={b().category} sub={b().sub} />} onClick={bought() && (() => open({ kind: "booking", id: b().refundOf! }))} />
         </Show>
-        <Show when={b().contract}>{(name) => <Row name="Zum Vertrag" tile={<Tile art="y-vertrag" />} onClick={() => open({ kind: "contract", id: name() })} />}</Show>
+        <Show when={b().contract}>{(name) => <Row name={t("Go to the contract")} tile={<Tile art="y-vertrag" />} onClick={() => open({ kind: "contract", id: name() })} />}</Show>
         <CrossingRow b={b()} />
-        <Show when={!kind() && !b().refundOf}><Switch label="Zählt als Ausgabe" art="b-kasse" checked={!b().aside} onChange={(on) => patchBooking(b().id, { aside: !on })} /></Show>
-        <Show when={kind() !== "move" && !b().route && !b().refundOf}><Switch label="Für die Steuer" art="b-paragraf" checked={countsForTax(b())} onChange={(on) => patchBooking(b().id, { tax: on === byCategory(b()) ? null : on })} /></Show>
+        <Show when={!kind() && !b().refundOf}><Switch label={t("Counts as spending")} art="b-kasse" checked={!b().aside} onChange={(on) => patchBooking(b().id, { aside: !on })} /></Show>
+        <Show when={kind() !== "move" && !b().route && !b().refundOf}><Switch label={t("For your tax return")} art="b-paragraf" checked={countsForTax(b())} onChange={(on) => patchBooking(b().id, { tax: on === byCategory(b()) ? null : on })} /></Show>
       </div>
       {ties()}
       <Show when={b().amount < 0 && !b().route}>
         <div class="rows">
           <PotRow b={b()} onClick={() => setStep("pot")} />
-          <Row class="at-project" name={project()?.name ?? "Sammlung"} sub={project() ? "Sammlung" : "Etwa eine Reise, eine Feier oder ein Umbau"} tile={<Tile art={project()?.art ?? "h-muenzalbum"} />} onClick={() => setStep("project")} />
-          <Row class="at-receipt" name="Kassenzettel" sub={b().guarantee ? guaranteeSaid(b().guarantee!) : b().receipt ? "Ist angehängt" : "Foto anhängen"} tile={<Tile art="beleg" />} onClick={() => setStep("receipt")} />
+          <Row class="at-project" name={project()?.name ?? t("Collection")} sub={project() ? t("Collection") : t("Such as a trip, a party or a renovation")} tile={<Tile art={project()?.art ?? "h-muenzalbum"} />} onClick={() => setStep("project")} />
+          <Row class="at-receipt" name={t("Receipt")} sub={b().guarantee ? guaranteeSaid(b().guarantee!) : b().receipt ? t("Photo attached") : t("Attach a photo")} tile={<Tile art="beleg" />} onClick={() => setStep("receipt")} />
         </div>
       </Show>
-      <Show when={steady()}><div class="rows"><Row class="at-goal" name="Sparziel" sub={fed().length ? `Zählt zu ${fed().join(" und ")}` : "Jeden Monat zu einem Ziel zählen"} tile={<Tile art="z-zielscheibe" />} onClick={() => setStep("goal")} /></div></Show>
+      <Show when={steady()}><div class="rows"><Row class="at-goal" name={t("Savings goal")} sub={fed().length ? t("Counts towards {goals}", { goals: fed().join(t(" and ")) }) : t("Count towards a goal every month")} tile={<Tile art="z-zielscheibe" />} onClick={() => setStep("goal")} /></div></Show>
       <NoteField b={b()} />
-      <Show when={alike().length > 1}><p class="from">{b().route ? `${alike().length} Umbuchungen` : `${alike().length} Buchungen von ${b().name}`} seit {since()}</p></Show>
+      <Show when={alike().length > 1}><p class="from">{b().route ? t("{n} transfers since {month}", { n: alike().length, month: since() }) : t("{n} transactions with {name} since {month}", { n: alike().length, name: b().name, month: since() })}</p></Show>
     </div>
   ) });
   const parts = steps(at, (now): FrameParts => {
@@ -130,25 +131,25 @@ function BookingSteps(props: { b: Accessor<Booking>; frame: Frame; shut?: boolea
       case "edit": case "edit-category": case "edit-account": case "edit-day": return edit.parts();
       case "split": case "split-pick": return split.parts();
       case "receipt": case "receipt-new": case "receipt-guarantee": return receipt.parts();
-      case "art": return { at: "art", back: home, body: <ArtGrid value={art()} onPick={paint} hint="Zum Beispiel Peru oder Kino" />, foot: <>{back()}<Show when={b().art}><Action label="Zurücksetzen" glyph="IconUndo" onClick={() => paint(null)} /></Show></> };
+      case "art": return { at: "art", back: home, body: <ArtGrid value={art()} onPick={paint} hint={t("For example Peru or cinema")} />, foot: <>{back()}<Show when={b().art}><Action label={t("Reset")} glyph="IconUndo" onClick={() => paint(null)} /></Show></> };
       case "picked": {
         const place = picked()!;
         return {
           at: "picked", back: () => setStep(b().category ? "choose" : null),
           body: (
             <div class="stack">
-              <p class="said">Sollen alle Buchungen von {b().name} zu {place.sub ?? place.category} zählen?</p>
-              <div class="rows"><Row name={place.sub ?? place.category} sub={place.sub ? place.category : undefined} tile={<CategoryTile name={place.category} sub={place.sub} />} value={count(alike().length)} /></div>
+              <p class="said">{t("Should all transactions with {name} go into {place}?", { name: b().name, place: named(place.sub ?? place.category) })}</p>
+              <div class="rows"><Row name={named(place.sub ?? place.category)} sub={place.sub ? named(place.category) : undefined} tile={<CategoryTile name={place.category} sub={place.sub} />} value={count(alike().length)} /></div>
             </div>
           ),
-          foot: <><Action label="Nur diese" glyph="IconCheck" disabled={busy()} onClick={() => put(place, false)} /><Action label="Alle" glyph="IconConfirm" main disabled={busy()} onClick={() => put(place, true)} /></>,
+          foot: <><Action label={t("Only this one")} glyph="IconCheck" disabled={busy()} onClick={() => put(place, false)} /><Action label={t("All")} glyph="IconConfirm" main disabled={busy()} onClick={() => put(place, true)} /></>,
         };
       }
       case "fix": return { foot: ownFoot(false), body: (
         <div class="stack">
           <Amount b={b()} />
-          <p class="note">Damit stimmt der Stand wieder mit dem überein, was wirklich da war.</p>
-          <Show when={b().amount < 0 && !kind()}><div class="rows"><Switch label="Zählt als Ausgabe" art="b-kasse" checked={false} onChange={() => patchBooking(b().id, { aside: false, fix: false })} /></div></Show>
+          <p class="note">{t("This brings the balance back in line with what was really there.")}</p>
+          <Show when={b().amount < 0 && !kind()}><div class="rows"><Switch label={t("Counts as spending")} art="b-kasse" checked={false} onChange={() => patchBooking(b().id, { aside: false, fix: false })} /></div></Show>
           <NoteField b={b()} />
         </div>
       ) };
@@ -181,23 +182,23 @@ export function NoteField(props: { b: Booking }) {
   const ki = () => note().ki && typed() === undefined;
   return (
     <div class="labelled">
-      <label class="field"><Glyph name={ki() ? "IconKi" : "IconNote"} size={18} /><input aria-label="Notiz" placeholder="Notiz, etwa Kopfhörer" autocomplete="off" value={typed() ?? note().text} onInput={(e) => type(e.currentTarget.value)} onBlur={save} /></label>
-      <Show when={props.b.purpose}><p class="from">{ki() ? "Von deiner KI aus dem Verwendungszweck" : "Verwendungszweck"}: {props.b.purpose}</p></Show>
+      <label class="field"><Glyph name={ki() ? "IconKi" : "IconNote"} size={18} /><input aria-label={t("Note")} placeholder={t("Note, such as headphones")} autocomplete="off" value={typed() ?? note().text} onInput={(e) => type(e.currentTarget.value)} onBlur={save} /></label>
+      <Show when={props.b.purpose}><p class="from">{ki() ? t("Taken from the reference by your AI: {reference}", { reference: props.b.purpose! }) : t("Reference: {reference}", { reference: props.b.purpose! })}</p></Show>
     </div>
   );
 }
 export function FreeSheet() {
   const f = createMemo(free);
   const rest = (): [string, JSX.Element][] => (isShort(f().left)
-    ? [["Es fehlen", <strong>{money(-f().left)}</strong>]]
-    : [["Bleibt zum Ausgeben", <strong>{money(f().left)}</strong>], [`Verteilt auf ${f().days === 1 ? "1 Tag" : `${f().days} Tage`}`, `${money(f().perDay)} am Tag`]]);
+    ? [[t("Short by"), <strong>{money(-f().left)}</strong>]]
+    : [[t("Left to spend"), <strong>{money(f().left)}</strong>], [plural(f().days, "Spread over 1 day", "Spread over {n} days"), t("{amount} a day", { amount: money(f().perDay) })]]);
   /** What else there is, by name while that stays short. */
-  const others = () => { const names = active().filter((a) => a.name !== f().from).map((a) => a.name); return names.length > 3 ? "Deine anderen Konten" : joined(names); };
+  const others = () => { const names = active().filter((a) => a.name !== f().from).map((a) => named(a.name)); return names.length > 3 ? t("Your other accounts") : joined(names); };
   return (
-    <SheetFrame title="So kommt der Betrag zustande">
-      <p class="said">Von deinem Kontostand gehen die Verträge ab, die {paid() ? "noch vor dem Gehalt" : "bis zum Monatsende"} am {shortDay(payday().day)} {!paid() && "noch "}abgebucht werden. Was dann bleibt, kannst du ausgeben.</p>
-      <Facts list={[[`Stand ${f().from ?? "Konto"}`, money(f().balance)], ...f().debits.map((b): [string, string] => [`${b.name}, ${dayOf(b)}`, signed(b.amount)]), ...f().reserves.map((c): [string, string] => [`Für ${c.name} zurückgelegt`, signed(-c.saved!)]), ...rest()]} />
-      <p class="note">Gibst du weiter so viel aus wie bisher im {monthName(thisMonth())}, {outlook()}.{others() && ` ${others()} ${active().length === 2 ? "zählt" : "zählen"} hier nicht mit.`}</p>
+    <SheetFrame title={t("How this amount adds up")}>
+      <p class="said">{t(paid() ? "The contracts due before your salary on {day} come off your balance. What is left after that is yours to spend." : "The contracts still due by the end of the month on {day} come off your balance. What is left after that is yours to spend.", { day: shortDay(payday().day) })}</p>
+      <Facts list={[[f().from ? t("Balance of {account}", { account: named(f().from!) }) : t("Account balance"), money(f().balance)], ...f().debits.map((b): [string, string] => [`${b.name}, ${dayOf(b)}`, signed(b.amount)]), ...f().reserves.map((c): [string, string] => [t("Set aside for {name}", { name: c.name }), signed(-c.saved!)]), ...rest()]} />
+      <p class="note">{t("If you keep spending as you have so far in {month}, {outlook}.", { month: monthName(thisMonth()), outlook: outlook() })}{others() && ` ${t(active().length === 2 ? "{accounts} doesn't count here." : "{accounts} don't count here.", { accounts: others() })}`}</p>
     </SheetFrame>
   );
 }
@@ -211,12 +212,13 @@ export function ComingSheet(props: { id: string }) {
       {(b) => {
         const past = () => state.bookings.filter((x) => x.name === b().name && x.account === b().account).slice(0, 3);
         const n = () => daysBetween(today(), b().day);
+        const day = () => longDay(b().day);
         return (
           <SheetFrame title={b().name}>
             <div class="stack">
-              <div class="head"><p class="big glim-num">{signed(b().amount)}</p><p class="quiet">{longDay(b().day)}, {n() <= 0 ? "heute" : n() === 1 ? "morgen" : `in ${n()} Tagen`}</p></div>
-              <Facts list={[["Konto", accountName(b().account)], ["Kategorie", b().sub ?? b().category ?? "Ohne Kategorie"]]} />
-              <Show when={past().length}><h3 class="cap">Zuletzt</h3><Facts list={past().map((x) => [plainDay(x.day), signed(x.amount)])} /></Show>
+              <div class="head"><p class="big glim-num">{signed(b().amount)}</p><p class="quiet">{n() <= 0 ? t("{day}, today", { day: day() }) : n() === 1 ? t("{day}, tomorrow", { day: day() }) : t("{day}, in {n} days", { day: day(), n: n() })}</p></div>
+              <Facts list={[[t("Account"), named(accountName(b().account))], [t("Category"), named(b().sub ?? b().category ?? "Ohne Kategorie")]]} />
+              <Show when={past().length}><h3 class="cap">{t("Most recently")}</h3><Facts list={past().map((x) => [plainDay(x.day), signed(x.amount)])} /></Show>
             </div>
           </SheetFrame>
         );
@@ -241,29 +243,29 @@ export function FilterSheet() {
   const chip = (label: string, on: () => boolean, click: () => void) => <button type="button" class="chip" aria-pressed={on()} onClick={click}>{label}</button>;
   const spans = SPANS.map(([value, label]) => ({ value, label, glyph: () => <Glyph name="IconCalendar" size={16} /> }));
   const all = (label: string) => ({ value: "", label, glyph: () => <Glyph name="IconViewList" size={16} /> });
-  const pictured = (label: string, art: Art | null, tint: Tint) => ({ value: label, label, glyph: () => <span class="optionart"><Picture art={art} letter={label} tint={tint} /></span> });
-  const categories = createMemo(() => [all("Alle"), ...state.categories.map((c) => pictured(c.name, c.art, c.hue)), pictured("Ohne Kategorie", "z-fragezeichen", 0)]);
+  const pictured = (value: string, art: Art | null, tint: Tint) => ({ value, label: named(value), glyph: () => <span class="optionart"><Picture art={art} letter={named(value)} tint={tint} /></span> });
+  const categories = createMemo(() => [all(t("All")), ...state.categories.map((c) => pictured(c.name, c.art, c.hue)), pictured("Ohne Kategorie", "z-fragezeichen", 0)]);
   const parts = createMemo(() => {
     const c = state.categories.find((x) => x.name === state.filter.category);
-    return c?.subs.length ? [all("Alle"), ...c.subs.map((s) => pictured(s.name, s.art ?? c.art, c.hue)), pictured(WHOLE, c.art, c.hue)] : [];
+    return c?.subs.length ? [all(t("All")), ...c.subs.map((s) => pictured(s.name, s.art ?? c.art, c.hue)), pictured(WHOLE, c.art, c.hue)] : [];
   });
   return (
-    <SheetFrame title="Filtern" foot={<><Action label="Alles zeigen" glyph="IconUndo" onClick={() => set({ filter: {}, off: [], sheet: null })} /><Action label="Fertig" glyph="IconCheck" main onClick={close} /></>}>
-      <h3 class="cap">Zeitraum</h3>
-      <Select label="Zeitraum" hideLabel width="fill" options={spans} value={span()} onChange={cut} />
+    <SheetFrame title={t("Filter")} foot={<><Action label={t("Show everything")} glyph="IconUndo" onClick={() => set({ filter: {}, off: [], sheet: null })} /><Action label={t("Done")} glyph="IconCheck" main onClick={close} /></>}>
+      <h3 class="cap">{t("Period")}</h3>
+      <Select label={t("Period")} hideLabel width="fill" options={spans} value={span()} onChange={cut} />
       <Show when={single() && state.filter.month}>{(month) => <MonthPick value={month()} first={history()[0]} onPick={(m) => put({ month: m, range: undefined })} />}</Show>
       <Show when={span() === "own" && state.filter.range}>{(r) => <RangeWheels from={r().from} to={r().to} last={latest()} onPick={(from, to) => put({ month: undefined, range: { kind: "own", from, to } })} />}</Show>
-      <h3 class="cap">Kategorie</h3>
-      <Select label="Kategorie" hideLabel width="fill" options={categories()} value={state.filter.category ?? ""} onChange={(name) => put({ category: name || undefined, sub: undefined })} />
+      <h3 class="cap">{t("Category")}</h3>
+      <Select label={t("Category")} hideLabel width="fill" options={categories()} value={state.filter.category ?? ""} onChange={(name) => put({ category: name || undefined, sub: undefined })} />
       <Show when={parts().length}>
-        <h3 class="cap">Unterkategorie</h3>
-        <Select label="Unterkategorie" hideLabel width="fill" options={parts()} value={state.filter.sub ?? ""} onChange={(name) => put({ sub: name || undefined })} />
+        <h3 class="cap">{t("Subcategory")}</h3>
+        <Select label={t("Subcategory")} hideLabel width="fill" options={parts()} value={state.filter.sub ?? ""} onChange={(name) => put({ sub: name || undefined })} />
       </Show>
       <Show when={covered() || taxed()}>
-        <h3 class="cap">Nur zeigen</h3>
+        <h3 class="cap">{t("Show only")}</h3>
         <div class="chips">
-          <Show when={covered()}>{chip("Mit Garantie", () => !!state.filter.guarantee, () => put({ guarantee: !state.filter.guarantee }))}</Show>
-          <Show when={taxed()}>{chip("Für die Steuer", () => !!state.filter.tax, () => put({ tax: !state.filter.tax }))}</Show>
+          <Show when={covered()}>{chip(t("With a warranty"), () => !!state.filter.guarantee, () => put({ guarantee: !state.filter.guarantee }))}</Show>
+          <Show when={taxed()}>{chip(t("For your tax return"), () => !!state.filter.tax, () => put({ tax: !state.filter.tax }))}</Show>
         </div>
       </Show>
     </SheetFrame>
@@ -284,7 +286,7 @@ export function BulkSheet() {
     });
   };
   return (
-    <SheetFrame steady title={`${count(ids().length)} zuordnen`} foot={<Action label="Abbrechen" glyph="IconClose" onClick={close} />}>
+    <SheetFrame steady title={plural(ids().length, "Categorise 1 transaction", "Categorise {n} transactions")} foot={<Action label={t("Cancel")} glyph="IconClose" onClick={close} />}>
       <CategoryPick income value={null} onPick={put} />
     </SheetFrame>
   );

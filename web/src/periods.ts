@@ -1,5 +1,6 @@
 import { history, thisMonth, today } from "./calendar.ts";
 import { daysBetween, monthName, tinyDay } from "./format.ts";
+import { language, t } from "./i18n.ts";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 export const daysIn = (month: string) => new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate();
@@ -40,27 +41,28 @@ export function before(r: Range): Range | null {
   return from < firstDay() ? null : { kind: "own", from, to: nextDayOf(r.from, -1) };
 }
 
-const year = (iso: string) => (iso.slice(0, 4) === thisMonth().slice(0, 4) ? "" : iso.slice(2, 4));
-export const spell = (from: string, to: string) => (from === to ? `${tinyDay(from)}${year(from)}` : `${tinyDay(from)}${year(from)} bis ${tinyDay(to)}${year(to)}`);
-export const NAMES = { "3": "3 Monate", "6": "6 Monate", "12": "1 Jahr", "24": "2 Jahre", year: "Dieses Jahr" };
-/** As it follows a verb: "Ausgegeben im Dezember". */
+const year = (iso: string) => (iso.slice(0, 4) === thisMonth().slice(0, 4) ? "" : `${language === "de" ? "" : "/"}${iso.slice(2, 4)}`);
+const dated = (iso: string) => `${tinyDay(iso)}${year(iso)}`;
+export const spell = (from: string, to: string) => (from === to ? dated(from) : t("{from} to {to}", { from: dated(from), to: dated(to) }));
+export const NAMES = { "3": t("3 months"), "6": t("6 months"), "12": t("1 year"), "24": t("2 years"), year: t("This year") };
+/** As it follows a verb: "Spent in December". */
 export function when(r: Range) {
-  if (r.kind === "own") return r.from === r.to ? `am ${spell(r.from, r.to)}` : `vom ${spell(r.from, r.to)}`;
-  return r.kind === "month" ? `im ${monthName(r.from.slice(0, 7))}` : { "3": "in 3 Monaten", "6": "in 6 Monaten", "12": "in einem Jahr", "24": "in 2 Jahren", year: "in diesem Jahr" }[r.kind];
+  if (r.kind === "own") return r.from === r.to ? t("on {day}", { day: spell(r.from, r.to) }) : t("from {range}", { range: spell(r.from, r.to) });
+  return r.kind === "month" ? t("in {month}", { month: monthName(r.from.slice(0, 7)) }) : { "3": t("in the last 3 months"), "6": t("in the last 6 months"), "12": t("in the last year"), "24": t("in the last 2 years"), year: t("this year") }[r.kind];
 }
 export const nameOf = (r: Range) => (r.kind === "own" ? spell(r.from, r.to) : r.kind === "month" ? monthName(r.from.slice(0, 7)) : NAMES[r.kind]);
 
 export type Span = "all" | "month" | "3" | "6" | "year" | "one" | "own";
 /** What the list of bookings can be cut to. */
-export const SPANS: [Span, string][] = [["all", "Alle"], ["month", "Dieser Monat"], ["3", "Letzte 3 Monate"], ["6", "Letzte 6 Monate"], ["year", "Dieses Jahr"], ["one", "Ein Monat"], ["own", "Eigener Zeitraum"]];
+export const SPANS: [Span, string][] = [["all", t("All")], ["month", t("This month")], ["3", t("Last 3 months")], ["6", t("Last 6 months")], ["year", t("This year")], ["one", t("One month")], ["own", t("Your own period")]];
 
 /** The days the widget adds up. Week, month and year always mean the running one. */
 export interface Period { kind: "week" | "month" | "year" | "own"; from: string; to: string }
-export const PERIODS: [Period["kind"], string][] = [["week", "Diese Woche"], ["month", "Dieser Monat"], ["year", "Dieses Jahr"], ["own", "Eigener Zeitraum"]];
+export const PERIODS: [Period["kind"], string][] = [["week", t("This week")], ["month", t("This month")], ["year", t("This year")], ["own", t("Your own period")]];
 const monday = () => nextDayOf(today(), -((new Date(`${today()}T12:00:00`).getDay() + 6) % 7));
 export function daysOf(p: Period): { from: string; to: string; label: string } {
-  if (p.kind === "week") return { from: monday(), to: today(), label: "diese Woche" };
-  if (p.kind === "month") return { from: `${thisMonth()}-01`, to: today(), label: `im ${monthName(thisMonth())}` };
-  if (p.kind === "year") return { from: `${thisMonth().slice(0, 4)}-01-01`, to: today(), label: "dieses Jahr" };
-  return { from: p.from, to: p.to, label: p.from === p.to ? `am ${spell(p.from, p.to)}` : spell(p.from, p.to) };
+  if (p.kind === "week") return { from: monday(), to: today(), label: t("this week") };
+  if (p.kind === "month") return { from: `${thisMonth()}-01`, to: today(), label: t("in {month}", { month: monthName(thisMonth()) }) };
+  if (p.kind === "year") return { from: `${thisMonth().slice(0, 4)}-01-01`, to: today(), label: t("this year|in the widget") };
+  return { from: p.from, to: p.to, label: p.from === p.to ? t("on {day}", { day: spell(p.from, p.to) }) : spell(p.from, p.to) };
 }

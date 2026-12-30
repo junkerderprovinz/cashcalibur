@@ -3,11 +3,12 @@ import { download } from "./backups.tsx";
 import { useBusy } from "./busy.ts";
 import { count, money, signed } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
+import { named, plural, t } from "./i18n.ts";
 import { close, kindOf, showBookings } from "./store.ts";
 import { gathered, taxYears, usualYear, type Gathered } from "./tax.ts";
 import { Action, CategoryTile, Row, SheetFrame } from "./ui.tsx";
 
-const receipts = (n: number) => (n === 1 ? "1 Beleg" : `${n || "keine"} Belege`);
+const receipts = (n: number) => (n ? plural(n, "1 receipt", "{n} receipts") : t("no receipts"));
 
 export function TaxWindow() {
   const [year, setYear] = createSignal(usualYear());
@@ -20,11 +21,11 @@ export function TaxWindow() {
     showBookings({ category: g.category ?? "Ohne Kategorie", tax: true, range: { kind: "own", from: `${year()}-01-01`, to: `${year()}-12-31` } });
   };
   return (
-    <SheetFrame steady title="Für die Steuer" hint={list().length ? "In der Mappe liegen die Liste, die Summen und alle angehängten Belege." : undefined} foot={<><Action label="Schließen" glyph="IconClose" onClick={close} /><Action label="Herunterladen" glyph="IconDownload" main disabled={busy() || !list().length} onClick={() => void run(() => download(`tax.zip?year=${year()}`, `Die Mappe für ${year()}`))} /></>}>
+    <SheetFrame steady title={t("For your tax return")} hint={list().length ? t("The folder holds the list, the totals and all attached receipts.") : undefined} foot={<><Action label={t("Close")} glyph="IconClose" onClick={close} /><Action label={t("Download")} glyph="IconDownload" main disabled={busy() || !list().length} onClick={() => void run(() => download(`tax.zip?year=${year()}`, t("The folder for {year}", { year: year() })))} /></>}>
       <div class="stack">
-        <div class="monthstep">{turn(-1, "Voriges Jahr", "IconBack")}<b aria-live="polite">{year()}</b>{turn(1, "Nächstes Jahr", "IconForward")}</div>
-        <Show when={list().length} fallback={<p class="said">Für {year()} ist noch nichts dabei. Schalte bei einer Kategorie oder einer Buchung „Für die Steuer“ ein, dann sammle ich sie hier.</p>}>
-          <div class="rows"><For each={list()}>{(g) => <Row name={g.category ?? "Ohne Kategorie"} sub={`${count(g.count)}, ${receipts(g.receipts)}`} tile={<CategoryTile name={g.category} />} value={kindOf(g.category) === "in" ? signed(g.sum) : money(-g.sum)} onClick={() => show(g)} />}</For></div>
+        <div class="monthstep">{turn(-1, t("Previous year"), "IconBack")}<b aria-live="polite">{year()}</b>{turn(1, t("Next year"), "IconForward")}</div>
+        <Show when={list().length} fallback={<p class="said">{t("There is nothing for {year} yet. Switch on “For your tax return” for a category or a transaction, and I will gather it here.", { year: year() })}</p>}>
+          <div class="rows"><For each={list()}>{(g) => <Row name={named(g.category ?? "Ohne Kategorie")} sub={`${count(g.count)}, ${receipts(g.receipts)}`} tile={<CategoryTile name={g.category} />} value={kindOf(g.category) === "in" ? signed(g.sum) : money(-g.sum)} onClick={() => show(g)} />}</For></div>
         </Show>
       </div>
     </SheetFrame>

@@ -1,3 +1,5 @@
+import { t } from "./i18n.ts";
+
 /** `kind` is set where money does not count as spent: income, savings and moves between own accounts. */
 export type Kind = "in" | "save" | "move";
 export interface Entry { name: string; art: string; hue: number; subs: [name: string, art: string][]; kind?: Kind; ask?: string }
@@ -19,11 +21,11 @@ export const BASE: Entry[] = [
 ];
 /** Offered on the first start and later in the settings. */
 export const OPTIONAL: Entry[] = [
-  { name: "Kredite", art: "kredit", hue: 6, ask: "Haus, Auto oder Raten", subs: [["Immobilie", "hauskredit"], ["Auto & Leasing", "autoschluessel"], ["Ratenkauf", "ratenkauf"], ["Privatkredit", "geldsack"]] },
-  { name: "Kinder", art: "kinder", hue: 1, ask: "Betreuung, Kleidung, Taschengeld", subs: [["Betreuung", "baukloetze"], ["Windeln & Babynahrung", "baby"], ["Kinderkleidung", "kinderkleidung"], ["Spielzeug", "holzzug"], ["Taschengeld", "boerse"], ["Sport & Vereine", "s-fussball"], ["Unterhalt", "p-unterhalt"]] },
-  { name: "Bildung", art: "bildung", hue: 4, ask: "Schule, Studium oder Kurse", subs: [["Schule", "rucksack"], ["Studium", "diplom"], ["Kurse & Fortbildungen", "tafel"], ["Lernmaterial", "lernmaterial"]] },
-  { name: "Haustier", art: "haustier", hue: 3, ask: "Futter und Tierarzt", subs: [["Futter", "futter"], ["Tierarzt", "tierarzt"], ["Zubehör", "leine"], ["Tierversicherung", "v-hund"]] },
-  { name: "Selbstständig", art: "b-aktentasche", hue: 5, ask: "Arbeit auf eigene Rechnung", subs: [["Büro", "b-schreibtisch"], ["Material", "n-material"], ["Werbung", "z-megafon"], ["Reisekosten", "reisen"], ["Weiterbildung", "j-onlinekurs"]] },
+  { name: "Kredite", art: "kredit", hue: 6, ask: t("House, car or instalments"), subs: [["Immobilie", "hauskredit"], ["Auto & Leasing", "autoschluessel"], ["Ratenkauf", "ratenkauf"], ["Privatkredit", "geldsack"]] },
+  { name: "Kinder", art: "kinder", hue: 1, ask: t("Childcare, clothes, pocket money"), subs: [["Betreuung", "baukloetze"], ["Windeln & Babynahrung", "baby"], ["Kinderkleidung", "kinderkleidung"], ["Spielzeug", "holzzug"], ["Taschengeld", "boerse"], ["Sport & Vereine", "s-fussball"], ["Unterhalt", "p-unterhalt"]] },
+  { name: "Bildung", art: "bildung", hue: 4, ask: t("School, university or courses"), subs: [["Schule", "rucksack"], ["Studium", "diplom"], ["Kurse & Fortbildungen", "tafel"], ["Lernmaterial", "lernmaterial"]] },
+  { name: "Haustier", art: "haustier", hue: 3, ask: t("Food and vet"), subs: [["Futter", "futter"], ["Tierarzt", "tierarzt"], ["Zubehör", "leine"], ["Tierversicherung", "v-hund"]] },
+  { name: "Selbstständig", art: "b-aktentasche", hue: 5, ask: t("Working for yourself"), subs: [["Büro", "b-schreibtisch"], ["Material", "n-material"], ["Werbung", "z-megafon"], ["Reisekosten", "reisen"], ["Weiterbildung", "j-onlinekurs"]] },
 ];
 export const INCOME = "Einkommen";
 export const TRANSFER = "Umbuchung";

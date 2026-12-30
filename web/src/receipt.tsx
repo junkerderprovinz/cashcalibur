@@ -3,6 +3,7 @@ import { useBusy } from "./busy.ts";
 import type { Booking } from "./data.ts";
 import { farDay, money } from "./format.ts";
 import { usualEnd } from "./guarantee.ts";
+import { named, t } from "./i18n.ts";
 import { pickFile } from "./pick-file.ts";
 import { othersOn, partsOf, whyWhole, type Reading } from "./receipt-parts.ts";
 import { send, set, state } from "./state.ts";
@@ -50,12 +51,12 @@ export function useReceipt(b: Accessor<Booking>, done: () => void) {
     if ((await upload.run(() => attachReceipt(id, photo))) && reads() && photo.type !== "application/pdf") await read(id, photo);
   };
 
-  const empty = (): FrameParts => ({ at: "receipt-new", back: done, foot: <Action label="Zurück" glyph="IconBack" onClick={done} />, body: (
+  const empty = (): FrameParts => ({ at: "receipt-new", back: done, foot: <Action label={t("Back")} glyph="IconBack" onClick={done} />, body: (
     <div class="stack">
-      <p class="said">Häng ein Foto vom Kassenzettel an, dann findest du ihn bei dieser Buchung wieder.{reads() ? " Deine KI liest auch gleich, was drauf steht." : ""}</p>
+      <p class="said">{t("Attach a photo of the receipt and you will find it with this transaction again.")}{reads() ? ` ${t("Your AI also reads what is on it.")}` : ""}</p>
       <div class="pair">
-        <Action label="Datei wählen" glyph="IconUpload" wide disabled={upload.busy()} onClick={() => pickReceipt("files", take)} />
-        <Action label="Foto machen" glyph="IconReceipt" main wide disabled={upload.busy()} onClick={() => pickReceipt("camera", take)} />
+        <Action label={t("Choose a file")} glyph="IconUpload" wide disabled={upload.busy()} onClick={() => pickReceipt("files", take)} />
+        <Action label={t("Take a photo")} glyph="IconReceipt" main wide disabled={upload.busy()} onClick={() => pickReceipt("camera", take)} />
       </div>
     </div>
   ) });
@@ -78,30 +79,30 @@ export function useReceipt(b: Accessor<Booking>, done: () => void) {
       const { [id]: _gone, ...readings } = state.readings;
       set({ readings });
       done();
-      sayDone("Der Kassenzettel ist entfernt.");
+      sayDone(t("The receipt has been removed."));
     };
     const divide = async () => {
       const parts = partsOf(others());
       const title = name();
       if (!(await upload.run(() => tell({ do: "split", id, parts })))) return;
       done();
-      sayDone(`${title} ist auf ${parts.length + 1} Teile verteilt.`);
+      sayDone(t("{name} is now split into {n} parts.", { name: title, n: parts.length + 1 }));
     };
-    return { at: "receipt", back: done, foot: <><Drop label="Entfernen" ask="Wirklich entfernen?" disabled={upload.busy()} onClick={remove} /><Action label="Zurück" glyph="IconBack" onClick={done} /><Show when={!reader.busy() && others().length}><Action label="So aufteilen" glyph="IconModules" main disabled={upload.busy()} onClick={divide} /></Show></>, body: (
+    return { at: "receipt", back: done, foot: <><Drop label={t("Remove")} ask={t("Really remove?")} disabled={upload.busy()} onClick={remove} /><Action label={t("Back")} glyph="IconBack" onClick={done} /><Show when={!reader.busy() && others().length}><Action label={t("Split it like this")} glyph="IconModules" main disabled={upload.busy()} onClick={divide} /></Show></>, body: (
       <div class="stack">
-        <div class="rows"><Row class="at-guarantee" name="Garantie bis" sub={b().guarantee ? farDay(b().guarantee!) : "Du bekommst rechtzeitig Bescheid"} tile={<Tile art="z-kalender" />} onClick={() => setDating(true)} /></div>
-        <Show when={!paper()} fallback={<div class="rows"><Row name="Kassenzettel öffnen" sub="PDF" tile={<Tile art="beleg" />} onClick={() => window.open(url, "_blank", "noopener")} /></div>}>
-          <div class="receipt"><img ref={photo} alt={`Kassenzettel von ${name()} über ${money(-b().amount)}`} style={{ width: "100%" }} /></div>
+        <div class="rows"><Row class="at-guarantee" name={t("Warranty until")} sub={b().guarantee ? farDay(b().guarantee!) : t("You will hear from me in good time")} tile={<Tile art="z-kalender" />} onClick={() => setDating(true)} /></div>
+        <Show when={!paper()} fallback={<div class="rows"><Row name={t("Open the receipt")} sub="PDF" tile={<Tile art="beleg" />} onClick={() => window.open(url, "_blank", "noopener")} /></div>}>
+          <div class="receipt"><img ref={photo} alt={t("Receipt from {name} for {amount}", { name: name(), amount: money(-b().amount) })} style={{ width: "100%" }} /></div>
         </Show>
         <Switch>
           <Match when={reader.busy()}><Typing /></Match>
           <Match when={others().length}>
-            <p class="said">Deine KI hat gelesen, dass nicht alles zu {b().sub ?? b().category} gehört:</p>
-            <div class="rows"><For each={others()}>{(i) => <Row name={i.name} sub={i.place.sub ?? i.place.category} tile={<CategoryTile name={i.place.category} sub={i.place.sub} />} value={money(i.amount / 100)} />}</For></div>
+            <p class="said">{t("Your AI has read that not everything belongs to {category}:", { category: named(b().sub ?? b().category ?? "Ohne Kategorie") })}</p>
+            <div class="rows"><For each={others()}>{(i) => <Row name={i.name} sub={named(i.place.sub ?? i.place.category)} tile={<CategoryTile name={i.place.category} sub={i.place.sub} />} value={money(i.amount / 100)} />}</For></div>
           </Match>
           <Match when={b().split}>{null}</Match>
           <Match when={reading()}>{(r) => <p class="from center">{whyWhole(r(), b(), known())}</p>}</Match>
-          <Match when={confided(b()) && !paper()}><div class="rows"><Row name="Von der KI lesen lassen" tile={<Tile art="c-ki" />} plain onClick={again} /></div></Match>
+          <Match when={confided(b()) && !paper()}><div class="rows"><Row name={t("Let the AI read it")} tile={<Tile art="c-ki" />} plain onClick={again} /></div></Match>
         </Switch>
       </div>
     ) };
@@ -111,16 +112,16 @@ export function useReceipt(b: Accessor<Booking>, done: () => void) {
     const [day, setDay] = createSignal(b().guarantee ?? usual);
     const back = () => setDating(false);
     const put = (until: string | null) => upload.run(async () => { if (await patchBooking(b().id, { guarantee: until })) back(); });
-    const drop = async () => { await put(null); if (!b().guarantee) sayDone("Die Garantie ist entfernt."); };
-    return { at: "receipt-guarantee", title: "Wie lange gilt die Garantie?", back, body: (
+    const drop = async () => { await put(null); if (!b().guarantee) sayDone(t("The warranty has been removed.")); };
+    return { at: "receipt-guarantee", title: t("How long does the warranty last?"), back, body: (
       <div class="stack">
-        <div class="rows"><Row name="Zwei Jahre" sub={`Bis ${farDay(usual)}`} tile={<Tile art="z-kalender" />} plain picked={b().guarantee === usual} onClick={() => put(usual)} /></div>
-        <DateWheels name="Anderer Tag" value={day()} first={b().day} last={`${Number(b().day.slice(0, 4)) + LONGEST_GUARANTEE}-12-31`} onPick={setDay} />
+        <div class="rows"><Row name={t("Two years")} sub={t("Until {day}", { day: farDay(usual) })} tile={<Tile art="z-kalender" />} plain picked={b().guarantee === usual} onClick={() => put(usual)} /></div>
+        <DateWheels name={t("Another day")} value={day()} first={b().day} last={`${Number(b().day.slice(0, 4)) + LONGEST_GUARANTEE}-12-31`} onPick={setDay} />
       </div>
     ), foot: (
       <>
-        <Show when={b().guarantee} fallback={<Action label="Zurück" glyph="IconBack" onClick={back} />}><Action label="Entfernen" glyph="IconTrash" disabled={upload.busy()} onClick={drop} /></Show>
-        <Action label="Speichern" glyph="IconSave" main disabled={upload.busy()} onClick={() => put(day())} />
+        <Show when={b().guarantee} fallback={<Action label={t("Back")} glyph="IconBack" onClick={back} />}><Action label={t("Remove")} glyph="IconTrash" disabled={upload.busy()} onClick={drop} /></Show>
+        <Action label={t("Save")} glyph="IconSave" main disabled={upload.busy()} onClick={() => put(day())} />
       </>
     ) };
   };

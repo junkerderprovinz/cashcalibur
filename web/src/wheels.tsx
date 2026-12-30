@@ -1,8 +1,9 @@
 import { For, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 import { enableWheelStep } from "@glimstone/core";
-import { today } from "./calendar.ts";
+import { nth, today } from "./calendar.ts";
 import { drag } from "./drag.ts";
 import { longDay } from "./format.ts";
+import { locale, t } from "./i18n.ts";
 import { still } from "./motion.ts";
 import { daysIn, firstDay } from "./periods.ts";
 
@@ -38,7 +39,7 @@ function Wheel(props: { label: string; items: string[]; words?: string[]; at: nu
   );
 }
 
-const MONTH_NAMES = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+const MONTH_NAMES = Array.from({ length: 12 }, (_, month) => new Date(2027, month).toLocaleDateString(locale, { month: "long" }));
 const SHORT_NAMES = MONTH_NAMES.map((x) => x.slice(0, 3));
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -58,9 +59,9 @@ export function DateWheels(props: { name: string; slim?: boolean; value: string;
     <section class="labelled">
       <h3 class="cap wheel-cap"><span>{props.name}</span><span role="status" class={props.slim ? "glim-sr-only" : undefined}>{longDay(props.value)}</span></h3>
       <div class="wheels">
-        <Wheel label={`${props.name}, Tag`} items={Array.from({ length: daysIn(props.value.slice(0, 7)) }, (_, i) => `${i + 1}.`)} at={Number(at()[2]) - 1} onPick={(i) => put(at()[0], Number(at()[1]), i + 1)} />
-        <Wheel label={`${props.name}, Monat`} items={props.slim ? SHORT_NAMES : MONTH_NAMES} words={MONTH_NAMES} at={Number(at()[1]) - 1} onPick={(i) => put(at()[0], i + 1, Number(at()[2]))} />
-        <Wheel label={`${props.name}, Jahr`} items={years()} at={years().indexOf(at()[0])} onPick={(i) => put(years()[i], Number(at()[1]), Number(at()[2]))} />
+        <Wheel label={t("{name}, day", { name: props.name })} items={Array.from({ length: daysIn(props.value.slice(0, 7)) }, (_, i) => nth(i + 1))} at={Number(at()[2]) - 1} onPick={(i) => put(at()[0], Number(at()[1]), i + 1)} />
+        <Wheel label={t("{name}, month", { name: props.name })} items={props.slim ? SHORT_NAMES : MONTH_NAMES} words={MONTH_NAMES} at={Number(at()[1]) - 1} onPick={(i) => put(at()[0], i + 1, Number(at()[2]))} />
+        <Wheel label={t("{name}, year", { name: props.name })} items={years()} at={years().indexOf(at()[0])} onPick={(i) => put(years()[i], Number(at()[1]), Number(at()[2]))} />
       </div>
     </section>
   );
@@ -75,8 +76,8 @@ export function YearDayWheels(props: { name: string; value: string; onPick: (day
   const put = (m: number, d: number) => props.onPick(`${pad(m)}-${pad(Math.min(d, days(m)))}`);
   return (
     <div class="wheels yearday">
-      <Wheel label={`${props.name}, Tag`} items={Array.from({ length: days(month()) }, (_, i) => `${i + 1}.`)} at={day() - 1} onPick={(i) => put(month(), i + 1)} />
-      <Wheel label={`${props.name}, Monat`} items={MONTH_NAMES} at={month() - 1} onPick={(i) => put(i + 1, day())} />
+      <Wheel label={t("{name}, day", { name: props.name })} items={Array.from({ length: days(month()) }, (_, i) => nth(i + 1))} at={day() - 1} onPick={(i) => put(month(), i + 1)} />
+      <Wheel label={t("{name}, month", { name: props.name })} items={MONTH_NAMES} at={month() - 1} onPick={(i) => put(i + 1, day())} />
     </div>
   );
 }
@@ -86,8 +87,8 @@ export function RangeWheels(props: { from: string; to: string; onPick: (from: st
   const last = () => props.last ?? today();
   return (
     <div class="rangewheels">
-      <DateWheels slim name="Beginn" first={props.first} last={last()} value={props.from} onPick={(d) => props.onPick(d, d > props.to ? d : props.to)} />
-      <DateWheels slim name="Ende" first={props.first} last={last()} value={props.to} onPick={(d) => props.onPick(d < props.from ? d : props.from, d)} />
+      <DateWheels slim name={t("Start")} first={props.first} last={last()} value={props.from} onPick={(d) => props.onPick(d, d > props.to ? d : props.to)} />
+      <DateWheels slim name={t("End")} first={props.first} last={last()} value={props.to} onPick={(d) => props.onPick(d < props.from ? d : props.from, d)} />
     </div>
   );
 }
