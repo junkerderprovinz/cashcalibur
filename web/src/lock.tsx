@@ -6,13 +6,14 @@ import { forgetPasswords, newCodes, ownSignIn, renewKey, signIn } from "./access
 import { useBusy } from "./busy.ts";
 import { canAsk, remember } from "./curtain.ts";
 import { Glyph } from "./glyph.tsx";
+import { language, t } from "./i18n.ts";
 import { others } from "./persons.ts";
 import { setOnDevice, state, sync } from "./state.ts";
 import { attempt, close, say } from "./store.ts";
 import { ask } from "./wire.ts";
 
 const CARDS: SignInTileCard[] = ["password", "askPassword", "twoFactor", "passkeys", "sessions"];
-const FINGER = "Mit Fingerabdruck öffnen";
+const FINGER = t("Open with your fingerprint");
 const NO_SERVICES = { groups: [], entries: [] };
 
 const makeCodes = () => attempt(newCodes()).then((codes) => codes ?? null);
@@ -81,17 +82,17 @@ export function Lock() {
   }));
   const lock = async (on: boolean) => {
     if (!on) return setOnDevice({ lock: false });
-    if (!(await canAsk())) return say("Das klappt nur über https und auf einem Gerät, das dich erkennt.");
+    if (!(await canAsk())) return say(t("This only works over https and on a device that recognises you."));
     if (await remember(state.person.name)) setOnDevice({ lock: true });
   };
   return (
     <SignInTile
-      api={ownSignIn} text={text()} lang="de" providers={NO_SERVICES} cards={CARDS} notify={say} hueStart={4} oneSetOfCodes={state.person.owner}
+      api={ownSignIn} text={text()} lang={language} providers={NO_SERVICES} cards={CARDS} notify={say} hueStart={4} oneSetOfCodes={state.person.owner}
       ways={
         <ConnectionRow
-          class="finger" name={FINGER} mark={<Glyph name="IconFingerprint" size={32} />} badges={<InfoBubble tip="Auf diesem Gerät fragt CashCalibur beim Öffnen nach deinem Finger oder deinem Gesicht. Das hält neugierige Blicke ab, ersetzt aber kein Passwort." />}
+          class="finger" name={FINGER} mark={<Glyph name="IconFingerprint" size={32} />} badges={<InfoBubble tip={t("On this device CashCalibur asks for your finger or your face when you open it. That keeps curious eyes away but is no replacement for a password.")} />}
           control={<Toggle label={FINGER} hideLabel checked={state.lock} onChange={lock} />}
-          text={{ test: "Prüfen", edit: "Bearbeiten", remove: TILE.remove }}
+          text={{ test: t("Check"), edit: t("Edit"), remove: TILE.remove }}
         />
       }
       addWays={<Button label={FINGER} labelKey={null} glyph={<Glyph name="IconFingerprint" />} disabled title={TILE.needsPassword.title} />}

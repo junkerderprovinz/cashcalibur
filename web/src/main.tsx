@@ -18,13 +18,14 @@ import { Glyph } from "./glyph.tsx";
 import { Goals } from "./goals.tsx";
 import { shrink } from "./grow.ts";
 import { Home } from "./home.tsx";
+import { language, named, t } from "./i18n.ts";
 import { Loans } from "./loan-pages.tsx";
 import { Logo } from "./logo.tsx";
 import "./look.ts";
 import { arrive } from "./motion.ts";
 import { PotPage } from "./pot.tsx";
 import { ProjectPage, Projects } from "./projects.tsx";
-import { keepHearing, wasTapped } from "./push.ts";
+import { keepHearing, tellLanguage, wasTapped } from "./push.ts";
 import { sentence } from "./refusals.ts";
 import { YearReview } from "./review.tsx";
 import { SearchHead, SearchPage } from "./search-page.tsx";
@@ -39,25 +40,25 @@ import { Action, WidthOf, accountName, go, nav, type Width } from "./ui.tsx";
 import { HomeScreen } from "./widget.tsx";
 
 const NAV = [
-  ["uebersicht", "Übersicht", "IconDashboard"],
-  ["buchungen", "Buchungen", "IconViewList"],
-  ["vermoegen", "Konten", "IconWallet"],
-  ["vertraege", "Verträge", "IconCalendar"],
-  ["auswertung", "Auswertung", "IconPie"],
+  ["uebersicht", t("Overview"), "IconDashboard"],
+  ["buchungen", t("Transactions"), "IconViewList"],
+  ["vermoegen", t("Accounts"), "IconWallet"],
+  ["vertraege", t("Contracts"), "IconCalendar"],
+  ["auswertung", t("Insights"), "IconPie"],
 ] as const;
 const tabAt = (id: string) => NAV.findIndex((n) => n[0] === id);
 const HOME_OF: Record<string, string> = { konto: "vermoegen", ziele: "uebersicht", kredite: "uebersicht", projekte: "auswertung", rueckblick: "auswertung", geldfluss: "auswertung", verlauf: "auswertung", fragen: "uebersicht", kasse: "uebersicht", einstellungen: "uebersicht" };
 const parse = () => (location.hash.replace(/^#\/?/, "") || "uebersicht").split("/").map(decodeURIComponent);
 /** Pages that lie one step below a tab, with their names. */
-const BELOW: Record<string, () => string> = { ziele: () => "Sparziele", kredite: () => "Kredite", projekte: () => "Sammlungen", rueckblick: () => `Dein Jahr ${thisMonth().slice(0, 4)}`, fragen: () => "Fragen", kasse: () => "Gemeinsame Kasse", suche: () => "Suche", einstellungen: () => "Einstellungen" };
+const BELOW: Record<string, () => string> = { ziele: () => t("Savings goals"), kredite: () => t("Loans"), projekte: () => t("Collections"), rueckblick: () => t("Your year {year}", { year: thisMonth().slice(0, 4) }), fragen: () => t("Questions"), kasse: () => t("Shared pot"), suche: () => t("Search|the page"), einstellungen: () => t("Settings") };
 const PLUS: Record<string, { label: string; sheet: Sheet }> = {
-  buchungen: { label: "Buchung eintragen", sheet: { kind: "add" } },
-  uebersicht: { label: "Buchung eintragen", sheet: { kind: "add" } },
-  vertraege: { label: "Vertrag eintragen", sheet: { kind: "add", monthly: true } },
-  vermoegen: { label: "Konto hinzufügen", sheet: { kind: "connect" } },
-  ziele: { label: "Sparziel anlegen", sheet: { kind: "goal" } },
-  kredite: { label: "Kredit eintragen", sheet: { kind: "loan" } },
-  projekte: { label: "Sammlung anlegen", sheet: { kind: "project" } },
+  buchungen: { label: t("Add a transaction"), sheet: { kind: "add" } },
+  uebersicht: { label: t("Add a transaction"), sheet: { kind: "add" } },
+  vertraege: { label: t("Add a contract"), sheet: { kind: "add", monthly: true } },
+  vermoegen: { label: t("Add an account"), sheet: { kind: "connect" } },
+  ziele: { label: t("Create a savings goal"), sheet: { kind: "goal" } },
+  kredite: { label: t("Add a loan"), sheet: { kind: "loan" } },
+  projekte: { label: t("Create a collection"), sheet: { kind: "project" } },
 };
 /** What a wide window keeps at the foot of the rail. On a phone these open from the head of each page. */
 const ASIDE = ["suche", "fragen", "einstellungen"];
@@ -134,10 +135,10 @@ function App(props: { width: Width }) {
   const nested = () => deep() || top() in BELOW;
   const full = () => top() === "fragen" || top() === "rueckblick";
   const title = () => {
-    if (top() === "einstellungen") return (!wide() && settingName(sub())) || "Einstellungen";
-    if (top() === "konto") return accountName(sub()!) || "Konten";
+    if (top() === "einstellungen") return (!wide() && settingName(sub())) || t("Settings");
+    if (top() === "konto") return accountName(sub()!) || t("Accounts");
     if (top() === "projekte" && sub()) return state.projects.find((p) => p.id === sub())?.name ?? BELOW.projekte();
-    return sub() ?? BELOW[top()]?.() ?? NAV[tabAt(tab())]?.[1] ?? "";
+    return (sub() && named(sub()!)) ?? BELOW[top()]?.() ?? NAV[tabAt(tab())]?.[1] ?? "";
   };
   const up = () => (deep() ? (top() === "konto" ? "vermoegen" : top()) : (homeOf() ?? "uebersicht"));
   const above = () => BELOW[up()]?.() ?? NAV[tabAt(up())]?.[1];
@@ -190,15 +191,15 @@ function App(props: { width: Width }) {
   return (
     <WidthOf.Provider value={() => props.width}>
       <div class="app" data-w={props.width} style={hueVars(Math.max(0, tabAt(tab())))}>
-        <Show when={wide() && !isStart()}><nav class="rail" aria-label="Bereiche">
-          <a class="brand" href="#/uebersicht" aria-label="CashCalibur, zur Übersicht" onClick={() => press("uebersicht")}><Logo /><b>CashCalibur</b></a>
+        <Show when={wide() && !isStart()}><nav class="rail" aria-label={t("Sections")}>
+          <a class="brand" href="#/uebersicht" aria-label={t("CashCalibur, go to the overview")} onClick={() => press("uebersicht")}><Logo /><b>CashCalibur</b></a>
           <Show when={plus() ?? PLUS.uebersicht} keyed>{(p) => <button type="button" class="btn main glim-hue" title={props.width === "tablet" ? p.label : undefined} onClick={() => open(p.sheet)}><Glyph name="IconAdd" size={16} /><span class="lb">{p.label}</span></button>}</Show>
           {links()}
           <div class="rail-foot">
-            {beside("suche", "Suchen", "IconSearch", 0, search)}
-            <Show when={asks()}>{beside("fragen", "KI fragen", "IconKi", 1)}</Show>
-            {beside("einstellungen", "Einstellungen", "IconGear", 2)}
-            <Show when={state.locked}><button type="button" onClick={() => void signOut()}><Glyph name="IconSignOut" size={22} /><span>Abmelden</span></button></Show>
+            {beside("suche", t("Search"), "IconSearch", 0, search)}
+            <Show when={asks()}>{beside("fragen", t("Ask the AI"), "IconKi", 1)}</Show>
+            {beside("einstellungen", t("Settings"), "IconGear", 2)}
+            <Show when={state.locked}><button type="button" onClick={() => void signOut()}><Glyph name="IconSignOut" size={22} /><span>{t("Sign out")}</span></button></Show>
           </div>
         </nav></Show>
         <div class="body" inert={!!state.sheet}>
@@ -210,23 +211,23 @@ function App(props: { width: Width }) {
             </Match>
             <Match when={wide()}><h1 class="glim-sr-only">{title()}</h1></Match>
             <Match when={true}><header class="top">
-              <Show when={nested()} fallback={<Logo class="top-mark" />}><button type="button" class="icon" aria-label="Zurück" title="Zurück" onClick={back}><Glyph name="IconBack" size={20} /></button></Show>
+              <Show when={nested()} fallback={<Logo class="top-mark" />}><button type="button" class="icon" aria-label={t("Back")} title={t("Back")} onClick={back}><Glyph name="IconBack" size={20} /></button></Show>
               <Show when={top() === "suche"} fallback={<h1>{title()}</h1>}><SearchHead /></Show>
-              <Show when={!nested()}><button type="button" class="icon" aria-label="Suchen" title="Suchen" onClick={search}><Glyph name="IconSearch" size={22} /></button></Show>
-              <Show when={asks() && !nested()}><button type="button" class="icon" aria-label="KI fragen" title="KI fragen" onClick={() => go("fragen")}><Glyph name="IconKi" size={22} /></button></Show>
-              <Show when={!nested()}><button type="button" class="icon" aria-label="Einstellungen" title="Einstellungen" onClick={() => go("einstellungen")}><Glyph name="IconGear" size={22} /></button></Show>
+              <Show when={!nested()}><button type="button" class="icon" aria-label={t("Search")} title={t("Search")} onClick={search}><Glyph name="IconSearch" size={22} /></button></Show>
+              <Show when={asks() && !nested()}><button type="button" class="icon" aria-label={t("Ask the AI")} title={t("Ask the AI")} onClick={() => go("fragen")}><Glyph name="IconKi" size={22} /></button></Show>
+              <Show when={!nested()}><button type="button" class="icon" aria-label={t("Settings")} title={t("Settings")} onClick={() => go("einstellungen")}><Glyph name="IconGear" size={22} /></button></Show>
             </header></Match>
           </Switch>
           <main ref={view} class={isHome() ? "view flush" : full() ? "view fill" : !wide() && plus() ? "view room" : "view"}>
             <Show when={wide() && top() === "einstellungen" ? top() : place()} keyed>{(_) => <div class="page" data-way={way}>{page()}</div>}</Show>
           </main>
           <Show when={!wide() && !state.picked.length && plus()}>{(p) => <button type="button" class="fab glim-hue" aria-label={p().label} title={p().label} onClick={() => open(p().sheet)}><Glyph name="IconAdd" size={24} /></button>}</Show>
-          <Show when={state.picked.length > 0} fallback={<Show when={!wide() && !isStart() && !full()}><nav class="bottom" aria-label="Bereiche">{links()}</nav></Show>}>
+          <Show when={state.picked.length > 0} fallback={<Show when={!wide() && !isStart() && !full()}><nav class="bottom" aria-label={t("Sections")}>{links()}</nav></Show>}>
             <div class="bottom picking glim-hue">
-              <span class="count">{state.picked.length} markiert</span>
-              <Action label="Alle" glyph="IconSelectAll" onClick={() => set({ picked: state.bookings.filter(listed).map((b) => b.id) })} />
-              <Action label="Zuordnen" glyph="IconPie" main onClick={() => open({ kind: "bulk" })} />
-              <button type="button" class="icon" aria-label="Markierung aufheben" title="Markierung aufheben" onClick={() => set({ picked: [] })}><Glyph name="IconClose" size={18} /></button>
+              <span class="count">{t("{n} selected", { n: state.picked.length })}</span>
+              <Action label={t("All")} glyph="IconSelectAll" onClick={() => set({ picked: state.bookings.filter(listed).map((b) => b.id) })} />
+              <Action label={t("Categorise")} glyph="IconPie" main onClick={() => open({ kind: "bulk" })} />
+              <button type="button" class="icon" aria-label={t("Clear the selection")} title={t("Clear the selection")} onClick={() => set({ picked: [] })}><Glyph name="IconClose" size={18} /></button>
             </div>
           </Show>
         </div>
@@ -265,6 +266,8 @@ function Root() {
     </div>
   );
 }
+document.documentElement.lang = language;
+void tellLanguage().catch(() => undefined);
 followTabs();
 render(() => <Root />, document.getElementById("root")!);
 if (import.meta.env.PROD) void navigator.serviceWorker?.register("/sw.js");

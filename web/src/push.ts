@@ -1,3 +1,5 @@
+import { language, t } from "./i18n.ts";
+import { NAMES } from "./languages/names.ts";
 import { say } from "./store.ts";
 import { ask } from "./wire.ts";
 
@@ -16,14 +18,17 @@ async function signUp() {
 
 /** Lets this device receive messages. The browser asks for that only right after a tap, so it is called when somebody switches one on. */
 export async function hearNews() {
-  if (!window.isSecureContext) return say("Mitteilungen kommen nur an, wenn du CashCalibur über https öffnest.");
+  if (!window.isSecureContext) return say(t("Notifications only arrive when you open CashCalibur over https."));
   if (!("Notification" in window) || !navigator.serviceWorker) return;
-  if ((await Notification.requestPermission()) !== "granted") return say("Dein Browser lässt keine Mitteilungen zu. Du kannst sie in seinen Einstellungen erlauben.");
-  await signUp().catch(() => say("Dieses Gerät ließ sich nicht für Mitteilungen anmelden."));
+  if ((await Notification.requestPermission()) !== "granted") return say(t("Your browser doesn't allow notifications. You can allow them in its settings."));
+  await signUp().catch(() => say(t("This device couldn't be signed up for notifications.")));
 }
 
 /** Whether the message about the review of this month was tapped. The service worker leaves a note of it, which counts once, since an address alone can come from any website. */
 export const wasTapped = async (month: string) => "caches" in window && (await caches.open("tapped")).delete(`/${month}`);
+
+/** Messages arrive while no page is open, so the service worker finds here which language to write them in, and the names that are stored in German. */
+export const tellLanguage = async () => { if ("caches" in window) await (await caches.open("language")).put("/", Response.json({ language, names: NAMES })); };
 
 /** Signing out, a new password and a restored backup all make the server forget its devices, so an allowed one signs up again after each of them. */
 export function keepHearing() {

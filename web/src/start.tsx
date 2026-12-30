@@ -6,6 +6,7 @@ import { OPTIONAL } from "./catalog.ts";
 import { ConnectSteps } from "./connect.tsx";
 import { INCOME, firstWith } from "./data.ts";
 import { Glyph } from "./glyph.tsx";
+import { named, t } from "./i18n.ts";
 import { Logo } from "./logo.tsx";
 import { state } from "./state.ts";
 import { open, setKi, tell } from "./store.ts";
@@ -32,8 +33,8 @@ export function Start() {
   const facts = (): [string, JSX.Element][] => {
     const salary = state.upcoming.find((u) => u.category === INCOME && u.amount > 0);
     return [
-      ["Konten", String(state.accounts.filter((a) => a.bank === bank()).length)], ["Verträge", String(state.contracts.length + state.candidates.length)],
-      ...(salary ? [["Gehalt", `am ${Number(salary.day.slice(8))}. jeden Monats`] as [string, JSX.Element]] : []),
+      [t("Accounts"), String(state.accounts.filter((a) => a.bank === bank()).length)], [t("Contracts"), String(state.contracts.length + state.candidates.length)],
+      ...(salary ? [[t("Salary"), t("on day {day} of each month", { day: Number(salary.day.slice(8)) })] as [string, JSX.Element]] : []),
     ];
   };
   const toggle = (name: string) => setLife(life().includes(name) ? life().filter((n) => n !== name) : [...life(), name]);
@@ -47,28 +48,28 @@ export function Start() {
   return (
     <Switch>
       <Match when={step() === "hello"}>
-        <Screen title="Sieh auf einen Blick, was du noch ausgeben kannst." logo foot={<><Action label="Bank verbinden" glyph="IconLink" main wide onClick={() => setStep("bank")} /><Action label="Ohne Bank starten" glyph="IconForward" wide onClick={() => setStep("life")} /></>}>
-          <p class="said">Verbinde deine Bank, den Rest macht die App. Sie liest nur mit und überweist nichts.</p>
+        <Screen title={t("See at a glance what you can still spend.")} logo foot={<><Action label={t("Connect a bank")} glyph="IconLink" main wide onClick={() => setStep("bank")} /><Action label={t("Start without a bank")} glyph="IconForward" wide onClick={() => setStep("life")} /></>}>
+          <p class="said">{t("Connect your bank and the app does the rest. It only reads and never transfers anything.")}</p>
         </Screen>
       </Match>
       <Match when={step() === "bank"}>
-        <ConnectSteps landed={landed()} done={connected} frame={(p) => <Screen title={p().title!} hint={p().hint} foot={p().foot ?? <Action label="Zurück" glyph="IconBack" wide onClick={() => (p().back ?? (() => setStep("hello")))()} />}>{p().body}</Screen>} />
+        <ConnectSteps landed={landed()} done={connected} frame={(p) => <Screen title={p().title!} hint={p().hint} foot={p().foot ?? <Action label={t("Back")} glyph="IconBack" wide onClick={() => (p().back ?? (() => setStep("hello")))()} />}>{p().body}</Screen>} />
       </Match>
       <Match when={step() === "found"}>
-        <Screen title="Das habe ich gefunden" foot={<Action label="Stimmt so" glyph="IconCheck" main wide onClick={() => setStep("life")} />}>
+        <Screen title={t("Here's what I found")} foot={<Action label={t("That's right")} glyph="IconCheck" main wide onClick={() => setStep("life")} />}>
           <Card title={bank()} hueIndex={0}><Facts list={facts()} /></Card>
-          <Show when={state.banks.find((b) => b.name === bank())?.loading}><p class="said">Es kommen noch Buchungen nach. Du kannst trotzdem schon weitermachen.</p></Show>
+          <Show when={state.banks.find((b) => b.name === bank())?.loading}><p class="said">{t("More transactions are on their way. You can carry on in the meantime.")}</p></Show>
         </Screen>
       </Match>
       <Match when={step() === "life"}>
-        <Screen title="Was davon brauchst du?" foot={<Action label={life().length ? "Weiter" : "Nichts davon"} glyph="IconForward" main wide disabled={busy()} onClick={() => void begin()} />}>
-          <p class="said">Dafür legen wir gleich eigene Kategorien an. Du kannst sie auch später noch dazunehmen.</p>
-          <div class="picks life"><For each={OPTIONAL}>{(o) => <button type="button" aria-pressed={life().includes(o.name)} onClick={() => toggle(o.name)}><Picture art={o.art} /><b>{o.name}</b><span>{o.ask}</span></button>}</For></div>
+        <Screen title={t("Which of these do you need?")} foot={<Action label={life().length ? t("Continue") : t("None of these")} glyph="IconForward" main wide disabled={busy()} onClick={() => void begin()} />}>
+          <p class="said">{t("Each of them gets a category of its own. You can also add them later.")}</p>
+          <div class="picks life"><For each={OPTIONAL}>{(o) => <button type="button" aria-pressed={life().includes(o.name)} onClick={() => toggle(o.name)}><Picture art={o.art} /><b>{named(o.name)}</b><span>{o.ask}</span></button>}</For></div>
         </Screen>
       </Match>
       <Match when={step() === "ki"}>
-        <Screen title="Möchtest du eine KI dazunehmen?" glyph="IconKi" foot={<><Action label="Ohne KI weiter" glyph="IconForward" main wide disabled={busy()} onClick={() => void withoutKi()} /><Action label="KI einrichten" glyph="IconKi" wide onClick={withKi} /></>}>
-          <p class="said">Sie erklärt dir deinen Monat und beantwortet Fragen. Du brauchst dafür einen eigenen KI-Server oder den Schlüssel eines Online-Dienstes. Das geht auch später.</p>
+        <Screen title={t("Would you like to add an AI?")} glyph="IconKi" foot={<><Action label={t("Continue without AI")} glyph="IconForward" main wide disabled={busy()} onClick={() => void withoutKi()} /><Action label={t("Set up an AI")} glyph="IconKi" wide onClick={withKi} /></>}>
+          <p class="said">{t("It explains your month and answers questions. You need an AI server of your own or the key to an online service for that. You can also do this later.")}</p>
         </Screen>
       </Match>
     </Switch>

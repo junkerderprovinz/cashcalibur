@@ -10,6 +10,7 @@ import { BankSheet, ConnectSteps, connected } from "./connect.tsx";
 import { ContractWindow } from "./contracts.tsx";
 import { AddSheet } from "./entry.tsx";
 import { GoalWindow } from "./goals.tsx";
+import { t } from "./i18n.ts";
 import { KiConnect } from "./ki-connect.tsx";
 import { KiMonth } from "./ask.tsx";
 import { CodesWindow } from "./lock.tsx";
@@ -41,7 +42,7 @@ function windowOf(sheet: Sheet): JSX.Element {
     case "sort-in": return <SortInWindow id={sheet.id} hits={sheet.hits} />;
     case "ki-month": return <KiMonth month={sheet.month} />;
     case "filter": return <FilterSheet />;
-    case "widget": return <SheetFrame title="Widget zeigt"><WidgetChoice /></SheetFrame>;
+    case "widget": return <SheetFrame title={t("The widget shows")}><WidgetChoice /></SheetFrame>;
     case "range": return <RangeWindow />;
     case "news": return <News />;
     case "cards": return <CardsWindow />;

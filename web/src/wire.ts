@@ -1,4 +1,5 @@
 import type { Account, Bank, Booking, Category, Coin, Contract, Crossing, Expected, Goal, Loan, Offer, Person, Position, Pot, Project, Rule } from "./data.ts";
+import { language } from "./i18n.ts";
 
 /** What the server knows. Bookings come as changes, everything else comes whole. */
 export interface Reply {
@@ -55,9 +56,12 @@ const RENEWED = 250;
 /** Changes to the sign-in that are under way. The server ends the old session before the answer brings the cookie of the new one. */
 const renewals = new Set<Promise<Response>>();
 /** Fetches, and asks once more where the session is said to be over. This page may just be renewing it, or another tab, whose answer is still under way. */
-export async function reach(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+export async function reach(input: RequestInfo | URL, given?: RequestInit): Promise<Response> {
+  const headers = new Headers(given?.headers);
+  headers.set("accept-language", language);
+  const init = { ...given, headers };
   const asked = fetch(input, init);
-  if (init?.method && init.method !== "GET" && String(input).includes("/signin/")) renewals.add(asked);
+  if (init.method && init.method !== "GET" && String(input).includes("/signin/")) renewals.add(asked);
   const answer = await asked.finally(() => renewals.delete(asked));
   if (answer.status !== 401 || !ENDED.includes((await answer.clone().json().catch(() => ({}))).error)) return answer;
   await Promise.allSettled([new Promise((go) => setTimeout(go, RENEWED)), ...renewals]);

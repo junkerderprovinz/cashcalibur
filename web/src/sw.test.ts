@@ -132,3 +132,25 @@ test("the pictures of the categories stay on the device, the parts of a figure p
   expect(await visit("/kat/weich-herz.webp")).toBe("/kat/weich-herz.webp");
   expect(await open("/figure/hair-short.webp")).toBeUndefined();
 });
+
+async function noticeOf(code: string, values: object) {
+  const shown = vi.fn();
+  registration.showNotification = shown;
+  await tell("push", { data: { json: () => ({ code, tag: code, values }) } });
+  const [title, { body, data }] = shown.mock.calls[0];
+  return [title, body.replace(/\u00a0/g, " "), data];
+}
+const LIMIT = { category: "Lebensmittel", spent: 41250, limit: 40000, currency: "EUR" };
+
+test("a message comes in the language the page has chosen", async () => {
+  shelves.set("language", new Map([["/", Response.json({ language: "en", names: { Lebensmittel: "Groceries" } })]]));
+  expect(await noticeOf("limit", LIMIT)).toEqual(["Limit for Groceries reached", "You've spent €412.50 of €400.00 this month.", "/#/auswertung/Lebensmittel"]);
+  expect(await noticeOf("guarantee", { name: "Kettle", until: "2027-01-22" })).toEqual(["A warranty expires soon", "Kettle is under warranty only until 22 January.", "/#/buchungen"]);
+});
+
+test("a message follows the browser until a page has said its language", async () => {
+  expect((await noticeOf("limit", LIMIT))[0]).toBe("Limit für Lebensmittel erreicht");
+  vi.stubGlobal("navigator", { language: "fr-FR" });
+  expect((await noticeOf("limit", LIMIT))[0]).toBe("Limit for Lebensmittel reached");
+  vi.unstubAllGlobals();
+});

@@ -1,8 +1,8 @@
 {
   "name": "CashCalibur",
   "short_name": "CashCalibur",
-  "description": "Konten, Ausgaben und Verträge im Blick, auf dem eigenen Server.",
-  "lang": "de",
+  "description": "Keep an eye on accounts, spending and contracts, on your own server.",
+  "lang": "en",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -1,6 +1,7 @@
 import { Show, onCleanup, onMount } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Glyph } from "./glyph.tsx";
+import { t } from "./i18n.ts";
 import { state } from "./state.ts";
 import { holdToast, linger, takeBack, unsay } from "./store.ts";
 
@@ -31,8 +32,8 @@ export function Toast(props: { width: string; up: boolean }) {
           <div classList={{ asks: !!state.undo }} onPointerEnter={holdToast} onPointerLeave={linger} onFocusIn={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) before = e.relatedTarget; holdToast(); }} onFocusOut={linger}>
             <span>{state.toast}</span>
             <Show when={state.undo}>
-              <button type="button" class="undo" aria-keyshortcuts="Control+Z Meta+Z" onClick={() => press(() => void takeBack())}>Rückgängig</button>
-              <button type="button" class="icon" aria-label="Meldung schließen" title="Schließen" onClick={() => press(unsay)}><Glyph name="IconClose" size={16} /></button>
+              <button type="button" class="undo" aria-keyshortcuts="Control+Z Meta+Z" onClick={() => press(() => void takeBack())}>{t("Undo")}</button>
+              <button type="button" class="icon" aria-label={t("Close the message")} title={t("Close")} onClick={() => press(unsay)}><Glyph name="IconClose" size={16} /></button>
             </Show>
           </div>
         </Show>

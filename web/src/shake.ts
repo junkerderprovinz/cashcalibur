@@ -1,3 +1,4 @@
+import { t } from "./i18n.ts";
 import { setOnDevice, state } from "./state.ts";
 import { say } from "./store.ts";
 
@@ -38,7 +39,7 @@ export function followShakes() {
     if (!a || !heard({ x: a.x ?? 0, y: a.y ?? 0, z: a.z ?? 0 }, timeStamp)) return;
     setOnDevice({ hide: !state.hide });
     navigator.vibrate?.(40);
-    say(state.hide ? "Die Beträge sind verborgen." : "Die Beträge sind wieder zu sehen.");
+    say(state.hide ? t("The amounts are hidden.") : t("The amounts are visible again."));
   };
   addEventListener("devicemotion", moved);
   return () => removeEventListener("devicemotion", moved);

@@ -1,15 +1,15 @@
-import { componentText, signInTileTextEn, type SignInReauthText, type SignInRemoved, type SignInText, type SignInTileText } from "@glimstone/core";
+import { signInTileTextEn, type SignInReauthText, type SignInRemoved, type SignInText, type SignInTileText } from "@glimstone/core";
+import { COMPONENTS, plural, t } from "./i18n.ts";
 import { sentence } from "./refusals.ts";
 
-const words = componentText("de");
-const { show, hide, confirm: confirmPassword, again, mismatch } = words.passwordField;
+const { show, hide, confirm: confirmPassword, again, mismatch } = COMPONENTS.passwordField;
 const failed = sentence("internal");
-const back = "Zurück";
-const cancel = "Abbrechen";
-const close = "Schließen";
-const shortHint = "Unter {min} Zeichen. Das geht, ein längeres Passwort ist aber schwerer zu erraten.";
-const newPassword = "Neues Passwort";
-const setPassword = "Passwort setzen";
+const back = t("Back");
+const cancel = t("Cancel");
+const close = t("Close");
+const shortHint = t("Under {min} characters. That works, but a longer password is harder to guess.");
+const newPassword = t("New password");
+const setPassword = t("Set a password");
 const signInAgain = sentence("signInAgain");
 
 const errors: Record<string, string> = {
@@ -20,105 +20,105 @@ const errors: Record<string, string> = {
   notOwner: sentence("owner_only"),
   wrongPassword: sentence("wrong_password"),
   passwordTaken: sentence("password_taken"),
-  passwordNeeded: "Solange hier noch jemand dabei ist, brauchen alle ein Passwort.",
+  passwordNeeded: t("As long as someone else is here, everyone needs a password."),
   passwordMissing: sentence("password_missing"),
   passwordLong: sentence("password_too_long"),
-  nameInvalid: "Der Name ist zu lang.",
-  setPasswordFirst: "Setz dafür zuerst ein Passwort.",
-  throttled: "Zu viele Versuche. In {retry} Sekunden geht es weiter.",
-  throttledLong: "Zu viele Versuche. In {retry} Minuten geht es weiter.",
-  wrongCode: "Der Code stimmt nicht. Nimm den, den deine App gerade zeigt.",
-  stepExpired: "Das hat zu lange gedauert. Melde dich bitte noch einmal an.",
-  setupExpired: "Das hat zu lange gedauert. Fang bitte noch einmal an.",
-  twoFactorOn: "Die Zwei-Faktor-Authentifizierung ist schon an.",
-  twoFactorOff: "Die Zwei-Faktor-Authentifizierung ist schon aus.",
-  resetRefused: "Der Code stimmt nicht oder ist abgelaufen.",
+  nameInvalid: t("The name is too long."),
+  setPasswordFirst: t("Set a password for this first."),
+  throttled: t("Too many tries. You can go on in {retry} seconds."),
+  throttledLong: t("Too many tries. You can go on in {retry} minutes."),
+  wrongCode: t("The code is wrong. Use the one your app is showing right now."),
+  stepExpired: t("That took too long. Please sign in again."),
+  setupExpired: t("That took too long. Please start again."),
+  twoFactorOn: t("Two-factor authentication is already on."),
+  twoFactorOff: t("Two-factor authentication is already off."),
+  resetRefused: t("The code is wrong or has expired."),
   signInAgain,
   confirmOff: signInAgain,
-  cancelled: "Es wurde kein Passkey angelegt.",
-  passkeyExists: "Dieses Gerät hat schon einen Passkey für CashCalibur.",
-  passkeyRefused: "Der Passkey hat nicht geklappt. Versuch es noch einmal oder nimm dein Passwort.",
-  passkeyUnknown: "Diesen Passkey kenne ich nicht. Nimm bitte dein Passwort.",
-  passkeysUnavailable: "Unter dieser Adresse gehen keine Passkeys.",
+  cancelled: t("No passkey was created."),
+  passkeyExists: t("This device already has a passkey for CashCalibur."),
+  passkeyRefused: t("The passkey didn't work. Try again or use your password."),
+  passkeyUnknown: t("I don't know this passkey. Please use your password."),
+  passkeysUnavailable: t("Passkeys don't work at this address."),
 };
 /** Told once somebody has chosen a short password with an invitation. */
-export const SHORT = "Dein Passwort ist ziemlich kurz. Ein längeres wäre schwerer zu erraten.";
+export const SHORT = t("Your password is quite short. A longer one would be harder to guess.");
 /** Told at the sign-in to whoever comes from an invitation that counts no more. */
-export const USED_LINK = `${sentence("invitation_gone")} Hast du schon ein Passwort, melde dich damit an. Sonst lass dir einen neuen Link schicken.`;
+export const USED_LINK = `${sentence("invitation_gone")} ${t("If you already have a password, sign in with it. Otherwise ask for a new link.")}`;
 export const REFUSED = { errors, failed };
 
 export const CARD: SignInText = {
-  password: "Passwort", name: "Name", signIn: "Anmelden", signingIn: "Wird angemeldet", passkey: "Mit Passkey anmelden", forgot: "Passwort vergessen?", back,
-  code: "Code aus deiner Authenticator-App", codeHint: "Handy nicht da? Dann nimm einen deiner Wiederherstellungscodes.", codeInvalid: "Der Code stimmt nicht.",
-  resetCode: "Wiederherstellungscode oder Code aus dem Log", resetCodePlaceholder: "",
-  resetCodeTip: "Hast du keinen Wiederherstellungscode mehr, nimm den Code, der gerade ins Log geschrieben wurde. In Unraid öffnest du den Reiter Docker, klickst auf das Symbol von CashCalibur und dann auf Logs. Woanders zeigt dir docker logs den Code. Er gilt zehn Minuten. Zurücksetzen lässt sich so nur das Passwort, mit dem CashCalibur eingerichtet wurde.",
-  resetRejected: "Der Code stimmt nicht oder gilt nicht mehr. Ist der aus dem Log abgelaufen, steht dort jetzt ein neuer.",
-  newPassword, confirmPassword, setPassword, saving: "Wird gespeichert", mismatch, shortHint, failed, show, hide,
+  password: t("Password"), name: t("Name"), signIn: t("Sign in"), signingIn: t("Signing in"), passkey: t("Sign in with a passkey"), forgot: t("Forgot your password?"), back,
+  code: t("Code from your authenticator app"), codeHint: t("Phone not at hand? Then use one of your recovery codes."), codeInvalid: t("The code is wrong."),
+  resetCode: t("Recovery code or code from the log"), resetCodePlaceholder: "",
+  resetCodeTip: t("If you have no recovery code left, use the code that was written to the log a moment ago. In Unraid, open the Docker tab, click the CashCalibur icon and then Logs. Anywhere else, docker logs shows you the code. It's valid for ten minutes. Only the password CashCalibur was set up with can be reset this way."),
+  resetRejected: t("The code is wrong or no longer valid. If the one from the log has expired, there's a new one there now."),
+  newPassword, confirmPassword, setPassword, saving: t("Saving"), mismatch, shortHint, failed, show, hide,
 };
 
 /** What a new password has cost. */
 export function afterReset({ passkeys, twoFactor }: Pick<SignInRemoved, "passkeys" | "twoFactor">) {
   const gone = [
-    ...(twoFactor ? ["Die Zwei-Faktor-Authentifizierung ist aus."] : []),
-    ...(passkeys ? [passkeys > 1 ? `Deine ${passkeys} Passkeys sind gelöscht.` : "Dein Passkey ist gelöscht."] : []),
+    ...(twoFactor ? [t("Two-factor authentication is off.")] : []),
+    ...(passkeys ? [plural(passkeys, "Your passkey is deleted.", "Your {n} passkeys are deleted.")] : []),
   ];
-  return ["Alle anderen Geräte sind abgemeldet.", ...gone, ...(gone.length ? ["Unter Einstellungen > Sperre kannst du das wieder einrichten."] : [])].join(" ");
+  return [t("All other devices are signed out."), ...gone, ...(gone.length ? [t("You can set this up again under Settings > Lock.")] : [])].join(" ");
 }
 
-const afterTenMinutes = (what: string) => `Für einen neuen Passkey, ${what} darf deine Anmeldung höchstens zehn Minuten alt sein. Ist sie älter, reicht hier dein Passwort. Hast du die Zwei-Faktor-Authentifizierung an, kommt noch ein Code dazu. Schaltest du das aus, musst du dich dafür ab- und wieder anmelden.`;
-const codesText = "Jeder Code gilt einmal und ersetzt ein vergessenes Passwort oder ein fehlendes Handy. Du siehst sie nur jetzt, also bewahr sie gut auf, zum Beispiel in deinem Passwortmanager.";
+const afterTenMinutes = (what: string) => `${what} ${t("If it's older, your password is enough here. With two-factor authentication on, a code is needed as well. If you switch this off, you have to sign out and back in instead.")}`;
+const codesText = t("Each code works once, in place of a forgotten password or a missing phone. You only see them now, so keep them somewhere safe, in your password manager for example.");
 export const TILE: SignInTileText = {
   // The parts for services, tokens and accounts are never drawn here.
   ...signInTileTextEn,
-  cancel, close, confirm: "Bestätigen", copy: "Kopieren", copied: "Kopiert.", back, save: "Speichern", remove: "Entfernen", show, hide, confirmPassword, again, mismatch, failed, errors,
-  needsPassword: { title: "Das geht, sobald du ein Passwort gesetzt hast." },
+  cancel, close, confirm: t("Confirm"), copy: t("Copy"), copied: t("Copied."), back, save: t("Save"), remove: t("Remove"), show, hide, confirmPassword, again, mismatch, failed, errors,
+  needsPassword: { title: t("This works once you've set a password.") },
   password: {
     ...signInTileTextEn.password,
-    title: "Passwort", state: "Passwort", set: "Gesetzt", none: "Noch kein Passwort", change: "Ändern", add: setPassword, current: "Aktuelles Passwort", next: newPassword, save: "Passwort speichern", shortHint,
-    hint: "Ab {min} Zeichen ist es schwer zu erraten. Wenn du es änderst, werden alle anderen Geräte abgemeldet.",
-    openHint: "Ohne Passwort kommt jeder in deinem Netz an deine Konten.",
-    saved: "Das Passwort ist gespeichert. Alle anderen Geräte sind abgemeldet.",
-    first: "Das Passwort ist gesetzt. Ab jetzt fragt CashCalibur danach.",
-    shortSaved: "Ein längeres wäre schwerer zu erraten.",
-    wrongCurrent: "Das aktuelle Passwort stimmt nicht.",
-    remove: "Passwort entfernen", removeTitle: "Passwort entfernen?",
-    removeText: "Ohne Passwort kommt jeder in deinem Netz an deine Konten, und alles, was CashCalibur speichert, lässt sich wieder lesen, auch jede neue Sicherung.",
-    removeGoes: "Das passiert dabei auch:",
-    goes: { ...signInTileTextEn.password.goes, twoFactor: "Die Zwei-Faktor-Authentifizierung geht mit aus.", passkeys: { one: "{count} Passkey wird mit gelöscht.", other: "{count} Passkeys werden mit gelöscht." } },
-    removed: "Das Passwort ist weg. CashCalibur öffnet sich wieder ohne Anmeldung.",
+    title: t("Password"), state: t("Password"), set: t("Set"), none: t("No password yet"), change: t("Change"), add: setPassword, current: t("Current password"), next: newPassword, save: t("Save password"), shortHint,
+    hint: t("It's hard to guess from {min} characters up. When you change it, all other devices are signed out."),
+    openHint: t("Without a password, anyone on your network can get to your accounts."),
+    saved: t("The password is saved. All other devices are signed out."),
+    first: t("The password is set. From now on CashCalibur asks for it."),
+    shortSaved: t("A longer one would be harder to guess."),
+    wrongCurrent: t("The current password is wrong."),
+    remove: t("Remove password"), removeTitle: t("Remove the password?"),
+    removeText: t("Without a password, anyone on your network can get to your accounts, and everything CashCalibur stores can be read again, including every new backup."),
+    removeGoes: t("This happens as well:"),
+    goes: { ...signInTileTextEn.password.goes, twoFactor: t("Two-factor authentication goes off too."), passkeys: { one: t("{count} passkey is deleted too."), other: t("{count} passkeys are deleted too.") } },
+    removed: t("The password is gone. CashCalibur opens without a sign-in again."),
   },
   askPassword: {
-    title: "Nachfrage bei Änderungen", label: "Bei Änderungen nach dem Passwort fragen",
-    hint: "Vor heiklen Änderungen fragt CashCalibur nach deinem Passwort.",
-    when: afterTenMinutes("die Zwei-Faktor-Authentifizierung, neue Wiederherstellungscodes und das Einspielen einer Sicherung"),
-    on: "CashCalibur fragt vor heiklen Änderungen nach deinem Passwort.",
-    off: "CashCalibur fragt nicht mehr. Für heikle Änderungen musst du dich dann neu anmelden.",
+    title: t("Password check before changes"), label: t("Ask for the password before changes"),
+    hint: t("CashCalibur asks for your password before sensitive changes."),
+    when: afterTenMinutes(t("A new passkey, two-factor authentication, new recovery codes and restoring a backup need a sign-in from the last ten minutes.")),
+    on: t("From now on CashCalibur asks for your password before sensitive changes."),
+    off: t("CashCalibur no longer asks. For sensitive changes you then have to sign in again."),
   },
   twoFactor: {
-    title: "Zwei-Faktor-Authentifizierung", state: "Status", on: "An", none: "Noch nicht eingerichtet", setUp: "Einrichten",
-    hint: "Nach dem Passwort fragt CashCalibur noch nach einem Code aus einer App auf deinem Handy.",
-    codesLeft: "Wiederherstellungscodes", codesLeftValue: { one: "noch {count}", other: "noch {count}" }, newCodes: "Neue Codes", turnOff: "Ausschalten",
-    setupTitle: "Zwei-Faktor einrichten",
-    qr: "QR-Code für deine Authenticator-App", key: "Zum Abtippen", code: "Code aus der App", offCode: "Code aus der App oder ein Wiederherstellungscode", confirm: "Einschalten", sixDigits: "Der Code hat sechs Ziffern.",
-    codesTitle: "Wiederherstellungscodes", codesText,
-    copyCodes: "Alle kopieren", codesSaved: "Habe ich gesichert", turnedOn: "Die Zwei-Faktor-Authentifizierung ist an.", newCodesReady: "Die neuen Codes gelten, die alten nicht mehr.",
-    offTitle: "Ausschalten?", offText: "Gib einen Code aus deiner App oder einen deiner Wiederherstellungscodes ein. Danach reicht wieder das Passwort allein.", offConfirm: "Ausschalten", turnedOff: "Die Zwei-Faktor-Authentifizierung ist aus. Dein Passwort reicht wieder.",
+    title: t("Two-factor authentication"), state: t("Status"), on: t("On"), none: t("Not set up yet"), setUp: t("Set up"),
+    hint: t("After the password, CashCalibur also asks for a code from an app on your phone."),
+    codesLeft: t("Recovery codes"), codesLeftValue: { one: t("{count} left"), other: t("{count} left") }, newCodes: t("New codes"), turnOff: t("Turn off"),
+    setupTitle: t("Set up two-factor"),
+    qr: t("QR code for your authenticator app"), key: t("To type in"), code: t("Code from the app"), offCode: t("Code from the app or a recovery code"), confirm: t("Turn on"), sixDigits: t("The code has six digits."),
+    codesTitle: t("Recovery codes"), codesText,
+    copyCodes: t("Copy all"), codesSaved: t("I've saved them"), turnedOn: t("Two-factor authentication is on."), newCodesReady: t("The new codes are valid, the old ones no longer work."),
+    offTitle: t("Turn it off?"), offText: t("Enter a code from your app or one of your recovery codes. After that the password alone is enough again."), offConfirm: t("Turn off"), turnedOff: t("Two-factor authentication is off. Your password is enough again."),
   },
   passkeys: {
-    title: "Passkeys", hint: "Damit meldest du dich mit Fingerabdruck, Gesicht oder der PIN deines Geräts an. Dein Passwort gilt weiter.",
-    add: "Passkey hinzufügen", addTitle: "Passkey hinzufügen", none: "Noch kein Passkey", created: "Hinzugefügt am {when}", used: "Zuletzt benutzt am {when}", never: "Noch nie benutzt",
-    here: "gilt unter dieser Adresse", other: "gilt nur unter {address}", synced: "auf deinen Geräten abgeglichen",
-    rename: "Umbenennen", renameTitle: "Passkey umbenennen", renamed: "Der Passkey hat einen neuen Namen.",
-    removeText: "Mit {name} kannst du dich danach nicht mehr anmelden. Dein Passwort gilt weiter.", removed: "Der Passkey ist gelöscht.", added: "Der Passkey ist da.",
-    name: "Name", nameHint: "Daran erkennst du das Gerät später wieder.", fallbackName: "Passkey", continue: "Weiter",
-    unavailableTitle: "Hier geht kein Passkey", unavailable: "Passkeys gehen nur über https und unter einem Namen statt einer IP. Öffne CashCalibur so, dann kannst du hier einen anlegen.",
+    title: t("Passkeys"), hint: t("A passkey signs you in with your fingerprint, your face or your device's PIN. Your password still works."),
+    add: t("Add a passkey"), addTitle: t("Add a passkey"), none: t("No passkey yet"), created: t("Added {when}"), used: t("Last used {when}"), never: t("Never used"),
+    here: t("works at this address"), other: t("only works at {address}"), synced: t("synced across your devices"),
+    rename: t("Rename"), renameTitle: t("Rename the passkey"), renamed: t("The passkey has a new name."),
+    removeText: t("You can no longer sign in with {name} after this. Your password still works."), removed: t("The passkey is deleted."), added: t("The passkey is ready."),
+    name: t("Name"), nameHint: t("This helps you recognise the device later."), fallbackName: t("Passkey"), continue: t("Continue"),
+    unavailableTitle: t("Passkeys don't work here"), unavailable: t("Passkeys only work over https and at a name instead of an IP. Open CashCalibur that way and you can create one here."),
   },
   sessions: {
-    title: "Sitzungen", hint: "Alle Geräte, auf denen du gerade angemeldet bist.", current: "Dieses Gerät", end: "Abmelden", endOthers: "Alle anderen abmelden",
-    ended: "Das Gerät ist abgemeldet.", othersEnded: "Alle anderen Geräte sind abgemeldet.", from: "von {from}", seen: "zuletzt am {when}", on: "{browser} auf {os}", browser: "Unbekanntes Gerät",
+    title: t("Sessions"), hint: t("All the devices you're signed in on right now."), current: t("This device"), end: t("Sign out"), endOthers: t("Sign out all others"),
+    ended: t("The device is signed out."), othersEnded: t("All other devices are signed out."), from: t("from {from}"), seen: t("last seen {when}"), on: t("{browser} on {os}"), browser: t("Unknown device"),
   },
-  services: { ...signInTileTextEn.services, missing: "Es fehlt noch ein Name." },
-  via: { ...signInTileTextEn.via, password: "Passwort", passkey: "Passkey" },
+  services: { ...signInTileTextEn.services, missing: t("There's no name yet.") },
+  via: { ...signInTileTextEn.via, password: t("Password"), passkey: t("Passkey") },
 };
 
 /** The same for somebody whose new password takes this many passkeys along. */
@@ -126,48 +126,48 @@ export const losing = (text: SignInTileText, passkeys: number): SignInTileText =
   ...text,
   password: {
     ...text.password,
-    hint: `${text.password.hint} ${passkeys > 1 ? `Deine ${passkeys} Passkeys werden` : "Dein Passkey wird"} dabei gelöscht.`,
-    saved: `Das Passwort ist gespeichert. ${afterReset({ passkeys, twoFactor: false })}`,
+    hint: `${text.password.hint} ${plural(passkeys, "Your passkey is deleted in the process.", "Your {n} passkeys are deleted in the process.")}`,
+    saved: `${t("The password is saved.")} ${afterReset({ passkeys, twoFactor: false })}`,
   },
 });
 
 /** The same once there is somebody to share an account with. */
-export const SHARING: SignInTileText = { ...TILE, askPassword: { ...TILE.askPassword, when: afterTenMinutes("die Zwei-Faktor-Authentifizierung, neue Wiederherstellungscodes, das Einspielen einer Sicherung und das Teilen deiner Konten") } };
+export const SHARING: SignInTileText = { ...TILE, askPassword: { ...TILE.askPassword, when: afterTenMinutes(t("A new passkey, two-factor authentication, new recovery codes, restoring a backup and sharing your accounts need a sign-in from the last ten minutes.")) } };
 
 /** For whoever was invited, since only the owner can take the password away or restore a backup, and has codes that open the data. */
-export const INVITED: SignInTileText = { ...TILE, twoFactor: { ...TILE.twoFactor, codesText: "Fehlt dir einmal das Handy, meldet dich jeder dieser Codes einmal an. Du siehst sie nur jetzt, also bewahr sie gut auf, zum Beispiel in deinem Passwortmanager." }, askPassword: { ...TILE.askPassword, when: afterTenMinutes("die Zwei-Faktor-Authentifizierung, neue Wiederherstellungscodes und das Teilen deiner Konten") }, password: { ...TILE.password, removeText: "Das darf nur, wer CashCalibur eingerichtet hat. Dein Passwort kannst du aber jederzeit ändern.", removeGoes: "Für dich bleibt alles beim Alten:", goes: { ...TILE.password.goes, twoFactor: "Die Zwei-Faktor-Authentifizierung bleibt an.", passkeys: { one: "{count} Passkey bleibt.", other: "{count} Passkeys bleiben." } } } };
+export const INVITED: SignInTileText = { ...TILE, twoFactor: { ...TILE.twoFactor, codesText: t("If your phone is ever missing, each of these codes signs you in once. You only see them now, so keep them somewhere safe, in your password manager for example.") }, askPassword: { ...TILE.askPassword, when: afterTenMinutes(t("A new passkey, two-factor authentication, new recovery codes and sharing your accounts need a sign-in from the last ten minutes.")) }, password: { ...TILE.password, removeText: t("Only the person who set up CashCalibur can do that. But you can change your password at any time."), removeGoes: t("Everything stays the same for you:"), goes: { ...TILE.password.goes, twoFactor: t("Two-factor authentication stays on."), passkeys: { one: t("{count} passkey stays."), other: t("{count} passkeys stay.") } } } };
 
 export const REAUTH: SignInReauthText = {
-  title: "Dein Passwort, bitte", text: "Deine Anmeldung ist schon eine Weile her. Mit deinem Passwort geht es gleich weiter.", password: "Passwort", confirm: "Weiter", cancel, close, show, hide,
+  title: t("Your password, please"), text: t("You signed in a while ago. Enter your password to carry on."), password: t("Password"), confirm: t("Continue"), cancel, close, show, hide,
   wrong: errors.wrongPassword, off: errors.confirmOff,
-  throttled: "Zu viele Versuche. Warte eine Minute und versuch es dann noch einmal.",
+  throttled: t("Too many tries. Wait a minute and try again."),
   // The window says this after too many tries as well.
-  failed: "Das hat nicht geklappt. Warte kurz und versuch es dann noch einmal.",
+  failed: t("That didn't work. Wait a moment and try again."),
 };
 
 /** The same question where a code of the second factor goes with the password. */
 export const WITH_CODE = {
-  text: "Deine Anmeldung ist schon eine Weile her. Mit deinem Passwort und einem Code geht es gleich weiter.",
+  text: t("You signed in a while ago. Enter your password and a code to carry on."),
   code: TILE.twoFactor.offCode, wrong: errors.wrongCode,
-  throttled: "Zu viele falsche Codes. Warte eine Viertelstunde und versuch es dann noch einmal.",
+  throttled: t("Too many wrong codes. Wait a quarter of an hour and try again."),
 };
 
 /** Offered right after a new password. */
 export const OFFER = {
-  had: "Deine alten Wiederherstellungscodes gelten weiter, bis du neue erstellst. Kennt sie sonst niemand, kannst du sie behalten.",
-  none: "Du hast gerade keine Wiederherstellungscodes. Mit einem davon kommst du auch dann an deine Daten, wenn du das Passwort vergisst oder dein Handy fehlt.",
-  again: "Neue Codes erstellen", later: "Später",
+  had: t("Your old recovery codes stay valid until you create new ones. If nobody else knows them, you can keep them."),
+  none: t("You have no recovery codes right now. One of them gets you to your data even if you forget the password or your phone is missing."),
+  again: t("Create new codes"), later: t("Later"),
 };
 /** The way to a new key, for when somebody may know the old password. */
 export const RENEW = {
-  known: "Jemand kennt vielleicht mein altes Passwort",
-  text: "CashCalibur macht erst eine Sicherung und verschlüsselt dann alles mit einem neuen Schlüssel. So lange ist die App zu, meist nur ein paar Minuten. Danach bekommst du fünf neue Codes, und die alten gelten nicht mehr. Sicherungen, die du woanders aufbewahrst, öffnest du weiterhin mit dem alten Passwort.",
-  start: "Neu verschlüsseln",
-  done: "Alles ist neu verschlüsselt. Deine alten Codes gelten nicht mehr, deshalb bekommst du hier fünf neue.",
-  failed: "Das Verschlüsseln hat nicht geklappt. Deine Daten sind alle da, und der bisherige Schlüssel gilt weiter.",
+  known: t("Someone may know my old password"),
+  text: t("CashCalibur makes a backup first and then encrypts everything with a new key. The app is closed until that's done, usually for only a few minutes. After that you get five new codes, and the old ones no longer work. Backups you keep elsewhere still open with the old password."),
+  start: t("Encrypt again"),
+  done: t("Everything is encrypted again. Your old codes no longer work, so here are five new ones."),
+  failed: t("The encryption didn't work. All your data is still there, and the previous key stays valid."),
 };
 export const KEY = {
-  ...words.encryptionCard,
-  codesHintAll: "Jeder Code gilt einmal. Nimm einen, wenn du dein Passwort vergessen hast, wenn das Handy mit deiner Authenticator-App fehlt oder wenn du deine Daten auf einem anderen Server öffnen willst.",
+  ...COMPONENTS.encryptionCard,
+  codesHintAll: t("Each code works once. Use one if you've forgotten your password, if the phone with your authenticator app is missing or if you want to open your data on another server."),
   codesTextAll: codesText,
 };

@@ -9,6 +9,7 @@ import { arrival, code, confirmBank, drop } from "./came-back.ts";
 import { byPassword, cover, mayPass, recognise, signedIn } from "./curtain.ts";
 import { Field } from "./fields.tsx";
 import { Glyph } from "./glyph.tsx";
+import { t } from "./i18n.ts";
 import { Logo } from "./logo.tsx";
 import { sentence } from "./refusals.ts";
 import { AGAIN, enter, setOnDevice, signOut, state, sync } from "./state.ts";
@@ -37,8 +38,8 @@ function SignIn() {
 /** Whoever signs in with a passkey next has to know that it is gone. */
 const ResetDone = (props: { removed: SignInRemoved }) => (
   <div class="glim-signin-form">
-    <p class="glim-signin-note" role="status"><b>Dein neues Passwort ist gesetzt.</b> {afterReset(props.removed)}</p>
-    <Button label="Weiter" labelKey="next" tone="accent" onClick={() => void comeIn().then(offerCodes)} />
+    <p class="glim-signin-note" role="status"><b>{t("Your new password is set.")}</b> {afterReset(props.removed)}</p>
+    <Button label={t("Continue")} labelKey="next" tone="accent" onClick={() => void comeIn().then(offerCodes)} />
   </div>
 );
 /** A server on another machine lacks what kept its key, so it needs the password once before it can show the sign-in. */
@@ -47,18 +48,18 @@ export function Moved() {
   onCleanup(() => clearInterval(again));
   return (
     <SignInCard
-      class="gate" logo={<Logo size={96} />} appName="CashCalibur" autoFocus note="CashCalibur läuft jetzt auf einem anderen Server und kann die Daten dort noch nicht öffnen. Gib dafür einmal das Passwort der Person ein, die CashCalibur eingerichtet hat, oder einen ihrer Wiederherstellungscodes."
-      text={{ ...CARD, password: "Passwort oder Wiederherstellungscode", signIn: "Daten öffnen", signingIn: "Wird geöffnet" }} labelKeys={{ signIn: "unlock" }} onSignIn={({ password }) => unlock(password)}
+      class="gate" logo={<Logo size={96} />} appName="CashCalibur" autoFocus note={t("CashCalibur is running on another server now and can't open the data there yet. Enter the password of the person who set up CashCalibur, or one of their recovery codes. Once is enough.")}
+      text={{ ...CARD, password: t("Password or recovery code"), signIn: t("Open the data"), signingIn: t("Opening") }} labelKeys={{ signIn: "unlock" }} onSignIn={({ password }) => unlock(password)}
     />
   );
 }
 /** Where the link of an invitation leads. The password chosen here belongs to the invited person alone. */
 export function Invitation(props: { code: string }) {
   const [name] = createResource(() => props.code, invitee);
-  const note = () => `${name() ? `Hallo ${name()}, such` : "Such"} dir ein Passwort aus. Damit meldest du dich künftig an.`;
+  const note = () => (name() ? t("Hello {name}, choose a password. You'll sign in with it from now on.", { name: name()! }) : t("Choose a password. You'll sign in with it from now on."));
   return (
     <SignInCard
-      class="gate" logo={<Logo size={96} />} appName="CashCalibur" autoFocus newPassword note={note()} text={{ ...CARD, signIn: "Einladung annehmen" }}
+      class="gate" logo={<Logo size={96} />} appName="CashCalibur" autoFocus newPassword note={note()} text={{ ...CARD, signIn: t("Accept the invitation") }}
       onSignIn={async ({ password }) => {
         const said = await accept(props.code, password);
         if ("ok" in said) {
@@ -77,7 +78,7 @@ export function Invitation(props: { code: string }) {
 
 /** Only a new start leads to the sign-in of a proxy in front of the server. It needs the kept page, or the browser would show an error of its own. */
 const retry = () => { if (navigator.serviceWorker?.controller) location.reload(); else void sync(); };
-const Again = () => <Action label="Noch einmal versuchen" glyph="IconRefresh" main wide onClick={retry} />;
+const Again = () => <Action label={t("Try again")} glyph="IconRefresh" main wide onClick={retry} />;
 const Start = (props: { glyph: string; title: string; said?: string; body?: JSX.Element; children: JSX.Element }) => (
   <div class="app">
     <div class="start glim-hue">
@@ -90,31 +91,31 @@ const Start = (props: { glyph: string; title: string; said?: string; body?: JSX.
 export function Offline() {
   const again = setInterval(() => void sync(), AGAIN);
   onCleanup(() => clearInterval(again));
-  return <Start glyph="IconCloud" title="Der Server antwortet nicht." said="Läuft er, und bist du in seinem Netz?"><Again /></Start>;
+  return <Start glyph="IconCloud" title={t("The server isn't answering.")} said={t("Is it running, and are you on its network?")}><Again /></Start>;
 }
 
 export function Renewing() {
   const again = setInterval(() => void sync(), AGAIN);
   onCleanup(() => clearInterval(again));
-  return <Start glyph="IconTabSecurity" title="CashCalibur wird neu verschlüsselt." said="Das dauert meist nur ein paar Minuten. Danach geht es hier von selbst weiter.">{null}</Start>;
+  return <Start glyph="IconTabSecurity" title={t("CashCalibur is being encrypted again.")} said={t("This usually takes only a few minutes. After that it carries on here by itself.")}>{null}</Start>;
 }
 
 /** Without a password the server only answers under addresses that nobody outside can point at it. */
 export const Stranger = () => (
   <Start
-    glyph="IconTabSecurity" title="Hier fehlt noch ein Passwort."
-    said={`Öffne CashCalibur einmal über die Adresse in deinem Heimnetz, zum Beispiel über die IP des Servers, und setz unter Einstellungen > Sperre ein Passwort. Danach geht es auch unter ${location.hostname}.`}
+    glyph="IconTabSecurity" title={t("There's no password here yet.")}
+    said={t("Open CashCalibur once at its address in your home network, for example the IP of the server, and set a password under Settings > Lock. After that it also works at {host}.", { host: location.hostname })}
   ><Again /></Start>
 );
 
 /** What a browser shows that came back from a bank and in which nobody is signed in. Only whoever has the app that sent them there can use the code. */
 const Code = (props: { onSignIn: () => void }) => (
-  <Start glyph="IconLink" title="Jetzt zurück in die App" said="Gib dort diesen Code ein, dann ist deine Bank verbunden." body={
+  <Start glyph="IconLink" title={t("Now go back to the app")} said={t("Enter this code there and your bank is connected.")} body={
     <>
       <p class="big glim-num">{code()!.replace(/^(\d{3})/, "$1 ")}</p>
-      <p class="note warn">Hat dir jemand einen Link zu deiner Bank geschickt? Dann schließ diese Seite und gib den Code niemandem. Ohne ihn wird nichts verbunden.</p>
+      <p class="note warn">{t("Did someone send you a link to your bank? Then close this page and don't give the code to anyone. Without it nothing gets connected.")}</p>
     </>
-  }><Action label="Im Browser anmelden" glyph="IconKey" wide onClick={props.onSignIn} /></Start>
+  }><Action label={t("Sign in here in the browser")} glyph="IconKey" wide onClick={props.onSignIn} /></Start>
 );
 /** Stands in front of the app until somebody back from their bank has said whether to connect it. */
 function Confirm() {
@@ -122,24 +123,24 @@ function Confirm() {
   const [wrong, setWrong] = createSignal<string>();
   const { busy, run } = useBusy();
   const enters = () => arrival() === "enter";
-  const bank = () => state.consent || "Deine Bank";
+  const bank = () => state.consent || t("your bank");
   const go = () => run(async () => { setWrong(await confirmBank(code() ?? typed())); });
   return (
     <Start
-      glyph="IconLink" title={`${bank()} verbinden?`}
-      said={enters() ? "Nach der Zustimmung bei deiner Bank ist eine Seite aufgegangen. Gib hier den Code ein, der dort steht. Ist dort keiner, tipp dort auf Verbinden." : "Bei deiner Bank hat alles geklappt. Tipp auf Verbinden, dann kommen deine Konten hierher."}
+      glyph="IconLink" title={t("Connect {bank}?", { bank: bank() })}
+      said={enters() ? t("A page opened after you agreed at your bank. Enter the code from that page here. If there's none, tap Connect over there.") : t("Everything worked at your bank. Tap Connect to bring your accounts here.")}
       body={<>
-        <Show when={enters()}><Field label="Code" value={typed()} clean={(v) => v.replace(/\D/g, "").slice(0, 6)} number focus onChange={(v) => { setTyped(v); setWrong(); }} /></Show>
+        <Show when={enters()}><Field label={t("Code")} value={typed()} clean={(v) => v.replace(/\D/g, "").slice(0, 6)} number focus onChange={(v) => { setTyped(v); setWrong(); }} /></Show>
         <Show when={wrong()}>{(why) => <p class="note warn" role="alert">{sentence(why())}</p>}</Show>
       </>}
-    ><Action label="Verbinden" glyph="IconLink" main wide disabled={busy() || (enters() && typed().length < 6)} onClick={() => void go()} /><Action label="Nicht verbinden" glyph="IconClose" wide disabled={busy()} onClick={drop} /></Start>
+    ><Action label={t("Connect")} glyph="IconLink" main wide disabled={busy() || (enters() && typed().length < 6)} onClick={() => void go()} /><Action label={t("Don't connect")} glyph="IconClose" wide disabled={busy()} onClick={drop} /></Start>
   );
 }
 /** The app, or what a return from a bank puts in front of it. */
 export const Arrived = (props: { children: JSX.Element }) => (
   <Switch fallback={props.children}>
     <Match when={arrival() === "confirm" || arrival() === "enter"}><Confirm /></Match>
-    <Match when={arrival() === "nothing"}><Start glyph="IconLink" title="Hier wartet keine Bank auf dich" said="Verbunden ist nichts. Entweder ist die Zeit abgelaufen, oder jemand anderes hat das Verbinden angefangen."><Action label="Zur App" glyph="IconForward" main wide onClick={drop} /></Start></Match>
+    <Match when={arrival() === "nothing"}><Start glyph="IconLink" title={t("No bank is waiting for you here")} said={t("Nothing is connected. Either the time ran out or someone else started connecting.")}><Action label={t("Go to the app")} glyph="IconForward" main wide onClick={drop} /></Start></Match>
   </Switch>
 );
 export function SignInOrCode() {
@@ -222,8 +223,8 @@ export function Curtain(props: { children: JSX.Element }) {
 function Front(props: { onUnlock: () => void; onPassword: () => void }) {
   onMount(() => onCleanup(cover((page) => {
     const clear = render(() => (
-      <Start glyph="IconTabSecurity" title="CashCalibur ist gesperrt.">
-        <Action label="Entsperren" glyph="IconCheck" main wide onClick={props.onUnlock} /><Action label="Mit Passwort anmelden" glyph="IconKey" wide onClick={props.onPassword} />
+      <Start glyph="IconTabSecurity" title={t("CashCalibur is locked.")}>
+        <Action label={t("Unlock")} glyph="IconCheck" main wide onClick={props.onUnlock} /><Action label={t("Sign in with your password")} glyph="IconKey" wide onClick={props.onPassword} />
       </Start>
     ), page);
     page.querySelector("button")!.focus();

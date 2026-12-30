@@ -4,6 +4,7 @@ import { finished, thisMonth, today } from "./calendar.ts";
 import { INCOME, moved, total, type Account, type Booking, type Contract, type Expected } from "./data.ts";
 import { daysBetween, farMonth, hasAmount, money, shortDay } from "./format.ts";
 import { isRunning } from "./guarantee.ts";
+import { named, t } from "./i18n.ts";
 import { given } from "./persons.ts";
 import { dayIn, dayOpen } from "./rhythm.ts";
 import { SPANS, lastMonths, monthRange, monthsOf, nextDayOf, thisYear, within, type Range, type Span } from "./periods.ts";
@@ -45,7 +46,7 @@ export async function takeBack() {
   const id = state.undo;
   if (!id) return;
   unsay();
-  if (await tell({ do: "undo", id })) say("Alles ist wieder wie vorher.");
+  if (await tell({ do: "undo", id })) say(t("Everything is back the way it was."));
 }
 /** Runs something that can be refused. The reason goes to the user, and the answer is then missing. */
 export async function attempt<T>(run: Promise<T>): Promise<T | undefined> {
@@ -74,7 +75,7 @@ export const tellConfirmed = (command: Parameters<typeof act>[0]) => attempt(con
 export const fetchNow = (bank: string) => attempt(send(`banks/${encodeURIComponent(bank)}/fetch`, {}).then(() => {
   const now = state.banks.find((b) => b.name === bank);
   if (now?.trouble) throw new Refused(now.trouble);
-  say(now?.loading ? "Ältere Buchungen kommen noch, das kann ein paar Minuten dauern." : "Alles auf dem neuesten Stand.");
+  say(now?.loading ? t("Older transactions are still coming in, that can take a few minutes.") : t("Everything is up to date."));
   return true;
 }));
 
@@ -130,7 +131,8 @@ export async function sortBooking(id: string, place: Place, always: boolean) {
   const own = bookingOf(id)!;
   const others = always && !own.route ? alikeOf(own).filter((b) => b !== own && (b.category !== place.category || b.sub !== place.sub)).length : 0;
   const done = await tell({ do: "sort", id, place, always });
-  if (done) sayDone(`${nameOfBooking(own)} zählt jetzt zu ${place.sub ?? place.category}${others ? ", auch früher" : ""}.`);
+  const values = { name: nameOfBooking(own), place: named(place.sub ?? place.category) };
+  if (done) sayDone(others ? t("{name} now counts towards {place}, earlier ones too.", values) : t("{name} now counts towards {place}.", values));
   return done;
 }
 const LETTER = /[\p{Alphabetic}\p{N}]/u;
@@ -182,7 +184,7 @@ export function refundIdeas() {
 export async function linkRefund(id: string, to: string) {
   const [b, p] = [bookingOf(id)!, bookingOf(to)!];
   const done = await tell({ do: "linkRefund", id, to });
-  if (done) sayDone(`${money(b.amount)} von ${p.name} sind verrechnet.`);
+  if (done) sayDone(t("{amount} from {shop} counts as a refund.", { amount: money(b.amount), shop: p.name }));
   return done;
 }
 export type BookingPatch = Partial<Pick<Booking, "note" | "aside" | "fix" | "project">> & { art?: string | null; guarantee?: string | null; tax?: boolean | null };
@@ -204,7 +206,7 @@ export const patchContract = (id: string, patch: (c: Contract) => Partial<Contra
 export function payday(): Expected {
   const salary = state.upcoming.find((u) => u.category === INCOME && u.amount > 0);
   const last = dayIn(thisMonth(), 31);
-  return salary ?? { id: "", name: "Monatsende", day: last, due: last, amount: 0, category: null, account: "" };
+  return salary ?? { id: "", name: t("End of the month"), day: last, due: last, amount: 0, category: null, account: "" };
 }
 /** Every debit that is still open before the salary, or up to the last day of the month while none is known. */
 export function due() {
@@ -222,7 +224,7 @@ export const isMine = (a: Account) => a.holder === state.person.id;
 /** My accounts that somebody can be shown, and the archived ones that are shared with them already. */
 export const shareable = (person: string) => state.accounts.filter((a) => isMine(a) && (!a.archived || given(a).includes(person)));
 /** A correction has no name of its own. */
-export const nameOfBooking = (b: Pick<Booking, "name" | "fix">) => b.name || "Korrektur";
+export const nameOfBooking = (b: Pick<Booking, "name" | "fix">) => b.name || t("Correction");
 /** The note a booking shows, and whether the assistant wrote it. */
 export function noteOf(b: Booking): { text: string; ki: boolean } {
   if (b.note !== undefined) return { text: b.note, ki: false };
@@ -232,11 +234,11 @@ export function noteOf(b: Booking): { text: string; ki: boolean } {
 export const ideaOf = (b: Booking) => (state.ki.on && state.ki.sort && !b.category && !b.fix ? b.idea : undefined);
 /** The way of a transfer, such as "Girokonto > Tagesgeld". */
 export function routeOf(b: Booking) {
-  const name = (id: string | null) => (id === null ? "Anderes Konto" : (state.accounts.find((a) => a.id === id)?.name ?? "Gelöschtes Konto"));
+  const name = (id: string | null) => (id === null ? t("Another account") : named(state.accounts.find((a) => a.id === id)?.name ?? "") || t("Deleted account"));
   return b.route && `${name(b.route[0])} > ${name(b.route[1])}`;
 }
 /** Whether a booking has the word in its name, its place, a note or its amount. The word comes in small letters. */
-export const mentions = (b: Booking, word: string) => `${nameOfBooking(b)} ${b.category ?? (b.fix ? "" : "ohne kategorie")} ${b.sub ?? ""} ${noteOf(b).text} ${b.purpose ?? ""} ${routeOf(b) ?? ""}`.toLowerCase().includes(word) || hasAmount(word, b.amount);
+export const mentions = (b: Booking, word: string) => `${nameOfBooking(b)} ${named(b.category ?? (b.fix ? "" : "Ohne Kategorie"))} ${named(b.sub ?? "")} ${noteOf(b).text} ${b.purpose ?? ""} ${routeOf(b) ?? ""}`.toLowerCase().includes(word) || hasAmount(word, b.amount);
 /** Whether the list of bookings shows this one, after accounts, filter and search. */
 export function listed(b: Booking) {
   const { filter, find, off, archive, accounts } = state;

@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { ask, fromCents, load, readReply, toCents, type Reply } from "./wire.ts";
+import { ask, fromCents, load, reach, readReply, toCents, type Reply } from "./wire.ts";
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
@@ -112,4 +112,14 @@ test("a file the server cannot make is refused and not saved", async () => {
   await expect(load("backup")).rejects.toMatchObject({ code: "offline" });
   vi.stubGlobal("fetch", async () => new Response(new ReadableStream({ start: (c) => c.error(new Error("cut off")) })));
   await expect(load("backup")).rejects.toMatchObject({ code: "offline" });
+});
+
+test("every request names the chosen language", async () => {
+  const asked: (string | null)[] = [];
+  vi.stubGlobal("fetch", async (_: string, init: RequestInit) => { asked.push(new Headers(init.headers).get("accept-language")); return Response.json({}); });
+  await ask("GET", "state");
+  await ask("POST", "do", { command: {} });
+  await load("export.csv");
+  await reach("/api/signin/v1/me");
+  expect(asked).toEqual(["de", "de", "de", "de"]);
 });

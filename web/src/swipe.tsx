@@ -1,5 +1,6 @@
 import { For, Show, createContext, createEffect, createMemo, createSignal, on, onCleanup, untrack, useContext, type Accessor, type JSX } from "solid-js";
 import { drag } from "./drag.ts";
+import { t } from "./i18n.ts";
 import { still } from "./motion.ts";
 import { useWidth } from "./ui.tsx";
 
@@ -78,7 +79,7 @@ export function Swipes(props: { pages: SwipePage[]; at: string; onAt: (id: strin
         </Inside.Provider>
       </div>
       <Show when={!open()}>
-        <div class="swipe-dots" role="group" aria-label="Ansicht"><For each={ids()}>{(id) => <button type="button" aria-pressed={id === props.at} onClick={() => props.onAt(id)}>{pageOf(id)?.name}</button>}</For></div>
+        <div class="swipe-dots" role="group" aria-label={t("View")}><For each={ids()}>{(id) => <button type="button" aria-pressed={id === props.at} onClick={() => props.onAt(id)}>{pageOf(id)?.name}</button>}</For></div>
       </Show>
     </div>
   );

@@ -56,27 +56,56 @@ async function file(request) {
   return fresh;
 }
 
-const day = (iso) => new Intl.DateTimeFormat("de-DE", { day: "numeric", month: "long" }).format(new Date(`${iso.slice(0, 10)}T12:00:00`));
-const month = (ym) => new Intl.DateTimeFormat("de-DE", { month: "long" }).format(new Date(`${ym}-01T12:00:00`));
-const money = (cents, currency = "EUR") => new Intl.NumberFormat("de-DE", { style: "currency", currency }).format(cents / 100);
+/** The page leaves a note of its language on every start, with the names it translates. Before that the browser decides. */
+async function spoken() {
+  const kept = await caches.open("language").then((notes) => notes.match("/")).catch(() => undefined);
+  return kept ? kept.json() : { language: navigator.language.toLowerCase().startsWith("de") ? "de" : "en", names: {} };
+}
+function wordsFor({ language, names }) {
+  const locale = { en: "en-GB", de: "de-DE" }[language];
+  return {
+    day: (iso) => new Intl.DateTimeFormat(locale, { day: "numeric", month: "long" }).format(new Date(`${iso.slice(0, 10)}T12:00:00`)),
+    month: (ym) => new Intl.DateTimeFormat(locale, { month: "long" }).format(new Date(`${ym}-01T12:00:00`)),
+    money: (cents, currency = "EUR") => new Intl.NumberFormat(locale, { style: "currency", currency }).format(cents / 100),
+    named: (name) => names[name] ?? name,
+  };
+}
 
-/** What each message says and the page it leads to. */
+/** What each message says. */
 const NEWS = {
-  low: (v) => ["Das Geld wird knapp", `Bis zum ${day(v.until)} fehlen dir voraussichtlich ${money(-v.left, v.currency)}.`, "uebersicht"],
-  limit: (v) => [`Limit für ${v.category} erreicht`, `Du hast diesen Monat ${money(v.spent, v.currency)} von ${money(v.limit, v.currency)} ausgegeben.`, `auswertung/${encodeURIComponent(v.category)}`],
-  price: (v) => [`${v.contract} ist teurer geworden`, `Du zahlst jetzt ${money(v.amount, v.currency)} statt ${money(v.before, v.currency)}.`, "vertraege"],
-  access: (v) => ["Bankzugriff läuft ab", `Der Zugriff auf ${v.bank} gilt bis zum ${day(v.until)}. Danach musst du die Bank neu verbinden.`, "vermoegen"],
-  remind: (v) => [`${v.contract} kündigen?`, v.by ? `Bis zum ${day(v.by)} kannst du noch kündigen.` : "Du wolltest daran erinnert werden.", "vertraege"],
-  guarantee: (v) => ["Eine Garantie läuft bald ab", `Auf ${v.name} hast du nur noch bis zum ${day(v.until)} Garantie.`, "buchungen"],
-  pot: (v) => ["Neu in der gemeinsamen Kasse", `${v.name}: ${v.by} hat ${money(v.amount, v.currency)} bezahlt, dein Anteil ist ${money(v.mine, v.currency)}.`, "kasse"],
-  review: (v) => ["Dein Monatsrückblick ist da", `So lief dein ${month(v.month)}.`, `uebersicht/${v.month}`],
+  en: {
+    low: (v, { day, money }) => ["Money is getting tight", `You'll probably be ${money(-v.left, v.currency)} short by ${day(v.until)}.`],
+    limit: (v, { money, named }) => [`Limit for ${named(v.category)} reached`, `You've spent ${money(v.spent, v.currency)} of ${money(v.limit, v.currency)} this month.`],
+    price: (v, { money }) => [`${v.contract} has become more expensive`, `You now pay ${money(v.amount, v.currency)} instead of ${money(v.before, v.currency)}.`],
+    access: (v, { day }) => ["Bank access is about to expire", `The access to ${v.bank} is valid until ${day(v.until)}. After that you need to connect the bank again.`],
+    remind: (v, { day }) => [`Cancel ${v.contract}?`, v.by ? `You can still cancel until ${day(v.by)}.` : "You wanted to be reminded of this."],
+    guarantee: (v, { day }) => ["A warranty expires soon", `${v.name} is under warranty only until ${day(v.until)}.`],
+    pot: (v, { money }) => ["New in the shared pot", `${v.name}: ${v.by} paid ${money(v.amount, v.currency)}, your share is ${money(v.mine, v.currency)}.`],
+    review: (v, { month }) => ["Your monthly review is here", `This is how your ${month(v.month)} went.`],
+  },
+  de: {
+    low: (v, { day, money }) => ["Das Geld wird knapp", `Bis zum ${day(v.until)} fehlen dir voraussichtlich ${money(-v.left, v.currency)}.`],
+    limit: (v, { money }) => [`Limit für ${v.category} erreicht`, `Du hast diesen Monat ${money(v.spent, v.currency)} von ${money(v.limit, v.currency)} ausgegeben.`],
+    price: (v, { money }) => [`${v.contract} ist teurer geworden`, `Du zahlst jetzt ${money(v.amount, v.currency)} statt ${money(v.before, v.currency)}.`],
+    access: (v, { day }) => ["Bankzugriff läuft ab", `Der Zugriff auf ${v.bank} gilt bis zum ${day(v.until)}. Danach musst du die Bank neu verbinden.`],
+    remind: (v, { day }) => [`${v.contract} kündigen?`, v.by ? `Bis zum ${day(v.by)} kannst du noch kündigen.` : "Du wolltest daran erinnert werden."],
+    guarantee: (v, { day }) => ["Eine Garantie läuft bald ab", `Auf ${v.name} hast du nur noch bis zum ${day(v.until)} Garantie.`],
+    pot: (v, { money }) => ["Neu in der gemeinsamen Kasse", `${v.name}: ${v.by} hat ${money(v.amount, v.currency)} bezahlt, dein Anteil ist ${money(v.mine, v.currency)}.`],
+    review: (v, { month }) => ["Dein Monatsrückblick ist da", `So lief dein ${month(v.month)}.`],
+  },
+};
+/** The page each message leads to. */
+const PAGES = {
+  low: () => "uebersicht", limit: (v) => `auswertung/${encodeURIComponent(v.category)}`, price: () => "vertraege", access: () => "vermoegen",
+  remind: () => "vertraege", guarantee: () => "buchungen", pot: () => "kasse", review: (v) => `uebersicht/${v.month}`,
 };
 
-self.addEventListener("push", (event) => {
-  const { code, tag, values } = event.data.json();
-  const [title, body, page] = NEWS[code](values);
-  event.waitUntil(self.registration.showNotification(title, { body, tag, icon: "/icons/icon-192.png", data: `/#/${page}` }));
-});
+self.addEventListener("push", (event) => event.waitUntil(notify(event.data.json())));
+async function notify({ code, tag, values }) {
+  const chosen = await spoken();
+  const [title, body] = NEWS[chosen.language][code](values, wordsFor(chosen));
+  await self.registration.showNotification(title, { body, tag, icon: "/icons/icon-192.png", data: `/#/${PAGES[code](values)}` });
+}
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();

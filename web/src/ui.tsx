@@ -4,6 +4,7 @@ import { InfoBubble, Selector } from "@glimstone/solid";
 import { type Art, type Booking, type Tint } from "./data.ts";
 import { currencySign, money, signed } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
+import { named, t } from "./i18n.ts";
 import { look } from "./look.ts";
 import { addressOf, pictureOf } from "./pictures.ts";
 import { useInStrip } from "./swipe.tsx";
@@ -31,7 +32,7 @@ export function Tile(props: { glyph?: string; tint?: Tint; text?: string; art?: 
 export function CategoryTile(props: { name: string | null; sub?: string; big?: boolean }) {
   const c = () => state.categories.find((x) => x.name === props.name);
   const part = () => c()?.subs.find((s) => s.name === props.sub);
-  return <span class={props.big ? "tile art big" : "tile art"} aria-hidden="true"><Picture art={c() ? (part()?.art ?? c()!.art) : "z-fragezeichen"} letter={part()?.name ?? c()?.name} tint={c()?.hue} /></span>;
+  return <span class={props.big ? "tile art big" : "tile art"} aria-hidden="true"><Picture art={c() ? (part()?.art ?? c()!.art) : "z-fragezeichen"} letter={named(part()?.name ?? c()?.name ?? "")} tint={c()?.hue} /></span>;
 }
 /** A booking shows what was bought where that is known, otherwise its category. */
 export function BookingTile(props: { b: Booking }) {
@@ -99,14 +100,14 @@ export function Row(props: RowProps) {
 export function BookingRow(props: { b: Booking; day?: string; onOpen?: () => void; picked?: boolean; pickable?: boolean }) {
   const picking = () => !!props.pickable && state.picked.length > 0;
   const back = () => props.b.amount > 0 && !!props.b.category && !kindOf(props.b.category);
-  const place = () => routeOf(props.b) ?? (props.b.fix ? "Stand angepasst" : (props.b.sub ?? props.b.category ?? "Kategorie wählen"));
+  const place = () => routeOf(props.b) ?? (props.b.fix ? t("Balance adjusted") : named(props.b.sub ?? props.b.category ?? "") || t("Choose a category"));
   const note = createMemo(() => noteOf(props.b));
   const returned = () => (props.b.amount < 0 ? backFor(props.b.id).reduce((s, x) => s + x.amount, 0) : 0);
-  const share = () => props.b.others !== undefined && `Anteil ${money(Math.max(0, -props.b.amount - returned() - props.b.others))}`;
+  const share = () => props.b.others !== undefined && t("Your share {amount}", { amount: money(Math.max(0, -props.b.amount - returned() - props.b.others)) });
   const toggle = () => set({ picked: state.picked.includes(props.b.id) ? state.picked.filter((x) => x !== props.b.id) : [...state.picked, props.b.id] });
   const sub = () => {
     if (props.day) return routeOf(props.b) ? `${routeOf(props.b)}, ${props.day}` : props.day;
-    return props.b.split ? `${place()}, Teil von ${money(Math.abs(props.b.split.sum))}` : back() ? `Geld zurück, ${place()}` : place();
+    return props.b.split ? t("{place}, part of {amount}", { place: place(), amount: money(Math.abs(props.b.split.sum)) }) : back() ? t("Money back, {place}", { place: place() }) : place();
   };
   return (
     <Row
@@ -116,7 +117,7 @@ export function BookingRow(props: { b: Booking; day?: string; onOpen?: () => voi
       tile={props.b.fix ? <Tile art="a-waage" /> : <BookingTile b={props.b} />}
       below={<Show when={note().text}><span class="noted"><Glyph name={note().ki ? "IconKi" : "IconNote"} size={13} /><span>{note().text}</span></span></Show>}
       value={<span class={props.b.aside ? "quiet" : undefined}>{signed(props.b.amount)}</span>}
-      under={share() || (returned() > 0 ? `${money(returned())} zurück` : undefined)}
+      under={share() || (returned() > 0 ? t("{amount} back", { amount: money(returned()) }) : undefined)}
       picked={picking() ? state.picked.includes(props.b.id) : props.picked}
       plain={picking()}
       onHold={props.pickable ? toggle : undefined}
@@ -200,8 +201,8 @@ export function Action(props: { label: string; glyph: string; onClick: () => voi
 }
 
 /** The way to get rid of what a window shows. It stands first in the foot and stays under the finger while it asks. */
-export const Drop = (props: { label?: string; ask?: string; disabled?: boolean; onClick: () => void }) => <Action label={props.label ?? "Löschen"} ask={props.ask} glyph="IconTrash" class="away" disabled={props.disabled} onClick={() => props.onClick()} />;
-export const Shut = () => <Action label="Schließen" glyph="IconClose" onClick={close} />;
+export const Drop = (props: { label?: string; ask?: string; disabled?: boolean; onClick: () => void }) => <Action label={props.label ?? t("Delete")} ask={props.ask} glyph="IconTrash" class="away" disabled={props.disabled} onClick={() => props.onClick()} />;
+export const Shut = () => <Action label={t("Close")} glyph="IconClose" onClick={close} />;
 
 export function Seg(props: { label: string; items: [id: string, name: string, glyph?: string][]; value: string; onChange: (id: string) => void }) {
   const items = createMemo(() => props.items.map(([id, name, glyph]) => ({ id, label: name, glyph: glyph ? () => <Glyph name={glyph} size={16} /> : undefined })));
@@ -225,7 +226,7 @@ export function Switch(props: { label: string; sub?: string; hint?: string; chec
 
 /** A fact with a third entry can be pressed. */
 export function Facts(props: { list: [string, JSX.Element, (() => void)?][] }) {
-  return <dl class="facts"><For each={props.list}>{([k, v, press]) => <div><dt>{k}</dt><dd class="glim-num"><Show when={press} fallback={v}><button type="button" aria-label={`${k} ändern`} onClick={() => press!()}>{v}<Glyph name="IconForward" size={14} /></button></Show></dd></div>}</For></dl>;
+  return <dl class="facts"><For each={props.list}>{([k, v, press]) => <div><dt>{k}</dt><dd class="glim-num"><Show when={press} fallback={v}><button type="button" aria-label={t("Change {what}", { what: k })} onClick={() => press!()}>{v}<Glyph name="IconForward" size={14} /></button></Show></dd></div>}</For></dl>;
 }
 
 export interface FrameParts { title?: string; hint?: string; body: JSX.Element; foot?: JSX.Element; back?: () => void; at?: string; roomy?: boolean }
@@ -286,7 +287,7 @@ export function SheetFrame(props: { title: string; hint?: string; children: JSX.
       <div ref={box} class={`sheet glim-hue${props.steady ? " steady" : ""}${props.roomy ? " roomy" : ""}`} role="dialog" aria-modal="true" aria-label={props.title} tabIndex={-1}>
         <div class="sheet-head" onPointerDown={(e) => { if ((e.target as Element).closest("button")) return; from = e.clientY; e.currentTarget.setPointerCapture(e.pointerId); }} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
           <span class="handle" aria-hidden="true" />
-          <Show when={props.back}><button type="button" class="icon" aria-label="Zurück" onClick={() => props.back!()}><Glyph name="IconBack" size={18} /></button></Show>
+          <Show when={props.back}><button type="button" class="icon" aria-label={t("Back")} onClick={() => props.back!()}><Glyph name="IconBack" size={18} /></button></Show>
           <h2>{props.title}<Show when={props.hint}>{(tip) => <Hint tip={tip()} />}</Show></h2>
         </div>
         <div ref={body} class="sheet-body">{props.children}</div>
@@ -351,7 +352,7 @@ export function Curve(props: { points: Point[]; now?: number; at: number; onPick
           <path class="line" d={line(0, last())} />
           <Show when={last() < props.points.length - 1}><path class={last() ? "ahead" : "ahead own"} d={line(last(), props.points.length - 1)} /></Show>
         </svg>
-        <Show when={ends().low < 0}><span class="limitline" style={{ top: `${(y(0) / H) * 100}%` }} aria-hidden="true"><b>0 {currencySign()}</b></span></Show>
+        <Show when={ends().low < 0}><span class="limitline" style={{ top: `${(y(0) / H) * 100}%` }} aria-hidden="true"><b>{t("{sign}0", { sign: currencySign() })}</b></span></Show>
         <span class="cursor" style={{ "inset-inline-start": `${(at() / steps()) * 100}%` }} aria-hidden="true"><i style={{ top: `${(y(props.points[at()].v) / H) * 100}%` }} /></span>
         <input type="range" min={0} max={props.points.length - 1} value={at()} aria-label={props.label} aria-valuetext={props.points[at()].say ?? props.points[at()].label} onInput={(e) => props.onPick(Number(e.currentTarget.value))} />
       </div>
@@ -407,7 +408,7 @@ export function Hero(props: { label: JSX.Element; value: number; format: (n: num
   const inner = () => (
     <>
       <Show when={!!props.months} fallback={label()}>
-        <span class="hero-months">{turn("Voriger Monat", "IconBack", () => props.months?.back)}{label()}{turn("Nächster Monat", "IconForward", () => props.months?.next)}<span class="glim-sr-only" aria-live="polite">{props.months?.name}</span></span>
+        <span class="hero-months">{turn(t("Previous month"), "IconBack", () => props.months?.back)}{label()}{turn(t("Next month"), "IconForward", () => props.months?.next)}<span class="glim-sr-only" aria-live="polite">{props.months?.name}</span></span>
       </Show>
       <span class="hero-figure glim-num"><Rolling value={props.value} format={props.format} /></span>
       {props.children}
@@ -417,11 +418,11 @@ export function Hero(props: { label: JSX.Element; value: number; format: (n: num
   return <section class="hero glim-hue">{inner()}</section>;
 }
 
-export const Typing = () => <span class="typing" role="status" aria-label="Denkt nach"><i /><i /><i /></span>;
+export const Typing = () => <span class="typing" role="status" aria-label={t("Thinking")}><i /><i /><i /></span>;
 export const saveFoot = (label: string, onSave: () => void, disabled: Accessor<boolean> = () => false, glyph = "IconSave") => (
   <>
-    <Action label="Abbrechen" glyph="IconClose" onClick={close} />
+    <Action label={t("Cancel")} glyph="IconClose" onClick={close} />
     <Action label={label} glyph={glyph} main disabled={disabled()} onClick={onSave} />
   </>
 );
-export const accountName = (id: string) => state.accounts.find((a) => a.id === id)?.name ?? "";
+export const accountName = (id: string) => named(state.accounts.find((a) => a.id === id)?.name ?? "");

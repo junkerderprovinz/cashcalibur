@@ -1,8 +1,9 @@
 import { For, Show, children, createSignal, onMount, type JSX } from "solid-js";
 import { thisMonth } from "./calendar.ts";
 import type { Art } from "./data.ts";
-import { currencyName, currencySign, monthName, monthShort } from "./format.ts";
+import { currencyName, currencySign, monthName, monthShort, plainAmount } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
+import { t } from "./i18n.ts";
 import { Picture, Tile } from "./ui.tsx";
 
 /** The name of a field stands in it. Once something is typed it moves to the end, so a filled one still says what it is. `clean` drops what does not belong into the field while it is typed. */
@@ -31,14 +32,14 @@ export const WriteRow = (props: { label: string; glyph: string; hint: string; va
     <span class="chev" aria-hidden="true"><Glyph name="IconPencil" size={14} /></span>
   </label>
 );
-export const SymbolButton = (props: { art: Art; tile?: JSX.Element; onClick: () => void }) => <button type="button" class="artpick" onClick={() => props.onClick()}>{props.tile ?? <Picture art={props.art} />}<span>Bild ändern</span></button>;
+export const SymbolButton = (props: { art: Art; tile?: JSX.Element; onClick: () => void }) => <button type="button" class="artpick" onClick={() => props.onClick()}>{props.tile ?? <Picture art={props.art} />}<span>{t("Change the picture")}</span></button>;
 /** Keeps what belongs to an amount. An overdrawn account starts with a minus. */
 export const euroInput = (v: string) => v.replace("\u2212", "-").replace(/[^\d.,-]/g, "").replace(/(?!^)-/g, "");
 export const amountOnly = (v: string) => euroInput(v).replace("-", "");
 
 export function AmountInput(props: { label: string; value: string; onChange: (v: string) => void; placeholder?: string; focus?: boolean }) {
   let input!: HTMLInputElement;
-  const hint = () => props.placeholder ?? "0,00";
+  const hint = () => props.placeholder ?? plainAmount(0);
   onMount(() => { if (props.focus) input.focus({ preventScroll: true }); });
   const type = () => { input.value = amountOnly(input.value); props.onChange(input.value); };
   return <label class="amount"><input ref={input} autocomplete="off" inputMode="decimal" aria-label={`${props.label} in ${currencyName()}`} placeholder={hint()} style={{ width: `${Math.max(hint().length, props.value.length) + 0.3}ch` }} value={props.value} onInput={type} /><span aria-hidden="true">{currencySign()}</span></label>;
@@ -72,7 +73,7 @@ export function MonthPick(props: { value: string; onPick: (month: string) => voi
   const turn = (by: number, name: string, glyph: string, off: () => boolean) => <button type="button" class="icon" aria-label={name} title={name} disabled={off()} onClick={() => setY(y() + by)}><Glyph name={glyph} size={18} /></button>;
   return (
     <section class="labelled">
-      <div class="monthstep">{turn(-1, "Voriges Jahr", "IconBack", () => y() <= Number(first().slice(0, 4)))}<b aria-live="polite">{y()}</b>{turn(1, "Nächstes Jahr", "IconForward", () => y() >= Number(last().slice(0, 4)))}</div>
+      <div class="monthstep">{turn(-1, t("Previous year"), "IconBack", () => y() <= Number(first().slice(0, 4)))}<b aria-live="polite">{y()}</b>{turn(1, t("Next year"), "IconForward", () => y() >= Number(last().slice(0, 4)))}</div>
       <div class="monthpick">
         <For each={TWELVE}>{(m) => <button type="button" aria-label={`${monthName(`${thisMonth().slice(0, 4)}-${m}`)} ${y()}`} aria-pressed={props.value === `${y()}-${m}`} disabled={`${y()}-${m}` < first() || `${y()}-${m}` > last()} onClick={() => props.onPick(`${y()}-${m}`)}>{monthShort(`${y()}-${m}`)}</button>}</For>
       </div>
