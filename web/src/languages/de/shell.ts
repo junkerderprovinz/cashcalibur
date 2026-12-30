@@ -120,7 +120,7 @@ export const shell = {
   "Before bank access expires": "Bevor ein Bankzugriff abläuft",
   "When someone pays for everyone": "Wenn jemand etwas für alle bezahlt",
   "Monthly review by the AI": "Monatsrückblick der KI",
-  "Move in": "Umziehen",
+  "Moving in": "Umziehen",
   "From another app": "Aus einer anderen App",
   "Finanzguru, Wallet, YNAB and others": "Finanzguru, Wallet, YNAB und andere",
   "Import a bank statement": "Kontoauszug einlesen",

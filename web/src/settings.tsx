@@ -155,7 +155,7 @@ function General() {
 function Data() {
   return (
     <div class="stack gap">
-      <Card title={t("Move in")} hueIndex={1}>
+      <Card title={t("Moving in")} hueIndex={1}>
         <div class="rows"><Row class="at-import" name={t("From another app")} sub={t("Finanzguru, Wallet, YNAB and others")} tile={<Tile art="g-umzug" />} onClick={() => open({ kind: "import" })} /></div>
       </Card>
       <Card title={t("Transactions")} hueIndex={6}>
