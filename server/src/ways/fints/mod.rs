@@ -386,7 +386,7 @@ fn holdings<'a>(list: impl Iterator<Item = &'a SecurityHolding>, currency: &str)
         isin,
         name: s.name,
         pieces: s.pieces,
-        price: (s.valued > 0.0).then(|| s.value / s.valued),
+        price: (s.valued > 0.0).then_some(s.value / s.valued),
         paid: s.cost.map(|c| c / s.pieces),
     };
     sums.into_iter().map(holding).collect()
