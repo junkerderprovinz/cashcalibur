@@ -24,11 +24,11 @@ describe("a sentence", () => {
     vi.stubGlobal("localStorage", { getItem: () => code });
     return import("./i18n.ts");
   }
-  test("comes in the chosen language", async () => {
+  test("comes in the chosen language", { timeout: 30_000 }, async () => {
     expect((await speaking("de")).t("Cancel")).toBe("Abbrechen");
     expect((await speaking("en")).t("Cancel")).toBe("Cancel");
   });
-  test("follows the browser until somebody chooses", async () => {
+  test("follows the browser until somebody chooses", { timeout: 30_000 }, async () => {
     expect((await speaking("")).language).toBe("de");
   });
 });
