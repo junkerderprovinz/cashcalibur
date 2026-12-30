@@ -1,0 +1,23 @@
+name: GlimStone update
+
+on:
+  repository_dispatch:
+    types: [glimstone-release]
+  # Catches a release whose dispatch never arrived.
+  schedule:
+    - cron: "26 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    permissions:
+      contents: write
+      issues: write
+      actions: write
+    uses: junkerderprovinz/junkerderprovinz/.github/workflows/glimstone-update.yml@77a7d8dc35435a0c1a1909ce45a3dc9b6e643c28 # main
+    with:
+      ci-workflow: ci.yml
+    secrets: inherit
