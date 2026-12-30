@@ -61,3 +61,16 @@ test("a file never has a size of nothing and shows its megabytes with a comma", 
 test("a day that no calendar has is unknown", () => {
   expect([format.farMonth("10000-05"), format.farMonth(""), format.farDay("2027-03-99"), format.monthName("bald")]).toEqual(Array(4).fill("unbekannt"));
 });
+
+describe("in English", () => {
+  test("a typed amount has its dot before the cents", async () => {
+    vi.resetModules();
+    vi.stubGlobal("localStorage", { getItem: (key: string) => (key === "cashcalibur-language" ? "en" : null), setItem: () => {} });
+    const english = await import("./format.ts");
+    expect(["12.50", "1,250", "1,250.50", "1.250", "12,50"].map(english.toNumber)).toEqual([12.5, 1250, 1250.5, 1.25, 12.5]);
+    expect(english.asTyped(1250)).toBe("1250");
+    expect(english.asTyped(12.5)).toBe("12.50");
+    expect(english.count(1)).toBe("1 transaction");
+    expect(english.farDay("2026-12-30")).toBe("30 December 2026");
+  });
+});

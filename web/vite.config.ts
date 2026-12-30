@@ -7,5 +7,5 @@ export default defineConfig({
   plugins: [solid()],
   server: { proxy: { "/api": server } },
   build: { chunkSizeWarningLimit: 1500 },
-  test: { environment: "node" },
+  test: { environment: "node", setupFiles: "src/test-setup.ts" },
 });
