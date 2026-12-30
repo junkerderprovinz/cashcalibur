@@ -6,13 +6,14 @@ import { OPTIONAL } from "./catalog.ts";
 import { ConnectSteps } from "./connect.tsx";
 import { INCOME, firstWith } from "./data.ts";
 import { Glyph } from "./glyph.tsx";
+import { Logo } from "./logo.tsx";
 import { state } from "./state.ts";
 import { open, setKi, tell } from "./store.ts";
 import { Action, Facts, Hint, Picture, nav } from "./ui.tsx";
 
 const Screen = (props: { title: string; hint?: string; glyph?: string; logo?: boolean; foot: JSX.Element; children: JSX.Element }) => (
   <div class="start glim-hue">
-    <div class="start-body"><Show when={props.logo}><img src="/icons/logo.svg" alt="CashCalibur" width="104" height="104" /></Show><Show when={props.glyph}>{(glyph) => <span class="mark"><Glyph name={glyph()} size={36} /></span>}</Show><h1>{props.title}<Show when={props.hint}>{(tip) => <Hint tip={tip()} />}</Show></h1>{props.children}</div>
+    <div class="start-body"><Show when={props.logo}><Logo alt="CashCalibur" size={104} /></Show><Show when={props.glyph}>{(glyph) => <span class="mark"><Glyph name={glyph()} size={36} /></span>}</Show><h1>{props.title}<Show when={props.hint}>{(tip) => <Hint tip={tip()} />}</Show></h1>{props.children}</div>
     <div class="start-foot">{props.foot}</div>
   </div>
 );

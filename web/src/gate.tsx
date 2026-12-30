@@ -9,6 +9,7 @@ import { arrival, code, confirmBank, drop } from "./came-back.ts";
 import { byPassword, cover, mayPass, recognise, signedIn } from "./curtain.ts";
 import { Field } from "./fields.tsx";
 import { Glyph } from "./glyph.tsx";
+import { Logo } from "./logo.tsx";
 import { sentence } from "./refusals.ts";
 import { AGAIN, enter, setOnDevice, signOut, state, sync } from "./state.ts";
 import { say } from "./store.ts";
@@ -17,7 +18,6 @@ import { Action, go } from "./ui.tsx";
 /** Set while somebody is here because of an invitation that counts no more. */
 const [usedLink, setUsedLink] = createSignal(false);
 
-const Mark = () => <img src="/icons/logo.svg" alt="" width="96" height="96" />;
 const comeIn = () => { signedIn(); return enter(); };
 function SignIn() {
   const [offer] = createResource(async () => { const said = await signIn.options(); return said.ok ? said.value : undefined; });
@@ -27,7 +27,7 @@ function SignIn() {
   onCleanup(() => setUsedLink(false));
   return (
     <SignInCard
-      class="gate" logo={<Mark />} appName="CashCalibur" text={CARD} note={usedLink() ? USED_LINK : undefined} autoFocus reset minPassword={offer()?.minPassword}
+      class="gate" logo={<Logo size={96} />} appName="CashCalibur" text={CARD} note={usedLink() ? USED_LINK : undefined} autoFocus reset minPassword={offer()?.minPassword}
       onSignIn={(typed) => card.onSignIn(typed).then(inside)} onPasskeyOffer={offer()?.passkeys ? (signal) => card.onPasskeyOffer(signal).then(inside) : undefined}
       onAskCode={card.onAskCode} onSetPassword={card.onSetPassword}
       step={<Show when={removed()}>{(gone) => <ResetDone removed={gone()} />}</Show>}
@@ -47,7 +47,7 @@ export function Moved() {
   onCleanup(() => clearInterval(again));
   return (
     <SignInCard
-      class="gate" logo={<Mark />} appName="CashCalibur" autoFocus note="CashCalibur läuft jetzt auf einem anderen Server und kann die Daten dort noch nicht öffnen. Gib dafür einmal das Passwort der Person ein, die CashCalibur eingerichtet hat, oder einen der Codes, die sie unter Verschlüsselung gesichert hat."
+      class="gate" logo={<Logo size={96} />} appName="CashCalibur" autoFocus note="CashCalibur läuft jetzt auf einem anderen Server und kann die Daten dort noch nicht öffnen. Gib dafür einmal das Passwort der Person ein, die CashCalibur eingerichtet hat, oder einen der Codes, die sie unter Verschlüsselung gesichert hat."
       text={{ ...CARD, password: "Passwort oder Wiederherstellungscode", signIn: "Daten öffnen", signingIn: "Wird geöffnet" }} labelKeys={{ signIn: "unlock" }} onSignIn={({ password }) => unlock(password)}
     />
   );
@@ -58,7 +58,7 @@ export function Invitation(props: { code: string }) {
   const note = () => `${name() ? `Hallo ${name()}, such` : "Such"} dir ein Passwort aus. Damit meldest du dich künftig an.`;
   return (
     <SignInCard
-      class="gate" logo={<Mark />} appName="CashCalibur" autoFocus newPassword note={note()} text={{ ...CARD, signIn: "Einladung annehmen" }}
+      class="gate" logo={<Logo size={96} />} appName="CashCalibur" autoFocus newPassword note={note()} text={{ ...CARD, signIn: "Einladung annehmen" }}
       onSignIn={async ({ password }) => {
         const said = await accept(props.code, password);
         if ("ok" in said) {

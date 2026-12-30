@@ -19,6 +19,7 @@ import { Goals } from "./goals.tsx";
 import { shrink } from "./grow.ts";
 import { Home } from "./home.tsx";
 import { Loans } from "./loan-pages.tsx";
+import { Logo } from "./logo.tsx";
 import "./look.ts";
 import { arrive } from "./motion.ts";
 import { PotPage } from "./pot.tsx";
@@ -190,7 +191,7 @@ function App(props: { width: Width }) {
     <WidthOf.Provider value={() => props.width}>
       <div class="app" data-w={props.width} style={hueVars(Math.max(0, tabAt(tab())))}>
         <Show when={wide() && !isStart()}><nav class="rail" aria-label="Bereiche">
-          <a class="brand" href="#/uebersicht" aria-label="CashCalibur, zur Übersicht" onClick={() => press("uebersicht")}><img src="/icons/logo.svg" alt="" /><b>CashCalibur</b></a>
+          <a class="brand" href="#/uebersicht" aria-label="CashCalibur, zur Übersicht" onClick={() => press("uebersicht")}><Logo /><b>CashCalibur</b></a>
           <Show when={plus() ?? PLUS.uebersicht} keyed>{(p) => <button type="button" class="btn main glim-hue" title={props.width === "tablet" ? p.label : undefined} onClick={() => open(p.sheet)}><Glyph name="IconAdd" size={16} /><span class="lb">{p.label}</span></button>}</Show>
           {links()}
           <div class="rail-foot">
@@ -209,7 +210,7 @@ function App(props: { width: Width }) {
             </Match>
             <Match when={wide()}><h1 class="glim-sr-only">{title()}</h1></Match>
             <Match when={true}><header class="top">
-              <Show when={nested()} fallback={<img class="top-mark" src="/icons/logo.svg" alt="" />}><button type="button" class="icon" aria-label="Zurück" title="Zurück" onClick={back}><Glyph name="IconBack" size={20} /></button></Show>
+              <Show when={nested()} fallback={<Logo class="top-mark" />}><button type="button" class="icon" aria-label="Zurück" title="Zurück" onClick={back}><Glyph name="IconBack" size={20} /></button></Show>
               <Show when={top() === "suche"} fallback={<h1>{title()}</h1>}><SearchHead /></Show>
               <Show when={!nested()}><button type="button" class="icon" aria-label="Suchen" title="Suchen" onClick={search}><Glyph name="IconSearch" size={22} /></button></Show>
               <Show when={asks() && !nested()}><button type="button" class="icon" aria-label="KI fragen" title="KI fragen" onClick={() => go("fragen")}><Glyph name="IconKi" size={22} /></button></Show>
