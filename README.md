@@ -40,6 +40,10 @@ You can use CashCalibur at home without a password. Until you set one, it only a
 
 Set a password under Einstellungen > Sperre before you make it reachable from outside. That also encrypts the backups, including those already in the backup folder, and seals the file `key`, so that a copy of `/config` opens only with your password or a recovery code. The passwords of people you invite don't open it. If you move the folder to another machine, CashCalibur asks for your password or a recovery code once. CashCalibur recognizes a machine by its mainboard, or by a built-in disk that does not hold `/config`. Without either, and always on Windows, the key stays readable and Einstellungen > Sperre says so.
 
+Your recovery codes are on the same page. Each works once. Besides opening a moved folder, one also signs you in when the phone with your authenticator app is gone, and lets you set a new password when you forgot yours. People you invite have codes of their own, which only replace their phone. All of these come along when you restore a backup with a password on another server. Yours no longer open a moved folder there, so make new ones once you are in.
+
+With neither the password nor a recovery code at hand, click "Passwort vergessen?" and take the code from the container log. Recovery codes made before that stop working, so make new ones afterwards.
+
 If somebody may know your old password, set a new one and turn on "Jemand kennt vielleicht mein altes Passwort" in the window that opens next. CashCalibur makes a backup, encrypts everything with a new key and gives you five new recovery codes in place of the old ones. The app is closed while it does that, usually for a few minutes. Copies of `/config` and backups you keep elsewhere still open with the old password.
 
 The fingerprint or face lock on the same page keeps out curious glances and anyone who picks up your unlocked phone. It does not stop somebody who knows their way around a browser.

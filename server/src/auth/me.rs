@@ -11,6 +11,7 @@ use super::session::{Found, find};
 use super::{OWNER, password_set};
 use crate::app::App;
 use crate::error::Result;
+use crate::keybox;
 use crate::settings;
 
 /// The setting that says whether a change that wants a fresh sign-in may ask
@@ -30,6 +31,7 @@ fn anybody(app: &App, db: &Connection, caller: &Caller) -> Result<Found, Refusal
 }
 
 pub async fn show(State(app): State<App>, caller: Caller) -> Answer {
+    let of_the_key = keybox::codes_left(&app).await? as i64;
     let db = app.db();
     let Found { who, session } = anybody(&app, &db, &caller)?;
     let me = match session {
@@ -38,7 +40,7 @@ pub async fn show(State(app): State<App>, caller: Caller) -> Answer {
             me["owner"] = json!(who.owner);
             me["password"] = json!(true);
             me["twoFactor"] = json!(code::is_on(&db, who.person)?);
-            me["recoveryLeft"] = json!(code::left(&db, who.person)?);
+            me["recoveryLeft"] = json!(code::left(&db, who.person)? + if who.owner { of_the_key } else { 0 });
             me["fresh"] = json!(session.fresh);
             me["askPassword"] = json!(asks(&db)?);
             me

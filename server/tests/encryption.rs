@@ -322,7 +322,7 @@ async fn strangers_leave_a_place_for_the_home_network() {
 #[tokio::test(start_paused = true)]
 async fn a_recovery_code_stands_in_for_the_password() {
     let folder = folder_of("server-one").await;
-    let code = on(folder.path(), "server-one").new_codes().unwrap().remove(0);
+    let code = on(folder.path(), "server-one").new_codes(|code| code.into()).unwrap().remove(0);
     assert_eq!(open_with(&moved(folder.path()), &code).await.0, StatusCode::OK);
     assert_eq!(on(folder.path(), "server-two").state().codes, 4);
 }

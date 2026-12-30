@@ -1,5 +1,5 @@
-//! The way back in for an owner who forgot the password: a code that only
-//! whoever runs the server can read, on its console.
+//! The way back in for an owner who forgot the password: a recovery code, or one
+//! that only whoever runs the server can read, on its console.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -20,6 +20,7 @@ use super::turn::{Place, in_turn};
 use super::{OWNER, code, crockford, forget_factors, typed};
 use crate::app::App;
 use crate::error::Result;
+use crate::keybox;
 use crate::log::CONSOLE_ONLY;
 
 const VALID: Duration = Duration::from_secs(10 * 60);
@@ -68,12 +69,27 @@ pub struct Reset {
 pub async fn reset(State(app): State<App>, caller: Caller, Body(given): Body<Reset>) -> Answer {
     must_be_locked(&app.db())?;
     check(&given.password)?;
-    must_have(&app, &caller, &given.code)?;
+    let recovery = keybox::like_a_code(&given.code);
+    if !recovery {
+        must_have(&app, &caller, &given.code)?;
+    }
     in_turn(&app, Place::find(&app, &caller)?, move |app| {
         // Another request may have used it up in the meantime.
-        must_have(app, &caller, &given.code)?;
+        if recovery {
+            must_have_recovery(app, &caller, &given.code)?
+        } else {
+            must_have(app, &caller, &given.code)?
+        }
         if taken(app, OWNER, &given.password, Key::ChoosingByCode(OWNER))? {
             return refuse(StatusCode::CONFLICT, "passwordTaken");
+        }
+        if recovery {
+            if !app.keybox.use_code(&given.code)? && !code::spend(app, &app.db(), OWNER, &given.code)? {
+                return refuse(StatusCode::UNAUTHORIZED, "resetRefused");
+            }
+        } else {
+            // Whoever knew the old password may have made the ones there are.
+            app.keybox.drop_codes()?;
         }
         let reply = store(app, OWNER, &given.password, |tx| {
             let removed = json!({ "tokens": 0, "passkeys": passkeys(tx)?, "twoFactor": code::is_on(tx, OWNER)?, "services": 0 });
@@ -98,6 +114,17 @@ fn must_have(app: &App, caller: &Caller, code: &str) -> Result<(), Refusal> {
     }
     let tries = [Key::reset(caller.origin)];
     app.door.limits.check(&tries)?;
+    app.door.limits.count(&tries);
+    refuse(StatusCode::UNAUTHORIZED, "resetRefused")
+}
+
+/// The right one waits as well here, since each try costs the server a moment.
+fn must_have_recovery(app: &App, caller: &Caller, code: &str) -> Result<(), Refusal> {
+    let tries = [Key::reset(caller.origin)];
+    app.door.limits.check(&tries)?;
+    if app.keybox.has_code(code) || code::has(app, &app.db(), OWNER, code)? {
+        return Ok(());
+    }
     app.door.limits.count(&tries);
     refuse(StatusCode::UNAUTHORIZED, "resetRefused")
 }

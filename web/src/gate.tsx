@@ -47,7 +47,7 @@ export function Moved() {
   onCleanup(() => clearInterval(again));
   return (
     <SignInCard
-      class="gate" logo={<Logo size={96} />} appName="CashCalibur" autoFocus note="CashCalibur läuft jetzt auf einem anderen Server und kann die Daten dort noch nicht öffnen. Gib dafür einmal das Passwort der Person ein, die CashCalibur eingerichtet hat, oder einen der Codes, die sie unter Verschlüsselung gesichert hat."
+      class="gate" logo={<Logo size={96} />} appName="CashCalibur" autoFocus note="CashCalibur läuft jetzt auf einem anderen Server und kann die Daten dort noch nicht öffnen. Gib dafür einmal das Passwort der Person ein, die CashCalibur eingerichtet hat, oder einen ihrer Wiederherstellungscodes."
       text={{ ...CARD, password: "Passwort oder Wiederherstellungscode", signIn: "Daten öffnen", signingIn: "Wird geöffnet" }} labelKeys={{ signIn: "unlock" }} onSignIn={({ password }) => unlock(password)}
     />
   );

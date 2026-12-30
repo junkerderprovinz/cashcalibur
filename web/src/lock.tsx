@@ -26,7 +26,7 @@ function Encryption(props: { hueIndex: number }) {
     if (codes) void refetch();
     return codes;
   };
-  return <Show when={key.latest}>{(k) => <EncryptionCard encryption={k()} passwordSet={state.locked} onNewCodes={make} notify={say} text={KEY} app="CashCalibur" hueIndex={props.hueIndex} />}</Show>;
+  return <Show when={key.latest}>{(k) => <EncryptionCard oneSetOfCodes encryption={k()} passwordSet={state.locked} onNewCodes={make} notify={say} text={KEY} app="CashCalibur" hueIndex={props.hueIndex} />}</Show>;
 }
 
 /** Offers new codes and shows them the way the card does. After a new password it offers a new key as well, and after that one it makes the codes by itself. It stays open after a failure, since the answer may be lost and the old codes with it. */
@@ -62,7 +62,7 @@ export function CodesWindow(props: { had: boolean; renewable?: boolean; renewed?
           ]}
         >
           <div class="glim-signin-tile-body">
-            <p class="glim-signin-tile-text">{KEY.codesText}</p>
+            <p class="glim-signin-tile-text">{KEY.codesTextAll}</p>
             <ul class="glim-signin-tile-codes glim-signin-tile-codes--long"><For each={codes()}>{(code) => <li>{code}</li>}</For></ul>
           </div>
         </Window>
@@ -86,7 +86,7 @@ export function Lock() {
   };
   return (
     <SignInTile
-      api={ownSignIn} text={text()} lang="de" providers={NO_SERVICES} cards={CARDS} notify={say} hueStart={4}
+      api={ownSignIn} text={text()} lang="de" providers={NO_SERVICES} cards={CARDS} notify={say} hueStart={4} oneSetOfCodes={state.person.owner}
       ways={
         <ConnectionRow
           class="finger" name={FINGER} mark={<Glyph name="IconFingerprint" size={32} />} badges={<InfoBubble tip="Auf diesem Gerät fragt CashCalibur beim Öffnen nach deinem Finger oder deinem Gesicht. Das hält neugierige Blicke ab, ersetzt aber kein Passwort." />}

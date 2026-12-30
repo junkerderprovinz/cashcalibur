@@ -3,7 +3,7 @@ use std::io::Write;
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use jiff::Timestamp;
-use rusqlite::Connection;
+use rusqlite::{Connection, params};
 use tar::{Builder, Header};
 
 use super::file::{DATABASE, Head, Key, Writer};
@@ -30,6 +30,11 @@ pub fn write(app: &App, out: impl Write, made: Timestamp, key: Option<&Key>) -> 
     // password it was made with.
     let vault = Vault::with(random()?);
     thin_out(&copy, key.is_some(), access)?;
+    if key.is_some() {
+        for mark in app.keybox.marks() {
+            copy.execute("INSERT INTO recovery_code VALUES (?, ?)", params![auth::OWNER, mark])?;
+        }
+    }
     reseal(&copy, &app.vault, &vault)?;
 
     let mut tar = Builder::new(GzEncoder::new(Writer::new(out, Head::new(made, access), key)?, Compression::default()));

@@ -33,7 +33,7 @@ use crate::error::{Error, Result};
 use crate::outside::inside;
 use crate::secrets::random;
 pub use caller::{Caller, Source, proxies};
-pub use code::{KEY as RECOVERY_KEY, use_up as use_up_codes};
+pub use code::{KEY as RECOVERY_KEY, drop_codes, marker, use_up as use_up_codes};
 pub use invitation::{accept, invite, look};
 pub use limits::{Key, Limits, block};
 pub use me::ASK;
@@ -43,7 +43,7 @@ use session::find;
 pub use session::{enter, is_in, must_be_fresh, sweep};
 
 const NAME: &str = "CashCalibur";
-const OWNER: i64 = 1;
+pub const OWNER: i64 = 1;
 /// The most a body may have where nobody has signed in yet.
 pub const LARGEST: usize = 64 << 10;
 

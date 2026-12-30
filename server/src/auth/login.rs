@@ -102,15 +102,20 @@ pub fn hash_of(db: &Connection, person: i64) -> Result<Option<String>> {
 }
 
 pub async fn with_code(State(app): State<App>, caller: Caller, Body(given): Body<code::Code>) -> Answer {
+    must_be_locked(&app.db())?;
+    let Some((person, hash)) = STEP.open::<(i64, Vec<u8>)>(&app, &caller) else { return refuse(StatusCode::UNAUTHORIZED, "stepExpired") };
+    let must_be_halfway = |db: &Connection| {
+        let same = hash_of(db, person)?.is_some_and(|h| verify_slices_are_equal(&digest(&h), &hash).is_ok());
+        if same && code::is_on(db, person)? { Ok(()) } else { refuse(StatusCode::UNAUTHORIZED, "stepExpired") }
+    };
+    must_be_halfway(&app.db())?;
+    let proven = code::opens_key_in_turn(&app, &caller, person, &given.code).await?;
     let mut db = app.db();
     let tx = db.transaction()?;
-    must_be_locked(&tx)?;
-    let Some((person, hash)) = STEP.open::<(i64, Vec<u8>)>(&app, &caller) else { return refuse(StatusCode::UNAUTHORIZED, "stepExpired") };
-    let same = hash_of(&tx, person)?.is_some_and(|h| verify_slices_are_equal(&digest(&h), &hash).is_ok());
-    if !same || !code::is_on(&tx, person)? {
-        return refuse(StatusCode::UNAUTHORIZED, "stepExpired");
+    must_be_halfway(&tx)?;
+    if !proven {
+        code::must_have(&app, &tx, person, &caller, &given.code)?;
     }
-    code::must_have(&app, &tx, person, &caller, &given.code)?;
     let mut reply = welcome(&app, &tx, person, "password", &caller)?;
     tx.commit()?;
     reply.cookies.push(STEP.clear(&caller));

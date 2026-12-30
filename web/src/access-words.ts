@@ -49,10 +49,10 @@ export const REFUSED = { errors, failed };
 
 export const CARD: SignInText = {
   password: "Passwort", name: "Name", signIn: "Anmelden", signingIn: "Wird angemeldet", passkey: "Mit Passkey anmelden", forgot: "Passwort vergessen?", back,
-  code: "Code aus deiner Authenticator-App", codeHint: "Handy nicht da? Dann nimm einen der Codes, die du beim Einrichten gesichert hast.", codeInvalid: "Der Code stimmt nicht.",
-  resetCode: "Code aus dem Container-Log",
-  resetCodeTip: "In Unraid öffnest du den Reiter Docker, klickst auf das Symbol von CashCalibur und dann auf Logs. Woanders zeigt dir docker logs den Code. Er gilt zehn Minuten. Zurücksetzen lässt sich so nur das Passwort, mit dem CashCalibur eingerichtet wurde.",
-  resetRejected: "Der Code stimmt nicht oder ist abgelaufen. Ist er abgelaufen, steht jetzt ein neuer im Log.",
+  code: "Code aus deiner Authenticator-App", codeHint: "Handy nicht da? Dann nimm einen deiner Wiederherstellungscodes.", codeInvalid: "Der Code stimmt nicht.",
+  resetCode: "Wiederherstellungscode oder Code aus dem Log", resetCodePlaceholder: "",
+  resetCodeTip: "Hast du keinen Wiederherstellungscode mehr, nimm den Code, der gerade ins Log geschrieben wurde. In Unraid öffnest du den Reiter Docker, klickst auf das Symbol von CashCalibur und dann auf Logs. Woanders zeigt dir docker logs den Code. Er gilt zehn Minuten. Zurücksetzen lässt sich so nur das Passwort, mit dem CashCalibur eingerichtet wurde.",
+  resetRejected: "Der Code stimmt nicht oder gilt nicht mehr. Ist der aus dem Log abgelaufen, steht dort jetzt ein neuer.",
   newPassword, confirmPassword, setPassword, saving: "Wird gespeichert", mismatch, shortHint, failed, show, hide,
 };
 
@@ -66,6 +66,7 @@ export function afterReset({ passkeys, twoFactor }: Pick<SignInRemoved, "passkey
 }
 
 const afterTenMinutes = (what: string) => `Für einen neuen Passkey, ${what} darf deine Anmeldung höchstens zehn Minuten alt sein. Ist sie älter, reicht hier dein Passwort. Hast du die Zwei-Faktor-Authentifizierung an, kommt noch ein Code dazu. Schaltest du das aus, musst du dich dafür ab- und wieder anmelden.`;
+const codesText = "Jeder Code gilt einmal und ersetzt ein vergessenes Passwort oder ein fehlendes Handy. Du siehst sie nur jetzt, also bewahr sie gut auf, zum Beispiel in deinem Passwortmanager.";
 export const TILE: SignInTileText = {
   // The parts for services, tokens and accounts are never drawn here.
   ...signInTileTextEn,
@@ -99,7 +100,7 @@ export const TILE: SignInTileText = {
     codesLeft: "Wiederherstellungscodes", codesLeftValue: { one: "noch {count}", other: "noch {count}" }, newCodes: "Neue Codes", turnOff: "Ausschalten",
     setupTitle: "Zwei-Faktor einrichten",
     qr: "QR-Code für deine Authenticator-App", key: "Zum Abtippen", code: "Code aus der App", offCode: "Code aus der App oder ein Wiederherstellungscode", confirm: "Einschalten", sixDigits: "Der Code hat sechs Ziffern.",
-    codesTitle: "Wiederherstellungscodes", codesText: "Fehlt dir einmal das Handy, meldet dich jeder dieser Codes einmal an. Du siehst sie nur jetzt, also bewahr sie gut auf, zum Beispiel in deinem Passwortmanager.",
+    codesTitle: "Wiederherstellungscodes", codesText,
     copyCodes: "Alle kopieren", codesSaved: "Habe ich gesichert", turnedOn: "Die Zwei-Faktor-Authentifizierung ist an.", newCodesReady: "Die neuen Codes gelten, die alten nicht mehr.",
     offTitle: "Ausschalten?", offText: "Gib einen Code aus deiner App oder einen deiner Wiederherstellungscodes ein. Danach reicht wieder das Passwort allein.", offConfirm: "Ausschalten", turnedOff: "Die Zwei-Faktor-Authentifizierung ist aus. Dein Passwort reicht wieder.",
   },
@@ -133,8 +134,8 @@ export const losing = (text: SignInTileText, passkeys: number): SignInTileText =
 /** The same once there is somebody to share an account with. */
 export const SHARING: SignInTileText = { ...TILE, askPassword: { ...TILE.askPassword, when: afterTenMinutes("die Zwei-Faktor-Authentifizierung, neue Wiederherstellungscodes, das Einspielen einer Sicherung und das Teilen deiner Konten") } };
 
-/** For whoever was invited, since only the owner can take the password away or restore a backup. */
-export const INVITED: SignInTileText = { ...TILE, askPassword: { ...TILE.askPassword, when: afterTenMinutes("die Zwei-Faktor-Authentifizierung, neue Wiederherstellungscodes und das Teilen deiner Konten") }, password: { ...TILE.password, removeText: "Das darf nur, wer CashCalibur eingerichtet hat. Dein Passwort kannst du aber jederzeit ändern.", removeGoes: "Für dich bleibt alles beim Alten:", goes: { ...TILE.password.goes, twoFactor: "Die Zwei-Faktor-Authentifizierung bleibt an.", passkeys: { one: "{count} Passkey bleibt.", other: "{count} Passkeys bleiben." } } } };
+/** For whoever was invited, since only the owner can take the password away or restore a backup, and has codes that open the data. */
+export const INVITED: SignInTileText = { ...TILE, twoFactor: { ...TILE.twoFactor, codesText: "Fehlt dir einmal das Handy, meldet dich jeder dieser Codes einmal an. Du siehst sie nur jetzt, also bewahr sie gut auf, zum Beispiel in deinem Passwortmanager." }, askPassword: { ...TILE.askPassword, when: afterTenMinutes("die Zwei-Faktor-Authentifizierung, neue Wiederherstellungscodes und das Teilen deiner Konten") }, password: { ...TILE.password, removeText: "Das darf nur, wer CashCalibur eingerichtet hat. Dein Passwort kannst du aber jederzeit ändern.", removeGoes: "Für dich bleibt alles beim Alten:", goes: { ...TILE.password.goes, twoFactor: "Die Zwei-Faktor-Authentifizierung bleibt an.", passkeys: { one: "{count} Passkey bleibt.", other: "{count} Passkeys bleiben." } } } };
 
 export const REAUTH: SignInReauthText = {
   title: "Dein Passwort, bitte", text: "Deine Anmeldung ist schon eine Weile her. Mit deinem Passwort geht es gleich weiter.", password: "Passwort", confirm: "Weiter", cancel, close, show, hide,
@@ -153,8 +154,8 @@ export const WITH_CODE = {
 
 /** Offered right after a new password. */
 export const OFFER = {
-  had: "Deine alten Codes öffnen deine Daten weiterhin, bis du neue erstellst. Kennt sie sonst niemand, kannst du sie behalten.",
-  none: "Für die Verschlüsselung hast du noch keine Wiederherstellungscodes. Mit einem davon kommst du auch dann an deine Daten, wenn du das Passwort einmal vergisst.",
+  had: "Deine alten Wiederherstellungscodes gelten weiter, bis du neue erstellst. Kennt sie sonst niemand, kannst du sie behalten.",
+  none: "Du hast gerade keine Wiederherstellungscodes. Mit einem davon kommst du auch dann an deine Daten, wenn du das Passwort vergisst oder dein Handy fehlt.",
   again: "Neue Codes erstellen", later: "Später",
 };
 /** The way to a new key, for when somebody may know the old password. */
@@ -167,6 +168,6 @@ export const RENEW = {
 };
 export const KEY = {
   ...words.encryptionCard,
-  codesHint: "Wenn du das Passwort verlierst, öffnet einer dieser Codes deine Daten auf einem anderen Server. Jeder gilt einmal.",
-  codesText: "Jeder Code öffnet deine Daten einmal, falls du das Passwort nicht mehr hast. Du siehst sie nur jetzt, also bewahr sie gut auf, zum Beispiel in deinem Passwortmanager.",
+  codesHintAll: "Jeder Code gilt einmal. Nimm einen, wenn du dein Passwort vergessen hast, wenn das Handy mit deiner Authenticator-App fehlt oder wenn du deine Daten auf einem anderen Server öffnen willst.",
+  codesTextAll: codesText,
 };

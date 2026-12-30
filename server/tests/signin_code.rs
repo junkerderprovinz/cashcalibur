@@ -4,6 +4,7 @@ use common::{Client, Console, totp};
 use serde_json::{Value, json};
 
 const OWNERS: &str = "correct horse battery";
+const MARAS: &str = "mara mag meer";
 
 fn no(status: u16, code: &str) -> (u16, String) {
     (status, code.to_owned())
@@ -43,13 +44,9 @@ async fn setting_it_up_takes_the_first_code_and_ends_the_other_sessions() {
     assert_eq!(owner.signin("GET", "me", Value::Null).await["twoFactor"], false);
 
     let codes = owner.signin("POST", "me/totp/confirm", code(&totp(secret, 0))).await["codes"].as_array().unwrap().clone();
-    assert_eq!(codes.len(), 10);
-    for code in &codes {
-        let (one, two) = code.as_str().unwrap().split_once('-').unwrap();
-        assert!([one, two].iter().all(|half| half.len() == 5 && half.chars().all(|c| c.is_ascii_alphanumeric() && !"ILOU".contains(c))), "{code}");
-    }
+    assert_eq!(codes.len(), 5);
     let me = owner.signin("GET", "me", Value::Null).await;
-    assert_eq!((&me["twoFactor"], &me["recoveryLeft"]), (&json!(true), &json!(10)));
+    assert_eq!((&me["twoFactor"], &me["recoveryLeft"]), (&json!(true), &json!(5)));
     assert!(!phone.is_in().await && !thief.is_in().await);
 }
 
@@ -87,7 +84,7 @@ async fn a_recovery_code_stands_in_once() {
     let typed = format!(" {} ", codes[3].to_lowercase().replace('-', " "));
     let device = halfway(&owner, OWNERS).await;
     device.signin("POST", "login/totp", code(&typed)).await;
-    assert_eq!(device.signin("GET", "me", Value::Null).await["recoveryLeft"], 9);
+    assert_eq!(device.signin("GET", "me", Value::Null).await["recoveryLeft"], 4);
     assert_eq!(halfway(&owner, OWNERS).await.barred("POST", "login/totp", code(&codes[3])).await, no(401, "wrongCode"));
 
     let new = owner.signin("POST", "me/totp/codes", json!({})).await["codes"].as_array().unwrap().clone();
@@ -147,7 +144,7 @@ async fn it_goes_off_with_a_code_and_not_without() {
     owner.signin("DELETE", "me/totp", code(&totp(&secret, 1))).await;
     assert!(owner.is_in().await && !thief.is_in().await);
     let me = owner.signin("GET", "me", Value::Null).await;
-    assert_eq!((&me["twoFactor"], &me["recoveryLeft"]), (&json!(false), &json!(0)));
+    assert_eq!((&me["twoFactor"], &me["recoveryLeft"]), (&json!(false), &json!(5)));
     owner.sign_in(OWNERS).await;
     assert_eq!(owner.barred("POST", "me/totp/codes", json!({})).await, no(409, "twoFactorOff"));
 }
@@ -156,11 +153,11 @@ async fn it_goes_off_with_a_code_and_not_without() {
 async fn everybody_has_a_second_factor_of_their_own() {
     let owner = Client::new().await.locked(OWNERS).await;
     let invite = owner.act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await["code"].clone();
-    let mara = owner.accept(&invite, "mara mag meer").await;
+    let mara = owner.accept(&invite, MARAS).await;
     let (secret, codes) = guarded(&owner).await;
     assert_eq!(mara.signin("GET", "me", Value::Null).await["twoFactor"], false);
     let (hers, _) = guarded(&mara).await;
-    let device = halfway(&owner, "mara mag meer").await;
+    let device = halfway(&owner, MARAS).await;
     assert_eq!(device.barred("POST", "login/totp", code(&totp(&secret, 1))).await, no(401, "wrongCode"));
     assert_eq!(device.barred("POST", "login/totp", code(&codes[0])).await, no(401, "wrongCode"));
     let answer = device.signin("POST", "login/totp", code(&totp(&hers, 1))).await;
@@ -171,6 +168,120 @@ async fn everybody_has_a_second_factor_of_their_own() {
     let mara = owner.accept(&again, "mara mag wald").await;
     assert_eq!(mara.signin("GET", "me", Value::Null).await["twoFactor"], false);
     owner.sign_in("mara mag wald").await;
+}
+
+/// Invites Mara, who turns the second factor on, and returns her recovery codes.
+async fn mara(owner: &Client) -> (Client, Vec<String>) {
+    let invite = owner.act(json!({ "do": "invite", "name": "Mara", "sees": [] })).await["code"].clone();
+    let mara = owner.accept(&invite, MARAS).await;
+    let (_, codes) = guarded(&mara).await;
+    (mara, codes)
+}
+
+async fn left(c: &Client) -> Value {
+    c.signin("GET", "me", Value::Null).await["recoveryLeft"].clone()
+}
+
+async fn codes_of_the_key(c: &Client) -> Vec<String> {
+    serde_json::from_value(c.ok("POST", "/encryption/codes", Value::Null).await["codes"].clone()).unwrap()
+}
+
+#[tokio::test]
+async fn the_codes_of_the_key_stand_in_for_the_phone() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    let codes = codes_of_the_key(&owner).await;
+    let (_, shown) = guarded(&owner).await;
+    assert!(shown.is_empty());
+
+    halfway(&owner, OWNERS).await.signin("POST", "login/totp", code(&codes[0])).await;
+    assert_eq!(halfway(&owner, OWNERS).await.barred("POST", "login/totp", code(&codes[0])).await, no(401, "wrongCode"));
+    assert_eq!((left(&owner).await, owner.app.keybox.state().codes), (json!(4), 4));
+    owner.signin("DELETE", "me/totp", code(&codes[1])).await;
+    assert_eq!((left(&owner).await, owner.app.keybox.state().codes), (json!(3), 3));
+}
+
+#[tokio::test]
+async fn the_codes_of_the_second_factor_open_the_data() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    let (_, codes) = guarded(&owner).await;
+    assert!(owner.app.keybox.use_code(&codes[0]).unwrap());
+}
+
+#[tokio::test]
+async fn invited_people_have_codes_that_do_not_open_the_data() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    let (hers, codes) = mara(&owner).await;
+    assert_eq!((codes.len(), left(&hers).await, owner.app.keybox.state().codes), (10, json!(10), 0));
+    for code in &codes {
+        let (one, two) = code.split_once('-').unwrap();
+        assert!([one, two].iter().all(|half| half.len() == 5 && half.chars().all(|c| c.is_ascii_alphanumeric() && !"ILOU".contains(c))), "{code}");
+    }
+    let owners = codes_of_the_key(&owner).await;
+    assert_eq!(halfway(&owner, MARAS).await.barred("POST", "login/totp", code(&owners[0])).await, no(401, "wrongCode"));
+    assert_eq!(owner.app.keybox.state().codes, 5);
+    halfway(&owner, MARAS).await.signin("POST", "login/totp", code(&codes[0])).await;
+    assert_eq!(owner.guest().barred("POST", "reset", json!({ "code": codes[1], "password": "brand new words" })).await, no(401, "resetRefused"));
+}
+
+#[tokio::test]
+async fn codes_from_before_there_was_one_set_count_until_there_are_new_ones() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    guarded(&owner).await;
+    let (_, old) = mara(&owner).await;
+    owner.app.db().execute("UPDATE recovery_code SET person_id = 1", []).unwrap();
+    assert_eq!(left(&owner).await, 15);
+    halfway(&owner, OWNERS).await.signin("POST", "login/totp", code(&old[0])).await;
+
+    codes_of_the_key(&owner).await;
+    assert_eq!(left(&owner).await, 5);
+    assert_eq!(halfway(&owner, OWNERS).await.barred("POST", "login/totp", code(&old[1])).await, no(401, "wrongCode"));
+}
+
+#[tokio::test]
+async fn a_recovery_code_replaces_a_forgotten_password_once() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    let (_, codes) = guarded(&owner).await;
+    let guest = owner.guest();
+    let reset = |code: &str, password: &str| json!({ "code": code, "password": password });
+    let answer = guest.signin("POST", "reset", reset(&codes[0].to_uppercase(), "brand new words")).await;
+    assert_eq!((&answer["removed"]["twoFactor"], &answer["visitor"]["account"]), (&json!(true), &json!("1")));
+    assert!(guest.is_in().await && !owner.is_in().await);
+    assert_eq!(left(&guest).await, 4);
+    assert_eq!(owner.guest().barred("POST", "reset", reset(&codes[0], "once more")).await, no(401, "resetRefused"));
+}
+
+#[tokio::test]
+async fn a_password_that_somebody_else_has_costs_no_recovery_code() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    mara(&owner).await;
+    let codes = codes_of_the_key(&owner).await;
+    assert_eq!(owner.guest().barred("POST", "reset", json!({ "code": codes[0], "password": MARAS })).await, no(409, "passwordTaken"));
+    assert_eq!(owner.app.keybox.state().codes, 5);
+}
+
+#[tokio::test]
+async fn guessing_recovery_codes_at_the_reset_is_slowed_down() {
+    let owner = Client::new().await.locked(OWNERS).await;
+    let right = codes_of_the_key(&owner).await.remove(0);
+    let stranger = owner.guest().from("203.0.113.9");
+    let guess = |code: &str| json!({ "code": code, "password": "brand new words" });
+    for _ in 0..5 {
+        assert_eq!(stranger.barred("POST", "reset", guess("aaaaa-aaaaa-aaaaa-aaaaa")).await, no(401, "resetRefused"));
+    }
+    assert_eq!(stranger.barred("POST", "reset", guess("aaaaa-aaaaa-aaaaa-aaaaa")).await, no(429, "throttled"));
+    owner.guest().from("192.168.1.5").signin("POST", "reset", guess(&right)).await;
+}
+
+#[tokio::test]
+async fn a_reset_from_the_console_ends_the_recovery_codes() {
+    let console = Console::open();
+    let owner = Client::new().await.locked(OWNERS).await;
+    let codes = codes_of_the_key(&owner).await;
+    let guest = owner.guest();
+    guest.signin("POST", "reset-code", json!({})).await;
+    guest.signin("POST", "reset", json!({ "code": console.codes()[0], "password": "brand new words" })).await;
+    assert_eq!(left(&guest).await, 0);
+    assert_eq!(owner.guest().barred("POST", "reset", json!({ "code": codes[0], "password": "once more" })).await, no(401, "resetRefused"));
 }
 
 #[tokio::test]
@@ -265,7 +376,7 @@ async fn a_recovery_code_confirms_an_old_sign_in_once() {
     age(&owner);
     owner.signin("POST", "me/confirm", both(OWNERS, &codes[0])).await;
     let me = owner.signin("GET", "me", Value::Null).await;
-    assert_eq!((&me["fresh"], &me["recoveryLeft"]), (&json!(true), &json!(9)));
+    assert_eq!((&me["fresh"], &me["recoveryLeft"]), (&json!(true), &json!(4)));
     age(&owner);
     assert_eq!(owner.barred("POST", "me/confirm", both(OWNERS, &codes[0])).await, no(401, "wrongCode"));
 }

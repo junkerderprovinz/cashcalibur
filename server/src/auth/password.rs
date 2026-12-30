@@ -223,11 +223,14 @@ pub async fn confirm(State(app): State<App>, member: Member, Body(given): Body<P
         return refuse(StatusCode::CONFLICT, "confirmOff");
     }
     in_turn(&app, Place::find(&app, &member.caller)?, move |app| {
-        must_know(app, member.who.person, &given.password)?;
+        let person = member.who.person;
+        must_know(app, person, &given.password)?;
+        let asks_code = code::is_on(&app.db(), person)?;
+        let proven = asks_code && code::opens_key(app, person, &given.code)?;
         let mut db = app.db();
         let tx = db.transaction()?;
-        if code::is_on(&tx, member.who.person)? {
-            code::must_have(app, &tx, member.who.person, &member.caller, &given.code)?;
+        if !proven && code::is_on(&tx, person)? {
+            code::must_have(app, &tx, person, &member.caller, &given.code)?;
         }
         member.prove(&tx)?;
         let cookie = member.renewed(app, &tx)?;

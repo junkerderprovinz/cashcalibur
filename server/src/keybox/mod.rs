@@ -6,6 +6,8 @@
 //! code, which seals the key to the new machine. Until there is a password the
 //! key stays readable, and so it does where nothing tells the machine from the
 //! disk with the data.
+//!
+//! The same codes stand in for the owner's phone and for a forgotten password.
 
 mod machine;
 
@@ -87,7 +89,7 @@ struct File {
     /// The owner's, and two of them while a new one is on its way. Older files
     /// have those of invited people too.
     passwords: BTreeMap<i64, Vec<Seal>>,
-    codes: Option<Seal>,
+    codes: Option<Codes>,
     /// Tells a damaged key from the right one.
     check: Key,
     /// What this file becomes once the database is sealed with the next key.
@@ -107,6 +109,26 @@ struct Seal {
     #[serde(flatten)]
     stretch: Stretch,
     boxes: Vec<Vec<u8>>,
+}
+
+/// The recovery codes. A backup can't take the seal along, since it holds the key
+/// of this server, so it takes what `Keybox::new_codes` got as their marks.
+#[derive(Clone, Serialize, Deserialize)]
+struct Codes {
+    #[serde(flatten)]
+    seal: Seal,
+    #[serde(default)]
+    marks: Vec<Vec<u8>>,
+}
+
+impl Codes {
+    fn use_up(&mut self, at: usize) {
+        self.seal.boxes.remove(at);
+        // Older files have no marks.
+        if at < self.marks.len() {
+            self.marks.remove(at);
+        }
+    }
 }
 
 /// The seal of a password that is on its way into the database.
@@ -161,6 +183,11 @@ impl File {
 
     fn opened_by(&self, password: &str) -> Option<Key> {
         self.passwords.iter().find_map(|(person, seals)| seals.iter().find_map(|s| s.open(&password_of(*person), password))).map(|(key, _)| key)
+    }
+
+    /// The key and which of the recovery codes it was.
+    fn opened_by_code(&self, typed: &str) -> Option<(Key, usize)> {
+        self.codes.as_ref()?.seal.open("code", &plain_code(typed)?)
     }
 
     fn is_damaged(&self, key: Option<Key>) -> bool {
@@ -247,7 +274,7 @@ impl Keybox {
             locked: inner.key.is_none(),
             readable: inner.key.is_some_and(|key| inner.file.key.is_some() || inner.file.sealed_to != self.mark(&key)),
             recoverable: inner.file.passwords.contains_key(&OWNER),
-            codes: inner.file.codes.as_ref().map_or(0, |c| c.boxes.len()),
+            codes: inner.file.codes.as_ref().map_or(0, |c| c.seal.boxes.len()),
         }
     }
 
@@ -258,10 +285,9 @@ impl Keybox {
         if inner.key.is_some() && inner.next.is_some() == inner.file.next.is_some() {
             return Ok(true);
         }
-        let by_code = || inner.file.codes.as_ref()?.open("code", &plain_code(secret)?);
         let (key, used) = match inner.file.opened_by(secret) {
             Some(key) => (key, None),
-            None => match by_code() {
+            None => match inner.file.opened_by_code(secret) {
                 Some((key, at)) => (key, Some(at)),
                 None => return Ok(false),
             },
@@ -271,7 +297,7 @@ impl Keybox {
         inner.next = inner.file.next.as_ref().and_then(|next| next.opened_by(secret));
         let done = self.change(&mut inner, |file| {
             if let Some((codes, at)) = file.codes.as_mut().zip(used) {
-                codes.boxes.remove(at);
+                codes.use_up(at);
             }
         });
         // Open but not written down, it would be locked again after a restart.
@@ -339,8 +365,9 @@ impl Keybox {
         })?)
     }
 
-    /// Fresh recovery codes in place of the ones so far, kept nowhere else.
-    pub fn new_codes(&self) -> Result<Vec<String>> {
+    /// Fresh recovery codes in place of the ones so far, kept nowhere else. The
+    /// mark of a code recognizes it where this key is not.
+    pub fn new_codes(&self, mark: impl Fn(&str) -> Vec<u8>) -> Result<Vec<String>> {
         let mut inner = self.inner();
         inner.must_stay()?;
         let key = inner.open_key()?;
@@ -348,9 +375,35 @@ impl Keybox {
             return Err(Error::Invalid("password_first"));
         }
         let codes = (0..CODES).map(|_| new_code()).collect::<Result<Vec<_>>>()?;
-        let seal = Seal::new(&key, "code", &codes)?;
-        self.change(&mut inner, |file| file.codes = Some(seal))?;
+        let made = Codes { seal: Seal::new(&key, "code", &codes)?, marks: codes.iter().map(|code| mark(code)).collect() };
+        self.change(&mut inner, |file| file.codes = Some(made))?;
         Ok(codes.iter().map(|code| grouped(code)).collect())
+    }
+
+    /// The marks of the recovery codes that are left.
+    pub fn marks(&self) -> Vec<Vec<u8>> {
+        self.inner().file.codes.as_ref().map_or_else(Vec::new, |c| c.marks.clone())
+    }
+
+    /// Whether this is one of the recovery codes. It takes a moment.
+    pub fn has_code(&self, typed: &str) -> bool {
+        self.inner().file.opened_by_code(typed).is_some()
+    }
+
+    /// Uses a recovery code up. False if it is none.
+    pub fn use_code(&self, typed: &str) -> Result<bool> {
+        let mut inner = self.inner();
+        let Some((_, at)) = inner.file.opened_by_code(typed) else { return Ok(false) };
+        self.change(&mut inner, |file| {
+            if let Some(codes) = &mut file.codes {
+                codes.use_up(at);
+            }
+        })?;
+        Ok(true)
+    }
+
+    pub fn drop_codes(&self) -> Result {
+        Ok(self.change(&mut self.inner(), |file| file.codes = None)?)
     }
 
     /// Has another key ready beside the one so far, which this password opens. It
@@ -518,6 +571,21 @@ pub fn follow(keybox: &Keybox, db: &Connection) -> Result {
     if auth::password_set(db)? { keybox.keep_to_owner() } else { keybox.forget_passwords() }
 }
 
+pub async fn codes_left(app: &App) -> Result<usize> {
+    with(app, |app| Ok(app.keybox.state().codes)).await
+}
+
+/// New recovery codes for the owner, in place of all there are.
+pub async fn codes(app: &App) -> Result<Vec<String>> {
+    with(app, |app| {
+        let mark = auth::marker(app, &app.db())?;
+        let codes = app.keybox.new_codes(mark)?;
+        auth::drop_codes(&app.db(), OWNER)?;
+        Ok(codes)
+    })
+    .await
+}
+
 async fn with<T: Send + 'static>(app: &App, work: impl FnOnce(&App) -> Result<T> + Send + 'static) -> Result<T> {
     let app = app.clone();
     tokio::task::spawn_blocking(move || work(&app)).await?
@@ -535,7 +603,7 @@ pub async fn renew_codes(Shared(app): Shared<App>, Extension(who): Extension<Who
     // A new password in the meantime would end the session, not the codes.
     let _turn = app.sign_in_turn.lock().await;
     auth::must_be_fresh(&app, &caller)?;
-    let codes = with(&app, |app| app.keybox.new_codes()).await?;
+    let codes = codes(&app).await?;
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(json!({ "codes": codes }))).into_response())
 }
 
@@ -576,6 +644,11 @@ fn grouped(code: &str) -> String {
     groups.join("-")
 }
 
+/// Whether this has the shape of a recovery code.
+pub fn like_a_code(typed: &str) -> bool {
+    plain_code(typed).is_some()
+}
+
 /// A code without what people put between its signs, or None for what cannot
 /// be one.
 fn plain_code(typed: &str) -> Option<String> {
@@ -591,6 +664,10 @@ mod tests {
     use crate::db;
 
     const HOME: &str = "server-one";
+
+    fn mark(code: &str) -> Vec<u8> {
+        code.into()
+    }
 
     struct Disk(TempDir);
 
@@ -734,7 +811,7 @@ mod tests {
         let disk = Disk::new();
         let keybox = disk.on(&[HOME]);
         keybox.set_password("forgotten").unwrap();
-        let codes = keybox.new_codes().unwrap();
+        let codes = keybox.new_codes(mark).unwrap();
         assert_eq!((codes.len(), keybox.state().codes), (5, 5));
         for (used, code) in codes.iter().enumerate() {
             let moved = disk.on(&[&format!("moved {used}")]);
@@ -746,13 +823,38 @@ mod tests {
     }
 
     #[test]
+    fn a_recovery_code_is_used_up_without_a_locked_key() {
+        let disk = Disk::new();
+        let keybox = disk.on(&[HOME]);
+        keybox.set_password("mine").unwrap();
+        let codes = keybox.new_codes(mark).unwrap();
+        assert!(keybox.has_code(&codes[0]) && !keybox.has_code("mine") && !keybox.has_code(&"a".repeat(CODE_LENGTH)));
+        assert!(keybox.use_code(&codes[0]).unwrap() && !keybox.use_code(&codes[0]).unwrap());
+        assert_eq!((keybox.state().codes, disk.on(&[HOME]).state().codes), (4, 4));
+        assert!(!disk.on(&["elsewhere"]).unlock(&codes[0]).unwrap());
+        assert!(disk.on(&["elsewhere"]).unlock(&codes[1]).unwrap());
+    }
+
+    #[test]
+    fn a_mark_goes_with_its_recovery_code() {
+        let disk = Disk::new();
+        let keybox = disk.on(&[HOME]);
+        keybox.set_password("mine").unwrap();
+        let codes = keybox.new_codes(mark).unwrap();
+        keybox.use_code(&codes[1]).unwrap();
+        disk.on(&["elsewhere"]).unlock(&codes[3]).unwrap();
+        let left: Vec<_> = [0, 2, 4].map(|at: usize| mark(&codes[at].replace('-', ""))).into();
+        assert_eq!(disk.on(&[HOME]).marks(), left);
+    }
+
+    #[test]
     fn new_codes_replace_the_old_ones() {
         let disk = Disk::new();
         let keybox = disk.on(&[HOME]);
-        assert_eq!(keybox.new_codes().unwrap_err().code(), "password_first");
+        assert_eq!(keybox.new_codes(mark).unwrap_err().code(), "password_first");
         keybox.set_password("forgotten").unwrap();
-        let old = keybox.new_codes().unwrap();
-        let new = keybox.new_codes().unwrap();
+        let old = keybox.new_codes(mark).unwrap();
+        let new = keybox.new_codes(mark).unwrap();
         assert!(!disk.on(&["elsewhere"]).unlock(&old[0]).unwrap());
         assert!(disk.on(&["elsewhere"]).unlock(&new[0]).unwrap());
     }
@@ -762,7 +864,7 @@ mod tests {
         let disk = Disk::new();
         let keybox = disk.on(&[HOME]);
         keybox.set_password("mine").unwrap();
-        keybox.new_codes().unwrap();
+        keybox.new_codes(mark).unwrap();
         assert_eq!(keybox.state(), State { locked: false, readable: false, recoverable: true, codes: 5 });
         keybox.forget_passwords().unwrap();
         assert_eq!(keybox.state(), State { locked: false, readable: true, recoverable: false, codes: 0 });
@@ -790,7 +892,7 @@ mod tests {
     fn invited_people_lose_the_key_at_the_next_start() {
         let disk = Disk::new();
         seal_for(&disk, &[(1, "mine"), (2, "yours")]);
-        let codes = disk.on(&[HOME]).new_codes().unwrap();
+        let codes = disk.on(&[HOME]).new_codes(mark).unwrap();
         follow(&disk.on(&[HOME]), &household(Some("a hash"))).unwrap();
         for (secret, opens) in [("yours", false), ("mine", true), (&codes[0], true)] {
             let copy = Disk::new();
@@ -856,7 +958,7 @@ mod tests {
         assert_eq!(disk.text(), before);
         assert_eq!(again.state(), State { locked: false, readable: true, recoverable: true, codes: 0 });
 
-        again.new_codes().unwrap();
+        again.new_codes(mark).unwrap();
         again.set_password("another").unwrap();
         assert!(serde_json::from_str::<File>(&disk.text()).unwrap().key.is_none());
         assert!(!locked(&disk.known_by(&[], &["disk one"])));
@@ -912,7 +1014,7 @@ mod tests {
     fn prepared(disk: &Disk) -> (Keybox, Vec<String>) {
         let keybox = disk.on(&[HOME]);
         keybox.set_password("new").unwrap();
-        let codes = keybox.new_codes().unwrap();
+        let codes = keybox.new_codes(mark).unwrap();
         keybox.prepare("new").unwrap();
         (keybox, codes)
     }
@@ -976,10 +1078,10 @@ mod tests {
         let disk = Disk::new();
         let (keybox, _) = prepared(&disk);
         assert_eq!(keybox.prepare("newer").unwrap_err().code(), "busy");
-        assert_eq!(keybox.new_codes().unwrap_err().code(), "busy");
+        assert_eq!(keybox.new_codes(mark).unwrap_err().code(), "busy");
         assert!(keybox.announce("newer").is_err_and(|e| e.code() == "busy"));
         keybox.take_over().unwrap();
-        keybox.new_codes().unwrap();
+        keybox.new_codes(mark).unwrap();
         keybox.set_password("newer").unwrap();
         assert!(keybox.older("vault").is_some());
         assert_eq!(keybox.prepare("newer").unwrap_err().code(), "busy", "a receipt may need the older one");
@@ -1059,7 +1161,7 @@ mod tests {
         keybox.path = Some(disk.0.path().join("gone/key"));
         assert!(keybox.announce("another").is_err());
         assert!(keybox.set_password("another").is_err());
-        assert!(keybox.new_codes().is_err());
+        assert!(keybox.new_codes(mark).is_err());
         assert_eq!(keybox.state(), State { locked: false, readable: false, recoverable: true, codes: 0 });
         let mut moved = disk.on(&["elsewhere"]);
         moved.path = keybox.path.clone();

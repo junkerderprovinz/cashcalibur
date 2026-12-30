@@ -82,7 +82,7 @@ impl Home {
         db.execute("INSERT INTO consent (state_hash, person_id, until, code) VALUES (x'01', 1, '2099-01-01', ?)", [seal("consent")]).unwrap();
         db.execute("INSERT INTO consent (state_hash, person_id, until) VALUES (x'02', 1, '2099-01-01')", []).unwrap();
         drop(db);
-        client.app.keybox.new_codes().unwrap();
+        client.app.keybox.new_codes(|code| code.into()).unwrap();
         let session = client.cookie("cashcalibur").unwrap();
         Home { folder, receipts, session, _app: client.app }
     }

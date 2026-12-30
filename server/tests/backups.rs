@@ -559,7 +559,7 @@ async fn an_old_copy_does_not_drop_the_second_factor() {
 
     assert_eq!(restore(&client, "", &before).await.0, StatusCode::OK);
     let me = client.signin("GET", "me", Value::Null).await;
-    assert_eq!((&me["twoFactor"], &me["recoveryLeft"]), (&json!(true), &json!(10)));
+    assert_eq!((&me["twoFactor"], &me["recoveryLeft"]), (&json!(true), &json!(5)));
     let phone = client.guest();
     assert_eq!(phone.signin("POST", "login", json!({ "password": WORD })).await, json!({ "step": "code" }));
     phone.signin("POST", "login/totp", json!({ "code": totp(&secret, 1) })).await;
@@ -593,13 +593,17 @@ async fn the_second_factor_moves_to_another_server() {
         let moved = Client::on_disk();
         assert_eq!(restore(&moved, WORD, &file).await, (StatusCode::OK, json!({ "before": null, "unguarded": [] })), "{carry}");
         let me = moved.signin("GET", "me", Value::Null).await;
-        assert_eq!((&me["twoFactor"], &me["recoveryLeft"]), (&json!(true), &json!(10)));
+        assert_eq!((&me["twoFactor"], &me["recoveryLeft"]), (&json!(true), &json!(5)));
         for (password, secret) in [(WORD, &secret), ("Mara mag das meer", &hers)] {
             at_the_code(&moved, password).await.signin("POST", "login/totp", json!({ "code": totp(secret, 1) })).await;
         }
         at_the_code(&moved, WORD).await.signin("POST", "login/totp", json!({ "code": codes[0] })).await;
         let again = at_the_code(&moved, WORD).await.barred("POST", "login/totp", json!({ "code": codes[0] })).await;
         assert_eq!(again, (401, "wrongCode".into()));
+
+        let forgetful = moved.guest();
+        assert_eq!(forgetful.barred("POST", "reset", json!({ "code": codes[0], "password": "brand new words" })).await, (401, "resetRefused".into()));
+        forgetful.signin("POST", "reset", json!({ "code": codes[1], "password": "brand new words" })).await;
     }
 }
 
