@@ -1,0 +1,6 @@
+# Made-up tokens in the tests, and the example key from Kraken's own API documentation.
+d6d199069ce23567f160660f7e4141c605821aa1:server/tests/ways.rs:generic-api-key:805
+9880e03fe9f22603f93da10bcdace4c779aa23fc:server/tests/ways.rs:generic-api-key:173
+3a4e3ebf888339e3ebd3f4684def5bb42abb69ed:server/src/ways/exchanges/kraken.rs:generic-api-key:58
+b4a491b9c9b45760a64c5de0927c59f651b2ee3f:server/tests/ways.rs:generic-api-key:35
+b4a491b9c9b45760a64c5de0927c59f651b2ee3f:server/tests/ways.rs:generic-api-key:98

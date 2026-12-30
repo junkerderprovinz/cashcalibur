@@ -1,0 +1,17 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "local>junkerderprovinz/junkerderprovinz//renovate/base",
+    "local>junkerderprovinz/junkerderprovinz//renovate/components"
+  ],
+  "packageRules": [
+    {
+      "description": "Group the GlimStone packages, a lone core bump leaves a second core nested under solid",
+      "matchPackageNames": [
+        "@glimstone/core",
+        "@glimstone/solid"
+      ],
+      "groupName": "GlimStone"
+    }
+  ]
+}

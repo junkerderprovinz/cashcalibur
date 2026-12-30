@@ -1,0 +1,13 @@
+name: Style
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  comments:
+    uses: junkerderprovinz/junkerderprovinz/.github/workflows/comment-style.yml@b86707a607b97cf0583448be69e1f51ebe7ac472 # main

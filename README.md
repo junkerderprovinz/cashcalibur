@@ -13,9 +13,10 @@ The interface is in German for now.
 
 ## Run it
 
-There is no published image yet, so build it from this folder:
+There is no published image yet, so build it from the source:
 
 ```sh
+git clone https://github.com/junkerderprovinz/cashcalibur && cd cashcalibur
 docker build -t cashcalibur .
 docker run -d --name cashcalibur -p 4480:4480 -e TZ=Europe/Berlin -v ./config:/config cashcalibur
 ```
