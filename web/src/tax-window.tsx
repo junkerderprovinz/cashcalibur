@@ -24,7 +24,7 @@ export function TaxWindow() {
     <SheetFrame steady title={t("For your tax return")} hint={list().length ? t("The folder holds the list, the totals and all attached receipts.") : undefined} foot={<><Action label={t("Close")} glyph="IconClose" onClick={close} /><Action label={t("Download")} glyph="IconDownload" main disabled={busy() || !list().length} onClick={() => void run(() => download(`tax.zip?year=${year()}`, t("The folder for {year}", { year: year() })))} /></>}>
       <div class="stack">
         <div class="monthstep">{turn(-1, t("Previous year"), "IconBack")}<b aria-live="polite">{year()}</b>{turn(1, t("Next year"), "IconForward")}</div>
-        <Show when={list().length} fallback={<p class="said">{t("There is nothing for {year} yet. Switch on “For your tax return” for a category or a transaction, and I will gather it here.", { year: year() })}</p>}>
+        <Show when={list().length} fallback={<p class="said">{t("There's nothing for {year} yet. Switch on “For your tax return” for a category or a transaction, and I'll gather it here.", { year: year() })}</p>}>
           <div class="rows"><For each={list()}>{(g) => <Row name={named(g.category ?? "Ohne Kategorie")} sub={`${count(g.count)}, ${receipts(g.receipts)}`} tile={<CategoryTile name={g.category} />} value={kindOf(g.category) === "in" ? signed(g.sum) : money(-g.sum)} onClick={() => show(g)} />}</For></div>
         </Show>
       </div>

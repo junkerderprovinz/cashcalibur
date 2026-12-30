@@ -18,8 +18,8 @@ export function othersOn(reading: Reading, b: Paid, known: string[]) {
 }
 /** Why a receipt offers nothing to split. */
 export function whyWhole(reading: Reading, b: Paid, known: string[]) {
-  if (!reading.complete) return t("Your AI could not read everything on the receipt.");
-  if (!fits(reading, b)) return t("The receipt says {total}, the transaction {amount}. That is why I can't split it.", { total: money(reading.total / 100), amount: money(-b.amount) });
+  if (!reading.complete) return t("Your AI couldn't read everything on the receipt.");
+  if (!fits(reading, b)) return t("The receipt says {total}, the transaction {amount}. That's why I can't split it.", { total: money(reading.total / 100), amount: money(-b.amount) });
   return elsewhere(reading, b, known).length ? t("Everything on the receipt belongs to another category.") : t("Nothing on the receipt belongs anywhere else.");
 }
 /** One part for each place, in euros. A discount lowers the place it belongs to. */

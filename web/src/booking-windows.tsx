@@ -196,7 +196,7 @@ export function FreeSheet() {
   const others = () => { const names = active().filter((a) => a.name !== f().from).map((a) => named(a.name)); return names.length > 3 ? t("Your other accounts") : joined(names); };
   return (
     <SheetFrame title={t("How this amount adds up")}>
-      <p class="said">{t(paid() ? "The contracts due before your salary on {day} come off your balance. What is left after that is yours to spend." : "The contracts still due by the end of the month on {day} come off your balance. What is left after that is yours to spend.", { day: shortDay(payday().day) })}</p>
+      <p class="said">{t(paid() ? "The contracts due before your salary on {day} come off your balance. What's left after that is yours to spend." : "The contracts still due by the end of the month on {day} come off your balance. What's left after that is yours to spend.", { day: shortDay(payday().day) })}</p>
       <Facts list={[[f().from ? t("Balance of {account}", { account: named(f().from!) }) : t("Account balance"), money(f().balance)], ...f().debits.map((b): [string, string] => [`${b.name}, ${dayOf(b)}`, signed(b.amount)]), ...f().reserves.map((c): [string, string] => [t("Set aside for {name}", { name: c.name }), signed(-c.saved!)]), ...rest()]} />
       <p class="note">{t("If you keep spending as you have so far in {month}, {outlook}.", { month: monthName(thisMonth()), outlook: outlook() })}{others() && ` ${t(active().length === 2 ? "{accounts} doesn't count here." : "{accounts} don't count here.", { accounts: others() })}`}</p>
     </SheetFrame>

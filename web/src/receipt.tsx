@@ -90,7 +90,7 @@ export function useReceipt(b: Accessor<Booking>, done: () => void) {
     };
     return { at: "receipt", back: done, foot: <><Drop label={t("Remove")} ask={t("Really remove?")} disabled={upload.busy()} onClick={remove} /><Action label={t("Back")} glyph="IconBack" onClick={done} /><Show when={!reader.busy() && others().length}><Action label={t("Split it like this")} glyph="IconModules" main disabled={upload.busy()} onClick={divide} /></Show></>, body: (
       <div class="stack">
-        <div class="rows"><Row class="at-guarantee" name={t("Warranty until")} sub={b().guarantee ? farDay(b().guarantee!) : t("You will hear from me in good time")} tile={<Tile art="z-kalender" />} onClick={() => setDating(true)} /></div>
+        <div class="rows"><Row class="at-guarantee" name={t("Warranty until")} sub={b().guarantee ? farDay(b().guarantee!) : t("I'll remind you in good time")} tile={<Tile art="z-kalender" />} onClick={() => setDating(true)} /></div>
         <Show when={!paper()} fallback={<div class="rows"><Row name={t("Open the receipt")} sub="PDF" tile={<Tile art="beleg" />} onClick={() => window.open(url, "_blank", "noopener")} /></div>}>
           <div class="receipt"><img ref={photo} alt={t("Receipt from {name} for {amount}", { name: name(), amount: money(-b().amount) })} style={{ width: "100%" }} /></div>
         </Show>

@@ -96,7 +96,7 @@ export function useLink(b: Accessor<Booking>, done: () => void) {
     const link = (x: Booking) => { if (!busy()) void run(async () => { if (await (back() ? linkRefund(b().id, x.id) : linkRefund(x.id, b().id))) leave(); }); };
     return { title: t("Choose a transaction"), at: "link", back: leave, foot: <Action label={t("Back")} glyph="IconBack" onClick={leave} />, body: (
       <div class="stack">
-        <p class="said">{back() ? t("What is the {amount} for? It is enough if only part of it came back.", { amount: money(b().amount) }) : t("Which money belongs to {name}? It is enough if only part of it came back.", { name: nameOfBooking(b()) })}</p>
+        <p class="said">{back() ? t("What is the {amount} for? It's fine if only part of it came back.", { amount: money(b().amount) }) : t("Which money belongs to {name}? It's fine if only part of it came back.", { name: nameOfBooking(b()) })}</p>
         <label class="field"><Glyph name="IconSearch" size={18} /><input type="search" aria-label={back() ? t("Search for a purchase") : t("Search for money that came in")} placeholder={back() ? t("Name or amount of the purchase") : t("Name or amount")} value={find()} onInput={(e) => setFind(e.currentTarget.value)} /></label>
         <Show when={q() || " "} keyed>
           {(_) => <Limited items={list()} first={6} all={t("Show all")} render={(x) => <Row name={nameOfBooking(x)} sub={shortDay(x.day)} tile={<BookingTile b={x} />} value={money(Math.abs(x.amount))} under={back() && stillPaid(x) !== -x.amount ? t("{amount} left", { amount: money(stillPaid(x)) }) : undefined} onClick={() => link(x)} />} />}

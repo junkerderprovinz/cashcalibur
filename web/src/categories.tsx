@@ -177,7 +177,7 @@ export function CategoryWindow(props: { id?: string; assign?: string }) {
         back: () => setStep("form"),
         body: (
           <div class="rows">
-            <Show when={sorts()}><Row name={t("The AI sorts them again")} sub={t("into your other categories")} tile={<Tile art="c-ki" />} onClick={() => drop("auto")} /></Show>
+            <Show when={sorts()}><Row name={t("Let the AI sort them again")} sub={t("into your other categories")} tile={<Tile art="c-ki" />} onClick={() => drop("auto")} /></Show>
             <Row name={t("Into another category")} tile={<Tile art="tausch" />} onClick={() => setStep("into")} />
             <Row name={t("Leave without a category")} tile={<Tile art="z-fragezeichen" />} onClick={() => drop(null)} />
           </div>
@@ -215,7 +215,7 @@ export function ArtGrid(props: { value: Art | null | undefined; onPick: (a: Art)
       <label class="field"><Glyph name="IconSearch" size={18} /><input type="search" aria-label={t("Search pictures")} placeholder={props.hint ?? t("For example car or garden")} value={find()} onInput={(e) => setFind(e.currentTarget.value)} /></label>
       <Show when={!q()}><Select label={t("Group")} hideLabel width="fill" options={[{ value: "", label: t("Suggestions") }, ...GROUPS.map((g) => ({ value: g, label: pictureName(g) }))]} value={group()} onChange={setGroup} /></Show>
       <div class="picks arts"><For each={list()}>{([art, name]) => <button type="button" aria-label={pictureName(name)} title={pictureName(name)} aria-pressed={art === props.value} onClick={() => props.onPick(art)}><Picture art={art} /></button>}</For></div>
-      <Show when={!list().length}><p class="nothing">{t("There is no picture for that.")}</p></Show>
+      <Show when={!list().length}><p class="nothing">{t("There's no picture for that.")}</p></Show>
     </div>
   );
 }

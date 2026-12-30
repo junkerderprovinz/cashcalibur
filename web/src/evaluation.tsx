@@ -113,7 +113,7 @@ export function Analysis(props: { view: string }) {
       <div class="grid two">
         <div class="stack">
           <Swipes pages={VIEWS} at={props.view} onAt={show} />
-          <Show when={month()} fallback={<PeriodSelect />}>{(m) => <div class="pair period"><PeriodSelect /><Action label={t("Explain this month")} glyph="IconKi" wide onClick={() => open({ kind: "ki-month", month: m() })} /></div>}</Show>
+          <Show when={month()} fallback={<PeriodSelect />}>{(m) => <div class="pair period"><PeriodSelect /><Action label={t("Explain this")} glyph="IconKi" wide onClick={() => open({ kind: "ki-month", month: m() })} /></div>}</Show>
         </div>
         <Show when={props.view} keyed>{(view) => <div class="stack gap">{cardsOf(view)}</div>}</Show>
       </div>
@@ -127,7 +127,7 @@ export function CategoryPage(props: { name: string }) {
     const now = c()?.name ?? props.name;
     if (now !== props.name) { nav.replaced = true; location.replace(categoryPage(now)); }
   });
-  return <Show when={c()} fallback={<p class="nothing">{t("There is no such category.")}</p>}>{(c) => <CategoryView c={c()} />}</Show>;
+  return <Show when={c()} fallback={<p class="nothing">{t("There's no such category.")}</p>}>{(c) => <CategoryView c={c()} />}</Show>;
 }
 function CategoryView(props: { c: Category }) {
   const name = () => props.c.name;
@@ -167,7 +167,7 @@ function CategoryView(props: { c: Category }) {
         </div>
         <div class="stack gap">
           <Show when={parts().length > 0 && props.c.subs.length > 0}>
-            <Card title={t("Broken down")} hueIndex={1}>
+            <Card title={t("Breakdown")} hueIndex={1}>
               <div class="rows"><For each={parts()}>{({ sub, sum }) => <Row name={named(sub ?? WHOLE)} tile={<CategoryTile name={name()} sub={sub} />} value={euros(sum)} below={<Bar share={sum / parts()[0].sum} tint={props.c.hue} />} onClick={() => showBookings({ category: name(), sub: sub ?? WHOLE, ...filterOf(shown()) })} />}</For></div>
             </Card>
           </Show>
