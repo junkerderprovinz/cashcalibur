@@ -8,6 +8,7 @@ import { Field, MonthPick } from "./fields.tsx";
 import { saveFile, toClipboard } from "./files.ts";
 import { daysBetween, farDay, farMonth } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
+import { t, type Message } from "./i18n.ts";
 import { deadlines, lastMonth, readNotice, reminderOf, spellNotice, spellPeriod, wayOut, type Way } from "./notice.ts";
 import { longAgo } from "./periods.ts";
 import { PeriodPick } from "./period-pick.tsx";
@@ -23,12 +24,12 @@ const lines = (...parts: (string | undefined)[]) => parts.map((s) => s?.trim()).
 /** The letter, without the parts nobody filled in. */
 function write(c: Contract, me: Me, customer: string, w: Way) {
   const p = c.papers ?? {};
-  const numbers = [customer.trim() && `Kundennummer ${customer.trim()}`, p.number?.trim() && `Vertragsnummer ${p.number.trim()}`].filter(Boolean).join(", ");
-  const when = w.end && w.end > today() ? `zum ${farDay(w.end)}, ersatzweise zum nächstmöglichen Zeitpunkt` : "zum nächstmöglichen Zeitpunkt";
-  const name = me.name.trim() || "Dein Name";
+  const numbers = [customer.trim() && t("Customer number {number}", { number: customer.trim() }), p.number?.trim() && t("Contract number {number}", { number: p.number.trim() })].filter(Boolean).join(", ");
+  const wish = w.end && w.end > today() ? t("I am writing to cancel my contract with effect from {day}, or failing that from the earliest possible date.", { day: farDay(w.end) }) : t("I am writing to cancel my contract with effect from the earliest possible date.");
+  const name = me.name.trim() || t("Your name");
   return [
-    lines(name, me.street, me.town), lines(p.company, p.street, p.town), farDay(today()), lines(`Kündigung ${c.name}`, numbers), "Guten Tag,",
-    `hiermit kündige ich meinen Vertrag ${when}.`, "Bitte bestätigen Sie mir schriftlich, dass die Kündigung angekommen ist und wann der Vertrag endet.", `Mit freundlichen Grüßen\n${name}`,
+    lines(name, me.street, me.town), lines(p.company, p.street, p.town), farDay(today()), lines(t("Cancellation of {contract}", { contract: c.name }), numbers), t("Dear Sir or Madam,"),
+    wish, t("Please confirm in writing that you have received this cancellation and when the contract ends."), `${t("Yours faithfully,")}\n${name}`,
   ].filter(Boolean).join("\n\n");
 }
 function SavedField(props: { label: string; hint?: string; field: Autosave }) {
@@ -47,24 +48,24 @@ export function PapersFields(props: { id: string }) {
   };
   return (
     <div class="labelled papers">
-      <h3 class="cap">Vertragsdaten</h3>
-      {field("Kundennummer", "customer")}{field("Vertragsnummer", "number")}{field("Anbieter", "company")}{field("Straße und Nr.", "street")}{field("PLZ und Ort", "town")}
+      <h3 class="cap">{t("Contract details")}</h3>
+      {field(t("Customer number"), "customer")}{field(t("Contract number"), "number")}{field(t("Provider"), "company")}{field(t("Street and number"), "street")}{field(t("Postcode and town"), "town")}
     </div>
   );
 }
 
-const BEFORE: Record<string, string> = { 7: "1 Woche vorher", 14: "2 Wochen vorher", "1m": "1 Monat vorher", "2m": "2 Monate vorher" };
-const AFTER: Record<string, string> = { "1m": "In 1 Monat", "3m": "In 3 Monaten", "6m": "In 6 Monaten", "12m": "In 12 Monaten" };
+const BEFORE: Record<string, string> = { 7: t("1 week before"), 14: t("2 weeks before"), "1m": t("1 month before"), "2m": t("2 months before") };
+const AFTER: Record<string, string> = { "1m": t("In 1 month"), "3m": t("In 3 months"), "6m": t("In 6 months"), "12m": t("In 12 months") };
 export function Reminder(props: { c: Contract; onChange: (patch: Partial<Contract>) => void }) {
   const r = () => reminderOf(props.c);
   const sign = () => (r().by ? "-" : "+");
-  const when = () => (r().sent ? `Die Erinnerung war am ${farDay(r().day)} dran.` : r().day <= today() ? "Die Mitteilung kommt gleich aufs Handy." : `Am ${farDay(r().day)} kommt eine Mitteilung aufs Handy.`);
-  const last = () => (r().by ? `Kündigen kannst du bis ${farDay(r().by!)}.` : wayOut(props.c)?.often ? "Kündigen kannst du jederzeit." : "");
+  const when = () => (r().sent ? t("The reminder was due on {day}.", { day: farDay(r().day) }) : r().day <= today() ? t("The notification will reach your phone in a moment.") : t("You will get a notification on your phone on {day}.", { day: farDay(r().day) }));
+  const last = () => (r().by ? t("You can cancel until {day}.", { day: farDay(r().by!) }) : wayOut(props.c)?.often ? t("You can cancel at any time.") : "");
   return (
     <div class="labelled remind">
       <Show when={sign()} keyed>
         <PeriodPick
-          label={r().by ? "Wie lange vorher die Erinnerung kommt" : "In welcher Zeit die Erinnerung kommt"} glyph="IconNotifications" units={["w", "d", "m"]} later
+          label={r().by ? t("How long before that the reminder comes") : t("How soon the reminder comes")} glyph="IconNotifications" units={["w", "d", "m"]} later
           list={r().choices.map((id): [string, string] => [id, (r().by ? BEFORE : AFTER)[id]])} value={r().at.replace(sign(), "")}
           onChange={(period, own) => props.onChange({ remindIn: own ? `${sign()}${period}` : period, remindFrom: today() })}
         />
@@ -78,7 +79,7 @@ const NONE = "0m";
 const TERMS = ["1m", "3m", "6m", "12m", "18m", "24m", "36m"];
 const AHEAD = ["2w", "4w", "1m", "2m", "3m", "6m", "12m"];
 const periods = (none: string, list: string[]): [string, string][] => [[NONE, none], ...list.map((id): [string, string] => [id, spellPeriod(id)])];
-const ENDS: [id: string, label: string][] = [["any", "Jederzeit"], ["month", "Am Monatsende"], ["year", "Am Jahresende"], ["day", "An einem festen Tag"]];
+const ENDS: [id: string, label: string][] = [["any", t("At any time")], ["month", t("At the end of a month")], ["year", t("At the end of a year")], ["day", t("On a fixed day")]];
 /** The day of the first debit that is known here, which the beginning of a contract is guessed from. */
 function firstDebit(c: Contract) {
   const day = dayIn(c.from, c.day);
@@ -106,28 +107,28 @@ export function NoticeWindow(props: { name: string }) {
   const terms = () => ({ notice: spellNotice({ ahead: ahead(), end: end() === "day" ? day() : end() }), term: term() || undefined, ...(!!term() && { start: start() }) });
   const leave = () => (width() === "phone" ? open({ kind: "contract", id: contract()!.name }) : close());
   const save = () => run(async () => { if (await patchContract(contract()!.id!, terms)) leave(); });
-  const leaves = () => (term() ? "Wann er danach enden kann" : "Wann er enden kann");
+  const leaves = () => (term() ? t("When it can end after that") : t("When it can end"));
   const said = () => {
     const way = wayOut(terms());
-    if (!way?.end || way.end === today()) return "Du kannst jederzeit kündigen, eine Frist gibt es nicht.";
-    if (way.often) return `Kündigst du heute, endet der Vertrag am ${farDay(way.end)}.`;
-    return `Kündigen kannst du bis ${farDay(way.by!)}, dann endet der Vertrag am ${farDay(way.end)}.`;
+    if (!way?.end || way.end === today()) return t("You can cancel at any time, there is no notice period.");
+    if (way.often) return t("If you cancel today, the contract ends on {day}.", { day: farDay(way.end) });
+    return t("You can cancel until {by}, and the contract then ends on {end}.", { by: farDay(way.by!), end: farDay(way.end) });
   };
   return (
-    <SheetFrame title="Laufzeit und Kündigung" back={width() === "phone" ? leave : undefined} foot={<><Action label="Abbrechen" glyph="IconClose" onClick={leave} /><Action label="Speichern" glyph="IconSave" main disabled={busy()} onClick={save} /></>}>
+    <SheetFrame title={t("Term and cancellation")} back={width() === "phone" ? leave : undefined} foot={<><Action label={t("Cancel")} glyph="IconClose" onClick={leave} /><Action label={t("Save")} glyph="IconSave" main disabled={busy()} onClick={save} /></>}>
       <div class="stack">
-        <Show when={text && !known}><p class="from">Bisher steht hier: {text}</p></Show>
-        <div class="labelled"><span class="cap">Mindestlaufzeit</span>
-          <PeriodPick label="Mindestlaufzeit" list={periods("Keine", TERMS)} units={["m"]} value={`${term()}m`} onChange={(period) => setTerm(parseInt(period))} />
+        <Show when={text && !known}><p class="from">{t("So far it says: {text}", { text })}</p></Show>
+        <div class="labelled"><span class="cap">{t("Minimum term")}</span>
+          <PeriodPick label={t("Minimum term")} list={periods(t("None"), TERMS)} units={["m"]} value={`${term()}m`} onChange={(period) => setTerm(parseInt(period))} />
         </div>
         <Show when={term()}>
           <div class="labelled">
-            <DateWheels name="Beginn" first={first} last={last} value={start()} onPick={(d) => { setGuessed(false); setStart(d); }} />
-            <Show when={guessed()}><p class="from">Geschätzt nach der ersten Abbuchung. Den genauen Tag findest du im Vertrag.</p></Show>
+            <DateWheels name={t("Start")} first={first} last={last} value={start()} onPick={(d) => { setGuessed(false); setStart(d); }} />
+            <Show when={guessed()}><p class="from">{t("Estimated from the first debit. You can find the exact day in your contract.")}</p></Show>
           </div>
         </Show>
-        <div class="labelled"><span class="cap">Kündigungsfrist</span>
-          <PeriodPick label="Kündigungsfrist" list={periods("Keine Frist", AHEAD)} units={["m", "w", "d"]} value={ahead()} onChange={setAhead} />
+        <div class="labelled"><span class="cap">{t("Notice period")}</span>
+          <PeriodPick label={t("Notice period")} list={periods(t("No notice period"), AHEAD)} units={["m", "w", "d"]} value={ahead()} onChange={setAhead} />
         </div>
         <div class="labelled"><span class="cap">{leaves()}</span>
           <Select label={leaves()} hideLabel width="fill" options={ENDS.map(([value, label]) => ({ value, label, glyph: () => <Glyph name="IconCalendar" size={16} /> }))} value={end()} onChange={setEnd} />
@@ -144,7 +145,8 @@ export function CancelWindow(props: { name: string }) {
   closeWithout(contract);
   return <Show when={contract()}>{(c) => <Letter c={c()} />}</Show>;
 }
-const ends = (month: string) => `${month < thisMonth() ? "endete" : "endet"} im ${farMonth(month)}`;
+/** Says when a contract ends or ended. */
+const endLine = (month: string, past: Message, ahead: Message, name = "") => t(month < thisMonth() ? past : ahead, { month: farMonth(month), name });
 function Letter(props: { c: Contract }) {
   const id = untrack(() => props.c.id!);
   const wide = useWidth();
@@ -156,17 +158,17 @@ function Letter(props: { c: Contract }) {
   const ready = () => !!name.text().trim();
   const said = () => {
     const { by, end } = way();
-    if (by) return `Bis ${farDay(by)} muss die Kündigung bei ${props.c.name} sein. Dann endet der Vertrag am ${farDay(end!)}.`;
-    if (!end && props.c.until) return `Der Vertrag ${ends(props.c.until)}.`;
-    if (!end) return "Die Frist steht hier nicht. Schau am besten in den Vertrag.";
-    return end > today() ? `Du kannst jederzeit kündigen. Schickst du es heute ab, endet der Vertrag um den ${farDay(end)}.` : "Du kannst jederzeit kündigen, eine Frist gibt es nicht.";
+    if (by) return t("Your cancellation has to reach {name} by {by}. The contract then ends on {end}.", { name: props.c.name, by: farDay(by), end: farDay(end!) });
+    if (!end && props.c.until) return endLine(props.c.until, "The contract ended in {month}.", "The contract ends in {month}.");
+    if (!end) return t("The notice period isn't noted here. It's best to look in your contract.");
+    return end > today() ? t("You can cancel at any time. If you send it today, the contract ends around {day}.", { day: farDay(end) }) : t("You can cancel at any time, there is no notice period.");
   };
   const [step, setStep] = createSignal<"letter" | "end">("letter");
   const { busy, run } = useBusy();
   const toLetter = () => setStep("letter");
   const send = (until?: string) => run(async () => {
     if (!(await patchContract(id, () => ({ until }))) || !until) return;
-    say(`${props.c.name} ${ends(until)}.`);
+    say(endLine(until, "{name} ended in {month}.", "{name} ends in {month}.", props.c.name));
     close();
   });
   const mark = (on: boolean) => {
@@ -178,19 +180,19 @@ function Letter(props: { c: Contract }) {
   const first = () => state.bookings.find((b) => b.contract === props.c.name)?.day.slice(0, 7) ?? props.c.from;
   const year = () => Math.max(Number(first().slice(0, 4)), Number(thisMonth().slice(0, 4)));
   const parts = steps(step, (at) => (at === "end" ? {
-    title: "Wann endet der Vertrag?", back: toLetter, foot: <Action label="Zurück" glyph="IconBack" onClick={toLetter} />,
+    title: t("When does the contract end?"), back: toLetter, foot: <Action label={t("Back")} glyph="IconBack" onClick={toLetter} />,
     body: <MonthPick value={String(year())} first={first()} last={`${year() + 5}-12`} onPick={(month) => { if (!busy()) void send(month); }} />,
   } : {
-    title: "Kündigung vorbereiten", back: wide() === "phone" ? () => open({ kind: "contract", id: props.c.name }) : undefined,
-    foot: <><Action label="Speichern" glyph="IconSave" disabled={!ready()} onClick={() => saveFile(`Kündigung ${props.c.name}.txt`, "text/plain", letter())} /><Action label="Kopieren" glyph="IconCopy" main disabled={!ready()} onClick={() => toClipboard(letter(), "Das Schreiben ist kopiert.")} /></>,
+    title: t("Prepare your cancellation"), back: wide() === "phone" ? () => open({ kind: "contract", id: props.c.name }) : undefined,
+    foot: <><Action label={t("Save")} glyph="IconSave" disabled={!ready()} onClick={() => saveFile(`${t("Cancellation of {contract}", { contract: props.c.name })}.txt`, "text/plain", letter())} /><Action label={t("Copy")} glyph="IconCopy" main disabled={!ready()} onClick={() => toClipboard(letter(), t("The letter is copied."))} /></>,
     body: (
       <div class="stack">
         <p class={way().by && daysBetween(today(), way().by!) <= 60 ? "note warn" : "note"}>{said()}</p>
-        <SavedField label="Dein Name" field={name} /><SavedField label="Deine Straße und Nr." field={street} /><SavedField label="Deine PLZ und dein Ort" field={town} />
-        <SavedField label="Kundennummer" hint="Kundennummer, wenn du sie hast" field={customer} />
-        <p class="letter-text" aria-label="Schreiben">{letter()}</p>
-        <p class="from">Abschicken musst du das Schreiben selbst, per Brief, E-Mail oder im Kundenkonto.</p>
-        <div class="rows"><Switch label="Ist abgeschickt" art="o-einschreiben" checked={!!props.c.until} onChange={mark} /></div>
+        <SavedField label={t("Your name")} field={name} /><SavedField label={t("Your street and number")} field={street} /><SavedField label={t("Your postcode and town")} field={town} />
+        <SavedField label={t("Customer number")} hint={t("Customer number, if you have one")} field={customer} />
+        <p class="letter-text" aria-label={t("Letter")}>{letter()}</p>
+        <p class="from">{t("You have to send the letter yourself, by post, by email or through your customer account.")}</p>
+        <div class="rows"><Switch label={t("It's been sent")} art="o-einschreiben" checked={!!props.c.until} onChange={mark} /></div>
       </div>
     ),
   }));

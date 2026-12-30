@@ -13,6 +13,7 @@ import { asTyped, currencySign, euros, farMonth, money, shortDay, toNumber } fro
 import { Glad } from "./glad.tsx";
 import { Glyph } from "./glyph.tsx";
 import { done, goalEnd, goalLine, inside, isOwner, onceReached, ownTarget, savers, unplanned } from "./goal-end.ts";
+import { named, t } from "./i18n.ts";
 import { onlyChanges } from "./merge.ts";
 import { burst } from "./motion.ts";
 import { Seers, ShareRow, turned } from "./people.tsx";
@@ -41,7 +42,7 @@ const dropSaver = (id: string, person: string) => inTurn(async () => {
   return g && shareGoal(id, savers(g).filter((x) => x !== person));
 });
 
-export const GoalRow = (props: { g: Goal }) => <ThingRow art={props.g.art} name={props.g.name} sub={goalLine(props.g)} value={euros(inside(props.g))} under={`von ${euros(props.g.target)}`} share={inside(props.g) / props.g.target} onClick={() => open({ kind: "goal", id: props.g.id })} />;
+export const GoalRow = (props: { g: Goal }) => <ThingRow art={props.g.art} name={props.g.name} sub={goalLine(props.g)} value={euros(inside(props.g))} under={t("of {sum}", { sum: euros(props.g.target) })} share={inside(props.g) / props.g.target} onClick={() => open({ kind: "goal", id: props.g.id })} />;
 
 /** What the assistant would put aside on top: half of what an ordinary month leaves, for the goal that is closest. */
 export function savingIdea() {
@@ -67,29 +68,29 @@ export function Goals() {
   const follow = ({ g, more }: NonNullable<ReturnType<typeof savingIdea>>) => run(async () => {
     if (!(await putGoal({ ...g, monthly: g.monthly + more }))) return;
     await closeIdea();
-    say(`Für ${g.name} sind jetzt ${euros(g.monthly + more)} im Monat eingeplant.`);
+    say(t("{sum} a month is now planned for {goal}.", { goal: g.name, sum: euros(g.monthly + more) }));
   });
   return (
-    <Show when={state.goals.length} fallback={<div class="blank glim-hue"><Portrait art="z-zielscheibe" /><h2>Worauf sparst du?</h2><p class="said">Gib deinem Ersparten ein Ziel. Dann siehst du, wie viel noch fehlt und wann du es geschafft hast.</p><Action label="Erstes Sparziel anlegen" glyph="IconAdd" main onClick={() => open({ kind: "goal" })} /></div>}>
+    <Show when={state.goals.length} fallback={<div class="blank glim-hue"><Portrait art="z-zielscheibe" /><h2>{t("What are you saving for?")}</h2><p class="said">{t("Give your savings a goal. Then you can see how much is still missing and when you will get there.")}</p><Action label={t("Create your first savings goal")} glyph="IconAdd" main onClick={() => open({ kind: "goal" })} /></div>}>
       <div class="grid two">
         <div class="stack">
-          <Hero label="Für deine Ziele zurückgelegt" value={saved()} format={money}>
-            <span class="hero-line">von {euros(target())}{monthly() > 0 && `, jeden Monat kommen ${euros(monthly())} dazu`}</span>
+          <Hero label={t("Set aside for your goals")} value={saved()} format={money}>
+            <span class="hero-line">{monthly() > 0 ? t("of {target}, with {sum} added every month", { target: euros(target()), sum: euros(monthly()) }) : t("of {sum}", { sum: euros(target()) })}</span>
             <Bar share={saved() / target()} />
           </Hero>
-          <For each={spare()}>{(x) => <p class="from center">Auf {accountName(x.id)} liegen noch {euros(x.rest)} ohne Ziel.</p>}</For>
+          <For each={spare()}>{(x) => <p class="from center">{t("There is still {sum} without a goal in {account}.", { account: accountName(x.id), sum: euros(x.rest) })}</p>}</For>
         </div>
         <div class="stack gap">
-          <Card title="Deine Sparziele" hint="Dein Geld bleibt auf dem Konto. Die App merkt sich nur, wie viel davon wofür gedacht ist." hueIndex={3}>
+          <Card title={t("Your savings goals")} hint={t("Your money stays in the account. The app only remembers how much of it is meant for what.")} hueIndex={3}>
             <div class="rows"><For each={state.goals}>{(g) => <GoalRow g={g} />}</For></div>
           </Card>
           <Show when={savingIdea()}>
             {(idea) => (
-              <Card title="Vorschlag deiner KI" hueIndex={4}>
-                <p class="said">In einem normalen Monat bleiben dir etwa {euros(idea().over)} übrig. Mit {euros(idea().more)} mehr wäre {idea().g.name} schon im {farMonth(idea().end)} geschafft.</p>
+              <Card title={t("A suggestion from your AI")} hueIndex={4}>
+                <p class="said">{t("In a normal month you have about {over} left. With {more} more, you would reach {goal} as early as {month}.", { over: euros(idea().over), more: euros(idea().more), goal: idea().g.name, month: farMonth(idea().end) })}</p>
                 <div class="acts">
-                  <Action label="Nein danke" glyph="IconClose" onClick={closeIdea} />
-                  <Action label="Übernehmen" glyph="IconCheck" main disabled={busy()} onClick={() => follow(idea())} />
+                  <Action label={t("No thanks")} glyph="IconClose" onClick={closeIdea} />
+                  <Action label={t("Apply")} glyph="IconCheck" main disabled={busy()} onClick={() => follow(idea())} />
                 </div>
               </Card>
             )}
@@ -103,14 +104,14 @@ export function Goals() {
 /** The step in a recurring booking's window that says which goal it adds to. */
 export function goalStep(s: Standing, done: () => void): FrameParts {
   const list = () => state.goals.filter((g) => canFeed(s, g));
-  const line = (g: Goal) => { const f = g.feeds?.find((x) => x.key === s.key); return f ? `bekommt ${euros(f.amount)} im Monat` : goalLine(g); };
+  const line = (g: Goal) => { const f = g.feeds?.find((x) => x.key === s.key); return f ? t("gets {sum} a month", { sum: euros(f.amount) }) : goalLine(g); };
   return {
-    at: "goal", back: done, foot: <Action label="Zurück" glyph="IconBack" onClick={done} />,
+    at: "goal", back: done, foot: <Action label={t("Back")} glyph="IconBack" onClick={done} />,
     body: (
       <div class="stack">
-        <p class="said">{list().length ? `Zu welchem Sparziel soll ${s.name} jeden Monat zählen?` : `Auf ${accountName(s.lands)} liegt noch kein Sparziel.`}</p>
+        <p class="said">{list().length ? t("Which savings goal should {name} count towards every month?", { name: s.name }) : t("There is no savings goal in {account} yet.", { account: accountName(s.lands) })}</p>
         <div class="rows"><For each={list()}>{(g) => <Row class="thing" name={g.name} sub={line(g)} tile={<span class="tile art" aria-hidden="true"><Picture art={g.art} /></span>} onClick={() => open({ kind: "goal", id: g.id, feed: s.key })} />}</For></div>
-        <Show when={!list().length}><Action label="Sparziel anlegen" glyph="IconAdd" wide onClick={() => open({ kind: "goal" })} /></Show>
+        <Show when={!list().length}><Action label={t("Create a savings goal")} glyph="IconAdd" wide onClick={() => open({ kind: "goal" })} /></Show>
       </div>
     ),
   };
@@ -162,7 +163,7 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
     return goal.target > saved ? goalEnd({ ...goal, saved, ...(fed() && { monthly: arriving(old!()) }) }) : null;
   };
   const places = () => holders(old?.().account);
-  const AccountPick = () => <Show when={places().length > 1 || (old && !old().account && places().length)}><Select label="Konto" hideLabel width="fill" options={places().map((a) => ({ value: a.id, label: `Liegt auf ${a.name}`, glyph: () => <Glyph name="IconWallet" size={16} /> }))} value={account() ?? ""} onChange={setAccount} /></Show>;
+  const AccountPick = () => <Show when={places().length > 1 || (old && !old().account && places().length)}><Select label={t("Account")} hideLabel width="fill" options={places().map((a) => ({ value: a.id, label: t("Kept in {account}", { account: named(a.name) }), glyph: () => <Glyph name="IconWallet" size={16} /> }))} value={account() ?? ""} onChange={setAccount} /></Show>;
   const feedOn = (feeds: Feed[], account = old!().account) => putGoal({ ...old!(), account, ...withFeeds(feeds) });
   const cheer = () => setTimeout(() => burst(document.querySelector(".sheet .portrait")), 80);
 
@@ -173,27 +174,27 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
     const goal = { ...next, saved: now?.saved ?? 0, ...feeds, id: start?.id ?? null, shared: start ? [] : shared() };
     if (!(await (goal.shared.length ? attempt(confirmed(() => act({ do: "putGoal", goal })).then((id) => id !== undefined)) : putGoal(goal)))) return;
     if (start) view(); else close();
-    say(start ? `${next.name} ist gespeichert.` : `${next.name} ist angelegt.`);
+    say(t(start ? "{name} is saved." : "{name} is set up.", { name: next.name }));
   });
   const drop = () => run(async () => {
     const { name: gone, joint } = old!();
-    if (await tell({ do: "deleteGoal", id: start!.id })) { close(); sayDone(`${gone} ist gelöscht. ${joint ? "Was die anderen beigetragen haben, behalten sie als eigenes Sparziel." : "Das Geld bleibt auf dem Konto."}`); }
+    if (await tell({ do: "deleteGoal", id: start!.id })) { close(); sayDone(t(joint ? "{name} is deleted. The others keep what they have put in as a savings goal of their own." : "{name} is deleted. The money stays in the account.", { name: gone })); }
   });
   const leave = () => run(async () => {
     const { saved } = old!();
-    if (await tell({ do: "leaveGoal", id: start!.id })) { close(); say(saved ? `Du bist raus. Deine ${money(saved)} sind jetzt ein eigenes Sparziel.` : "Du bist raus."); }
+    if (await tell({ do: "leaveGoal", id: start!.id })) { close(); say(saved ? t("You're out. Your {sum} is now a savings goal of its own.", { sum: money(saved) }) : t("You're out.")); }
   });
   const formBody = () => (
     <div class="stack">
       <Show when={owns()}>
         <SymbolButton art={shown()} onClick={() => setStep("art")} />
-        <Field label="Name" hint="Name, etwa Urlaub am Meer" value={name()} onChange={setName} />
-        <Field label={`${currencySign()} insgesamt`} hint={`So viel brauchst du, in ${currencySign()}`} value={target()} onChange={setTarget} clean={amountOnly} number />
+        <Field label={t("Name")} hint={t("Name, such as Seaside holiday")} value={name()} onChange={setName} />
+        <Field label={t("{sign} in total", { sign: currencySign() })} hint={t("How much you need, in {sign}", { sign: currencySign() })} value={target()} onChange={setTarget} clean={amountOnly} number />
       </Show>
-      <Show when={fed()} fallback={<Field label={`${currencySign()} jeden Monat`} hint={`Jeden Monat, in ${currencySign()}`} value={monthly()} onChange={setMonthly} clean={amountOnly} number />}><p class="from center">{arriving(old!()) > 0 ? `Jeden Monat kommen ${euros(arriving(old!()))} aus deinen Buchungen dazu.` : "Aus deinen Buchungen kommt zurzeit nichts dazu."}</p></Show>
+      <Show when={fed()} fallback={<Field label={t("{sign} every month", { sign: currencySign() })} hint={t("Every month, in {sign}", { sign: currencySign() })} value={monthly()} onChange={setMonthly} clean={amountOnly} number />}><p class="from center">{arriving(old!()) > 0 ? t("{sum} is added from your transactions every month.", { sum: euros(arriving(old!())) }) : t("Nothing is being added from your transactions at the moment.")}</p></Show>
       <AccountPick />
-      <Show when={isShareable()}><ShareRow value={old ? savers(old()) : shared()} sub={!(old ? savers(old()) : shared()).length && seeing(account()).length ? "Wer das Konto sieht" : undefined} onClick={() => setStep("share")} /></Show>
-      <Show when={!old?.().joint && !shared().length && end()}>{(end) => <p class="note ok" role="status">Damit hast du es im {farMonth(end())} geschafft.</p>}</Show>
+      <Show when={isShareable()}><ShareRow value={old ? savers(old()) : shared()} sub={!(old ? savers(old()) : shared()).length && seeing(account()).length ? t("Whoever can see the account") : undefined} onClick={() => setStep("share")} /></Show>
+      <Show when={!old?.().joint && !shared().length && end()}>{(end) => <p class="note ok" role="status">{t("That gets you there in {month}.", { month: farMonth(end()) })}</p>}</Show>
     </div>
   );
 
@@ -208,8 +209,8 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
       void dropSaver(start!.id, person);
     };
     return {
-      title: "Freigeben", back: toForm, foot: <Action label="Zurück" glyph="IconBack" onClick={toForm} />,
-      hint: "Alle zahlen eigenes Geld ein und sehen, wer wie viel beigetragen hat. Deine Konten und Buchungen sieht dadurch niemand.",
+      title: t("Share|a savings goal"), back: toForm, foot: <Action label={t("Back")} glyph="IconBack" onClick={toForm} />,
+      hint: t("Everyone puts in their own money and sees who has put in how much. This doesn't show anyone your accounts or transactions."),
       body: <div class="stack"><Seers value={value()} onTurn={turn} /></div>,
     };
   }
@@ -219,12 +220,12 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
     const out = () => run(async () => {
       if (!(await dropSaver(start!.id, person))) return;
       back();
-      say(`${nameFor(person)} ist nicht mehr dabei.`);
+      say(t("{name} is no longer part of it.", { name: nameFor(person) }));
     });
     return {
-      title: `${nameFor(person)} herausnehmen?`, at: "out", back,
-      foot: <><Action label="Abbrechen" glyph="IconClose" onClick={back} /><Action label="Herausnehmen" ask="Wirklich herausnehmen?" glyph="IconSignOut" disabled={busy()} onClick={out} /></>,
-      body: <p class="said">{nameFor(person)} hat schon {money(saved())} beigetragen. Diese Summe fehlt euch dann und wird für {nameFor(person)} ein eigenes Sparziel.</p>,
+      title: t("Take {name} out?", { name: nameFor(person) }), at: "out", back,
+      foot: <><Action label={t("Cancel")} glyph="IconClose" onClick={back} /><Action label={t("Take out")} ask={t("Really take out?")} glyph="IconSignOut" disabled={busy()} onClick={out} /></>,
+      body: <p class="said">{t("{name} has already put in {sum}. That amount then leaves this goal and becomes a savings goal of its own for {name}.", { name: nameFor(person), sum: money(saved()) })}</p>,
     };
   }
 
@@ -240,29 +241,29 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
       if (!(await tell(lies() === old!().account ? pay : { do: "all", commands: [{ do: "putGoal", goal: { ...old!(), account: lies() } }, pay] }))) return;
       view();
       if (into) cheer();
-      sayDone(into ? `${money(amount)} gehören jetzt zu ${old!().name}.` : `${money(amount)} sind wieder frei.`);
+      sayDone(t(into ? "{sum} now belongs to {goal}." : "{sum} is free again.", { sum: money(amount), goal: old!().name }));
     });
     return {
       back: view,
-      hint: lies() ? "Auf dem Konto selbst ändert sich nichts." : undefined,
-      foot: <><Action label="Zurück" glyph="IconBack" onClick={view} /><Action label={way() === "in" ? "Dazulegen" : "Herausnehmen"} glyph="IconCheck" main disabled={!(n() > 0) || n() > most() || busy()} onClick={move} /></>,
+      hint: lies() ? t("Nothing changes in the account itself.") : undefined,
+      foot: <><Action label={t("Back")} glyph="IconBack" onClick={view} /><Action label={way() === "in" ? t("Put in") : t("Take out")} glyph="IconCheck" main disabled={!(n() > 0) || n() > most() || busy()} onClick={move} /></>,
       body: (
         <div class="stack">
-          <Seg label="Richtung" items={[["in", "Dazulegen"], ["out", "Herausnehmen"]]} value={way()} onChange={setWay} />
-          <AmountInput label="Betrag" focus value={sum()} onChange={setSum} />
+          <Seg label={t("Direction")} items={[["in", t("Put in")], ["out", t("Take out")]]} value={way()} onChange={setWay} />
+          <AmountInput label={t("Amount")} focus value={sum()} onChange={setSum} />
           <Show when={way() === "in" && !old!().account}><AccountPick /></Show>
-          <Show when={most() !== Infinity}><p class={n() > most() ? "note warn" : "quiet center"} role={n() > most() ? "alert" : undefined}>{way() === "in" ? `Auf ${accountName(lies()!)} sind noch ${money(most())} frei` : `In diesem Ziel liegen ${old!().joint ? "von dir " : ""}${money(most())}`}</p></Show>
+          <Show when={most() !== Infinity}><p class={n() > most() ? "note warn" : "quiet center"} role={n() > most() ? "alert" : undefined}>{way() === "in" ? t("{sum} is still free in {account}", { account: accountName(lies()!), sum: money(most()) }) : t(old!().joint ? "You have {sum} in this goal" : "There is {sum} in this goal", { sum: money(most()) })}</p></Show>
         </div>
       ),
     };
   }
   function feedStep(): FrameParts {
-    const under = (s: Standing) => (old!().feeds?.some((f) => f.key === s.key) ? "zählt schon mit" : `${euros(spareOf(s))} noch frei`);
+    const under = (s: Standing) => (old!().feeds?.some((f) => f.key === s.key) ? t("already counts") : t("{sum} still free", { sum: euros(spareOf(s)) }));
     return {
-      title: "Wiederkehrende Buchung", back: view, foot: <Action label="Zurück" glyph="IconBack" onClick={view} />,
+      title: t("Recurring transaction"), back: view, foot: <Action label={t("Back")} glyph="IconBack" onClick={view} />,
       body: (
         <div class="stack">
-          <p class="said">{streams().length ? `Was davon soll jeden Monat zu ${old!().name} zählen?` : `${isLoose(old!()) ? "Auf deinen Konten" : `Auf ${accountName(old!().account!)}`} landet noch nichts, das sich jeden Monat wiederholt. Sobald ein Betrag dreimal gleich angekommen ist, kannst du ihn hier wählen.`}</p>
+          <p class="said">{streams().length ? t("Which of these should count towards {goal} every month?", { goal: old!().name }) : isLoose(old!()) ? t("Nothing that repeats every month arrives in your accounts yet. Once the same amount has come in three times, you can choose it here.") : t("Nothing that repeats every month arrives in {account} yet. Once the same amount has come in three times, you can choose it here.", { account: accountName(old!().account!) })}</p>
           <div class="rows"><For each={streams()}>{(s) => <Row name={s.name} sub={s.way} tile={<Tile art="z-abo" />} value={money(s.amount)} under={under(s)} onClick={() => { setKey(s.key); setStep("feedsum"); }} />}</For></div>
         </div>
       ),
@@ -280,15 +281,15 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
       if (!(await feedOn([...(old!().feeds ?? []).filter((f) => f.key !== chosen.key), { key: chosen.key, amount }], chosen.lands))) return;
       view();
       cheer();
-      say(`Jeden Monat zählen jetzt ${money(amount)} davon zu ${old!().name}.`);
+      say(t("{sum} of it now counts towards {goal} every month.", { sum: money(amount), goal: old!().name }));
     });
     return {
-      back, foot: <><Action label="Zurück" glyph="IconBack" onClick={back} /><Action label="Zuordnen" glyph="IconCheck" main disabled={!(n() > 0) || n() > most() || busy()} onClick={put} /></>,
+      back, foot: <><Action label={t("Back")} glyph="IconBack" onClick={back} /><Action label={t("Assign")} glyph="IconCheck" main disabled={!(n() > 0) || n() > most() || busy()} onClick={put} /></>,
       body: (
         <div class="stack">
-          <Row name={chosen.name} sub={chosen.way} tile={<Tile art="z-abo" />} value={money(chosen.amount)} under="jeden Monat" />
-          <AmountInput label="Betrag für dieses Ziel" focus value={text()} onChange={setText} />
-          <p class={n() > most() ? "note warn" : "quiet center"} role={n() > most() ? "alert" : undefined}>{most() < chosen.amount ? `Davon sind noch ${money(most())} frei` : "So viel davon zählt zu diesem Ziel"}</p>
+          <Row name={chosen.name} sub={chosen.way} tile={<Tile art="z-abo" />} value={money(chosen.amount)} under={t("every month")} />
+          <AmountInput label={t("Amount for this goal")} focus value={text()} onChange={setText} />
+          <p class={n() > most() ? "note warn" : "quiet center"} role={n() > most() ? "alert" : undefined}>{most() < chosen.amount ? t("{sum} of it is still free", { sum: money(most()) }) : t("This much of it counts towards this goal")}</p>
         </div>
       ),
     };
@@ -300,26 +301,26 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
       const monthly = arriving(g());
       const end = joint ? joint.end : goalEnd({ ...g(), monthly });
       return [
-        ["Fehlt noch", money(g().target - inside(g()))],
-        [joint ? "Von dir jeden Monat" : "Jeden Monat", monthly ? money(monthly) : g().monthly ? "zurzeit nichts" : "nichts eingeplant"],
-        ["Fertig", end ? farMonth(end) : monthly && !joint ? "in über 100 Jahren" : "offen"],
-        ...(account ? [[joint ? "Dein Teil liegt auf" : "Liegt auf", accountName(account)] as [string, string]] : []),
+        [t("Still missing"), money(g().target - inside(g()))],
+        [joint ? t("From you every month") : t("Every month"), monthly ? money(monthly) : g().monthly ? t("nothing at the moment") : t("nothing planned")],
+        [t("Done"), end ? farMonth(end) : monthly && !joint ? t("in over 100 years") : t("open")],
+        ...(account ? [[joint ? t("Your part is kept in") : t("Kept in"), accountName(account)] as [string, string]] : []),
       ];
     };
     const unlink = (key: string) => run(async () => {
-      if (await feedOn(g().feeds!.filter((x) => x.key !== key))) sayDone("Die Buchung zählt nicht mehr zu diesem Ziel.");
+      if (await feedOn(g().feeds!.filter((x) => x.key !== key))) sayDone(t("The transaction no longer counts towards this goal."));
     });
     return (
       <div class="stack">
         <Show when={done(g()) && ownFigure()} fallback={<Portrait art={g().art} name={g().name} />}>{(me) => <span class="portrait" aria-hidden="true"><Glad me={me()} art={g().art} leaps={isNew()} /></span>}</Show>
-        <div class="head"><p class="big glim-num">{money(inside(g()))}</p><p class="quiet">von {euros(g().target)}</p></div>
+        <div class="head"><p class="big glim-num">{money(inside(g()))}</p><p class="quiet">{t("of {sum}", { sum: euros(g().target) })}</p></div>
         <Bar share={inside(g()) / g().target} />
-        <Show when={done(g())}><p class="note ok">Geschafft! {g().joint ? <>Zusammen habt ihr das Geld für {g().name}.</> : <>Das Geld für {g().name} ist zusammen.</>}</p></Show>
+        <Show when={done(g())}><p class="note ok">{t(g().joint ? "You did it! Together you have the money for {goal}." : "You did it! You have the money for {goal}.", { goal: g().name })}</p></Show>
         <Show when={g().joint}>
           {(joint) => (
             <div class="labelled">
-              <span class="cap">Beigetragen</span>
-              <div class="rows"><For each={joint().people}>{(p) => <Row name={nameFor(p.person)} sub={p.day ? `zuletzt am ${shortDay(p.day)}` : "noch nichts"} tile={<Face p={state.people.find((x) => x.id === p.person)} name={nameFor(p.person)} />} value={money(p.saved)} />}</For></div>
+              <span class="cap">{t("Put in so far")}</span>
+              <div class="rows"><For each={joint().people}>{(p) => <Row name={nameFor(p.person)} sub={p.day ? t("last on {day}", { day: shortDay(p.day) }) : t("nothing yet")} tile={<Face p={state.people.find((x) => x.id === p.person)} name={nameFor(p.person)} />} value={money(p.saved)} />}</For></div>
             </div>
           )}
         </Show>
@@ -331,12 +332,12 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
               const called = () => s()?.name ?? f.key.split("|")[0];
               const when = () => {
                 const last = lastFor(f.key);
-                return stillComes(f.key) ? `${money(f.amount)} jeden Monat${s()?.way ? `, ${s()!.way}` : ""}` : last ? `zuletzt am ${shortDay(last.day)} gekommen` : "kommt zurzeit nicht";
+                return stillComes(f.key) ? `${t("{sum} every month", { sum: money(f.amount) })}${s()?.way ? `, ${s()!.way}` : ""}` : last ? t("last came in on {day}", { day: shortDay(last.day) }) : t("not coming in at the moment");
               };
-              return <Row name={called()} sub={when()} tile={<Tile art="z-abo" />} end={<button type="button" class="icon" aria-label={`${called()} nicht mehr zuordnen`} title="Nicht mehr zuordnen" disabled={busy()} onClick={() => unlink(f.key)}><Glyph name="IconUnlink" size={18} /></button>} />;
+              return <Row name={called()} sub={when()} tile={<Tile art="z-abo" />} end={<button type="button" class="icon" aria-label={t("Stop counting {name}", { name: called() })} title={t("Stop counting this")} disabled={busy()} onClick={() => unlink(f.key)}><Glyph name="IconUnlink" size={18} /></button>} />;
             }}
           </For>
-          <Show when={!done(g())}><Row class="at-feed" name="Wiederkehrende Buchung" sub="Zählt jeden Monat von selbst dazu" tile={<Tile art="z-abo" />} onClick={() => setStep("feed")} /></Show>
+          <Show when={!done(g())}><Row class="at-feed" name={t("Recurring transaction")} sub={t("Adds to it every month by itself")} tile={<Tile art="z-abo" />} onClick={() => setStep("feed")} /></Show>
         </div>
       </div>
     );
@@ -344,13 +345,13 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
   const parts = steps(step, (at): FrameParts => {
     if (typeof at === "object") return outStep(at.out);
     switch (at) {
-      case "art": return { title: "Bild wählen", back: () => setStep("form"), body: <ArtGrid value={shown()} onPick={(a) => { setArt(a); setStep("form"); }} hint="Zum Beispiel Urlaub oder Auto" /> };
-      case "form": return { title: !owns() ? "Dein Teil" : start ? "Sparziel bearbeiten" : "Neues Sparziel", back: start && view, body: formBody(), foot: <><Show when={start}><Show when={owns()} fallback={<Action label="Aussteigen" ask="Wirklich aussteigen?" glyph="IconSignOut" class="away" disabled={busy()} onClick={leave} />}><Drop ask="Wirklich löschen?" disabled={busy()} onClick={drop} /></Show></Show>{saveFoot(start ? "Speichern" : "Anlegen", save, () => !name().trim() || !(typed().target > 0) || Number.isNaN(typed().monthly) || (!account() && !old?.().joint) || busy(), start ? "IconSave" : "IconCheck")}</> };
+      case "art": return { title: t("Choose a picture"), back: () => setStep("form"), body: <ArtGrid value={shown()} onPick={(a) => { setArt(a); setStep("form"); }} hint={t("For example holiday or car")} /> };
+      case "form": return { title: !owns() ? t("Your part") : start ? t("Edit savings goal") : t("New savings goal"), back: start && view, body: formBody(), foot: <><Show when={start}><Show when={owns()} fallback={<Action label={t("Leave")} ask={t("Really leave?")} glyph="IconSignOut" class="away" disabled={busy()} onClick={leave} />}><Drop ask={t("Really delete?")} disabled={busy()} onClick={drop} /></Show></Show>{saveFoot(start ? t("Save") : t("Create"), save, () => !name().trim() || !(typed().target > 0) || Number.isNaN(typed().monthly) || (!account() && !old?.().joint) || busy(), start ? "IconSave" : "IconCheck")}</> };
       case "share": return shareStep();
       case "money": return moneyStep();
       case "feed": return feedStep();
       case "feedsum": return feedSumStep();
-      case "view": return { body: viewBody(), foot: <><Shut /><Action label="Bearbeiten" glyph="IconPencil" onClick={edit} /><Action label="Betrag ändern" glyph="IconCoins" main onClick={() => setStep("money")} /></> };
+      case "view": return { body: viewBody(), foot: <><Shut /><Action label={t("Edit")} glyph="IconPencil" onClick={edit} /><Action label={t("Change amount")} glyph="IconCoins" main onClick={() => setStep("money")} /></> };
     }
   });
   return <SheetFrame steady title={parts().title ?? old!().name} hint={parts().hint} at={parts().at ?? step() as string} back={parts().back} foot={parts().foot}>{parts().body}</SheetFrame>;

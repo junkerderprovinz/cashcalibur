@@ -1,6 +1,7 @@
 import { thisMonth } from "./calendar.ts";
 import type { Goal } from "./data.ts";
 import { farMonth } from "./format.ts";
+import { t } from "./i18n.ts";
 import { monthAfter } from "./rhythm.ts";
 import { arriving } from "./standing.ts";
 import { state } from "./state.ts";
@@ -32,11 +33,11 @@ export function onceReached(reached: () => boolean) {
   let waiting = !reached();
   return () => { const now = waiting && reached(); if (now) waiting = false; return now; };
 }
-const COUNT = ["zweit", "dritt", "viert", "fünft", "sechst"];
-const together = (n: number) => `Zu ${COUNT[n - 2] ?? n}`;
+const COUNT = [t("Two of you"), t("Three of you"), t("Four of you"), t("Five of you"), t("Six of you")];
+const together = (n: number) => COUNT[n - 2] ?? t("{n} of you", { n });
 export function goalLine(g: Goal) {
-  if (g.joint) return `${together(g.joint.people.length)}, ${done(g) ? "geschafft" : g.joint.end ? `fertig im ${farMonth(g.joint.end)}` : "noch offen"}`;
+  if (g.joint) return `${together(g.joint.people.length)}, ${done(g) ? t("reached") : g.joint.end ? t("done in {month}", { month: farMonth(g.joint.end) }) : t("still open")}`;
   const monthly = arriving(g);
   const end = goalEnd({ ...g, monthly });
-  return done(g) ? "geschafft" : end ? `fertig im ${farMonth(end)}` : monthly > 0 ? "fertig in über 100 Jahren" : g.monthly > 0 ? "zurzeit kommt nichts dazu" : "ohne festen Betrag im Monat";
+  return done(g) ? t("reached") : end ? t("done in {month}", { month: farMonth(end) }) : monthly > 0 ? t("done in over 100 years") : g.monthly > 0 ? t("nothing is being added at the moment") : t("no fixed amount a month");
 }

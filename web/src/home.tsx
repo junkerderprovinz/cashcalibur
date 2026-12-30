@@ -13,6 +13,7 @@ import { daysBetween, euros, money, monthName, shortDay, signed } from "./format
 import { Glyph } from "./glyph.tsx";
 import { lastChances } from "./guarantee.ts";
 import { HEADS } from "./heads.tsx";
+import { named, plural, t } from "./i18n.ts";
 import { MORE, type HomeCard } from "./more-cards.tsx";
 import { CrossingAsk } from "./parts.tsx";
 import { monthRange } from "./periods.ts";
@@ -32,14 +33,14 @@ function WorthCard() {
   const last = () => state.worth.at(-1);
   const compared = () => {
     const before = last();
-    if (!before) return active().length === 1 ? "auf einem Konto" : `auf ${active().length} Konten`;
+    if (!before) return plural(active().length, "in one account", "across {n} accounts");
     const more = all() - before.value;
-    return `${euros(Math.abs(more))} ${more < 0 ? "weniger" : "mehr"} als Ende ${monthName(before.month)}`;
+    return t(more < 0 ? "{sum} less than at the end of {month}" : "{sum} more than at the end of {month}", { sum: euros(Math.abs(more)), month: monthName(before.month) });
   };
   return (
-    <Card title="Mein Vermögen" hueIndex={0}>
-      <Show when={active().length} fallback={<EmptyState nested art="empty-connections" title="Noch kein Konto verbunden" action={<Action label="Konto hinzufügen" glyph="IconAdd" onClick={() => open({ kind: "connect" })} />} />}>
-        <button type="button" class="worth" aria-label={`Mein Vermögen, ${money(all())}`} onClick={() => go("vermoegen")}>
+    <Card title={t("My net worth")} hueIndex={0}>
+      <Show when={active().length} fallback={<EmptyState nested art="empty-connections" title={t("No account connected yet")} action={<Action label={t("Add an account")} glyph="IconAdd" onClick={() => open({ kind: "connect" })} />} />}>
+        <button type="button" class="worth" aria-label={`${t("My net worth")}, ${money(all())}`} onClick={() => go("vermoegen")}>
           <span class="worth-head"><b class="glim-num"><Rolling value={all()} format={money} bare /></b><span class="chev" aria-hidden="true"><Glyph name="IconForward" size={14} /></span></span>
           <span class="sb">{compared()}</span>
           <For each={doubts(active())}>{(line) => <span class="sb">{line}</span>}</For>
@@ -53,16 +54,16 @@ function WorthCard() {
 
 const noticed = () => (state.ki.finds ? finds() : []);
 const KiCard = () => (
-  <Card title="Deine KI" hueIndex={4}>
+  <Card title={t("Your AI")} hueIndex={4}>
     <Show when={state.ki.review}><p class="said">{headline()}</p></Show>
     <Show when={noticed().length}>
       <div class="rows finds">
-        <For each={noticed()}>{(x) => <div class="find"><Row name={x.name} sub={x.sub} tile={<Tile art={x.art} />} plain onClick={() => open(x.to)} /><button type="button" class="icon" aria-label={`${x.name}: ausblenden`} title="Ausblenden" onClick={() => prefer({ seen: [...state.seen, x.id] })}><Glyph name="IconClose" size={14} /></button></div>}</For>
+        <For each={noticed()}>{(x) => <div class="find"><Row name={x.name} sub={x.sub} tile={<Tile art={x.art} />} plain onClick={() => open(x.to)} /><button type="button" class="icon" aria-label={t("Hide {name}", { name: x.name })} title={t("Hide")} onClick={() => prefer({ seen: [...state.seen, x.id] })}><Glyph name="IconClose" size={14} /></button></div>}</For>
       </div>
     </Show>
     <div class="acts">
-      <Show when={state.ki.review}><Action label="Mehr dazu" glyph="IconPie" onClick={() => open({ kind: "ki-month", month: thisMonth() })} /></Show>
-      <Show when={state.ki.ask}><Action label="Etwas fragen" glyph="IconKi" onClick={() => go("fragen")} /></Show>
+      <Show when={state.ki.review}><Action label={t("Tell me more")} glyph="IconPie" onClick={() => open({ kind: "ki-month", month: thisMonth() })} /></Show>
+      <Show when={state.ki.ask}><Action label={t("Ask something")} glyph="IconKi" onClick={() => go("fragen")} /></Show>
     </div>
   </Card>
 );
@@ -70,8 +71,8 @@ const KiCard = () => (
 function LimitsCard() {
   const limited = () => state.categories.filter((c) => c.limit);
   return (
-    <Card title="Ausgabelimits" hueIndex={1}>
-      <Show when={limited().length} fallback={<EmptyState nested art="empty" title="Noch kein Limit gesetzt" action={<Action label="Zur Auswertung" glyph="IconPie" onClick={() => go("auswertung")} />} />}>
+    <Card title={t("Spending limits")} hueIndex={1}>
+      <Show when={limited().length} fallback={<EmptyState nested art="empty" title={t("No limit set yet")} action={<Action label={t("Go to Insights")} glyph="IconPie" onClick={() => go("auswertung")} />} />}>
         <div class="rings">
           <For each={limited()}>
             {(c) => {
@@ -79,8 +80,8 @@ function LimitsCard() {
               return (
                 <button type="button" class="ringbox" onClick={() => toCategory(c.name, monthRange(thisMonth()))}>
                   <Ring share={1 - left() / c.limit!} tint={c.hue} name={c.name} over={left() < 0} />
-                  <span class="nm">{c.name}</span>
-                  <span class={left() < 0 ? "sb over" : "sb"}>{left() < 0 ? `${euros(-left())} darüber` : `noch ${euros(left())}`}</span>
+                  <span class="nm">{named(c.name)}</span>
+                  <span class={left() < 0 ? "sb over" : "sb"}>{left() < 0 ? t("{sum} over", { sum: euros(-left()) }) : t("{sum} left", { sum: euros(left()) })}</span>
                 </button>
               );
             }}
@@ -97,37 +98,37 @@ const ending = () => state.banks.filter((b) => isCut(b) || b.givenUp || (b.until
 function ends(b: Bank) {
   if (isCut(b) || b.givenUp) return sentence(b.trouble!);
   const days = daysBetween(today(), b.until!);
-  return days < 0 ? "Zugriff ist abgelaufen" : `Zugriff läuft ${days === 0 ? "heute" : days === 1 ? "morgen" : `in ${days} Tagen`} ab`;
+  return days < 0 ? t("Access has expired") : days === 0 ? t("Access expires today") : days === 1 ? t("Access expires tomorrow") : t("Access expires in {days} days", { days });
 }
 const loose = () => state.bookings.filter((b) => !b.category && !b.fix);
 
 function TodoCard() {
   const single = createMemo(() => (loose().length > FEW ? [] : loose()));
   return (
-    <Card title="Wartet auf dich" hueIndex={2}>
+    <Card title={t("Waiting for you")} hueIndex={2}>
       <div class="rows">
-        <Show when={state.offers.length <= FEW} fallback={<Row name={`${state.offers.length} freigegebene Konten`} sub="Möchtest du sie sehen?" tile={<Tile glyph="IconAccounts" />} onClick={() => open({ kind: "offer", id: state.offers[0].account })} />}>
-          <For each={state.offers}>{(o) => <Row name={o.name} sub="Möchtest du dieses Konto sehen?" tile={<Tile glyph="IconAccounts" />} onClick={() => open({ kind: "offer", id: o.account })} />}</For>
+        <Show when={state.offers.length <= FEW} fallback={<Row name={t("{n} accounts shared with you", { n: state.offers.length })} sub={t("Would you like to see them?")} tile={<Tile glyph="IconAccounts" />} onClick={() => open({ kind: "offer", id: state.offers[0].account })} />}>
+          <For each={state.offers}>{(o) => <Row name={o.name} sub={t("Would you like to see this account?")} tile={<Tile glyph="IconAccounts" />} onClick={() => open({ kind: "offer", id: o.account })} />}</For>
         </Show>
-        <Show when={loose().length > FEW}><Row name={`${loose().length} Buchungen ohne Kategorie`} tile={<CategoryTile name={null} />} onClick={() => showBookings({ category: "Ohne Kategorie" })} /></Show>
+        <Show when={loose().length > FEW}><Row name={t("{n} transactions without a category", { n: loose().length })} tile={<CategoryTile name={null} />} onClick={() => showBookings({ category: "Ohne Kategorie" })} /></Show>
         <For each={single()}>
           {(b) => (
             <Show when={ideaOf(b)} fallback={<BookingRow b={b} />}>
-              {(idea) => <Row name={b.name} sub={`Gehört das zu ${idea().sub ?? idea().category}?`} tile={<CategoryTile name={idea().category} sub={idea().sub} />} end={<Action label="Ja" glyph="IconCheck" onClick={() => sortBooking(b.id, idea(), true)} />} />}
+              {(idea) => <Row name={b.name} sub={t("Does this belong to {category}?", { category: named(idea().sub ?? idea().category) })} tile={<CategoryTile name={idea().category} sub={idea().sub} />} end={<Action label={t("Yes")} glyph="IconCheck" onClick={() => sortBooking(b.id, idea(), true)} />} />}
             </Show>
           )}
         </For>
         <For each={refundIdeas()}>
-          {({ b, to }) => <Row name={b.name} sub={`${money(b.amount)} zurück für den ${shortDay(to.day)}?`} tile={<Tile art="tausch" />} end={<><button type="button" class="icon" aria-label="Nein" title="Nein" onClick={() => tell({ do: "unlinkRefund", id: b.id })}><Glyph name="IconClose" size={14} /></button><Action label="Ja" glyph="IconCheck" onClick={() => linkRefund(b.id, to.id)} /></>} />}
+          {({ b, to }) => <Row name={b.name} sub={t("{sum} back for {day}?", { sum: money(b.amount), day: shortDay(to.day) })} tile={<Tile art="tausch" />} end={<><button type="button" class="icon" aria-label={t("No")} title={t("No")} onClick={() => tell({ do: "unlinkRefund", id: b.id })}><Glyph name="IconClose" size={14} /></button><Action label={t("Yes")} glyph="IconCheck" onClick={() => linkRefund(b.id, to.id)} /></>} />}
         </For>
         <For each={unclear().slice(0, FEW)}>{(c) => <CrossingAsk c={c} />}</For>
-        <Show when={state.candidates.length <= FEW} fallback={<Row name={`${state.candidates.length} mögliche Verträge`} tile={<Tile art="y-vertrag" />} onClick={() => go("vertraege")} />}>
-          <For each={state.candidates}>{(c) => <Row name={c.name} sub="Ist das ein Vertrag?" tile={<PlaceTile b={c} />} onClick={() => go("vertraege")} />}</For>
+        <Show when={state.candidates.length <= FEW} fallback={<Row name={t("{n} possible contracts", { n: state.candidates.length })} tile={<Tile art="y-vertrag" />} onClick={() => go("vertraege")} />}>
+          <For each={state.candidates}>{(c) => <Row name={c.name} sub={t("Is this a contract?")} tile={<PlaceTile b={c} />} onClick={() => go("vertraege")} />}</For>
         </Show>
-        <Show when={lastChances().length <= FEW} fallback={<Row name={`${lastChances().length} Garantien laufen bald ab`} tile={<Tile art="beleg" />} onClick={() => showBookings({ guarantee: true })} />}>
-          <For each={lastChances()}>{(b) => <Row name={nameOfBooking(b)} sub={`Garantie nur noch bis ${shortDay(b.guarantee!)}`} tile={<Tile art="beleg" />} onClick={() => open({ kind: "booking", id: b.id })} />}</For>
+        <Show when={lastChances().length <= FEW} fallback={<Row name={t("{n} warranties run out soon", { n: lastChances().length })} tile={<Tile art="beleg" />} onClick={() => showBookings({ guarantee: true })} />}>
+          <For each={lastChances()}>{(b) => <Row name={nameOfBooking(b)} sub={t("Warranty only until {day}", { day: shortDay(b.guarantee!) })} tile={<Tile art="beleg" />} onClick={() => open({ kind: "booking", id: b.id })} />}</For>
         </Show>
-        <For each={ending()}>{(b) => <Row name={b.name} sub={ends(b)} tile={<Tile art="z-bank" />} end={<Action label="Erneuern" glyph="IconRetry" onClick={() => open({ kind: "connect", way: b.via, bank: b.name })} />} />}</For>
+        <For each={ending()}>{(b) => <Row name={b.name} sub={ends(b)} tile={<Tile art="z-bank" />} end={<Action label={t("Renew")} glyph="IconRetry" onClick={() => open({ kind: "connect", way: b.via, bank: b.name })} />} />}</For>
       </div>
     </Card>
   );
@@ -135,7 +136,7 @@ function TodoCard() {
 
 const salary = () => (payday().amount > 0 ? [payday()] : []);
 const ComingCard = () => (
-  <Card title={`${salary().length ? "Bis zum Gehalt" : "Bis zum Monatsende"} am ${shortDay(payday().day)}`} hueIndex={3}>
+  <Card title={t(salary().length ? "Until payday on {day}" : "Until the month ends on {day}", { day: shortDay(payday().day) })} hueIndex={3}>
     <div class="rows">
       <For each={[...due(), ...salary()]}>{(b) => <Row name={b.name} sub={dayOf(b)} tile={<PlaceTile b={b} />} value={signed(b.amount)} onClick={() => openComing(b)} />}</For>
     </div>
@@ -164,7 +165,7 @@ export function Home() {
     <div class="grid home">
       <Swipes class="heads" pages={HEADS} at={state.head} onAt={(id) => setOnDevice({ head: id as HeadId })} />
       <div ref={list} class="cards"><Show when={wide()} fallback={column(shown)}>{[0, 1].map((side) => <div class="stack">{column(() => shown().filter((_, i) => i % 2 === side))}</div>)}</Show></div>
-      <Action label="Karten anpassen" glyph="IconSliders" wide onClick={() => open({ kind: "cards" })} />
+      <Action label={t("Customise cards")} glyph="IconSliders" wide onClick={() => open({ kind: "cards" })} />
     </div>
   );
 }

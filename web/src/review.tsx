@@ -7,6 +7,7 @@ import { savedIn } from "./flows.ts";
 import { Glad } from "./glad.tsx";
 import { Glyph } from "./glyph.tsx";
 import { done, inside } from "./goal-end.ts";
+import { named, plural, t } from "./i18n.ts";
 import { still } from "./motion.ts";
 import { monthCount, type Range } from "./periods.ts";
 import { ownFigure } from "./persons.ts";
@@ -20,9 +21,9 @@ interface Slide { id: string; art: string; tint: Tint; over: string; big: string
 /** How much the wealth has moved since the year began, or since its first known month. */
 function grown(year: string) {
   const start = state.worth.findLast((w) => w.month < year) ?? state.worth.find((w) => w.month.startsWith(year));
-  if (!start) return "Hier beginnt die Aufzeichnung.";
+  if (!start) return t("This is where your record begins.");
   const more = active().reduce((s, a) => s + worthOf(a), 0) - start.value;
-  return `Dein Vermögen ist seit ${start.month < year ? "Januar" : monthName(start.month)} um ${euros(Math.abs(more))} ${more < 0 ? "geschrumpft" : "gewachsen"}.`;
+  return t(more < 0 ? "Your net worth has shrunk by {sum} since {month}." : "Your net worth has grown by {sum} since {month}.", { month: start.month < year ? t("January") : monthName(start.month), sum: euros(Math.abs(more)) });
 }
 
 export function slides(year: string): Slide[] {
@@ -44,14 +45,14 @@ export function slides(year: string): Slide[] {
   const [trip] = trips;
   const [most, least] = [months[0], months.at(-1)];
   return [
-    { id: "auf", art: "p-feuerwerk", tint: 6, over: "Dein Jahr", big: year, text: `${list.length === 1 ? "1 Buchung hat" : `${list.length.toLocaleString("de-DE")} Buchungen haben`} sich angesammelt. Das ist daraus geworden.` },
-    { id: "aus", art: "geldbeutel", tint: 1, over: "Ausgegeben hast du", big: euros(out), text: `Eingenommen hast du ${euros(income)}. Im Schnitt gingen ${euros(out / Math.max(1, monthCount(all)))} im Monat weg.` },
-    ...(top ? [{ id: "wofuer", art: top.c.art ?? "geldsack", tint: top.c.hue, over: "Am meisten ging für", big: top.c.name, text: rest.length > 2 ? `${euros(top.sum)}, danach kamen diese drei.` : `${euros(top.sum)}.`, more: () => <div class="slide-bars"><For each={rest.slice(0, 3)}>{({ c, sum }) => <span><span>{c.name}</span><b class="glim-num">{euros(sum)}</b><Bar share={sum / top.sum} tint={c.hue} /></span>}</For></div> }] : []),
-    ...(shop ? [{ id: "laden", art: "einkaufswagen", tint: 3, over: "Dein Stammladen war", big: shop[0], text: `${shop[1].length} Mal warst du dort und hast ${euros(-total(shop[1]))} gelassen.` }] : []),
-    ...(months.length > 1 ? [{ id: "monate", art: "z-kalender", tint: 5, over: "Dein teuerster Monat war der", big: monthName(most.m), text: `${euros(most.sum)} gingen weg. Am sparsamsten warst du im ${monthName(least!.m)}, da waren es ${euros(least!.sum)}.` }] : []),
-    ...(trip?.sum > 0 ? [{ id: "reise", art: trip.p.art, tint: 4, over: "Schön war bestimmt auch", big: trip.p.name, text: `Alles zusammen hat das ${euros(trip.sum)} gekostet.` }] : []),
-    { id: "sparen", art: "sparen", tint: 0, over: "Zurückgelegt hast du", big: euros(saved), text: grown(year) },
-    { id: "neu", art: "p-sekt", tint: 2, over: "Auf ein gutes", big: String(Number(year) + 1), text: goal ? `Für ${goal.name} fehlen ${goal.joint ? "euch" : "dir"} nur noch ${euros(goal.target - inside(goal))}.` : "Vielleicht mit einem ersten Sparziel?" },
+    { id: "auf", art: "p-feuerwerk", tint: 6, over: t("Your year"), big: year, text: plural(list.length, "1 transaction has come together. Here is what became of it.", "{n} transactions have come together. Here is what became of them.") },
+    { id: "aus", art: "geldbeutel", tint: 1, over: t("You spent"), big: euros(out), text: t("You took in {income}. On average, {sum} went out each month.", { income: euros(income), sum: euros(out / Math.max(1, monthCount(all))) }) },
+    ...(top ? [{ id: "wofuer", art: top.c.art ?? "geldsack", tint: top.c.hue, over: t("Most of it went on"), big: named(top.c.name), text: rest.length > 2 ? t("{sum}, followed by these three.", { sum: euros(top.sum) }) : `${euros(top.sum)}.`, more: () => <div class="slide-bars"><For each={rest.slice(0, 3)}>{({ c, sum }) => <span><span>{named(c.name)}</span><b class="glim-num">{euros(sum)}</b><Bar share={sum / top.sum} tint={c.hue} /></span>}</For></div> }] : []),
+    ...(shop ? [{ id: "laden", art: "einkaufswagen", tint: 3, over: t("Your regular haunt was"), big: shop[0], text: t("You went there {n} times and left {sum} behind.", { n: shop[1].length, sum: euros(-total(shop[1])) }) }] : []),
+    ...(months.length > 1 ? [{ id: "monate", art: "z-kalender", tint: 5, over: t("Your most expensive month was"), big: monthName(most.m), text: t("{most} went out. You were at your thriftiest in {month}, with {least}.", { most: euros(most.sum), month: monthName(least!.m), least: euros(least!.sum) }) }] : []),
+    ...(trip?.sum > 0 ? [{ id: "reise", art: trip.p.art, tint: 4, over: t("This must have been lovely too"), big: trip.p.name, text: t("All in all, it cost {sum}.", { sum: euros(trip.sum) }) }] : []),
+    { id: "sparen", art: "sparen", tint: 0, over: t("You set aside"), big: euros(saved), text: grown(year) },
+    { id: "neu", art: "p-sekt", tint: 2, over: t("Here's to a good"), big: String(Number(year) + 1), text: goal ? t(goal.joint ? "Together you are only {sum} away from {goal}." : "You are only {sum} away from {goal}.", { goal: goal.name, sum: euros(goal.target - inside(goal)) }) : t("Perhaps with a first savings goal?") },
   ];
 }
 
@@ -71,8 +72,8 @@ export function YearReview() {
   const last = () => at() === list().length - 1;
   return (
     <div class="review">
-      <div class="review-dots" role="group" aria-label="Seiten"><Index each={list()}>{(_, i) => <button type="button" aria-label={`Seite ${i + 1} von ${list().length}`} aria-current={i === at() ? "step" : undefined} data-done={i <= at() ? "" : undefined} onClick={() => to(i)} />}</Index></div>
-      <div ref={strip} class="review-strip" role="group" aria-label={`Dein Jahr ${year}`} onScroll={() => setAt(Math.round(strip.scrollLeft / Math.max(1, strip.clientWidth)))}>
+      <div class="review-dots" role="group" aria-label={t("Pages")}><Index each={list()}>{(_, i) => <button type="button" aria-label={t("Page {n} of {count}", { n: i + 1, count: list().length })} aria-current={i === at() ? "step" : undefined} data-done={i <= at() ? "" : undefined} onClick={() => to(i)} />}</Index></div>
+      <div ref={strip} class="review-strip" role="group" aria-label={t("Your year {year}", { year })} onScroll={() => setAt(Math.round(strip.scrollLeft / Math.max(1, strip.clientWidth)))}>
         <Index each={list()}>
           {(s, i) => (
             <section class="slide glim-hue-own" style={hue(s().tint)} data-on={i === at() ? "" : undefined} aria-hidden={i !== at()}>
@@ -86,8 +87,8 @@ export function YearReview() {
         </Index>
       </div>
       <div class="review-foot">
-        <button type="button" class="btn" disabled={at() === 0} onClick={() => to(at() - 1)}><Glyph name="IconBack" size={16} /><span class="lb">Zurück</span></button>
-        <button type="button" class="btn main" onClick={() => (last() ? go("uebersicht") : to(at() + 1))}><Glyph name={last() ? "IconCheck" : "IconForward"} size={16} /><span class="lb">{last() ? "Fertig" : "Weiter"}</span></button>
+        <button type="button" class="btn" disabled={at() === 0} onClick={() => to(at() - 1)}><Glyph name="IconBack" size={16} /><span class="lb">{t("Back")}</span></button>
+        <button type="button" class="btn main" onClick={() => (last() ? go("uebersicht") : to(at() + 1))}><Glyph name={last() ? "IconCheck" : "IconForward"} size={16} /><span class="lb">{last() ? t("Done") : t("Continue")}</span></button>
       </div>
     </div>
   );

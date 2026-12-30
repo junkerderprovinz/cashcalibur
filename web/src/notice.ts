@@ -1,11 +1,14 @@
 import { thisMonth, today } from "./calendar.ts";
 import type { Contract } from "./data.ts";
+import { language, locale, plural, t, type Message } from "./i18n.ts";
 import { daysIn, lastOf, nextDayOf } from "./periods.ts";
 import { dayIn, monthAfter } from "./rhythm.ts";
 import { state } from "./state.ts";
 
 const MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
-const WORDS: Record<string, [one: string, many: string]> = { d: ["Tag", "Tage"], w: ["Woche", "Wochen"], m: ["Monat", "Monate"] };
+/** How a notice is stored, whatever language the app speaks. */
+const STORED: Record<string, [one: string, many: string]> = { d: ["Tag", "Tage"], w: ["Woche", "Wochen"], m: ["Monat", "Monate"] };
+const SAID: Record<string, [one: Message, many: Message]> = { d: ["1 day", "{n} days"], w: ["1 week", "{n} weeks"], m: ["1 month", "{n} months"] };
 const CENTURY: Record<string, number> = { d: 36_500, w: 5200, m: 1200 };
 /** The period of a notice such as "6 Wochen zum Jahresende", as in "6w". None that is longer than a hundred years can be reckoned with. */
 function periodIn(s: string) {
@@ -15,7 +18,8 @@ function periodIn(s: string) {
   return Number(n) <= CENTURY[unit] ? `${Number(n)}${unit}` : undefined;
 }
 /** A period such as "6w" in words. */
-export const spellPeriod = (period: string) => { const n = parseInt(period); return `${n} ${WORDS[period.slice(-1)][n === 1 ? 0 : 1]}`; };
+export const spellPeriod = (period: string) => { const n = parseInt(period); return plural(n, ...SAID[period.slice(-1)], { n }); };
+const storedPeriod = (period: string) => { const n = parseInt(period); return `${n} ${STORED[period.slice(-1)][n === 1 ? 0 : 1]}`; };
 /** The day of a year in "zum 15. März", as "03-15". */
 function fixedDay(s: string) {
   const [, day, month] = /zum (\d+)\. (\p{L}+)/iu.exec(s) ?? [];
@@ -78,16 +82,28 @@ export const lastMonth = (c: Out) => wayOut(c)?.end?.slice(0, 7);
 export interface Notice { ahead: string; end: string }
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 export const spellMonths = (n: number) => spellPeriod(`${n}m`);
-function spellEnd(end: string) {
+function storedEnd(end: string) {
   const [month, day] = end.split("-").map(Number);
   return { any: "jederzeit", month: "zum Monatsende", year: "zum Jahresende" }[end] ?? `zum ${day}. ${MONTHS[month - 1]}`;
 }
-export const spellNotice = ({ ahead, end }: Notice) => (parseInt(ahead) ? `${spellPeriod(ahead)}${end === "any" ? "," : ""} ${spellEnd(end)}` : capital(spellEnd(end)));
+function spellEnd(end: string) {
+  const [month, day] = end.split("-").map(Number);
+  return { any: t("at any time"), month: t("to the end of the month"), year: t("to the end of the year") }[end] ?? t("to {day} {month}", { day, month: new Date(2024, month - 1).toLocaleDateString(locale, { month: "long" }) });
+}
+const joinNotice = ({ ahead, end }: Notice, period: string, till: string) => (parseInt(ahead) ? `${period}${end === "any" ? "," : ""} ${till}` : capital(till));
+/** A notice as it is stored, which the server reads too. */
+export const spellNotice = (n: Notice) => joinNotice(n, storedPeriod(n.ahead), storedEnd(n.end));
+/** A stored notice in the language of the app. One that says more than can be picked stays as it is. */
+export function sayNotice(stored: string) {
+  const n = language === "de" ? undefined : readNotice(stored);
+  return n && spellNotice(n) === stored ? joinNotice(n, spellPeriod(n.ahead), spellEnd(n.end)) : stored;
+}
 /** What the notice of a contract says, which holds only for the time after a minimum term that still runs. */
 export function noticeOf(c: Out) {
   const known = openTerm(c) && readNotice(c.notice);
-  if (!known) return c.notice;
-  return parseInt(known.ahead) ? `${spellPeriod(known.ahead)}, danach ${spellEnd(known.end)}` : `Danach ${spellEnd(known.end)}`;
+  if (!known) return sayNotice(c.notice);
+  const end = spellEnd(known.end);
+  return parseInt(known.ahead) ? t("{period}, then {end}", { period: spellPeriod(known.ahead), end }) : t("Then {end}", { end });
 }
 /** Undefined for what cannot be picked, such as "bis zum 10. des Vormonats". */
 export function readNotice(s: string): Notice | undefined {

@@ -5,8 +5,12 @@ import olderWoman from "./figure-older-woman.json";
 import older from "./figure-older.json";
 import woman from "./figure-woman.json";
 import { figures, type Cut, type FigureData, type Head } from "./figure.ts";
+import { language, t } from "./i18n.ts";
+import { FIGURE } from "./languages/figure.ts";
 
-const dataOf = (json: unknown) => json as FigureData;
+const WORDS = ["name", "title", "word", "none"];
+/** The files hold their names in German. */
+const dataOf = (json: unknown): FigureData => (language === "de" ? json : JSON.parse(JSON.stringify(json), (key, value) => (WORDS.includes(key) ? (FIGURE[value] ?? value) : value))) as FigureData;
 /** The tiles that show a head whole, all from the same distance so they can be told apart. */
 const HEAD: Cut = [0.02, 0.04, 0.96];
 
@@ -25,11 +29,11 @@ const CHILD: Omit<Head, "name" | "data"> = {
 
 /** Every head there is, in the order they are offered. */
 export const heads: Record<string, Head> = {
-  woman: { name: "Frau", woman: true, data: dataOf(woman), ...GROWN_UP },
-  girl: { name: "Mädchen", woman: true, data: dataOf(girl), ...CHILD },
-  "older-woman": { name: "Ältere Frau", woman: true, data: dataOf(olderWoman), ...GROWN_UP },
-  adult: { name: "Mann", data: dataOf(adult), ...GROWN_UP },
-  child: { name: "Junge", data: dataOf(child), ...CHILD },
-  older: { name: "Älterer Mann", data: dataOf(older), ...GROWN_UP },
+  woman: { name: t("Woman"), woman: true, data: dataOf(woman), ...GROWN_UP },
+  girl: { name: t("Girl"), woman: true, data: dataOf(girl), ...CHILD },
+  "older-woman": { name: t("Older woman"), woman: true, data: dataOf(olderWoman), ...GROWN_UP },
+  adult: { name: t("Man"), data: dataOf(adult), ...GROWN_UP },
+  child: { name: t("Boy"), data: dataOf(child), ...CHILD },
+  older: { name: t("Older man"), data: dataOf(older), ...GROWN_UP },
 };
-export const figure = figures(heads);
+export const figure = figures(heads, t("Character"));

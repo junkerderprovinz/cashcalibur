@@ -82,8 +82,8 @@ function plan({ data }: Head, choice: Group) {
 
 export type Figures = ReturnType<typeof figures>;
 /** The rules by which a figure is put together. */
-export function figures(heads: Record<string, Head>) {
-  const choice: Group = { id: "head", title: "Figur", word: "Figur", values: Object.keys(heads) };
+export function figures(heads: Record<string, Head>, title: string) {
+  const choice: Group = { id: "head", title, word: title, values: Object.keys(heads) };
   const plans = Object.fromEntries(Object.entries(heads).map(([id, head]) => [id, plan(head, choice)]));
   const planOf = (look: Look) => plans[look.parts.head];
   const partOf = (look: Look, group: string): Part | undefined => planOf(look).parts[group]?.[look.parts[group]];

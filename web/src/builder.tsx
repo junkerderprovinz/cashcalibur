@@ -8,6 +8,7 @@ import { figure } from "./figure-heads.ts";
 import lines from "./figure-lines.json";
 import { studio } from "./figure-studio.ts";
 import { Glyph, addGlyphs } from "./glyph.tsx";
+import { t } from "./i18n.ts";
 import { lookHistory } from "./look-history.ts";
 import { still } from "./motion.ts";
 import { sentence } from "./refusals.ts";
@@ -177,11 +178,11 @@ export function Builder(props: { recipe?: Recipe; onTake: (recipe: Recipe, pictu
 
   return (
     <div ref={root} class="builder">
-      <section class="stage" aria-label="Deine Figur">
-        <canvas ref={stage.canvas} width={SIZE} height={SIZE} role="img" aria-label="Deine Figur" />
+      <section class="stage" aria-label={t("Your character")}>
+        <canvas ref={stage.canvas} width={SIZE} height={SIZE} role="img" aria-label={t("Your character")} />
       </section>
-      <section class="wardrobe" aria-label="Teile">
-        <div ref={row} class="kinds" role="tablist" aria-label="Kategorien" tabIndex={-1} onKeyDown={turn} onWheel={(e) => { if (!e.deltaX) row.scrollLeft += e.deltaY; }}>
+      <section class="wardrobe" aria-label={t("Parts")}>
+        <div ref={row} class="kinds" role="tablist" aria-label={t("Categories")} tabIndex={-1} onKeyDown={turn} onWheel={(e) => { if (!e.deltaX) row.scrollLeft += e.deltaY; }}>
           <For each={ids()}>
             {(id, i) => <button type="button" role="tab" id={`kind-${id}`} aria-controls={`page-${id}`} aria-selected={i() === at()} tabIndex={i() === at() ? 0 : -1} onClick={() => go(i())}><Glyph name={GLYPHS[id]} size={20} /><span>{kindOf(id).word}</span></button>}
           </For>
@@ -204,10 +205,10 @@ export function Builder(props: { recipe?: Recipe; onTake: (recipe: Recipe, pictu
       </section>
       <div class="finish">
         <div class="tries">
-          <button type="button" class="btn" disabled={!canUndo()} aria-label="Zurück zum vorigen Aussehen" title="Zurück zum vorigen Aussehen" onClick={back}><Glyph name="IconUndo" size={16} /><span class="lb">Zurück</span></button>
-          <button ref={dice} type="button" class="btn" title="Würfeln" onClick={throwDice}><Glyph name="FigureDice" size={16} /><span class="lb">Würfeln</span></button>
+          <button type="button" class="btn" disabled={!canUndo()} aria-label={t("Back to the previous look")} title={t("Back to the previous look")} onClick={back}><Glyph name="IconUndo" size={16} /><span class="lb">{t("Back")}</span></button>
+          <button ref={dice} type="button" class="btn" title={t("Roll the dice")} onClick={throwDice}><Glyph name="FigureDice" size={16} /><span class="lb">{t("Roll the dice")}</span></button>
         </div>
-        <Action label="Übernehmen" glyph="IconApply" main disabled={busy()} onClick={() => void take()} />
+        <Action label={t("Apply")} glyph="IconApply" main disabled={busy()} onClick={() => void take()} />
       </div>
       <div class="unseen" role="status">{said()}</div>
     </div>
@@ -218,7 +219,7 @@ export function Builder(props: { recipe?: Recipe; onTake: (recipe: Recipe, pictu
 function Swatches(props: { group: Group; colour: NonNullable<Group["colour"]>; look: Look; onPick: (value: string) => void }) {
   const hexOf = (value: string) => (value ? figure.swatch(props.look, props.group, value) : figure.hairOf(props.look)).hex;
   return (
-    <Choice label={`Farbe: ${props.group.title}`} class="swatches" item="swatch" pulled values={props.colour.values} value={figure.colourOf(props.look, props.colour.key)} name={(v) => (v ? figure.swatch(props.look, props.group, v).name : "Wie die Haare")} style={(v) => ({ "--dye": hexOf(v), "--on-dye": isLight(hexOf(v)) ? "#1b1a18" : "#fff" })} onPick={props.onPick}>
+    <Choice label={t("Colour: {part}", { part: props.group.title })} class="swatches" item="swatch" pulled values={props.colour.values} value={figure.colourOf(props.look, props.colour.key)} name={(v) => (v ? figure.swatch(props.look, props.group, v).name : t("Same as the hair"))} style={(v) => ({ "--dye": hexOf(v), "--on-dye": isLight(hexOf(v)) ? "#1b1a18" : "#fff" })} onPick={props.onPick}>
       {(value) => <Show when={!value}><Glyph name="IconLink" size={16} /></Show>}
     </Choice>
   );

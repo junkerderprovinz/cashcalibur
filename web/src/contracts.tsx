@@ -6,7 +6,8 @@ import { PapersFields, Reminder, wayOut } from "./cancel.tsx";
 import { between, perMonth, priceIn, type Booking, type Contract } from "./data.ts";
 import { daysBetween, euros, farDay, farMonth, longDay, money, monthName, monthShort, shortDay } from "./format.ts";
 import { tap } from "./hints.ts";
-import { noticeOf, spellMonths, termEnd } from "./notice.ts";
+import { t } from "./i18n.ts";
+import { noticeOf, sayNotice, spellMonths, termEnd } from "./notice.ts";
 import { usePane } from "./pane.ts";
 import { PeriodPick } from "./period-pick.tsx";
 import { ContractPotRow } from "./pot.tsx";
@@ -19,7 +20,7 @@ import { Action, BookingTile, Cap, CategoryTile, Drop, Facts, Hero, Row, SheetFr
 const monthly = (c: Contract) => (c.every ?? 1) === 1;
 /** The month a contract without a next debit ends in, or took its last one where nobody has cancelled it. */
 const lastMonth = (c: Contract) => c.until ?? lastDebit(c.name)!.day.slice(0, 7);
-/** "Alle 2 Monate" as it stands within a sentence. */
+/** "Every 2 months" as it stands within a sentence. */
 const inside = (rhythm: string) => rhythm[0].toLowerCase() + rhythm.slice(1);
 /** A debit that is more than a year away needs its year. */
 const dayAhead = (day: string) => (daysBetween(today(), day) > 365 ? farDay(day) : shortDay(day));
@@ -44,31 +45,31 @@ export function Contracts() {
   const sum = () => state.contracts.filter((c) => !over(c)).reduce((s, c) => s + perMonth(c), 0);
   const when = (c: Contract) => {
     const next = nextDebit(c);
-    if (!next) return c.until ? `${over(c) ? "beendet" : "endet"} im ${farMonth(c.until)}` : `zuletzt im ${farMonth(lastMonth(c))} abgebucht`;
+    if (!next) return c.until ? t(over(c) ? "ended in {month}" : "ends in {month}", { month: farMonth(c.until) }) : t("last debited in {month}", { month: farMonth(lastMonth(c)) });
     if (dayOpen(c)) return farMonth(next.slice(0, 7));
     return monthly(c) ? shortDay(next) : `${dayAhead(next)}, ${inside(rhythmOf(c)[1])}`;
   };
-  const under = (c: Contract) => (dearer(c) ? "teurer geworden" : monthly(c) ? undefined : `${euros(perMonth(c))} im Monat`);
+  const under = (c: Contract) => (dearer(c) ? t("got more expensive") : monthly(c) ? undefined : t("{sum} a month", { sum: euros(perMonth(c)) }));
   const decide = (name: string, take: boolean) => run(async () => {
-    if (await tell({ do: take ? "takeCandidate" : "declineCandidate", name })) sayDone(take ? `${name} steht jetzt bei deinen Verträgen.` : "Gut, das bleibt eine normale Buchung.");
+    if (await tell({ do: take ? "takeCandidate" : "declineCandidate", name })) sayDone(take ? t("{name} is now among your contracts.", { name }) : t("Good, this stays a normal transaction."));
   });
   return (
     <div class={wide() ? "panes" : undefined}>
       <div class="stack">
-        <Hero label="Verträge im Monat" value={sum()} format={money}><span class="hero-line">{euros(sum() * 12)} im Jahr</span></Hero>
+        <Hero label={t("Contracts per month")} value={sum()} format={money}><span class="hero-line">{t("{sum} a year", { sum: euros(sum() * 12) })}</span></Hero>
         <Show when={state.candidates.at(0)}>
           {(c) => (
-            <Card title="Neu erkannt" hueIndex={2}>
-              <Row name={c().name} sub={`seit ${monthName(c().from)} ${inside(rhythmOf(c())[1])}`} tile={<PlaceTile b={c()} />} value={money(c().amount)} />
+            <Card title={t("Newly spotted")} hueIndex={2}>
+              <Row name={c().name} sub={t("{rhythm} since {month}", { month: monthName(c().from), rhythm: inside(rhythmOf(c())[1]) })} tile={<PlaceTile b={c()} />} value={money(c().amount)} />
               <div class="acts">
-                <Action label="Kein Vertrag" glyph="IconClose" disabled={busy()} onClick={() => decide(c().name, false)} />
-                <Action label="Ist ein Vertrag" glyph="IconCheck" main disabled={busy()} onClick={() => decide(c().name, true)} />
+                <Action label={t("Not a contract")} glyph="IconClose" disabled={busy()} onClick={() => decide(c().name, false)} />
+                <Action label={t("It's a contract")} glyph="IconCheck" main disabled={busy()} onClick={() => decide(c().name, true)} />
               </div>
             </Card>
           )}
         </Show>
-        <Card title="Als Nächstes" hueIndex={0}>
-          <Show when={list().length} fallback={<EmptyState nested art="empty-protocol" title="Noch kein Vertrag." />}>
+        <Card title={t("Up next")} hueIndex={0}>
+          <Show when={list().length} fallback={<EmptyState nested art="empty-protocol" title={t("No contracts yet.")} />}>
             <div class="rows">
               <For each={list()}>
                 {(c) => <Row name={c.name} sub={when(c)} tile={<PlaceTile b={c} />} value={money(c.amount)} under={under(c)} picked={wide() ? c.id === current()?.id : undefined} onClick={() => (wide() ? pick(c.id) : open({ kind: "contract", id: c.name }))} />}
@@ -92,13 +93,13 @@ function Acts(props: { c: Contract; shut?: boolean }) {
   const { busy, run } = useBusy();
   const drop = () => run(async () => {
     const gone = props.c.name;
-    if (await tell({ do: "deleteContract", name: gone })) { close(); sayDone(`${gone} steht nicht mehr bei den Verträgen.`); }
+    if (await tell({ do: "deleteContract", name: gone })) { close(); sayDone(t("{name} is no longer among your contracts.", { name: gone })); }
   });
   return (
     <>
-      <Show when={!props.c.theirs}><Drop label="Kein Vertrag" ask="Wirklich entfernen?" disabled={busy()} onClick={drop} /></Show>
+      <Show when={!props.c.theirs}><Drop label={t("Not a contract")} ask={t("Really remove?")} disabled={busy()} onClick={drop} /></Show>
       <Show when={props.shut}><Shut /></Show>
-      <Show when={!props.c.theirs && !state.loans.some((l) => l.name === props.c.name) && wayOut(props.c)}><Action label="Kündigung" glyph="IconMail" class="at-cancel" onClick={() => open({ kind: "cancel", id: props.c.name })} /></Show>
+      <Show when={!props.c.theirs && !state.loans.some((l) => l.name === props.c.name) && wayOut(props.c)}><Action label={t("Cancellation")} glyph="IconMail" class="at-cancel" onClick={() => open({ kind: "cancel", id: props.c.name })} /></Show>
     </>
   );
 }
@@ -109,34 +110,34 @@ function Body(props: { c: Contract }) {
   const found = () => foundRhythm(bookings().map((b) => b.day));
   const next = () => nextDebit(props.c);
   const change = (patch: Partial<Contract>) => patchContract(props.c.id!, () => patch);
-  const head = () => (monthly(props.c) ? `im Monat, ${euros(props.c.amount * 12)} im Jahr` : `${rhythmOf(props.c)[2]}, auf den Monat gerechnet ${money(perMonth(props.c))}`);
+  const head = () => (monthly(props.c) ? t("a month, {sum} a year", { sum: euros(props.c.amount * 12) }) : t("{rhythm}, which makes {sum} a month", { rhythm: rhythmOf(props.c)[2], sum: money(perMonth(props.c)) }));
   const facts = () => {
     const { from, start, term, until, notice, account } = props.c;
     const terms = props.c.theirs ? undefined : () => open({ kind: "notice", id: name() });
     const list: [string, string, (() => void)?][] = [];
-    if (next()) list.push(["Nächste Abbuchung", dayOpen(props.c) ? farMonth(next()!.slice(0, 7)) : dayAhead(next()!)]);
-    if (account) list.push(["Konto", accountName(account)]);
-    list.push([start && start > today() ? "Beginnt" : "Läuft seit", start ? farDay(start) : farMonth(from)]);
+    if (next()) list.push([t("Next debit"), dayOpen(props.c) ? farMonth(next()!.slice(0, 7)) : dayAhead(next()!)]);
+    if (account) list.push([t("Account"), accountName(account)]);
+    list.push([start && start > today() ? t("Starts") : t("Running since"), start ? farDay(start) : farMonth(from)]);
     const end = termEnd(props.c);
-    if (term && end && !loan()) list.push(["Mindestlaufzeit", `${spellMonths(term)}, bis ${farDay(end)}`, terms]);
-    if (until) list.push([over(props.c) ? "Beendet" : "Endet", farMonth(until)]);
-    if (loan()) list.push(["Kündigungsfrist", notice || "endet mit der letzten Rate"]);
-    else list.push([term ? "Kündigungsfrist" : "Laufzeit und Kündigung", noticeOf(props.c) || "noch nicht bekannt", terms]);
+    if (term && end && !loan()) list.push([t("Minimum term"), t("{term}, until {day}", { term: spellMonths(term), day: farDay(end) }), terms]);
+    if (until) list.push([over(props.c) ? t("Ended") : t("Ends"), farMonth(until)]);
+    if (loan()) list.push([t("Notice period"), sayNotice(notice) || t("ends with the last payment")]);
+    else list.push([term ? t("Notice period") : t("Term and cancellation"), noticeOf(props.c) || t("not known yet"), terms]);
     return list;
   };
   const why = () => {
     const f = found();
-    if (!f) return "Nach der zweiten Abbuchung erkennt die App den Rhythmus von selbst.";
-    return f[0] === (props.c.every ?? 1) ? "An deinen Abbuchungen erkannt. Stimmt es nicht, änderst du es hier." : `Von dir geändert. An den Abbuchungen erkannt: ${inside(f[1])}.`;
+    if (!f) return t("After the second debit the app works out by itself how often it comes.");
+    return f[0] === (props.c.every ?? 1) ? t("Worked out from your debits. If it isn't right, you can change it here.") : t("Changed by you. Going by the debits it is {rhythm}.", { rhythm: inside(f[1]) });
   };
   /** Whoever begins in the middle of the rhythm has less than the whole debit ready the first time. */
   const reserveWhy = () => {
     const { amount, saved } = props.c;
     const each = perMonth(props.c);
-    if (!next()) return "Es kommt keine Abbuchung mehr, deshalb wird nichts mehr zurückgelegt.";
+    if (!next()) return t("No more debits are coming, so nothing more is set aside.");
     const ready = (saved ?? each) + each * Math.max(0, between(thisMonth(), next()!.slice(0, 7)));
-    const start = ready > amount - each / 2 ? `So liegt das Geld bereit, wenn die ${money(amount)} abgebucht werden.` : `Bis zur nächsten Abbuchung kommen so ${money(ready)} zusammen, ab dann immer die ganzen ${money(amount)}.`;
-    return `${start} Dafür kannst du jeden Monat ${money(each)} weniger ausgeben.`;
+    const start = ready > amount - each / 2 ? t("That way the money is ready when the {sum} is debited.", { sum: money(amount) }) : t("That adds up to {ready} by the next debit, and to the full {sum} every time after that.", { ready: money(ready), sum: money(amount) });
+    return `${start} ${t("In return you have {sum} less to spend every month.", { sum: money(each) })}`;
   };
   const remind = (on: boolean) => {
     if (on) void hearNews();
@@ -145,24 +146,24 @@ function Body(props: { c: Contract }) {
   return (
     <div class="stack">
       <div class="head"><p class="big glim-num">{money(props.c.amount)}</p><p class="quiet">{head()}</p></div>
-      <Show when={props.c.before}>{(before) => <p class="note">Kostet seit {monthName(since(props.c))} {money(Math.abs(props.c.amount - before().amount))} {props.c.amount > before().amount ? "mehr" : "weniger"}.</p>}</Show>
+      <Show when={props.c.before}>{(before) => <p class="note">{t(props.c.amount > before().amount ? "Has cost {sum} more since {month}." : "Has cost {sum} less since {month}.", { month: monthName(since(props.c)), sum: money(Math.abs(props.c.amount - before().amount)) })}</p>}</Show>
       <Show when={monthly(props.c)}><Prices c={props.c} /></Show>
       <Facts list={facts()} />
       <Fitting c={props.c} />
       <ContractPotRow c={props.c} />
-      <Show when={loan()}>{(l) => <div class="rows"><Row name="Zum Kredit" sub="Restschuld, Zinsen und Einmalzahlung" tile={<Tile art={l().art} />} onClick={() => open({ kind: "loan", id: l().id })} /></div>}</Show>
-      <Show when={!loan() && props.c.until}>{(until) => <p class="note ok" role="status">{over(props.c) ? `Gekündigt. Der Vertrag endete im ${farMonth(until())}.` : `Gekündigt. Der Vertrag endet im ${farMonth(until())}.`}</p>}</Show>
-      <Show when={!monthly(props.c) && bookings().length > 0}><h3 class="cap">Bisher abgebucht</h3><Facts list={bookings().slice(0, 4).map((b) => [longDay(b.day).replace(/^\S+ /, ""), money(-(b.split?.sum ?? b.amount))])} /></Show>
-      <Show when={props.c.theirs}><p class="from">Ändern kann diesen Vertrag nur, wer ihn angelegt hat.</p></Show>
+      <Show when={loan()}>{(l) => <div class="rows"><Row name={t("Go to the loan")} sub={t("What you still owe, interest and one-off payment")} tile={<Tile art={l().art} />} onClick={() => open({ kind: "loan", id: l().id })} /></div>}</Show>
+      <Show when={!loan() && props.c.until}>{(until) => <p class="note ok" role="status">{t(over(props.c) ? "Cancelled. The contract ended in {month}." : "Cancelled. The contract ends in {month}.", { month: farMonth(until()) })}</p>}</Show>
+      <Show when={!monthly(props.c) && bookings().length > 0}><h3 class="cap">{t("Debited so far")}</h3><Facts list={bookings().slice(0, 4).map((b) => [longDay(b.day).replace(/^\S+ /, ""), money(-(b.split?.sum ?? b.amount))])} /></Show>
+      <Show when={props.c.theirs}><p class="from">{t("Only whoever created this contract can change it.")}</p></Show>
       <Show when={!loan() && !props.c.theirs}>
-        <div class="labelled rhythm"><Cap hint={why()}>Rhythmus</Cap>
-          <PeriodPick label="Rhythmus" list={RHYTHMS.map(([n, label]) => [`${n}m`, label])} units={["m"]} value={`${props.c.every ?? 1}m`} later onChange={(period) => change({ every: parseInt(period) })} />
+        <div class="labelled rhythm"><Cap hint={why()}>{t("How often")}</Cap>
+          <PeriodPick label={t("How often")} list={RHYTHMS.map(([n, label]) => [`${n}m`, label])} units={["m"]} value={`${props.c.every ?? 1}m`} later onChange={(period) => change({ every: parseInt(period) })} />
         </div>
         <div class="rows">
           <Show when={!monthly(props.c)}>
-            <Switch label={`Jeden Monat ${money(perMonth(props.c))} einplanen`} hint={reserveWhy()} art="z-sparferkel" checked={!!props.c.reserve} onChange={(reserve) => change({ reserve })} />
+            <Switch label={t("Set aside {sum} every month", { sum: money(perMonth(props.c)) })} hint={reserveWhy()} art="z-sparferkel" checked={!!props.c.reserve} onChange={(reserve) => change({ reserve })} />
           </Show>
-          <Switch label="Ans Kündigen erinnern" art="z-glocke" checked={props.c.remind} onChange={remind} />
+          <Switch label={t("Remind me to cancel")} art="z-glocke" checked={props.c.remind} onChange={remind} />
         </div>
         <Show when={props.c.remind && !props.c.until}><Reminder c={props.c} onChange={change} /></Show>
         <Show when={wayOut(props.c)}>
@@ -178,11 +179,11 @@ function Fitting(props: { c: Contract }) {
   const list = () => state.bookings.filter((b) => props.c.fitting?.includes(b.id));
   const tie = (b: Booking) => run(async () => {
     const { name } = props.c;
-    if (await tell({ do: "tieDebit", name, booking: b.id })) sayDone(`Die Buchung vom ${shortDay(b.day)} zählt jetzt zu ${name}.`);
+    if (await tell({ do: "tieDebit", name, booking: b.id })) sayDone(t("The transaction from {day} now belongs to {name}.", { day: shortDay(b.day), name }));
   });
   return (
     <Show when={list().length}>
-      <div class="labelled"><Cap hint={`${tap()} die Buchung an, dann zählt sie zu diesem Vertrag. Wer die Buchung sieht, sieht dann auch den Vertrag.`}>Gehört das auch dazu?</Cap>
+      <div class="labelled"><Cap hint={t("{tap} the transaction to make it part of this contract. Whoever can see the transaction can then see the contract too.", { tap: tap() })}>{t("Does this belong here too?")}</Cap>
         <div class="rows">
           <For each={list()}>{(b) => <Row name={nameOfBooking(b)} sub={`${shortDay(b.day)}, ${accountName(b.account)}`} tile={<BookingTile b={b} />} value={money(-(b.split?.sum ?? b.amount))} onClick={() => { if (!busy()) void tie(b); }} />}</For>
         </div>

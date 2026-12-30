@@ -6,6 +6,7 @@ import { euros, monthName, monthShort, shortDay, tinyDay } from "./format.ts";
 import { course } from "./flows.ts";
 import { Glyph } from "./glyph.tsx";
 import { tap } from "./hints.ts";
+import { t } from "./i18n.ts";
 import { NAMES, daysOfRange, lastMonths, monthOf, monthsOf, nameOf, ownRange, within, type Range } from "./periods.ts";
 import { state } from "./state.ts";
 import { close, open, range, setFocus, setMonth, setRange } from "./store.ts";
@@ -17,21 +18,21 @@ export function PeriodSelect() {
   const month = () => monthOf(range());
   const own = () => range().kind === "own";
   const options = createMemo(() => [
-    { value: "now", label: "Dieser Monat" },
+    { value: "now", label: t("This month") },
     ...(month() && month() !== thisMonth() ? [{ value: "month", label: nameOf(range()) }] : []),
     ...(["6", "12", "24"] as const).map((k) => ({ value: k, label: NAMES[k] })),
-    ...(own() ? [{ value: "own", label: "Eigener" }] : []),
-    { value: "pick", label: own() ? "Zeitraum ändern" : "Eigener Zeitraum" },
+    ...(own() ? [{ value: "own", label: t("Custom") }] : []),
+    { value: "pick", label: own() ? t("Change period") : t("Custom period") },
   ].map((o) => ({ ...o, glyph: () => <Glyph name="IconCalendar" size={16} /> })));
   const pick = (v: string) => { if (v === "now") setMonth(thisMonth()); else if (v === "pick") open({ kind: "range" }); else if (v in NAMES) setRange(lastMonths(v as "6")); };
-  return <Select label="Zeitraum" hideLabel width="fill" options={options()} value={month() === thisMonth() ? "now" : range().kind} onChange={pick} />;
+  return <Select label={t("Period")} hideLabel width="fill" options={options()} value={month() === thisMonth() ? "now" : range().kind} onChange={pick} />;
 }
 
 export function RangeWindow() {
   const [from, setFrom] = createSignal(untrack(() => range().from));
   const [to, setTo] = createSignal(untrack(() => (range().to > today() ? today() : range().to)));
   return (
-    <SheetFrame title="Eigener Zeitraum" foot={saveFoot("Übernehmen", () => { setRange(ownRange(from(), to())); close(); }, () => false, "IconCheck")}>
+    <SheetFrame title={t("Custom period")} foot={saveFoot(t("Apply"), () => { setRange(ownRange(from(), to())); close(); }, () => false, "IconCheck")}>
       <RangeWheels from={from()} to={to()} onPick={(a, b) => { setFrom(a); setTo(b); }} />
     </SheetFrame>
   );
@@ -71,7 +72,7 @@ export function MonthLine(props: { series: Series[]; tint?: Tint; limit?: number
   const tick = (m: string, i: number) => i === at() || n() <= 12 || ((Number(m.slice(5)) - 1) % every() === 0 && (at() < 0 || Math.abs(i - at()) >= near()));
   const pick = (i: number) => setFocus(months()[i]);
   const kind = useScrub(() => plot, n, pick);
-  const said = () => (at() < 0 ? "Ganzer Zeitraum" : `${monthName(months()[at()])}, ${lines().map((l) => `${euros(l.values[at()])} ${l.name}`).join(", ")}`);
+  const said = () => (at() < 0 ? t("Whole period") : `${monthName(months()[at()])}, ${lines().map((l) => `${euros(l.values[at()])} ${l.name}`).join(", ")}`);
   return (
     <div class="stack">
       <div class={props.tint === undefined ? "monthline glim-hue" : "monthline own glim-hue-own"} style={hue(props.tint)}>
@@ -83,12 +84,12 @@ export function MonthLine(props: { series: Series[]; tint?: Tint; limit?: number
           <Show when={props.limit}>{(limit) => <Limit value={limit()} at={y(limit())} name={props.limitName} />}</Show>
           <Show when={n() <= 12}><Index each={lines()}>{(l) => <Index each={l().values}>{(v, i) => <i class={l().quiet ? "dot quiet-line" : "dot"} style={{ "inset-inline-start": `${x(i)}%`, top: `${y(v())}%` }} aria-hidden="true" />}</Index>}</Index></Show>
           <Show when={at() >= 0}><span class="cursor" style={{ "inset-inline-start": `${x(at())}%` }} aria-hidden="true"><Index each={lines()}>{(l) => <i class={l().quiet ? "quiet-line" : undefined} style={{ top: `${y(l().values[at()])}%` }} />}</Index></span></Show>
-          <input type="range" min={0} max={n() - 1} value={at() < 0 ? n() - 1 : at()} aria-label="Monat" aria-valuetext={said()} onInput={(e) => pick(Number(e.currentTarget.value))} onClick={(e) => pick(Number(e.currentTarget.value))} />
+          <input type="range" min={0} max={n() - 1} value={at() < 0 ? n() - 1 : at()} aria-label={t("Month")} aria-valuetext={said()} onInput={(e) => pick(Number(e.currentTarget.value))} onClick={(e) => pick(Number(e.currentTarget.value))} />
         </div>
         <div class="ticks" aria-hidden="true"><For each={months()}>{(m, i) => <Show when={tick(m, i())}><span class={i() === at() ? "on" : undefined} style={{ "inset-inline-start": `${x(i())}%` }}>{n() > 12 && m.endsWith("-01") && i() !== at() ? m.slice(0, 4) : monthShort(m)}</span></Show>}</For></div>
       </div>
       <Show when={lines().length > 1}><p class="key glim-hue" aria-hidden="true"><Index each={lines()}>{(l) => <span><i class={l().quiet ? "in" : undefined} />{l().name}</span>}</Index></p></Show>
-      <Show when={at() >= 0} fallback={<p class="from center">{tap()} in die Linie, um einen Monat anzusehen.</p>}><Action label="Ganzer Zeitraum" glyph="IconUndo" wide onClick={() => setFocus(null)} /></Show>
+      <Show when={at() >= 0} fallback={<p class="from center">{t("{tap} the line to look at a month.", { tap: tap() })}</p>}><Action label={t("Whole period")} glyph="IconUndo" wide onClick={() => setFocus(null)} /></Show>
     </div>
   );
 }
@@ -117,15 +118,15 @@ export function DayLine(props: { range: Range; list: Booking[]; sign?: number; a
             <path class="area" d={`${line(mine())}L${x(last())} 200H0Z`} />
             <path class="line" d={line(mine())} />
           </svg>
-          <Show when={props.limit}>{(limit) => <Limit value={limit()} at={y(limit()) / 2} name="Limit" />}</Show>
+          <Show when={props.limit}>{(limit) => <Limit value={limit()} at={y(limit()) / 2} name={t("Limit")} />}</Show>
           <span class="cursor" style={{ "inset-inline-start": `${x(at()) / 10}%` }} aria-hidden="true"><i style={{ top: `${y(mine()[at()]) / 2}%` }} /></span>
-          <input type="range" style={{ width: `${Math.max(2, x(last()) / 10)}%` }} min={0} max={last()} value={at()} aria-label="Tag" aria-valuetext={`${shortDay(days()[at()])}, ${euros(mine()[at()])}${props.usual ? `, sonst ${euros(props.usual[at()])}` : ""}`} onInput={(e) => props.onPick(Number(e.currentTarget.value))} />
+          <input type="range" style={{ width: `${Math.max(2, x(last()) / 10)}%` }} min={0} max={last()} value={at()} aria-label={t("Day")} aria-valuetext={`${shortDay(days()[at()])}, ${euros(mine()[at()])}${props.usual ? `, ${t("usually {sum}", { sum: euros(props.usual[at()]) })}` : ""}`} onInput={(e) => props.onPick(Number(e.currentTarget.value))} />
         </div>
         <div class="ends" aria-hidden="true"><span>{end(days()[0])}</span><span>{end(days()[n() - 1])}</span></div>
       </div>
-      <Show when={props.usual}><p class="key glim-hue" aria-hidden="true"><span><i />{nameOf(props.range)}</span><span><i class="dash" />Sonst</span></p></Show>
+      <Show when={props.usual}><p class="key glim-hue" aria-hidden="true"><span><i />{nameOf(props.range)}</span><span><i class="dash" />{t("Usual")}</span></p></Show>
     </div>
   );
 }
-export const WEEK = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+export const WEEK = [t("Mo"), t("Tu"), t("We"), t("Th"), t("Fr"), t("Sa"), t("Su")];
 export const leadOf = (iso: string) => (new Date(`${iso}T12:00:00`).getDay() + 6) % 7;

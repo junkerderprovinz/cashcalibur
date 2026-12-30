@@ -7,6 +7,7 @@ import { ordinary, spentAll } from "./flows.ts";
 import { daysBetween, euros, farDay, farMonth, money, monthName, relativeDay } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { inside, ownTarget } from "./goal-end.ts";
+import { named, plural, t } from "./i18n.ts";
 import { LoanRow } from "./loan-pages.tsx";
 import { debts } from "./loans.ts";
 import { bestDepot, nextPayout, paid } from "./payouts.ts";
@@ -29,10 +30,10 @@ const Lead = (props: { value: number; sub: JSX.Element; to: string; name: string
 );
 
 export const YearCard = () => (
-  <Card title="Dein Jahr" hueIndex={6}>
+  <Card title={t("Your year")} hueIndex={6}>
     <button type="button" class="yearcard" onClick={() => go("rueckblick")}>
       <span class="yearcard-art" aria-hidden="true"><Picture art="p-feuerwerk" /><i /><i /><i /></span>
-      <span class="tx"><b>Dein Jahr {thisMonth().slice(0, 4)}</b><span class="sb">Was teuer war, wo du oft warst und was übrig blieb</span></span>
+      <span class="tx"><b>{t("Your year {year}", { year: thisMonth().slice(0, 4) })}</b><span class="sb">{t("What cost a lot, where you often went and what was left")}</span></span>
       <span class="chev" aria-hidden="true"><Glyph name="IconForward" size={14} /></span>
     </button>
   </Card>
@@ -44,16 +45,16 @@ function MonthCard() {
   const byNow = () => usual()[Number(today().slice(8)) - 1];
   const whole = () => usual().at(-1) ?? 0;
   const compared = () => {
-    if (!whole()) return "ausgegeben";
+    if (!whole()) return t("spent");
     const more = out() - byNow();
-    return Math.abs(more) < 10 ? "ausgegeben, so viel wie sonst" : `ausgegeben, ${euros(Math.abs(more))} ${more > 0 ? "mehr" : "weniger"} als sonst`;
+    return Math.abs(more) < 10 ? t("spent, about the same as usual") : t(more > 0 ? "spent, {sum} more than usual" : "spent, {sum} less than usual", { sum: euros(Math.abs(more)) });
   };
   return (
-    <Card title="Dieser Monat" hint="Verglichen wird mit dem, was du sonst bis zu diesem Tag ausgegeben hast." hueIndex={1}>
-      <Lead name="Dieser Monat" value={out()} to="auswertung" days={monthRange(thisMonth())} sub={compared()} />
+    <Card title={t("This month")} hint={t("Compared with what you have usually spent by this day.")} hueIndex={1}>
+      <Lead name={t("This month")} value={out()} to="auswertung" days={monthRange(thisMonth())} sub={compared()} />
       <Show when={whole() > 0}>
         <Bar share={out() / whole()} mark={Math.min(1, byNow() / whole())} />
-        <p class="from after">Ein ganzer Monat kostet dich sonst etwa {euros(whole())}.</p>
+        <p class="from after">{t("A whole month usually costs you about {sum}.", { sum: euros(whole()) })}</p>
       </Show>
     </Card>
   );
@@ -63,9 +64,9 @@ function WhatForCard() {
   const month = () => monthRange(thisMonth());
   const list = createMemo(() => spentParts(month()).slice(0, 4));
   return (
-    <Card title={`Ausgaben im ${monthName(thisMonth())}`} hueIndex={5}>
-      <Show when={list().length} fallback={<EmptyState nested art="empty" title="In diesem Monat noch nichts." />}>
-        <div class="rows"><For each={list()}>{({ name, sum }) => <Row name={name ?? "Ohne Kategorie"} value={euros(sum)} tile={<CategoryTile name={name} />} below={<Bar share={sum / list()[0].sum} tint={state.categories.find((c) => c.name === name)?.hue} />} onClick={() => toCategory(name, month())} />}</For></div>
+    <Card title={t("Spending in {month}", { month: monthName(thisMonth()) })} hueIndex={5}>
+      <Show when={list().length} fallback={<EmptyState nested art="empty" title={t("Nothing this month yet.")} />}>
+        <div class="rows"><For each={list()}>{({ name, sum }) => <Row name={name ? named(name) : t("No category")} value={euros(sum)} tile={<CategoryTile name={name} />} below={<Bar share={sum / list()[0].sum} tint={state.categories.find((c) => c.name === name)?.hue} />} onClick={() => toCategory(name, month())} />}</For></div>
       </Show>
     </Card>
   );
@@ -74,10 +75,10 @@ function WhatForCard() {
 function DeadlineCard() {
   const left = (by: string) => daysBetween(today(), by);
   return (
-    <Card title="Kündigungsfristen" hueIndex={2}>
+    <Card title={t("Cancellation deadlines")} hueIndex={2}>
       <div class="rows">
         <For each={deadlines().slice(0, 3)}>
-          {({ c, by }) => <Row name={c.name} sub={`bis ${farDay(by)}`} tile={<CategoryTile name={c.category} sub={lastDebit(c.name)?.sub} />} value={left(by) <= 60 ? (left(by) === 1 ? "1 Tag" : `${left(by)} Tage`) : undefined} ask={left(by) <= 14} onClick={() => open({ kind: c.theirs ? "contract" : "cancel", id: c.name })} />}
+          {({ c, by }) => <Row name={c.name} sub={t("by {day}", { day: farDay(by) })} tile={<CategoryTile name={c.category} sub={lastDebit(c.name)?.sub} />} value={left(by) <= 60 ? plural(left(by), "1 day", "{n} days") : undefined} ask={left(by) <= 14} onClick={() => open({ kind: c.theirs ? "contract" : "cancel", id: c.name })} />}
         </For>
       </div>
     </Card>
@@ -88,10 +89,10 @@ function GoalsCard() {
   const saved = () => state.goals.reduce((s, g) => s + g.saved, 0);
   const target = () => state.goals.reduce((s, g) => s + ownTarget(g), 0);
   return (
-    <Card title="Sparziele" hueIndex={3}>
-      <Show when={state.goals.length} fallback={<EmptyState nested art="empty-storage" title="Worauf sparst du gerade?" action={<Action label="Sparziel anlegen" glyph="IconAdd" onClick={() => open({ kind: "goal" })} />} />}>
-        <Lead name="Sparziele" value={saved()} to="ziele" sub={`von ${euros(target())} zurückgelegt`} />
-        <div class="goaltiles"><For each={state.goals.slice(0, 3)}>{(g) => <button type="button" class="goaltile" onClick={() => open({ kind: "goal", id: g.id })}><PicRing share={inside(g) / g.target} art={g.art} name={g.name} /><span class="nm">{g.name}</span><b class="glim-num">{euros(inside(g))}</b><span class="sb">von {euros(g.target)}</span></button>}</For></div>
+    <Card title={t("Savings goals")} hueIndex={3}>
+      <Show when={state.goals.length} fallback={<EmptyState nested art="empty-storage" title={t("What are you saving for right now?")} action={<Action label={t("Create a savings goal")} glyph="IconAdd" onClick={() => open({ kind: "goal" })} />} />}>
+        <Lead name={t("Savings goals")} value={saved()} to="ziele" sub={t("of {sum} set aside", { sum: euros(target()) })} />
+        <div class="goaltiles"><For each={state.goals.slice(0, 3)}>{(g) => <button type="button" class="goaltile" onClick={() => open({ kind: "goal", id: g.id })}><PicRing share={inside(g) / g.target} art={g.art} name={g.name} /><span class="nm">{g.name}</span><b class="glim-num">{euros(inside(g))}</b><span class="sb">{t("of {sum}", { sum: euros(g.target) })}</span></button>}</For></div>
       </Show>
     </Card>
   );
@@ -100,9 +101,9 @@ function GoalsCard() {
 function LoansCard() {
   const d = createMemo(() => debts(state.loans));
   return (
-    <Card title="Kredite" hint="Was du noch schuldest, ist von deinem Vermögen nicht abgezogen." hueIndex={6}>
-      <Show when={state.loans.length} fallback={<EmptyState nested art="empty-protocol" title="Zahlst du gerade etwas ab?" action={<Action label="Kredit eintragen" glyph="IconAdd" onClick={() => open({ kind: "loan" })} />} />}>
-        <Lead name="Kredite" value={d().left} to="kredite" sub={d().left > 0 ? `noch offen, schuldenfrei im ${farMonth(d().end)}` : "alles zurückgezahlt"} />
+    <Card title={t("Loans")} hint={t("What you still owe is not taken off your net worth.")} hueIndex={6}>
+      <Show when={state.loans.length} fallback={<EmptyState nested art="empty-protocol" title={t("Are you paying something off right now?")} action={<Action label={t("Add a loan")} glyph="IconAdd" onClick={() => open({ kind: "loan" })} />} />}>
+        <Lead name={t("Loans")} value={d().left} to="kredite" sub={d().left > 0 ? t("still owed, debt-free in {month}", { month: farMonth(d().end) }) : t("all paid back")} />
         <div class="rows"><For each={state.loans.slice(0, 3)}>{(l) => <LoanRow l={l} />}</For></div>
       </Show>
     </Card>
@@ -110,27 +111,27 @@ function LoansCard() {
 }
 
 const LatestCard = () => (
-  <Card title="Letzte Buchungen" hueIndex={0}>
-    <Show when={state.bookings.length} fallback={<EmptyState nested art="empty" title="Hier gibt es noch keine Buchungen." />}>
+  <Card title={t("Latest transactions")} hueIndex={0}>
+    <Show when={state.bookings.length} fallback={<EmptyState nested art="empty" title={t("There are no transactions here yet.")} />}>
       <div class="rows"><For each={state.bookings.slice(0, 4)}>{(b) => <BookingRow b={b} day={relativeDay(b.day, today())} />}</For></div>
-      <Action label="Alle Buchungen" glyph="IconViewList" wide onClick={() => showBookings({})} />
+      <Action label={t("All transactions")} glyph="IconViewList" wide onClick={() => showBookings({})} />
     </Show>
   </Card>
 );
 
 const ProjectsCard = () => (
-  <Card title="Sammlungen" hueIndex={2}>
-    <Show when={state.projects.length} fallback={<EmptyState nested art="empty-shares" title="Noch nichts gesammelt." action={<Action label="Anlegen" glyph="IconAdd" onClick={() => open({ kind: "project" })} />} />}>
+  <Card title={t("Collections")} hueIndex={2}>
+    <Show when={state.projects.length} fallback={<EmptyState nested art="empty-shares" title={t("Nothing collected yet.")} action={<Action label={t("Create")} glyph="IconAdd" onClick={() => open({ kind: "project" })} />} />}>
       <div class="rows"><For each={state.projects.toSorted((a, b) => b.to.localeCompare(a.to)).slice(0, 2)}>{(p) => <ProjectRow p={p} />}</For></div>
-      <Action label="Alle ansehen" glyph="IconFolder" wide onClick={() => go("projekte")} />
+      <Action label={t("View all")} glyph="IconFolder" wide onClick={() => go("projekte")} />
     </Show>
   </Card>
 );
 
 const DividendsCard = () => (
-  <Card title="Dividenden" hueIndex={3}>
-    <Lead name="Dividenden" value={paid()} to={bestDepot() ? `konto/${bestDepot().id}` : "vermoegen"} sub="in diesem Jahr ausgezahlt" />
-    <Show when={nextPayout()}>{(next) => <p class="from after">Im {farMonth(next().month)} kommen voraussichtlich {money(next().sum)} dazu.</p>}</Show>
+  <Card title={t("Dividends")} hueIndex={3}>
+    <Lead name={t("Dividends")} value={paid()} to={bestDepot() ? `konto/${bestDepot().id}` : "vermoegen"} sub={t("paid out this year")} />
+    <Show when={nextPayout()}>{(next) => <p class="from after">{t("Another {sum} is expected in {month}.", { month: farMonth(next().month), sum: money(next().sum) })}</p>}</Show>
   </Card>
 );
 

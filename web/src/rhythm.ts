@@ -1,16 +1,17 @@
 import { thisMonth, today } from "./calendar.ts";
 import type { Contract, Rhythm } from "./data.ts";
 import { daysBetween } from "./format.ts";
+import { t } from "./i18n.ts";
 import { daysIn, nextDayOf } from "./periods.ts";
 import { state } from "./state.ts";
 
 export const RHYTHMS: [Rhythm, string, string][] = [
-  [1, "Jeden Monat", "im Monat"], [2, "Alle 2 Monate", "alle 2 Monate"], [3, "Vierteljährlich", "im Vierteljahr"], [6, "Halbjährlich", "im halben Jahr"], [12, "Jährlich", "im Jahr"], [24, "Alle 2 Jahre", "alle 2 Jahre"],
+  [1, t("Every month"), t("a month")], [2, t("Every 2 months"), t("every 2 months")], [3, t("Every quarter"), t("a quarter")], [6, t("Every 6 months"), t("every 6 months")], [12, t("Every year"), t("a year")], [24, t("Every 2 years"), t("every 2 years")],
 ];
 /** Any other number of months reads like those to pick from. */
 export function rhythmFor(every: number): [Rhythm, string, string] {
-  const said = every % 12 ? `alle ${every} Monate` : `alle ${every / 12} Jahre`;
-  return RHYTHMS.find(([n]) => n === every) ?? [every, `A${said.slice(1)}`, said];
+  const said = every % 12 ? t("every {n} months", { n: every }) : t("every {n} years", { n: every / 12 });
+  return RHYTHMS.find(([n]) => n === every) ?? [every, said[0].toUpperCase() + said.slice(1), said];
 }
 export const rhythmOf = (c: Contract) => rhythmFor(c.every ?? 1);
 /** The rhythm that fits the distance between the last debits, newest first, once there are two. Those less than half a month apart belong together. */

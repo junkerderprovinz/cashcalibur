@@ -1,5 +1,5 @@
 import cases from "../../server/src/notice-cases.json";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Contract } from "./data.ts";
 import { answer } from "./fake-state.ts";
 
@@ -140,4 +140,34 @@ test("a debit can come after any number of months", () => {
 
 test("a reminder picked for a deadline comes after three months once there is none", () => {
   expect(notice.reminderOf(contract({ notice: "Jederzeit", remindIn: "2m", remindFrom: "2026-12-01" }))).toMatchObject({ at: "3m", day: "2027-03-01" });
+});
+
+describe("in English", () => {
+  async function speaking() {
+    vi.resetModules();
+    vi.stubGlobal("localStorage", { getItem: () => "en", setItem: () => {} });
+    vi.stubGlobal("fetch", async () => Response.json(answer({ today: "2026-12-22" })));
+    await (await import("./state.ts")).sync();
+    return import("./notice.ts");
+  }
+  test.each([
+    ["3 Monate zum Jahresende", "3 months to the end of the year"], ["6 Wochen zum 15. März", "6 weeks to 15 March"], ["1 Tag zum Monatsende", "1 day to the end of the month"],
+    ["1 Monat, jederzeit", "1 month, at any time"], ["Jederzeit", "At any time"], ["Zum 1. Dezember", "To 1 December"],
+  ])("the stored notice %j reads %j", async (stored, shown) => {
+    expect((await speaking()).sayNotice(stored)).toBe(shown);
+  });
+  test.each(["", "Siehe Vertrag", "Bis zum 10. des Vormonats", "3 Monate zum Jahresende, nur per Brief"])("a notice that holds something else stays as it is: %j", async (text) => {
+    expect((await speaking()).sayNotice(text)).toBe(text);
+  });
+  test("a picked notice is still stored in German", async () => {
+    const { spellNotice, spellPeriod } = await speaking();
+    expect(spellNotice({ ahead: "6w", end: "03-15" })).toBe("6 Wochen zum 15. März");
+    expect(spellPeriod("6w")).toBe("6 weeks");
+  });
+  test("the notice after a minimum term is in English too", async () => {
+    const { noticeOf } = await speaking();
+    expect(noticeOf({ ...year, notice: "3 Monate zum 15. März" })).toBe("3 months, then to 15 March");
+    expect(noticeOf({ ...year, notice: "Zum Jahresende" })).toBe("Then to the end of the year");
+    expect(noticeOf({ notice: "1 Monat, jederzeit" })).toBe("1 month, at any time");
+  });
 });

@@ -5,6 +5,7 @@ import { coinWorth, drawCoin, stepCoins, type Coin, type Jar } from "./coin-jar.
 import type { Art, Expected, Tint } from "./data.ts";
 import { currencySign, daysBetween, euros, money, monthShort, shortDay, tinyDay } from "./format.ts";
 import { tap } from "./hints.ts";
+import { named, t } from "./i18n.ts";
 import { span, still } from "./motion.ts";
 import { monthRange, nextDayOf } from "./periods.ts";
 import { freeLabel, freeLine, isShort, leftLabel, paid } from "./shortfall.ts";
@@ -22,13 +23,13 @@ const artOf = (b: Expected) => {
 function Figure(props: { label: string; value: number; line: string }) {
   const f = createMemo(free);
   return (
-    <button type="button" class="hero glim-hue" aria-label="So setzt sich der freie Betrag zusammen" onClick={() => open({ kind: "free" })}>
+    <button type="button" class="hero glim-hue" aria-label={t("What the free amount is made of")} onClick={() => open({ kind: "free" })}>
       <span class="hero-label">{props.label}</span>
       <span class="hero-figure glim-num"><Rolling value={Math.abs(props.value)} format={money} /></span>
       <span class="hero-line">{props.line}</span>
       <span class="hero-sum">
-        <span><b class="glim-num">{euros(f().balance)}</b>auf dem {f().from ?? "Konto"}</span><i aria-hidden="true">−</i><span><b class="glim-num">{euros(f().owed)}</b>wird noch abgebucht</span>
-        <Show when={f().aside > 0}><i aria-hidden="true">−</i><span><b class="glim-num">{euros(f().aside)}</b>zurückgelegt</span></Show>
+        <span><b class="glim-num">{euros(f().balance)}</b>{f().from ? t("in {account}", { account: named(f().from!) }) : t("in the account")}</span><i aria-hidden="true">−</i><span><b class="glim-num">{euros(f().owed)}</b>{t("still to be debited")}</span>
+        <Show when={f().aside > 0}><i aria-hidden="true">−</i><span><b class="glim-num">{euros(f().aside)}</b>{t("set aside")}</span></Show>
       </span>
     </button>
   );
@@ -126,10 +127,14 @@ function Road() {
   const left = () => (day() ? Math.round(f().left - ((f().left - f().atPayday) / f().days) * day()) : f().left);
   const place = (t: number): JSX.CSSProperties => { const p = spot(s(), t); return { "inset-inline-start": `${(p.x / s().w) * 100}%`, top: `${(p.y / s().h) * 100}%` }; };
   const label = () => (day() ? leftLabel(left(), day() < f().days ? then() : undefined) : freeLabel());
-  const said = () => { const missing = isShort(left()) ? "es fehlen " : ""; return day() ? `${shortDay(then())}, ${missing}etwa ${euros(Math.abs(left()))}` : `Heute, ${missing}${money(Math.abs(left()))}`; };
+  const said = () => {
+    const short = isShort(left());
+    if (!day()) return `${t("Today")}, ${short ? t("{sum} short", { sum: money(-left()) }) : money(Math.abs(left()))}`;
+    return t(short ? "{day}, about {sum} short" : "{day}, about {sum}", { day: shortDay(then()), sum: euros(Math.abs(left())) });
+  };
   return (
     <section class="head-road">
-      <Figure label={label()} value={left()} line={day() ? "Wenn du weiter so viel ausgibst wie bisher" : freeLine()} />
+      <Figure label={label()} value={left()} line={day() ? t("If you keep spending as you have so far") : freeLine()} />
       <div ref={box} class="road glim-hue" style={{ "aspect-ratio": `${s().w} / ${s().h}` }} data-held={held() ? "" : undefined} onClick={send}>
         <svg viewBox={`0 0 ${s().w} ${s().h}`} aria-hidden="true">
           <path class="road-edge" d={route().path} transform="translate(0 6)" />
@@ -138,14 +143,14 @@ function Road() {
           <path ref={trail} class="road-gold" d={route().path} />
           <path class="road-line" d={route().path} />
         </svg>
-        <button type="button" class="road-end" style={place(1)} aria-label={paid() ? `Zahltag, ${money(payday().amount)} am ${shortDay(payday().day)}` : `Monatsende am ${shortDay(payday().day)}`} onClick={() => (paid() ? openComing(payday()) : open({ kind: "free" }))}>
-          <b>{paid() ? "Zahltag" : "Monatsende"}</b><small>{tinyDay(payday().day)}</small><svg viewBox="0 0 28 48" aria-hidden="true"><path d={ARROW} /></svg><Picture art={paid() ? artOf(payday()) : "z-kalender"} letter={payday().name} /><i /><i /><i />
+        <button type="button" class="road-end" style={place(1)} aria-label={paid() ? t("Payday, {sum} on {day}", { sum: money(payday().amount), day: shortDay(payday().day) }) : t("End of the month on {day}", { day: shortDay(payday().day) })} onClick={() => (paid() ? openComing(payday()) : open({ kind: "free" }))}>
+          <b>{paid() ? t("Payday") : t("Month end")}</b><small>{tinyDay(payday().day)}</small><svg viewBox="0 0 28 48" aria-hidden="true"><path d={ARROW} /></svg><Picture art={paid() ? artOf(payday()) : "z-kalender"} letter={payday().name} /><i /><i /><i />
         </button>
         <For each={f().debits}>
           {(b, i) => {
-            const t = () => share(Math.min(f().days, daysBetween(today(), b.day)));
+            const along = () => share(Math.min(f().days, daysBetween(today(), b.day)));
             return (
-              <button type="button" class={i() % 2 === 0 ? "stop up" : "stop"} data-at={t()} style={{ ...place(t()), "--i": i() }} aria-label={`${b.name}, ${money(-b.amount)} ${isVague(b) ? "im" : "am"} ${dayOf(b)}`} onClick={() => openComing(b)}>
+              <button type="button" class={i() % 2 === 0 ? "stop up" : "stop"} data-at={along()} style={{ ...place(along()), "--i": i() }} aria-label={t(isVague(b) ? "{name}, {sum} in {month}" : "{name}, {sum} on {day}", { name: b.name, sum: money(-b.amount), month: dayOf(b), day: dayOf(b) })} onClick={() => openComing(b)}>
                 <span><Picture art={artOf(b)} letter={b.name} /></span>
                 <b class="glim-num">{euros(-b.amount)}</b><small>{isVague(b) ? monthShort(b.day.slice(0, 7)) : tinyDay(b.day)}</small>
               </button>
@@ -153,11 +158,11 @@ function Road() {
           }}
         </For>
         <div
-          ref={coin} class="road-coin" role="slider" tabIndex={0} aria-label="Blick auf einen Tag bis zum Gehalt" aria-valuemin={0} aria-valuemax={f().days} aria-valuenow={day()} aria-valuetext={said()}
+          ref={coin} class="road-coin" role="slider" tabIndex={0} aria-label={t("Look ahead to a day before payday")} aria-valuemin={0} aria-valuemax={f().days} aria-valuenow={day()} aria-valuetext={said()}
           onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setHeld(true); }} onPointerMove={move} onPointerUp={back} onPointerCancel={back} onKeyDown={key} onBlur={() => { if (day() > 0) back(); }}
         ><i aria-hidden="true" /></div>
       </div>
-      <p class="from center">{away() ? `${tap()} die Münze an, dann rollt sie zurück zu heute.` : `${tap()} auf die Straße oder zieh die Münze, dann siehst du, was an dem Tag noch da ist.`}</p>
+      <p class="from center">{t(away() ? "{tap} the coin and it rolls back to today." : "{tap} the road or drag the coin to see what will be left on that day.", { tap: tap() })}</p>
     </section>
   );
 }
@@ -249,12 +254,12 @@ function JarHead() {
   return (
     <section class="head-jar">
       <Figure label={freeLabel()} value={f().left} line={freeLine()} />
-      <div class="jar" role="img" aria-label={`Ein Glas mit Münzen, jede steht für ${euros(each())}. ${gold()} sind frei, ${grey()} werden noch abgebucht.`}>
+      <div class="jar" role="img" aria-label={t("A jar of coins, each one stands for {sum}. {gold} are free, {grey} are still to be debited.", { sum: euros(each()), gold: gold(), grey: grey() })}>
         <canvas ref={view} style={{ width: `${W}px`, height: `${H}px` }} />
         <i class="jar-glass" /><i class="jar-shine" /><i class="jar-rim" />
       </div>
-      <p class="key" aria-hidden="true"><span><i class="gold" />frei</span><span><i class="silver" />wird noch abgebucht</span></p>
-      <p class="from center">Jede Münze steht für {euros(each())}. {tap()} ins Glas, dann purzeln sie.</p>
+      <p class="key" aria-hidden="true"><span><i class="gold" />{t("free")}</span><span><i class="silver" />{t("still to be debited")}</span></p>
+      <p class="from center">{t("Each coin stands for {sum}. {tap} the jar and watch them tumble.", { sum: euros(each()), tap: tap() })}</p>
     </section>
   );
 }
@@ -262,15 +267,15 @@ function JarHead() {
 const R = 100;
 const ROUND = 2 * Math.PI * R;
 const APART = 0.37;
-const FREE = "Noch frei";
-const SPENT = "ausgegeben";
-const LOOSE = "Ohne Kategorie";
+const FREE = t("Left to spend");
+const SPENT = t("spent");
+const LOOSE = t("No category");
 interface Part { id: string; art: Art | null; sum: number; tint?: Tint; line: string; run: () => void }
 /** The month as a circle: what is still free, what goes off soon and where the rest went. */
 function CircleHead() {
   const [at, setAt] = createSignal<string | null>(null);
   const f = createMemo(free);
-  const until = () => `bis ${shortDay(payday().day)}`;
+  const until = () => t("until {day}", { day: shortDay(payday().day) });
   const explain = () => open({ kind: "free" });
   const arcs = createMemo((): Part[] => {
     const r = monthRange(thisMonth());
@@ -281,9 +286,9 @@ function CircleHead() {
     const rest = spent.slice(7);
     return [
       { id: FREE, art: "geldbeutel", sum: f().left, line: until(), run: explain },
-      { id: "Wird noch abgebucht", art: "z-kalender", sum: f().owed, line: until(), run: explain },
+      { id: t("Still to be debited"), art: "z-kalender", sum: f().owed, line: until(), run: explain },
       ...spent.slice(0, 7),
-      { id: `${rest.length} weitere`, art: "z-kiste", sum: rest.reduce((s, c) => s + c.sum, 0), line: SPENT, run: () => { set({ range: r, focus: null }); go("auswertung"); } },
+      { id: t("{n} more", { n: rest.length }), art: "z-kiste", sum: rest.reduce((s, c) => s + c.sum, 0), line: SPENT, run: () => { set({ range: r, focus: null }); go("auswertung"); } },
     ].filter((a) => a.sum > 0);
   });
   const placed = createMemo(() => {
@@ -306,16 +311,16 @@ function CircleHead() {
           <circle r={R} class="arc track" />
           <Index each={placed()}>{(a, i) => <circle r={R} class={`arc ${a().id === FREE ? "own" : a().tint === undefined ? "grey" : "glim-hue-own"}${here().id !== a().id && at() ? " dim" : ""}`} style={{ ...hue(a().tint), "--i": i, "--round": ROUND }} stroke-dasharray={`${Math.max(1.5, a().len - 3)} ${ROUND}`} stroke-dashoffset={-a().start - 1.5} onClick={() => pick(a().id)} />}</Index>
         </g></svg>
-        <Index each={spots()}>{(p, i) => <button type="button" class="spot" aria-pressed={at() === p().id} aria-label={`${p().id}, ${euros(p().sum)}`} style={{ "inset-inline-start": `${50 + (Math.sin(p().a) * 146 * 100) / 380}%`, top: `${50 - (Math.cos(p().a) * 142 * 100) / 340}%`, "--i": i }} onClick={() => pick(p().id)}><Picture art={p().art} letter={p().id} /></button>}</Index>
-        <button type="button" class="circle-mid" aria-label={here().id === FREE ? "So setzt sich der freie Betrag zusammen" : `${here().id}, ansehen`} onClick={() => here().run()}>
-          <span class="hero-label">{isShort(here().sum) ? "Es fehlen" : here().id}</span>
+        <Index each={spots()}>{(p, i) => <button type="button" class="spot" aria-pressed={at() === p().id} aria-label={`${named(p().id)}, ${euros(p().sum)}`} style={{ "inset-inline-start": `${50 + (Math.sin(p().a) * 146 * 100) / 380}%`, top: `${50 - (Math.cos(p().a) * 142 * 100) / 340}%`, "--i": i }} onClick={() => pick(p().id)}><Picture art={p().art} letter={named(p().id)} /></button>}</Index>
+        <button type="button" class="circle-mid" aria-label={here().id === FREE ? t("What the free amount is made of") : t("View {name}", { name: named(here().id) })} onClick={() => here().run()}>
+          <span class="hero-label">{isShort(here().sum) ? t("You are short by") : named(here().id)}</span>
           <span class="hero-figure glim-num"><Rolling value={Math.abs(here().sum)} format={euros} /></span>
           <span class="from">{here().line}</span>
         </button>
       </div>
-      <p class="hero-line center"><Show when={!isShort(f().left)}>Bis zum {paid() ? "Gehalt" : "Monatsende"} sind es {euros(f().perDay)} am Tag. </Show>{euros(f().owed)} werden noch abgebucht, die sind schon abgezogen.</p>
-      <p class="from center">{tap()} einen Teil an, dann siehst du, was dahintersteckt.</p>
+      <p class="hero-line center"><Show when={!isShort(f().left)}>{t(paid() ? "That is {sum} a day until payday." : "That is {sum} a day until the end of the month.", { sum: euros(f().perDay) })} </Show>{t("{sum} is still to be debited, and that is already taken off.", { sum: euros(f().owed) })}</p>
+      <p class="from center">{t("{tap} a part to see what is behind it.", { tap: tap() })}</p>
     </section>
   );
 }
-export const HEADS: { id: HeadId; name: string; body: () => JSX.Element }[] = [{ id: "weg", name: "Weg", body: () => <Road /> }, { id: "glas", name: "Münzglas", body: () => <JarHead /> }, { id: "kreis", name: "Kreis", body: () => <CircleHead /> }];
+export const HEADS: { id: HeadId; name: string; body: () => JSX.Element }[] = [{ id: "weg", name: t("Road"), body: () => <Road /> }, { id: "glas", name: t("Coin jar"), body: () => <JarHead /> }, { id: "kreis", name: t("Circle"), body: () => <CircleHead /> }];
