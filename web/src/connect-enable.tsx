@@ -1,11 +1,13 @@
-import { For, Show, createSignal, type Accessor } from "solid-js";
+import { For, Show, createSignal, onMount, type Accessor, type JSX } from "solid-js";
 import { BANK_LIMITS, fileOnly, findBanks, type Listed } from "./bank-list.ts";
 import { BankTile } from "./bank-tile.tsx";
 import { useBusy } from "./busy.ts";
 import { leaving } from "./came-back.ts";
 import { Field } from "./fields.tsx";
 import { toClipboard } from "./files.ts";
+import { Glyph } from "./glyph.tsx";
 import { language, t } from "./i18n.ts";
+import { applicationIn } from "./key-file.ts";
 import { pickFile } from "./pick-file.ts";
 import { sentence } from "./refusals.ts";
 import { state } from "./state.ts";
@@ -44,11 +46,14 @@ export function renewEnable(way: Way, bank: string): Accessor<FrameParts> {
   return () => parts;
 }
 
-const ReturnAddress = () => (
-  <>
-    <p class="link">{RETURN}</p>
-    <Action label={t("Copy address")} glyph="IconCopy" wide onClick={() => void toClipboard(RETURN, t("The address is copied."))} />
-  </>
+const APPLICATIONS = "https://enablebanking.com/cp/applications";
+const ToEnable = () => <Action label={t("Open Enable Banking")} glyph="IconExternalLink" wide onClick={() => { window.open(APPLICATIONS, "_blank", "noopener"); }} />;
+const Copied = (props: { name: string; text: string }) => (
+  <Row name={props.name} sub={props.text} class="copied" end={<Glyph name="IconCopy" size={18} />} onClick={() => void toClipboard(props.text, t("{what} is copied.", { what: props.name }))} />
+);
+const ReturnAddress = () => <div class="rows"><Copied name={t("Redirect URL")} text={RETURN} /></div>;
+const Step = (props: { n: number; title: string; text: string; children: JSX.Element }) => (
+  <li class="guide-step"><span class="guide-n glim-num" aria-hidden="true">{props.n}</span><div class="stack"><h3>{props.title}</h3><p class="from">{props.text}</p>{props.children}</div></li>
 );
 
 /** Works for every bank that Enable Banking reaches, once the user has their own access there. */
@@ -78,7 +83,7 @@ export function byEnable(way: Way, byStatement: (bank: string) => void) {
     const [app, setApp] = createSignal("");
     const [key, setKey] = createSignal<File>();
     const { busy, run } = useBusy();
-    const choose = async () => { const file = await pickFile(".pem,.key"); if (file) setKey(file); };
+    const choose = async () => { const file = await pickFile(".pem,.key"); if (file) { setKey(file); setApp(applicationIn(file.name) ?? ""); } };
     const go = () => run(async () => {
       const done = await attempt(ask<{ active: boolean; allowed: boolean }>("PUT", "enable", { app: app().trim(), key: await key()!.text(), address: location.origin }));
       if (!done) return;
@@ -90,11 +95,21 @@ export function byEnable(way: Way, byStatement: (bank: string) => void) {
       title: t("Set up Enable Banking"), back: way.back,
       body: (
         <div class="stack">
-          <p class="said">{t("You only do this once, and then it covers banks all over Europe. You get both in your account at Enable Banking.")}</p>
-          <Field label={t("Application ID")} glyph="IconKey" value={app()} onChange={setApp} />
-          <Action label={key()?.name ?? t("Choose the key file")} glyph={key() ? "IconCheck" : "IconUpload"} wide onClick={() => void choose()} />
-          <p class="from">{t("Enter this there as the redirect URL:")}</p>
-          <ReturnAddress />
+          <p class="said">{t("You only do this once, and then it covers banks all over Europe.")}</p>
+          <ol class="guide">
+            <Step n={1} title={t("Sign in there")} text={t("Your email address is enough. Enable Banking sends you a link, so there's no password to think up.")}><ToEnable /></Step>
+            <Step n={2} title={t("Register an application")} text={t("Pick Production and let the browser generate the key. The form also asks for the details below. Tap one to copy it, then paste it there.")}>
+              <div class="rows">
+                <Copied name={t("Name|of the application")} text="CashCalibur" />
+                <Copied name={t("Redirect URL")} text={RETURN} />
+                <Copied name={t("Privacy and terms")} text={`${location.origin}/`} />
+              </div>
+            </Step>
+            <Step n={3} title={t("Hand over the key file")} text={t("Your browser saved it when you registered. It's in your downloads and ends in .pem.")}>
+              <Show when={key()} fallback={<Action label={t("Choose the key file")} glyph="IconUpload" wide onClick={() => void choose()} />}>{(file) => <div class="rows"><Row name={t("Key file")} sub={file().name} class="copied" end={<Glyph name="IconCheck" size={18} />} onClick={() => void choose()} /></div>}</Show>
+              <Show when={key() && !applicationIn(key()!.name)}><p class="from" ref={(el) => onMount(() => el.scrollIntoView({ block: "center" }))}>{t("The name of this file doesn't say which application it belongs to. You find the ID next to the application.")}</p><Field label={t("Application ID")} glyph="IconKey" value={app()} onChange={setApp} /></Show>
+            </Step>
+          </ol>
         </div>
       ),
       foot: forwardFoot(way.back, t("Continue"), "IconForward", () => void go(), () => busy() || !app().trim() || !key()),
@@ -104,7 +119,7 @@ export function byEnable(way: Way, byStatement: (bank: string) => void) {
     title: t("Almost done"), back: () => setAt("setup"),
     body: (
       <div class="stack">
-        <Show when={missing().accounts}><p class="note warn">{t("Link your own accounts to the application at Enable Banking. Until then there is nothing to read.")}</p></Show>
+        <Show when={missing().accounts}><p class="said">{t("Enable Banking doesn't know your accounts yet. On their page, press “Activate by linking accounts” next to your application and sign in at your bank. Do that once for each bank.")}</p><ToEnable /></Show>
         <Show when={missing().address}><p class="note warn">{t("The redirect URL is still missing at Enable Banking. Without it you won't find your way back here from the bank.")}</p><ReturnAddress /></Show>
       </div>
     ),

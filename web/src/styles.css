@@ -736,7 +736,12 @@ section > .rows { padding-inline: 8px; }
 .options [aria-checked="true"] i { border: 6px solid currentColor; }
 .options [aria-checked="true"] .sb { color: inherit; }
 .letter-text { padding: 16px; border-radius: var(--radius-control); background: var(--stone-surface2); line-height: 1.375rem; white-space: pre-line; overflow-wrap: anywhere; user-select: text; }
-.link { overflow-wrap: anywhere; user-select: text; }
+.guide { display: grid; gap: 22px; margin: 6px 0 0; padding: 0; list-style: none; }
+.guide-step { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; }
+.guide-n { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--accent-contrast); font-size: 0.875rem; font-weight: 600; }
+.guide-step > .stack { gap: 8px; }
+.guide-step h3 { margin: 0; font-size: 1rem; font-weight: 600; line-height: 28px; }
+.copied .sb { overflow-wrap: anywhere; white-space: normal; }
 .figure { display: grid; margin-bottom: 14px; }
 .figure b { font-size: 1.75rem; line-height: 2.25rem; font-weight: 600; letter-spacing: -0.02em; }
 .months.bars { margin-bottom: 10px; }
