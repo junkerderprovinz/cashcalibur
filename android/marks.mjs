@@ -27,7 +27,7 @@ const { MCP_MARKS } = await core("mcpMarks");
 const drawings = {};
 const tiles = {};
 // The renderer knows no currentColor, so what takes the colour of the words asks for the ink like the rest.
-const settled = (svg) => svg.replaceAll("currentColor", "var(--mark-ink,light-dark(#161616,#ffffff))");
+const settled = (svg) => svg.replaceAll(/var\(--mark-ink,currentColor\)|currentColor/g, "var(--mark-ink,light-dark(#161616,#ffffff))");
 function mark(name, { svg, hover, tile, ink, wordmark }) {
   drawings[name] = settled(svg);
   if (hover) drawings[`${name}-lit`] = settled(hover);

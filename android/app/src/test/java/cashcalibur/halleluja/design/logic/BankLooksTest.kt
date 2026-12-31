@@ -77,5 +77,10 @@ class BankLooksTest {
     }
 
     @Test
+    fun `a drawing asks for its ink with a colour to fall back on`() {
+        for (file in File("src/main/assets/glimstone/marks").listFiles()!!) assertFalse(file.name, "var(--mark-ink,var(" in file.readText())
+    }
+
+    @Test
     fun `pictures that suit an account come first`() = assertEquals("boerse", looks.pictures.first().art)
 }
