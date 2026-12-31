@@ -88,12 +88,17 @@ fun rememberCamera(onPick: (Picked) -> Unit): () -> Unit {
     return { session.reach { launcher.launch(context.lend(context.shelf("receipt.jpg").apply { delete() })) } }
 }
 
-/** Runs what another app has to do, and says so where the phone has none for it. */
-private fun Session.reach(launch: () -> Unit) = try {
+/** Runs what another app has to do, and says so where the phone has none for it. Tells whether it did. */
+private fun Session.reach(launch: () -> Unit): Boolean = try {
     launch()
+    true
 } catch (e: ActivityNotFoundException) {
     say(t("Your phone has no app for this."))
+    false
 }
+
+/** Opens a page in the browser of the phone. Tells whether there is one. */
+fun Context.browse(session: Session, address: String): Boolean = session.reach { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address))) }
 
 /** Keeps a file where somebody wants it on the phone. */
 @Composable

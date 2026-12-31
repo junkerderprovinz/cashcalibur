@@ -269,8 +269,8 @@ fun Foot(modifier: Modifier = Modifier, buttons: @Composable () -> Unit) = Layou
 
 /** The way to get rid of what a window shows. */
 @Composable
-fun Drop(label: String = t("Delete"), ask: String? = null, enabled: Boolean = true, onClick: () -> Unit) =
-    Btn(label, GlimGlyphs.trash, Modifier.layoutId(AWAY), ask = ask, enabled = enabled, onClick = onClick)
+fun Drop(label: String = t("Delete"), ask: String? = null, enabled: Boolean = true, glyph: GlimGlyphData = GlimGlyphs.trash, onClick: () -> Unit) =
+    Btn(label, glyph, Modifier.layoutId(AWAY), ask = ask, enabled = enabled, onClick = onClick)
 
 @Composable
 fun Shut() = App.session.let { session -> Btn(t("Close"), GlimGlyphs.close) { session.close() } }

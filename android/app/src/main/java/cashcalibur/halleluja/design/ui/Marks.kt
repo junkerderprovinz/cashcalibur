@@ -44,7 +44,7 @@ import io.github.junkerderprovinz.glimstone.nested
 
 private const val FOLDER = "marks"
 
-private fun markOf(name: String, brand: Brand) = GlimBrandMark(name, colourOf(brand.tile), colourOf(brand.ink), brand.lit, FOLDER)
+internal fun markOf(name: String, brand: Brand) = GlimBrandMark(name, colourOf(brand.tile), colourOf(brand.ink), brand.lit, FOLDER)
 
 /** The mark of a bank in the ink it has on its own ground. */
 @Composable

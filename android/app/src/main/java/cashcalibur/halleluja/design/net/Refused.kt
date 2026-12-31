@@ -21,3 +21,13 @@ class Refused(
 
 /** The server shows a certificate that Android cannot verify. [fingerprint] is what the person can compare. */
 class Untrusted(val fingerprint: String) : Exception(fingerprint)
+
+/** Runs a request and tells why the server turned it down, or null if it went through. */
+inline fun refusalOf(ask: () -> Unit): String? = try {
+    ask()
+    null
+} catch (e: Refused) {
+    e.code
+} catch (e: Untrusted) {
+    Refused.OFFLINE
+}

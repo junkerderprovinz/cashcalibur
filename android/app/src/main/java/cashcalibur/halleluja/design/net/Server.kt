@@ -94,6 +94,9 @@ class Server(val address: HttpUrl, private val cookies: Cookies, pin: String?, p
 
     fun url(path: String): HttpUrl = checkNotNull(address.resolve("/$path")) { path }
 
+    /** The address of the server without a path, the way a browser names where a page is from. */
+    val origin: String get() = url("").toString().removeSuffix("/")
+
     /** Talks to the server and reads what it says. [body] goes out as JSON, together with the revision [since] that is known here. */
     suspend fun ask(method: String, path: String, body: JsonObject? = null, since: Long? = null): JsonElement {
         val press = if (method == "GET") null else presses.of("$method $path $body")

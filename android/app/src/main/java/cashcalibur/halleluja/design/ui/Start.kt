@@ -1,5 +1,6 @@
 package cashcalibur.halleluja.design.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -19,8 +21,11 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import cashcalibur.halleluja.design.data.Bank
 import cashcalibur.halleluja.design.data.INCOME
+import cashcalibur.halleluja.design.data.Ki
 import cashcalibur.halleluja.design.data.Page
+import cashcalibur.halleluja.design.data.Session
 import cashcalibur.halleluja.design.data.Sheet
 import cashcalibur.halleluja.design.logic.Books
 import cashcalibur.halleluja.design.logic.Entry
@@ -28,6 +33,8 @@ import cashcalibur.halleluja.design.net.WIRE
 import cashcalibur.halleluja.design.net.command
 import cashcalibur.halleluja.design.net.jsonOf
 import cashcalibur.halleluja.design.ui.accounts.ConnectSteps
+import cashcalibur.halleluja.design.ui.accounts.allowed
+import cashcalibur.halleluja.design.ui.accounts.landing
 import cashcalibur.halleluja.design.words.named
 import cashcalibur.halleluja.design.words.t
 import io.github.junkerderprovinz.glimstone.GlimGlyphs
@@ -48,9 +55,9 @@ fun StartPage() {
     val session = App.session
     val catalog = App.phone.catalog
     val books = App.books
-    var step by rememberSaveable { mutableStateOf(if (books.data.categories.isEmpty()) Ask.Hello else Ask.Ki) }
+    var step by rememberSaveable { mutableStateOf(firstAsk(session)) }
     var life by rememberSaveable { mutableStateOf(emptySet<String>()) }
-    var bank by rememberSaveable { mutableStateOf("") }
+    var bank by rememberSaveable { mutableStateOf(session.allowed.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     fun run(what: suspend () -> Unit) {
         busy = true
@@ -69,11 +76,13 @@ fun StartPage() {
             },
         ) { Said(t("Connect your bank and the app does the rest. It only reads and never transfers anything."), align = TextAlign.Center) }
 
-        Ask.Bank -> ConnectSteps(null, null, null, { name ->
+        Ask.Bank -> ConnectSteps(null, null, session.landing, { name ->
             bank = name
             step = if (session.books.data.banks.any { it.name == name }) Ask.Found else Ask.Life
         }) { parts ->
-            Screen(parts.title, parts.hint, foot = { parts.foot?.invoke() ?: Btn(t("Back"), GlimGlyphs.back, wide = true) { parts.back?.invoke() ?: run { step = Ask.Hello } } }, body = parts.body)
+            val back = parts.back ?: { step = Ask.Hello }
+            BackHandler(onBack = back)
+            key(parts.at) { Screen(parts.title, parts.hint, foot = { Foot { parts.foot?.invoke() ?: BackBtn(back) } }, list = parts.list, body = parts.body) }
         }
 
         Ask.Found -> Screen(t("Here's what I found"), foot = { Btn(t("That's right"), GlimGlyphs.check, main = true, wide = true) { step = Ask.Life } }) {
@@ -115,6 +124,14 @@ fun StartPage() {
             },
         ) { Said(t("It explains your month and answers questions. You need an AI server of your own or the key to an online service for that. You can also do this later."), align = TextAlign.Center) }
     }
+}
+
+/** Goes on where a bank has sent somebody back. */
+private fun firstAsk(session: Session): Ask = when {
+    session.books.data.categories.isNotEmpty() -> Ask.Ki
+    session.landing != null || session.consent.cameBack?.trouble != null -> Ask.Bank
+    session.allowed != null -> Ask.Found
+    else -> Ask.Hello
 }
 
 private fun foundAt(bank: String, books: Books): List<Fact> {

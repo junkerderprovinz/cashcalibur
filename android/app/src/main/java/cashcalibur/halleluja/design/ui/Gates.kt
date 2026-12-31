@@ -26,6 +26,8 @@ import cashcalibur.halleluja.design.data.Session
 import cashcalibur.halleluja.design.data.Stage
 import cashcalibur.halleluja.design.net.Refused
 import cashcalibur.halleluja.design.net.addressFrom
+import cashcalibur.halleluja.design.ui.accounts.ConfirmBank
+import cashcalibur.halleluja.design.ui.accounts.tellOfBank
 import cashcalibur.halleluja.design.ui.signin.Moved
 import cashcalibur.halleluja.design.ui.signin.SignIn
 import cashcalibur.halleluja.design.words.signInSentence
@@ -37,6 +39,7 @@ import io.github.junkerderprovinz.glimstone.GlimNoticeTone
 import io.github.junkerderprovinz.glimstone.GlimTheme
 import io.github.junkerderprovinz.glimstone.GlimType
 import io.github.junkerderprovinz.glimstone.glimGrain
+import kotlinx.coroutines.cancel
 
 /** The whole app. [onUnlock] asks for the screen lock of the phone. */
 @Composable
@@ -83,9 +86,11 @@ private fun Ready(session: Session, onUnlock: () -> Unit) {
     val locked = App.phone.cover.locked
     var begun by remember { mutableStateOf(!locked) }
     if (!locked) begun = true
+    LaunchedEffect(session.consent.cameBack) { session.tellOfBank() }
     if (begun) {
         Box(if (locked) Modifier.clearAndSetSemantics {} else Modifier) {
-            if (session.view.starting || session.books.data.categories.isEmpty()) StartPage() else Shell()
+            val waiting = session.consent.bank
+            if (waiting != null) ConfirmBank(waiting) else if (session.view.starting || session.books.data.categories.isEmpty()) StartPage() else Shell()
             WindowHost(session.access.question, { session.access.question?.cancel() }) { AskPassword(it) }
         }
     }
