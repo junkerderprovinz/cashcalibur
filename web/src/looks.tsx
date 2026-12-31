@@ -1,8 +1,9 @@
-import { For, Show, createSignal } from "solid-js";
-import { AccentChoice, Card, ColorPicker, ToneChoice } from "@glimstone/solid";
+import { For, Show, createMemo, createSignal } from "solid-js";
+import { AccentChoice, Card, ColorPicker, SignInSceneChoice, ToneChoice } from "@glimstone/solid";
 import { RAINBOW, discoTap, leafTap, stoneTap, stormTap } from "@glimstone/core";
 import { Glyph } from "./glyph.tsx";
 import { COMPONENTS, t } from "./i18n.ts";
+import { signInMark } from "./logo.tsx";
 import { look, setLook, type Look } from "./look.ts";
 import { askForMotion } from "./shake.ts";
 import { setOnDevice, state } from "./state.ts";
@@ -37,6 +38,7 @@ export function Looks() {
       <Seg label={name} items={items()} value={String(look()[key])} onChange={(id) => { const before = String(look()[key]); setLook({ [key]: id } as Partial<Look>); after?.(id, before); }} />
     </>
   );
+  const mark = createMemo(() => signInMark(look().accent));
   return (
     <div class="stack gap">
       <Card title={t("Appearance")} hueIndex={3}>
@@ -71,6 +73,8 @@ export function Looks() {
           {row(t("Row height"), "density", () => [["compact", t("Tight"), "IconRowCompact"], ["normal", t("Normal"), "IconRowMedium"], ["airy", t("Airy"), "IconRowComfortable"]])}
           {row(t("Button labels"), "labels", () => [["text", t("Text"), "IconLabelText"], ["textGlyph", t("Both"), "IconLabelTextGlyph"], ["glyph", t("Icon"), "IconLabelGlyph"]])}
           {row(t("Animations"), "motion", () => [["off", t("Off"), "IconMotionOff"], ["subtle", t("Subtle"), "IconMotionSubtle"], ["wild", t("Wild"), "IconMotionWild"], ...hidden("storm", ["storm", t("Storm"), "IconMotionStorm"])], (id, before) => { if (stormTap(taps.storm, id, before)) reveal("storm", { motion: "storm" }); })}
+          <h3 class="cap">{COMPONENTS.signInScene.label}</h3>
+          <SignInSceneChoice text={COMPONENTS.signInScene} mark={mark()} value={look().signIn} onChange={(signIn) => setLook({ signIn })} />
         </div>
       </Card>
       <Card title={t("Arrangement")} hueIndex={4}>

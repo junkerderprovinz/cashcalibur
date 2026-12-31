@@ -10,7 +10,8 @@ import { byPassword, cover, mayPass, recognise, signedIn } from "./curtain.ts";
 import { Field } from "./fields.tsx";
 import { Glyph } from "./glyph.tsx";
 import { t } from "./i18n.ts";
-import { Logo } from "./logo.tsx";
+import { Logo, signInMark } from "./logo.tsx";
+import { look } from "./look.ts";
 import { sentence } from "./refusals.ts";
 import { AGAIN, enter, setOnDevice, signOut, state, sync } from "./state.ts";
 import { say } from "./store.ts";
@@ -28,7 +29,7 @@ function SignIn() {
   onCleanup(() => setUsedLink(false));
   return (
     <SignInCard
-      class="gate" logo={<Logo size={96} />} appName="CashCalibur" text={CARD} note={usedLink() ? USED_LINK : undefined} autoFocus reset minPassword={offer()?.minPassword}
+      class="gate" logo={<Logo size={96} />} mark={signInMark(look().accent)} scene={look().signIn} appName="CashCalibur" text={CARD} note={usedLink() ? USED_LINK : undefined} autoFocus reset minPassword={offer()?.minPassword}
       onSignIn={(typed) => card.onSignIn(typed).then(inside)} onPasskeyOffer={offer()?.passkeys ? (signal) => card.onPasskeyOffer(signal).then(inside) : undefined}
       onAskCode={card.onAskCode} onSetPassword={card.onSetPassword}
       step={<Show when={removed()}>{(gone) => <ResetDone removed={gone()} />}</Show>}
@@ -48,7 +49,7 @@ export function Moved() {
   onCleanup(() => clearInterval(again));
   return (
     <SignInCard
-      class="gate" logo={<Logo size={96} />} appName="CashCalibur" autoFocus note={t("CashCalibur is running on another server now and can't open the data there yet. Enter the password of the person who set up CashCalibur, or one of their recovery codes. Once is enough.")}
+      class="gate" logo={<Logo size={96} />} mark={signInMark(look().accent)} scene={look().signIn} appName="CashCalibur" autoFocus note={t("CashCalibur is running on another server now and can't open the data there yet. Enter the password of the person who set up CashCalibur, or one of their recovery codes. Once is enough.")}
       text={{ ...CARD, password: t("Password or recovery code"), signIn: t("Open the data"), signingIn: t("Opening") }} labelKeys={{ signIn: "unlock" }} onSignIn={({ password }) => unlock(password)}
     />
   );
@@ -59,7 +60,7 @@ export function Invitation(props: { code: string }) {
   const note = () => (name() ? t("Hello {name}, choose a password. You'll sign in with it from now on.", { name: name()! }) : t("Choose a password. You'll sign in with it from now on."));
   return (
     <SignInCard
-      class="gate" logo={<Logo size={96} />} appName="CashCalibur" autoFocus newPassword note={note()} text={{ ...CARD, signIn: t("Accept the invitation") }}
+      class="gate" logo={<Logo size={96} />} mark={signInMark(look().accent)} scene={look().signIn} appName="CashCalibur" autoFocus newPassword note={note()} text={{ ...CARD, signIn: t("Accept the invitation") }}
       onSignIn={async ({ password }) => {
         const said = await accept(props.code, password);
         if ("ok" in said) {

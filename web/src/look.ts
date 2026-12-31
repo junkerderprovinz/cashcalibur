@@ -1,15 +1,15 @@
-import { applyAccent, applyDensity, applyDisco, applyGlyphs, applyLayout, applyLight, applyMotion, applyOled, applyRainbow, applyShape, applyTone, applyToneStrength, DEFAULT_ACCENT, DEFAULT_DENSITY, DEFAULT_GLYPHS, DEFAULT_LAYOUT, DEFAULT_LIGHT, DEFAULT_SHAPE, DEFAULT_TONE_STRENGTH, RAINBOW, setLabelMode, type Density, type GlyphStyle, type LabelMode, type Layout, type Light, type Motion, type Shape, type ToneStrength } from "@glimstone/core";
+import { applyAccent, applyDensity, applyDisco, applyGlyphs, applyLayout, applyLight, applyMotion, applyOled, applyRainbow, applyShape, applyTone, applyToneStrength, DEFAULT_ACCENT, DEFAULT_DENSITY, DEFAULT_GLYPHS, DEFAULT_LAYOUT, DEFAULT_LIGHT, DEFAULT_SHAPE, DEFAULT_SIGN_IN_SCENE, DEFAULT_TONE_STRENGTH, RAINBOW, setLabelMode, type Density, type GlyphStyle, type LabelMode, type Layout, type Light, type Motion, type Shape, type SignInScene, type ToneStrength } from "@glimstone/core";
 import { createSignal } from "solid-js";
 
 export interface Look {
   theme: "system" | "light" | "dark"; oled: boolean; tone?: string; strength: ToneStrength;
   accent: string; colours: "off" | "on" | "reactive"; palette: string[]; rotate: boolean; disco: boolean;
-  shape: Shape; light: Light; glyphs: GlyphStyle; layout: Layout; density: Density; labels: LabelMode; motion: Motion;
+  shape: Shape; light: Light; glyphs: GlyphStyle; layout: Layout; density: Density; labels: LabelMode; motion: Motion; signIn: SignInScene;
 }
 const KEY = "cashcalibur-look";
 const DEFAULT: Look = {
   theme: "dark", oled: false, strength: DEFAULT_TONE_STRENGTH, accent: DEFAULT_ACCENT, colours: "off", palette: RAINBOW, rotate: false, disco: false,
-  shape: DEFAULT_SHAPE, light: DEFAULT_LIGHT, glyphs: DEFAULT_GLYPHS, layout: DEFAULT_LAYOUT, density: DEFAULT_DENSITY, labels: "textGlyph", motion: "wild",
+  shape: DEFAULT_SHAPE, light: DEFAULT_LIGHT, glyphs: DEFAULT_GLYPHS, layout: DEFAULT_LAYOUT, density: DEFAULT_DENSITY, labels: "textGlyph", motion: "wild", signIn: DEFAULT_SIGN_IN_SCENE,
 };
 const [look, put] = createSignal<Look>({ ...DEFAULT, ...JSON.parse(localStorage.getItem(KEY) || "{}") });
 /** How the app looks on this device. */

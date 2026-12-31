@@ -1,6 +1,7 @@
 import { DEFAULT_ACCENT, oklch } from "@glimstone/core";
 import { expect, test } from "vitest";
 import { GOLDS, inAccent, tint } from "./logo-colour.ts";
+import logo from "./logo.svg?raw";
 
 const LOGO = `<g id="ring"><path fill="${GOLDS[0]}"/><path fill="${GOLDS[2]}"/></g><g id="stone"/><g id="sword"><path fill="#e6bc59"/></g>`;
 
@@ -23,4 +24,7 @@ test("a tint has the hue of the accent and keeps the steps of the gold", () => {
 });
 test("a grey accent gives a grey rim", () => {
   expect(oklch(tint(GOLDS[0], "#888888")).c).toBeLessThan(0.01);
+});
+test("the logo falls into four sheets for the sign-in page, the sword on top", () => {
+  expect([...logo.matchAll(/<g id="(\w+)"(?: data-sheet="(\d)")?>/g)].map(([, part, sheet]) => [part, sheet])).toEqual([["ring", undefined], ["rays", "1"], ["stone", "2"], ["sword", "3"]]);
 });
