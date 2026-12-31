@@ -11,6 +11,7 @@ import android.provider.OpenableColumns
 import android.speech.RecognizerIntent
 import android.webkit.MimeTypeMap
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -21,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import cashcalibur.halleluja.design.data.Session
 import cashcalibur.halleluja.design.words.Words
 import cashcalibur.halleluja.design.words.t
@@ -66,6 +68,15 @@ fun rememberFilePick(vararg types: String, onPick: (Picked) -> Unit): () -> Unit
     val picked by rememberUpdatedState(onPick)
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) picked(pickedFrom(from, uri)) }
     return { session.reach { launcher.launch(arrayOf(*types)) } }
+}
+
+/** Lets somebody pick a photo that is on the phone. */
+@Composable
+fun rememberPhotoPick(onPick: (Uri) -> Unit): () -> Unit {
+    val session = App.session
+    val picked by rememberUpdatedState(onPick)
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) picked(uri) }
+    return { session.reach { launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } }
 }
 
 private const val SHOTS = "shots"
@@ -145,6 +156,9 @@ fun Context.share(text: String, subject: String? = null) {
     if (subject != null) intent.putExtra(Intent.EXTRA_SUBJECT, subject)
     startActivity(Intent.createChooser(intent, null))
 }
+
+/** Opens the mail app with what the [address] says, one that starts with mailto. */
+fun Context.mail(session: Session, address: String) = session.reach { startActivity(Intent(Intent.ACTION_SENDTO, address.toUri())) }
 
 /** Puts [text] on the clipboard and says [done]. A [secret] one does not show in the preview of the phone. */
 fun Context.copy(session: Session, text: String, done: String, secret: Boolean = false) {

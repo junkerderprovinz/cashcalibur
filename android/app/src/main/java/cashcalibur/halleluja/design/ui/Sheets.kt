@@ -30,15 +30,15 @@ import cashcalibur.halleluja.design.ui.insights.ProjectWindow
 import cashcalibur.halleluja.design.ui.insights.RangeWindow
 import cashcalibur.halleluja.design.ui.insights.TaxWindow
 import cashcalibur.halleluja.design.ui.overview.CardsWindow
+import cashcalibur.halleluja.design.ui.people.InviteWindow
+import cashcalibur.halleluja.design.ui.people.OfferWindow
+import cashcalibur.halleluja.design.ui.people.PersonWindow
+import cashcalibur.halleluja.design.ui.people.SettleWindow
+import cashcalibur.halleluja.design.ui.people.SettledWindow
+import cashcalibur.halleluja.design.ui.people.SharedWindow
 import cashcalibur.halleluja.design.ui.settings.BackupsWindow
 import cashcalibur.halleluja.design.ui.settings.CodesWindow
-import cashcalibur.halleluja.design.ui.settings.InviteWindow
 import cashcalibur.halleluja.design.ui.settings.NewsWindow
-import cashcalibur.halleluja.design.ui.settings.OfferWindow
-import cashcalibur.halleluja.design.ui.settings.PersonWindow
-import cashcalibur.halleluja.design.ui.settings.SettleWindow
-import cashcalibur.halleluja.design.ui.settings.SettledWindow
-import cashcalibur.halleluja.design.ui.settings.SharedWindow
 import cashcalibur.halleluja.design.ui.settings.UnlockWindow
 import cashcalibur.halleluja.design.ui.settings.WidgetWindow
 

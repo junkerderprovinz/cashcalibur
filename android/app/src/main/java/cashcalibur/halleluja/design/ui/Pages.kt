@@ -17,7 +17,7 @@ import cashcalibur.halleluja.design.ui.insights.ProjectsPage
 import cashcalibur.halleluja.design.ui.insights.SearchPage
 import cashcalibur.halleluja.design.ui.insights.YearPage
 import cashcalibur.halleluja.design.ui.overview.OverviewPage
-import cashcalibur.halleluja.design.ui.settings.PotPage
+import cashcalibur.halleluja.design.ui.people.PotPage
 import cashcalibur.halleluja.design.ui.settings.SettingsPage
 
 @Composable
