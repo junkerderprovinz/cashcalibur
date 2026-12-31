@@ -9,6 +9,8 @@ import cashcalibur.halleluja.design.data.Keep
 import cashcalibur.halleluja.design.data.Kind
 import cashcalibur.halleluja.design.data.Me
 import cashcalibur.halleluja.design.data.Reply
+import cashcalibur.halleluja.design.data.over
+import cashcalibur.halleluja.design.logic.Books
 import cashcalibur.halleluja.design.logic.Now
 import cashcalibur.halleluja.design.words.Language
 import cashcalibur.halleluja.design.words.Words
@@ -23,8 +25,8 @@ fun String.plain(): String = replace('\u00a0', ' ')
 
 const val TODAY = "2026-12-24"
 
-fun settle() {
-    Now.today = TODAY
+fun settle(today: String = TODAY) {
+    Now.today = today
     Now.currency = "EUR"
     Now.hide = false
 }
@@ -38,6 +40,9 @@ fun booking(id: String, name: String, day: String = "2026-12-05", amount: Long =
     Booking(id = id, day = day, name = name, amount = amount, category = category, account = "1")
 
 fun reply(rev: Long = 1, person: Me = Me("1"), full: Boolean = true) = Reply(rev = rev, full = full, today = TODAY, person = person)
+
+/** What the pages work out from this answer on the day of the test. */
+fun Reply.books() = Books(copy(today = Now.today).over(null))
 
 class Memory(vararg kept: Pair<String, String>) : Keep {
     val all = mutableMapOf(*kept)

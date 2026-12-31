@@ -21,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import cashcalibur.halleluja.design.data.Session
 import cashcalibur.halleluja.design.words.Words
 import cashcalibur.halleluja.design.words.t
@@ -35,7 +36,7 @@ import okio.BufferedSink
 import okio.source
 
 /** A file somebody chose. It is read while it goes out, so a large backup never lies in memory as a whole. */
-class Picked(val name: String, val type: String?, val size: Long, private val from: ContentResolver, private val uri: Uri) {
+class Picked(val name: String, val type: String?, val size: Long, private val from: ContentResolver, val uri: Uri) {
     val body: RequestBody = object : RequestBody() {
         override fun contentType(): MediaType? = type?.toMediaTypeOrNull()
         override fun contentLength(): Long = size
@@ -50,7 +51,8 @@ class Picked(val name: String, val type: String?, val size: Long, private val fr
     val mark: String get() = "$name $size $uri"
 }
 
-private fun pickedFrom(from: ContentResolver, uri: Uri): Picked {
+/** The file at an address another app has handed out. */
+fun pickedFrom(from: ContentResolver, uri: Uri): Picked {
     val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
     val (name, size) = from.query(uri, columns, null, null, null)?.use { found ->
         if (found.moveToFirst()) found.getString(0) to (if (found.isNull(1)) -1L else found.getLong(1)) else null
@@ -88,12 +90,17 @@ fun rememberCamera(onPick: (Picked) -> Unit): () -> Unit {
     return { session.reach { launcher.launch(context.lend(context.shelf("receipt.jpg").apply { delete() })) } }
 }
 
-/** Runs what another app has to do, and says so where the phone has none for it. */
-private fun Session.reach(launch: () -> Unit) = try {
+/** Runs what another app has to do, and says so where the phone has none for it. Tells whether it did. */
+private fun Session.reach(launch: () -> Unit): Boolean = try {
     launch()
+    true
 } catch (e: ActivityNotFoundException) {
     say(t("Your phone has no app for this."))
+    false
 }
+
+/** Opens a page in the browser of the phone. Tells whether there is one. */
+fun Context.browse(session: Session, address: String): Boolean = session.reach { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address))) }
 
 /** Keeps a file where somebody wants it on the phone. */
 @Composable
@@ -145,6 +152,9 @@ fun Context.share(text: String, subject: String? = null) {
     if (subject != null) intent.putExtra(Intent.EXTRA_SUBJECT, subject)
     startActivity(Intent.createChooser(intent, null))
 }
+
+/** Opens the mail app with what the [address] says, one that starts with mailto. */
+fun Context.mail(session: Session, address: String) = session.reach { startActivity(Intent(Intent.ACTION_SENDTO, address.toUri())) }
 
 /** Puts [text] on the clipboard and says [done]. A [secret] one does not show in the preview of the phone. */
 fun Context.copy(session: Session, text: String, done: String, secret: Boolean = false) {

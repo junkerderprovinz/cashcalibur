@@ -188,12 +188,12 @@ class Session(val server: Server, private val keep: Keep, private val scope: Cor
     suspend fun act(command: JsonObject): JsonElement = send("do", buildJsonObject { put("command", command) })
     suspend fun actAll(commands: List<JsonObject>): JsonElement = act(command("all", "commands" to commands))
 
-    /** Runs something that can be refused. The reason goes to the person, and the answer is then missing. */
-    suspend fun <T> attempt(run: suspend () -> T): T? = try {
+    /** Runs something that can be refused. The reason goes to the person in the [words] for it, if there are any, and the answer is then missing. */
+    suspend fun <T> attempt(words: (Refused) -> String? = ::sentence, run: suspend () -> T): T? = try {
         run()
     } catch (e: Refused) {
         // Nobody is left to read it after a sign-out.
-        if (signedIn) say(sentence(e))
+        if (signedIn) words(e)?.let(::say)
         null
     } catch (e: Untrusted) {
         say(sentence(Refused.OFFLINE))

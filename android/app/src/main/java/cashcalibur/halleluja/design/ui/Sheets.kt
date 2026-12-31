@@ -32,10 +32,14 @@ import cashcalibur.halleluja.design.ui.insights.TaxWindow
 import cashcalibur.halleluja.design.ui.overview.CardsWindow
 import cashcalibur.halleluja.design.ui.settings.BackupsWindow
 import cashcalibur.halleluja.design.ui.settings.CodesWindow
+import cashcalibur.halleluja.design.ui.settings.FactorOffWindow
+import cashcalibur.halleluja.design.ui.settings.FactorOnWindow
 import cashcalibur.halleluja.design.ui.settings.InviteWindow
 import cashcalibur.halleluja.design.ui.settings.NewsWindow
 import cashcalibur.halleluja.design.ui.settings.OfferWindow
+import cashcalibur.halleluja.design.ui.settings.PasswordOffWindow
 import cashcalibur.halleluja.design.ui.settings.PersonWindow
+import cashcalibur.halleluja.design.ui.settings.RecoveryCodesWindow
 import cashcalibur.halleluja.design.ui.settings.SettleWindow
 import cashcalibur.halleluja.design.ui.settings.SettledWindow
 import cashcalibur.halleluja.design.ui.settings.SharedWindow
@@ -84,5 +88,9 @@ fun SheetFor(sheet: Sheet) {
         Sheet.Backups -> BackupsWindow()
         is Sheet.Unlock -> UnlockWindow(sheet.from, sheet.isFile)
         is Sheet.Codes -> CodesWindow(sheet.had, sheet.renewable, sheet.renewed)
+        is Sheet.RecoveryCodes -> RecoveryCodesWindow(sheet.codes, sheet.signIn, sheet.said)
+        Sheet.PasswordOff -> PasswordOffWindow()
+        is Sheet.FactorOn -> FactorOnWindow(sheet.key)
+        Sheet.FactorOff -> FactorOffWindow()
     }
 }

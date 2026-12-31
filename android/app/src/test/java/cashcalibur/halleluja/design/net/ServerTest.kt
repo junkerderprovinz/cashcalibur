@@ -9,6 +9,7 @@ import mockwebserver3.MockWebServer
 import mockwebserver3.SocketEffect
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -52,6 +53,12 @@ class ServerTest {
     fun `an address in the home network goes without a certificate`() {
         val read = listOf("192.168.1.20:4480", "tower:4480", "tower.local", "money.example.com", "http://money.example.com/", "8.8.8.8").map { addressFrom(it).toString() }
         assertEquals(listOf("http://192.168.1.20:4480/", "http://tower:4480/", "http://tower.local/", "https://money.example.com/", "http://money.example.com/", "https://8.8.8.8/"), read)
+    }
+
+    @Test
+    fun `a host is told apart from one that only the own network knows`() {
+        for (host in listOf("192.168.1.5", "tower", "10.1.2.3", "172.20.0.2", "100.64.0.7", "169.254.3.4", "::1", "fd00::1", "fe80::1", "money.local", "money.home.arpa", "money.fritz.box", "money.internal")) assertTrue(host, isAtHome(host))
+        for (host in listOf("money.example.com", "8.8.8.8", "10.example.com", "192.168.1.5.example.com", "172.32.0.1", "2606:4700::1111")) assertFalse(host, isAtHome(host))
     }
 
     @Test
