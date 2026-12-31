@@ -27,9 +27,9 @@ import cashcalibur.halleluja.design.ui.insights.CollectWindow
 import cashcalibur.halleluja.design.ui.insights.KiConnectWindow
 import cashcalibur.halleluja.design.ui.insights.KiMonthWindow
 import cashcalibur.halleluja.design.ui.insights.ProjectWindow
-import cashcalibur.halleluja.design.ui.insights.RangeWindow
 import cashcalibur.halleluja.design.ui.insights.TaxWindow
 import cashcalibur.halleluja.design.ui.overview.CardsWindow
+import cashcalibur.halleluja.design.ui.overview.RangeWindow
 import cashcalibur.halleluja.design.ui.people.InviteWindow
 import cashcalibur.halleluja.design.ui.people.OfferWindow
 import cashcalibur.halleluja.design.ui.people.PersonWindow

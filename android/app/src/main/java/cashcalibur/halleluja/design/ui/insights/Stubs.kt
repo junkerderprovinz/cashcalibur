@@ -31,9 +31,6 @@ fun SearchPage() = Paged {}
 fun YearPage() = Paged {}
 
 @Composable
-fun RangeWindow() = SheetFrame("Range") {}
-
-@Composable
 fun KiMonthWindow(month: String) = SheetFrame("KiMonth") {}
 
 @Composable
