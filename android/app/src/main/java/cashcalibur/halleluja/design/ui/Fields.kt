@@ -71,8 +71,8 @@ import io.github.junkerderprovinz.glimstone.glimSurface
 import io.github.junkerderprovinz.glimstone.glimType
 import io.github.junkerderprovinz.glimstone.isLight
 
-/** What a [Field] takes, which decides the keyboard. */
-enum class Typed { Text, Name, Amount, Digits, Address, Password, NewPassword, Code }
+/** What a [Field] takes, which decides the keyboard. A [Key] stays covered, and no password manager is told of it. */
+enum class Typed { Text, Name, Amount, Digits, Address, Password, NewPassword, Key, Code }
 
 private fun Typed.keys(last: Boolean) = KeyboardOptions(
     capitalization = if (this == Typed.Text) KeyboardCapitalization.Sentences else if (this == Typed.Name) KeyboardCapitalization.Words else KeyboardCapitalization.None,
@@ -82,12 +82,12 @@ private fun Typed.keys(last: Boolean) = KeyboardOptions(
         Typed.Amount -> KeyboardType.Decimal
         Typed.Digits -> KeyboardType.Number
         Typed.Address -> KeyboardType.Uri
-        Typed.Password, Typed.NewPassword -> KeyboardType.Password
+        Typed.Password, Typed.NewPassword, Typed.Key -> KeyboardType.Password
     },
     imeAction = if (last) ImeAction.Done else ImeAction.Next,
 )
 
-private val Typed.isSecret get() = this == Typed.Password || this == Typed.NewPassword
+private val Typed.isPassword get() = this == Typed.Password || this == Typed.NewPassword
 
 /**
  * A field whose name stands in it. Once something is typed the name moves to the end, so a filled one still says what
@@ -140,7 +140,7 @@ fun Field(
         singleLine = lines == 1,
         minLines = lines,
         maxLines = if (lines == 1) 1 else 10,
-        visualTransformation = if (typed.isSecret && !seen) PasswordVisualTransformation() else VisualTransformation.None,
+        visualTransformation = if (typed == Typed.Key || typed.isPassword && !seen) PasswordVisualTransformation() else VisualTransformation.None,
         interactionSource = source,
         cursorBrush = SolidColor(c.accentInk),
     ) { inner ->
@@ -148,7 +148,7 @@ fun Field(
             Modifier
                 .glimSurface(if (!focused) c.fieldRest else if (c.isLight) c.accentSoft else c.fieldFocus, glimOutline(c.shape.control), c.fieldSink)
                 .heightIn(min = 48.dp)
-                .padding(start = 14.dp, end = if (typed.isSecret) 0.dp else 14.dp),
+                .padding(start = 14.dp, end = if (typed.isPassword) 0.dp else 14.dp),
             horizontalArrangement = Arrangement.spacedBy(GlimMetrics.space5),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -158,7 +158,7 @@ fun Field(
                 inner()
             }
             if (value.isNotEmpty() && lines == 1) GlimText(label, Modifier.widthIn(max = 140.dp), GlimTextStep.Subline, color = c.stoneTextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (typed.isSecret) IconBtn(if (seen) t("Hide the password") else t("Show the password"), if (seen) GlimGlyphs.eyeOff else GlimGlyphs.eye, size = 18.dp) { seen = !seen }
+            if (typed.isPassword) IconBtn(if (seen) t("Hide the password") else t("Show the password"), if (seen) GlimGlyphs.eyeOff else GlimGlyphs.eye, size = 18.dp) { seen = !seen }
         }
     }
 }

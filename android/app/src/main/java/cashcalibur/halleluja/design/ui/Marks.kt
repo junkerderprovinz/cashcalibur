@@ -51,6 +51,13 @@ private fun markOf(name: String, brand: Brand) = GlimBrandMark(name, colourOf(br
 fun BankMark(look: BankLook, name: String, modifier: Modifier = Modifier) =
     GlimMark(remember(look, name) { GlimBrandMark(name, colourOf(look.ground), colourOf(look.ink), folder = FOLDER) }, modifier, lit = true)
 
+/** The mark of a brand in the ink it has on its own ground, or nothing where there is none by this [name]. */
+@Composable
+fun BrandMark(name: String, modifier: Modifier = Modifier) {
+    val brand = App.phone.looks.brands[name] ?: return
+    GlimMark(remember(name) { markOf(name, brand) }, modifier, lit = true)
+}
+
 /** A bank as a square in its colours. In a list it is as large as the other tiles, and larger where a window is about it. */
 @Composable
 fun BankTile(look: BankLook, modifier: Modifier = Modifier, size: Dp = 40.dp) {
