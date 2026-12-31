@@ -43,6 +43,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,7 +86,7 @@ private const val FLING = 1200f
 private const val LET_GO = 0.25f
 
 /** How far the window in view has slid down: 0 while it is open, 1 when it is gone. */
-private class Slide(private val scope: CoroutineScope, private val ms: () -> Int, val leave: () -> Unit) {
+private class Slide(private val scope: CoroutineScope, private val ms: () -> Int, private val held: () -> Boolean, val leave: () -> Unit) {
     val down = Animatable(1f)
     var height by mutableIntStateOf(0)
 
@@ -94,19 +95,23 @@ private class Slide(private val scope: CoroutineScope, private val ms: () -> Int
     }
 
     fun drop(speed: Float) {
-        if (down.value > LET_GO || speed > FLING) leave() else scope.launch { down.animateTo(0f, tween(ms())) }
+        if (!held() && (down.value > LET_GO || speed > FLING)) leave() else scope.launch { down.animateTo(0f, tween(ms())) }
     }
 }
 
 private val LocalSlide = compositionLocalOf<Slide> { error("no window") }
 
-/** Slides the window for [open] up over the page and down again when it is null. The words in it stay until it is gone. */
+/**
+ * Slides the window for [open] up over the page and down again when it is null. The words in it stay until it is gone.
+ * One that is [held] only goes by its own buttons.
+ */
 @Composable
-fun <T : Any> WindowHost(open: T?, onClose: () -> Unit, window: @Composable (T) -> Unit) {
+fun <T : Any> WindowHost(open: T?, onClose: () -> Unit, held: Boolean = false, window: @Composable (T) -> Unit) {
     val motion = GlimTheme.motion
     val scope = rememberCoroutineScope()
     var shown by remember { mutableStateOf(open) }
-    val slide = remember { Slide(scope, { motion.controlDur }, onClose) }
+    val stays by rememberUpdatedState(held)
+    val slide = remember { Slide(scope, { motion.controlDur }, { stays }, onClose) }
     LaunchedEffect(open) {
         if (open != null) {
             shown = open
@@ -117,11 +122,11 @@ fun <T : Any> WindowHost(open: T?, onClose: () -> Unit, window: @Composable (T) 
         }
     }
     val now = shown ?: return
-    BackHandler(open != null, onClose)
+    BackHandler(open != null) { if (!held) onClose() }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Box(
             Modifier.fillMaxSize().alpha(1f - slide.down.value).background(GlimTheme.colors.glimScrim)
-                .clickable(remember { MutableInteractionSource() }, indication = null, enabled = open != null, onClick = onClose),
+                .clickable(remember { MutableInteractionSource() }, indication = null, enabled = open != null && !held, onClick = onClose),
         )
         key(now) { CompositionLocalProvider(LocalSlide provides slide) { Hued(0) { window(now) } } }
     }

@@ -10,6 +10,9 @@ data class Hit(val name: String, val place: Place, val count: Int, val from: Str
 
 /** The windows of the app. Each names what it is about by its id. */
 sealed interface Sheet {
+    /** Whether only a button of its own closes it, since what it shows cannot be shown again. */
+    val held: Boolean get() = false
+
     data object Free : Sheet
     data class Add(val monthly: Boolean = false, val account: String? = null) : Sheet
     data class Connect(val way: String? = null, val bank: String? = null, val landed: Landed? = null) : Sheet
@@ -35,6 +38,15 @@ sealed interface Sheet {
     /** Asks for the password of a backup, which is one on the server by its name or the file at an address of the phone. */
     data class Unlock(val from: String, val isFile: Boolean) : Sheet
     data class Codes(val had: Boolean, val renewable: Boolean = false, val renewed: Boolean = false) : Sheet
+    data object PasswordOff : Sheet
+    data class FactorOn(val key: FactorKey) : Sheet
+    data object FactorOff : Sheet
+
+    /** Recovery codes that were just made. Those that only [signIn] do not open the data. What they were made for is [said] once somebody has kept them. */
+    data class RecoveryCodes(val codes: List<String>, val signIn: Boolean = false, val said: String? = null) : Sheet {
+        override val held get() = true
+    }
+
     data class Settle(val from: String, val to: String) : Sheet
     data class Settled(val id: String) : Sheet
     data class Coming(val id: String) : Sheet

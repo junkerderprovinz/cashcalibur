@@ -1,6 +1,7 @@
 package cashcalibur.halleluja.design.data
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import cashcalibur.halleluja.design.net.Refused
@@ -13,7 +14,9 @@ import kotlinx.coroutines.delay
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -116,7 +119,108 @@ class Access(private val session: Session) {
         asked.answer.complete(true)
     }
 
-    internal fun forget() = question?.cancel()
+    internal fun forget() {
+        question?.cancel()
+        changed = null
+    }
+
+    /** Goes up when the sign-in was changed here, since what a page has read about it is then out of date. */
+    var changes by mutableIntStateOf(0)
+        private set
+
+    /** The password the owner has just changed, until the window that offers a new key is done with it. */
+    var changed: Changed? = null
+        private set
+
+    private suspend fun moved() {
+        changes++
+        session.sync()
+    }
+
+    suspend fun facts(): LockFacts {
+        val options = options()
+        val me = me()
+        return LockFacts(
+            me,
+            options.minPassword,
+            if (me.password) listed(ask("GET", "me/sessions"), "sessions") else emptyList(),
+            if (me.password) listed(ask("GET", "me/passkeys"), "passkeys") else emptyList(),
+            if (session.books.data.person.owner) encryption() else null,
+        )
+    }
+
+    private inline fun <reified T> listed(said: JsonElement, name: String): List<T> = WIRE.decodeFromJsonElement(said.jsonObject.getValue(name))
+
+    /** Sets the password, or changes the [current] one. Tells whether it is a short one, or nothing when somebody closes the question. */
+    suspend fun setPassword(next: String, current: String?): Boolean? {
+        val said = confirmed { ask("PUT", "me/password", *listOfNotNull(current?.let { "current" to it }, "next" to next).toTypedArray()) } ?: return null
+        changed = if (current != null && session.books.data.person.owner) Changed(next, current) else null
+        moved()
+        return said.jsonObject["short"]?.jsonPrimitive?.booleanOrNull == true
+    }
+
+    /** Tells whether it is gone. It stays when somebody closes the question. */
+    suspend fun removePassword(current: String): Boolean = (confirmed { ask("DELETE", "me/password", "current" to current) } != null).also { if (it) moved() }
+
+    /** Lets the password stand in for a fresh sign-in, or no longer. Tells whether it went through. */
+    suspend fun askForPassword(on: Boolean): Boolean = (confirmed { ask("PATCH", "settings", "askPassword" to on) } != null).also { changes++ }
+
+    suspend fun endSession(id: String) {
+        ask("DELETE", "me/sessions/$id")
+        moved()
+    }
+
+    suspend fun endOtherSessions() {
+        ask("DELETE", "me/sessions")
+        moved()
+    }
+
+    suspend fun startFactor(): FactorKey? = confirmed { WIRE.decodeFromJsonElement<FactorKey>(ask("POST", "me/totp")) }
+
+    /** Turns the second factor on. The recovery codes are missing where the owner still has some. */
+    suspend fun turnFactorOn(code: String): List<String> = codesIn(ask("POST", "me/totp/confirm", "code" to code.trim())).also { moved() }
+
+    suspend fun turnFactorOff(code: String) {
+        ask("DELETE", "me/totp", "code" to code.trim())
+        moved()
+    }
+
+    suspend fun newFactorCodes(): List<String>? = confirmed { codesIn(ask("POST", "me/totp/codes")) }?.also { moved() }
+
+    private fun codesIn(said: JsonElement): List<String> = said.jsonObject["codes"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
+
+    /** Offers new recovery codes after a new password, since whoever knew the old one may have them too. */
+    suspend fun offerCodes() {
+        if (changed == null) return
+        val now = encryption()
+        if (now.sealed) session.open(Sheet.Codes(had = now.codes > 0, renewable = true)) else changed = null
+    }
+
+    suspend fun encryption(): Encryption = WIRE.decodeFromJsonElement(session.server.ask("GET", "encryption"))
+
+    /** Makes the recovery codes that open the data. The ones from before no longer work. */
+    suspend fun newKeyCodes(): List<String>? = confirmed { codesIn(session.server.ask("POST", "encryption/codes", JsonObject(emptyMap()))) }?.also { moved() }
+
+    /**
+     * Has the server encrypt everything with a new key and waits while it is closed. Tells whether there is a new key by
+     * the end, or nothing when somebody closes the question.
+     */
+    suspend fun renew(known: Changed): Boolean? {
+        val before = encryption().renewed
+        confirmed { session.server.ask("POST", "encryption/renew", jsonOf(mapOf("password" to known.password, "old" to known.old)) as JsonObject) } ?: return null
+        session.close()
+        session.sync()
+        while (session.stage == Stage.Renewing) {
+            delay(STEP)
+            session.sync()
+        }
+        changes++
+        return session.stage == Stage.Ready && encryption().renewed != before
+    }
+
+    fun forgetChanged() {
+        changed = null
+    }
 
     private companion object {
         const val STEP = 500L
