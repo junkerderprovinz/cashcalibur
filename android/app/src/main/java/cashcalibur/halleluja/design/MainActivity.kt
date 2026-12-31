@@ -17,9 +17,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
 import cashcalibur.halleluja.design.data.Page
 import cashcalibur.halleluja.design.data.Sheet
+import cashcalibur.halleluja.design.data.Stage
 import cashcalibur.halleluja.design.ui.Root
 import cashcalibur.halleluja.design.ui.isDark
 import cashcalibur.halleluja.design.words.t
+import io.github.junkerderprovinz.glimstone.GlimSignInScene
 
 class MainActivity : ComponentActivity() {
     private val phone get() = (application as CashCaliburApp).phone
@@ -30,9 +32,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val dark = phone.look.isDark()
-            LaunchedEffect(dark) {
-                val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
-                enableEdgeToEdge(bars, bars)
+            // The stained glass is dark at the top on a light page too, where a dark clock would be lost.
+            val glass = phone.look.scene == GlimSignInScene.Glass && when (phone.session?.stage) {
+                Stage.Locked, Stage.Moved -> true
+                Stage.Ready -> phone.cover.locked
+                else -> false
+            }
+            LaunchedEffect(dark, glass) {
+                fun bar(dark: Boolean) = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
+                enableEdgeToEdge(bar(dark || glass), bar(dark))
             }
             // Figures that are locked away should not show in the list of recent apps either.
             LaunchedEffect(phone.lock) {
