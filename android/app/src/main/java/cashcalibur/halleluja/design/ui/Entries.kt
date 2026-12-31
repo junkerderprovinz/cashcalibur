@@ -50,7 +50,7 @@ fun Keywords(words: List<String>, text: String, hint: String, onWords: (List<Str
         }
         if (words.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(GlimMetrics.space4), verticalArrangement = Arrangement.spacedBy(GlimMetrics.space4)) {
-                for (word in words) Keyword(word) { onWords(words - word) }
+                for (word in words) DropChip(word, t("Remove the keyword {word}", "word" to word)) { onWords(words - word) }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(GlimMetrics.space4), verticalAlignment = Alignment.CenterVertically) {
@@ -60,19 +60,20 @@ fun Keywords(words: List<String>, text: String, hint: String, onWords: (List<Str
         below()
     }
 
+/** Something that was picked or typed, to take away again. Its [name] says so where nobody sees the cross. */
 @Composable
-private fun Keyword(word: String, onDrop: () -> Unit) {
+fun DropChip(text: String, name: String, onDrop: () -> Unit) {
     val c = GlimTheme.colors
     Row(
         Modifier
             .heightIn(min = 40.dp)
-            .tap(name = t("Remove the keyword {word}", "word" to word), onClick = onDrop)
+            .tap(name = name, onClick = onDrop)
             .glimSurface(c.stoneSurface2, glimOutline(c.shape.pill))
             .padding(horizontal = 14.dp),
         Arrangement.spacedBy(GlimMetrics.space3),
         Alignment.CenterVertically,
     ) {
-        GlimText(word, weight = GlimType.medium)
+        GlimText(text, weight = GlimType.medium)
         GlimGlyph(GlimGlyphs.close, size = 12.dp, color = c.stoneTextSub)
     }
 }

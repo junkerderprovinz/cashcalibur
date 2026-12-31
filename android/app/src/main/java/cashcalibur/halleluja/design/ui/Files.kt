@@ -37,7 +37,7 @@ import okio.BufferedSink
 import okio.source
 
 /** A file somebody chose. It is read while it goes out, so a large backup never lies in memory as a whole. */
-class Picked(val name: String, val type: String?, val size: Long, private val from: ContentResolver, private val uri: Uri) {
+class Picked(val name: String, val type: String?, val size: Long, private val from: ContentResolver, val uri: Uri) {
     val body: RequestBody = object : RequestBody() {
         override fun contentType(): MediaType? = type?.toMediaTypeOrNull()
         override fun contentLength(): Long = size
@@ -148,6 +148,13 @@ fun rememberDownload(): suspend (path: String, method: String) -> Unit {
             save(got.name, MimeTypeMap.getSingleton().getMimeTypeFromExtension(got.name.substringAfterLast('.')) ?: "application/octet-stream", got.bytes)
         }
     }
+}
+
+/** Shows a PDF in the app the phone has for it. It lies in the cache of this app until the next one. */
+suspend fun Context.showPdf(session: Session, bytes: ByteArray) {
+    val file = shelf("receipt.pdf")
+    withContext(Dispatchers.IO) { file.writeBytes(bytes) }
+    session.reach { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(lend(file), "application/pdf").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
 }
 
 /** Hands a [text] to another app, such as one for messages. */

@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import cashcalibur.halleluja.design.logic.Listing
 import cashcalibur.halleluja.design.logic.Now
 import cashcalibur.halleluja.design.logic.Range
+import cashcalibur.halleluja.design.logic.Reading
 import cashcalibur.halleluja.design.logic.monthRange
 
 /** Which of the three heads of the overview is in view. */
@@ -73,6 +74,9 @@ class View {
     /** The bookings that are marked in the list, by their ids. */
     var picked: Set<String> by mutableStateOf(emptySet())
     var listing by mutableStateOf(Listing())
+
+    /** What the assistant has read on receipts, by the ids of their bookings. */
+    var readings: Map<String, Reading> by mutableStateOf(emptyMap())
 
     /** What is typed into the search over everything. */
     var seek by mutableStateOf("")
