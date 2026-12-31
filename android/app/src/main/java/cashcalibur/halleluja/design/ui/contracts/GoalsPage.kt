@@ -29,13 +29,13 @@ import cashcalibur.halleluja.design.ui.App
 import cashcalibur.halleluja.design.ui.ArtTile
 import cashcalibur.halleluja.design.ui.Aside
 import cashcalibur.halleluja.design.ui.BackBtn
-import cashcalibur.halleluja.design.ui.Bar
 import cashcalibur.halleluja.design.ui.Blank
 import cashcalibur.halleluja.design.ui.Btn
 import cashcalibur.halleluja.design.ui.Card
 import cashcalibur.halleluja.design.ui.Foot
 import cashcalibur.halleluja.design.ui.FrameParts
 import cashcalibur.halleluja.design.ui.Hero
+import cashcalibur.halleluja.design.ui.HeroBar
 import cashcalibur.halleluja.design.ui.ListRow
 import cashcalibur.halleluja.design.ui.Paged
 import cashcalibur.halleluja.design.ui.Portrait
@@ -66,7 +66,7 @@ fun GoalsPage() = Paged {
     val monthly = goals.filter { !it.done }.sumOf(books::arriving)
     Hero(t("Set aside for your goals"), money(saved)) {
         Said(if (monthly > 0) t("of {target}, with {sum} added every month", "target" to euros(target), "sum" to euros(monthly)) else t("of {sum}", "sum" to euros(target)), align = TextAlign.Center)
-        Bar(saved.toDouble() / target)
+        HeroBar(saved.toDouble() / target)
     }
     for (account in goals.mapNotNull { it.account }.distinct()) {
         val rest = books.unplanned(account)

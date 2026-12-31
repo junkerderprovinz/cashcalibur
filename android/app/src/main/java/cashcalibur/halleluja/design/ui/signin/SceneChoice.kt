@@ -45,6 +45,7 @@ import io.github.junkerderprovinz.glimstone.GlimTheme
 import io.github.junkerderprovinz.glimstone.GlimType
 import io.github.junkerderprovinz.glimstone.glimOutline
 import io.github.junkerderprovinz.glimstone.isLight
+import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -116,7 +117,8 @@ internal fun sketchOf(scene: Scene, accent: String, inks: Inks): Bitmap {
     if (scene != Scene.Plain) {
         val picture = backdropOf(scene, accent, 0f, WIDTH, HEIGHT, SCALE)
         picture.play.light(inks.dark, inks.ground)
-        picture.play.stand(standOf(scene, WIDTH, HEIGHT, 24f, top))
+        // The sketch is less tall than a phone, so a large logo would lose the grip of its sword.
+        picture.play.stand(standOf(scene, WIDTH, HEIGHT, 24f, top).let { it.copy(r = min(it.r, it.y * 0.8f)) })
         picture.paint(canvas, SCALE)
     }
     canvas.scale(SCALE, SCALE)

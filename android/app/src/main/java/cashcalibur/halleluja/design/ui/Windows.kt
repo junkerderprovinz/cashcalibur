@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -66,7 +68,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
@@ -172,7 +173,9 @@ fun SheetFrame(
     // On the dark ramps the second surface all but matches a window, so everything on it moves up one step.
     val c = if (page.isLight) page else page.copy(stoneSurface2 = page.stoneSurface3, stoneSurface3 = page.stoneHoverRaised)
     val corner = c.shape.card.dp + 4.dp
-    val height: Dp = LocalWindowInfo.current.containerDpSize.height * 0.92f
+    val screen = LocalWindowInfo.current.containerDpSize.height
+    val height: Dp = screen * 0.92f
+    val clock = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     if (back != null) BackHandler(onBack = back)
     CompositionLocalProvider(LocalGlimColors provides c) {
         Column(
@@ -183,6 +186,7 @@ fun SheetFrame(
                 .glimSurface(c.surfaceOverlay, RoundedCornerShape(topStart = corner, topEnd = corner), GlimTheme.lighting.modal)
                 .clickable(remember { MutableInteractionSource() }, indication = null) {}
                 .semantics { paneTitle = title; isTraversalGroup = true }
+                .heightIn(max = screen - clock)
                 .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                 .then(if (roomy) Modifier.height(height) else if (steady) Modifier.height(min(height, STEADY)) else Modifier.heightIn(max = height)),
         ) {
@@ -249,40 +253,26 @@ private class PullDown(private val slide: Slide) : NestedScrollConnection {
 
 private const val AWAY = "away"
 
-/** The least part of its sides a button in a [Foot] keeps. */
-private const val LEAST = 0.65f
-
-/** What a button takes beside its words: both sides, the glyph and the gap after it. */
-private val BESIDE = GlimMetrics.btnPadX * 2 + 16.dp + GlimMetrics.btnGap
-
-/** Draws everything [by] a factor smaller, except words. */
-private class Snug(private val full: Density, private val by: Float) : Density {
-    override val density = full.density * by
-    override val fontScale = full.fontScale / by
-
-    override fun TextUnit.toDp() = with(full) { toDp() } / by
-
-    override fun Dp.toSp() = with(full) { (this@toSp * by).toSp() }
-}
+/** How small a button in a [Foot] may get before the words in it are hard to read. */
+private const val LEAST = 0.86f
 
 /**
- * The buttons of a window at its end, with [Drop] at the start. Where they do not fit side by side they draw in their
- * sides, and where that is not enough they stand one above the other.
+ * The buttons of a window at its end, with [Drop] at the start. They get a little smaller where that lets them
+ * stay side by side, and stand one above the other where it does not.
  */
 @Composable
 fun Foot(modifier: Modifier = Modifier, buttons: @Composable () -> Unit) {
     val full = LocalDensity.current
     var by by remember { mutableFloatStateOf(1f) }
-    val drawnIn: @Composable () -> Unit = { CompositionLocalProvider(LocalDensity provides if (by == 1f) full else Snug(full, by), buttons) }
-    // The first set is only measured. It never asks its question, so how far the second draws in stays the same while that does.
-    Layout(listOf(buttons, drawnIn), modifier.fillMaxWidth()) { (plain, items), constraints ->
+    val fitted: @Composable () -> Unit = { CompositionLocalProvider(LocalDensity provides Density(full.density * by, full.fontScale), buttons) }
+    // The first set is only measured. It never asks its question, so the size of the second stays the same while that does.
+    Layout(listOf(buttons, fitted), modifier.fillMaxWidth()) { (plain, items), constraints ->
         val width = constraints.maxWidth
         val gap = GlimMetrics.space4.roundToPx()
         val tall = GlimMetrics.btnHKey.roundToPx()
         val room = width - gap * max(0, items.size - 1)
-        val over = plain.sumOf { it.minIntrinsicWidth(Constraints.Infinity) } - room
-        val part = 1 - over / (BESIDE.toPx() * max(1, items.size))
-        by = if (over <= 0 || part < LEAST) 1f else floor(part * 20) / 20
+        val part = room.toFloat() / max(1, plain.sumOf { it.minIntrinsicWidth(Constraints.Infinity) })
+        by = if (part >= 1 || part < LEAST) 1f else floor(part * 50) / 50
         val least = items.map { it.minIntrinsicWidth(Constraints.Infinity) }
         // A button likes to be wider than its words, but gives that up to stay beside the others.
         val wide = items.map { it.maxIntrinsicWidth(Constraints.Infinity) }.takeIf { it.sum() <= room } ?: least

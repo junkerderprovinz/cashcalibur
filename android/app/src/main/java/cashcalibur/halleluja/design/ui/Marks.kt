@@ -125,7 +125,7 @@ private fun <T> ServiceTile(item: TileChoice<T>, on: Boolean, onClick: () -> Uni
                 selected = on
                 if (isWord) contentDescription = item.name
             }
-            .padding(horizontal = 14.dp, vertical = GlimMetrics.space5),
+            .padding(start = 14.dp, end = GlimMetrics.space3, top = GlimMetrics.space5, bottom = GlimMetrics.space5),
         Arrangement.spacedBy(GlimMetrics.space6),
         Alignment.CenterVertically,
     ) {

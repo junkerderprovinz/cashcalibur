@@ -400,6 +400,10 @@ fun Aside(text: String, modifier: Modifier = Modifier, align: TextAlign = TextAl
 @Composable
 fun HeroLine(text: String) = Said(text, align = TextAlign.Center)
 
+/** How far that figure is on its way. */
+@Composable
+fun HeroBar(share: Double, over: Boolean = false) = Bar(share, Modifier.padding(top = GlimMetrics.space4).widthIn(max = 240.dp), over = over)
+
 /** One choice of a [Seg]. */
 class Pick<T>(val value: T, val name: String, val glyph: GlimGlyphData? = null)
 

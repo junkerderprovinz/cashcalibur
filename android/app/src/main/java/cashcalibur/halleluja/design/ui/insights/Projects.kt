@@ -35,6 +35,7 @@ import cashcalibur.halleluja.design.ui.Card
 import cashcalibur.halleluja.design.ui.CategoryTile
 import cashcalibur.halleluja.design.ui.FrameParts
 import cashcalibur.halleluja.design.ui.Hero
+import cashcalibur.halleluja.design.ui.HeroBar
 import cashcalibur.halleluja.design.ui.HeroLine
 import cashcalibur.halleluja.design.ui.Limited
 import cashcalibur.halleluja.design.ui.ListRow
@@ -98,7 +99,7 @@ private fun Collected(p: Project) {
     Portrait(p.art, p.name)
     Hero(spell(p.from, p.to), money(cost)) {
         HeroLine(books.projectLine(p))
-        if (p.budget != null) Bar(cost.toDouble() / p.budget, over = cost > p.budget)
+        if (p.budget != null) HeroBar(cost.toDouble() / p.budget, over = cost > p.budget)
     }
     val collect = @Composable { Btn(t("Collect transactions"), GlimGlyphs.add, main = true, wide = true) { session.open(Sheet.Collect(p.id)) } }
     if (p.theirs) {
@@ -133,7 +134,7 @@ fun projectStep(b: Booking, onDone: () -> Unit): FrameParts {
         if (busy.on) return
         session.run { busy.run { if (session.tell(command("patchBooking", "id" to b.id, "project" to project))) onDone() } }
     }
-    return FrameParts("", at = "project", back = onDone, foot = { BackBtn(onDone) }) {
+    return FrameParts(nameOf(b), at = "project", back = onDone, foot = { BackBtn(onDone) }) {
         Said(t("What does {name} belong to? The category stays as it is.", "name" to nameOf(b)))
         Rows {
             for (p in App.books.newestProjects) ListRow(p.name, sub = spell(p.from, p.to), tile = { ArtTile(p.art) }, picked = p.id == b.project, plain = true) { put(p.id) }
