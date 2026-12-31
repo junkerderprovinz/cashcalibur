@@ -49,7 +49,7 @@ class Guarded(val title: String, val line: String, val safe: Boolean)
 
 fun guardOf(e: Encryption, locked: Boolean): Guarded = when {
     e.sealed && !e.readable -> Guarded(t("Everything is encrypted"), t("The longer your password, the harder it is to break into a stolen copy."), true)
-    e.sealed -> Guarded(t("The key is not protected"), t("CashCalibur finds nothing on this machine to lock its key with, so a copy of the folder can still be read."), false)
+    e.sealed -> Guarded(t("The key is not protected"), t("CashCalibur finds nothing on your server to lock its key with, so a copy of the folder can still be read."), false)
     locked -> Guarded(t("Not encrypted"), t("Sign out and in again once, and CashCalibur encrypts everything with your password."), false)
     else -> Guarded(t("Not encrypted"), t("Set a password and CashCalibur encrypts everything it keeps."), false)
 }

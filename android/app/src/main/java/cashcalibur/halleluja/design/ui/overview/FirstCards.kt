@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import cashcalibur.halleluja.design.data.Category
 import cashcalibur.halleluja.design.data.Page
 import cashcalibur.halleluja.design.data.Sheet
+import cashcalibur.halleluja.design.data.toCategory
 import cashcalibur.halleluja.design.logic.Now
 import cashcalibur.halleluja.design.logic.coming
 import cashcalibur.halleluja.design.logic.doubts
@@ -47,7 +48,6 @@ import cashcalibur.halleluja.design.ui.Rows
 import cashcalibur.halleluja.design.ui.Said
 import cashcalibur.halleluja.design.ui.Spark
 import cashcalibur.halleluja.design.ui.accounts.AccountPocket
-import cashcalibur.halleluja.design.ui.insights.toCategory
 import cashcalibur.halleluja.design.ui.tap
 import cashcalibur.halleluja.design.words.named
 import cashcalibur.halleluja.design.words.t

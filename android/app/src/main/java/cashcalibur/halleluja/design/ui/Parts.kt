@@ -426,8 +426,8 @@ fun SwitchRow(label: String, checked: Boolean, sub: String? = null, hint: String
         GlimSwitch(label, checked, onChange.takeIf { enabled }, Modifier.clearAndSetSemantics {}, hideLabel = true)
     }
 
-/** A name and its value. One with [onClick] can be changed. */
-class Fact(val name: String, val value: String, val onClick: (() -> Unit)? = null)
+/** A name and its value. One with [onClick] can be changed, and a [strong] one is what the others lead to. */
+class Fact(val name: String, val value: String, val onClick: (() -> Unit)? = null, val strong: Boolean = false)
 
 @Composable
 fun Facts(facts: List<Fact>, modifier: Modifier = Modifier) = Column(modifier.fillMaxWidth()) {
@@ -437,7 +437,7 @@ fun Facts(facts: List<Fact>, modifier: Modifier = Modifier) = Column(modifier.fi
         Row(press.fillMaxWidth().padding(vertical = 9.dp), horizontalArrangement = Arrangement.spacedBy(GlimMetrics.space8), verticalAlignment = Alignment.CenterVertically) {
             GlimText(fact.name, Modifier.weight(1f), color = c.stoneTextSub)
             Row(Modifier.weight(1.4f, fill = false), horizontalArrangement = Arrangement.spacedBy(GlimMetrics.space3), verticalAlignment = Alignment.CenterVertically) {
-                Figure(fact.value, Modifier.weight(1f, fill = false), align = TextAlign.End)
+                Figure(fact.value, Modifier.weight(1f, fill = false), weight = if (fact.strong) GlimType.strong else GlimType.medium, align = TextAlign.End)
                 if (fact.onClick != null) GlimGlyph(GlimGlyphs.forward, size = 14.dp, color = c.stoneTextMuted)
             }
         }

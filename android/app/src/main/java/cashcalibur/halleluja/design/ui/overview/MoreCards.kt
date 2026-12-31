@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import cashcalibur.halleluja.design.data.Goal
 import cashcalibur.halleluja.design.data.Page
 import cashcalibur.halleluja.design.data.Sheet
+import cashcalibur.halleluja.design.data.toCategory
 import cashcalibur.halleluja.design.logic.Now
 import cashcalibur.halleluja.design.logic.bestDepot
 import cashcalibur.halleluja.design.logic.daysBetween
@@ -51,7 +52,6 @@ import cashcalibur.halleluja.design.ui.Picture
 import cashcalibur.halleluja.design.ui.Rows
 import cashcalibur.halleluja.design.ui.contracts.LoanRow
 import cashcalibur.halleluja.design.ui.insights.ProjectRow
-import cashcalibur.halleluja.design.ui.insights.toCategory
 import cashcalibur.halleluja.design.ui.pace
 import cashcalibur.halleluja.design.ui.tap
 import cashcalibur.halleluja.design.ui.tintAt

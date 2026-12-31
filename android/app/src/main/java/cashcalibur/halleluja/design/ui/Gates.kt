@@ -50,6 +50,7 @@ fun Root(phone: Phone, onUnlock: () -> Unit) = key(phone.turn) {
             Box(Modifier.fillMaxSize().background(GlimTheme.colors.stoneGround).glimGrain()) {
                 val session = phone.session
                 if (session == null) {
+                    ForgetReceipts()
                     Join()
                 } else {
                     key(session) { AtServer(session, onUnlock) }
@@ -68,7 +69,10 @@ private fun AtServer(session: Session, onUnlock: () -> Unit) {
         Threshold(session.stage) {
             when (session.stage) {
                 Stage.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Logo(96.dp) }
-                Stage.Locked -> SignIn()
+                Stage.Locked -> {
+                    ForgetReceipts()
+                    SignIn()
+                }
                 Stage.Moved -> Moved()
                 Stage.Renewing -> Screen(t("CashCalibur is being encrypted again."), glyph = GlimGlyphs.tabSecurity) {
                     Middle(t("This usually takes only a few minutes. After that it carries on here by itself."))

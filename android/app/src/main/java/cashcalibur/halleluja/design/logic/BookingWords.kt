@@ -1,5 +1,6 @@
 package cashcalibur.halleluja.design.logic
 
+import cashcalibur.halleluja.design.data.Account
 import cashcalibur.halleluja.design.data.Booking
 import cashcalibur.halleluja.design.data.INCOME
 import cashcalibur.halleluja.design.net.WIRE
@@ -24,6 +25,12 @@ fun editing(b: Booking, name: String, amount: Long, day: String, account: String
     command("editBooking", "id" to b.id, "name" to name, "amount" to amount, "day" to day, "account" to account),
     if (place == null || place == b.place) null else command("sort", "id" to b.id, "place" to WIRE.encodeToJsonElement(place), "always" to false),
 )
+
+/** The accounts somebody can enter bookings on, their own first. The others get theirs from the bank. */
+val Books.bookable: List<Account> get() = active.filter { !it.connected && it.coins.isEmpty() }.sortedByDescending(::isMine)
+
+/** The banks that bring their bookings by themselves. */
+val Books.bringing: List<String> get() = data.banks.map { it.name }.filter { bank -> accountsAt(bank).any { it.coins.isEmpty() } }
 
 /** All parts of a divided booking go together. */
 fun dropAsk(b: Booking): String = if (b.split != null) t("Delete all parts?") else t("Really delete?")

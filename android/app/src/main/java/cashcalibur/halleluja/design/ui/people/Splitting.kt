@@ -221,8 +221,11 @@ private fun splitParts(
 
 /** The sum a window is about, large over a [line] about it. */
 @Composable
-internal fun Sum(cents: Long, line: String) = Column(Modifier.fillMaxWidth().padding(bottom = GlimMetrics.space3), Arrangement.spacedBy(GlimMetrics.space1), Alignment.CenterHorizontally) {
-    Figure(money(cents), size = 36.sp, weight = GlimType.strong, tracking = -0.03f)
+internal fun Sum(cents: Long, line: String) = Sum(money(cents), line)
+
+@Composable
+internal fun Sum(figure: String, line: String) = Column(Modifier.fillMaxWidth().padding(bottom = GlimMetrics.space3), Arrangement.spacedBy(GlimMetrics.space1), Alignment.CenterHorizontally) {
+    Figure(figure, size = 36.sp, weight = GlimType.strong, tracking = -0.03f)
     GlimText(line, color = GlimTheme.colors.stoneTextSub, textAlign = TextAlign.Center)
 }
 

@@ -53,7 +53,7 @@ private fun Notifications() {
     val messages = rememberMessages()
     Card(t("Notifications"), place = 2) {
         Rows {
-            SwitchRow(t("Show on this phone"), messages.on, hint = t("CashCalibur asks your server about once an hour whether there is something new."), tile = { ArtTile("z-glocke") }, onChange = messages.set)
+            SwitchRow(t("Show on this phone"), messages.on, hint = t("CashCalibur asks your server about once an hour whether there's anything new."), tile = { ArtTile("z-glocke") }, onChange = messages.set)
             for ((kind, name, art) in kinds(data)) {
                 SwitchRow(name, session.prefs.notify[kind] == true, enabled = messages.on, tile = { ArtTile(art) }) { on ->
                     session.run { session.prefer(jsonOf(mapOf("notify" to session.prefs.notify + (kind to on))).jsonObject) }

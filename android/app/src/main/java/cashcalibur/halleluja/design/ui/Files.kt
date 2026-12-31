@@ -14,6 +14,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,6 +90,13 @@ private fun Context.lend(file: File): Uri = FileProvider.getUriForFile(this, "$p
 
 private fun Context.shelf(name: String): File = File(cacheDir, SHOTS).apply { mkdirs() }.resolve(name)
 
+/** Throws away the receipts that are still in the cache. */
+@Composable
+fun ForgetReceipts() {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { File(context.cacheDir, SHOTS).deleteRecursively() } }
+}
+
 /** Takes a photo with the camera app. The next one takes the place of the last. */
 @Composable
 fun rememberCamera(onPick: (Picked) -> Unit): () -> Unit {
@@ -156,6 +164,13 @@ fun rememberDownload(): suspend (path: String, method: String) -> Unit {
             save(got.name, MimeTypeMap.getSingleton().getMimeTypeFromExtension(got.name.substringAfterLast('.')) ?: "application/octet-stream", got.bytes)
         }
     }
+}
+
+/** Shows a PDF in the app the phone has for it. It lies in the cache of this app until the next one. */
+suspend fun Context.showPdf(session: Session, bytes: ByteArray) {
+    val file = shelf("receipt.pdf")
+    withContext(Dispatchers.IO) { file.writeBytes(bytes) }
+    session.reach { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(lend(file), "application/pdf").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
 }
 
 /** Hands a [text] to another app, such as one for messages. */

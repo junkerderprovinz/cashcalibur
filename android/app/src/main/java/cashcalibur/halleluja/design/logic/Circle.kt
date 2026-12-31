@@ -10,22 +10,22 @@ import kotlinx.serialization.json.JsonPrimitive
 enum class Leads { Free, Category, Month }
 
 /** A part of the month: what is still free, what goes off soon, or where the rest went. */
-data class Arc(val name: String, val art: String?, val sum: Long, val leads: Leads, val category: String? = null, val hue: JsonPrimitive? = null, val isFree: Boolean = false)
+data class Wedge(val name: String, val art: String?, val sum: Long, val leads: Leads, val category: String? = null, val hue: JsonPrimitive? = null, val isFree: Boolean = false)
 
 private const val SHOWN = 7
 
-val Books.freeArc: Arc get() = Arc(t("Left to spend|until payday"), "geldbeutel", free.left, Leads.Free, isFree = true)
+val Books.freeArc: Wedge get() = Wedge(t("Left to spend|until payday"), "geldbeutel", free.left, Leads.Free, isFree = true)
 
 /** The parts of the running month. The smallest categories share one. */
-val Books.arcs: List<Arc>
+val Books.arcs: List<Wedge>
     get() {
         val spent = spentParts(monthRange(data.today.take(7))).map { (name, sum) ->
             val c = category(name)
-            Arc(if (name == null) t("No category") else named(name), if (c == null) "z-fragezeichen" else c.art, sum, Leads.Category, name, c?.hue)
+            Wedge(if (name == null) t("No category") else named(name), if (c == null) "z-fragezeichen" else c.art, sum, Leads.Category, name, c?.hue)
         }
         val rest = spent.drop(SHOWN)
-        val parts = listOf(freeArc, Arc(t("Still to be debited"), "z-kalender", free.owed, Leads.Free)) + spent.take(SHOWN) +
-            Arc(t("{n} more", "n" to rest.size), "z-kiste", rest.sumOf { it.sum }, Leads.Month)
+        val parts = listOf(freeArc, Wedge(t("Still to be debited"), "z-kalender", free.owed, Leads.Free)) + spent.take(SHOWN) +
+            Wedge(t("{n} more", "n" to rest.size), "z-kiste", rest.sumOf { it.sum }, Leads.Month)
         return parts.filter { it.sum > 0 }
     }
 

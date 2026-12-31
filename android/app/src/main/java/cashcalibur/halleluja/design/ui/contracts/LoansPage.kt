@@ -17,16 +17,17 @@ import cashcalibur.halleluja.design.logic.farMonth
 import cashcalibur.halleluja.design.logic.loanNow
 import cashcalibur.halleluja.design.logic.money
 import cashcalibur.halleluja.design.ui.App
+import cashcalibur.halleluja.design.ui.Blank
 import cashcalibur.halleluja.design.ui.Btn
 import cashcalibur.halleluja.design.ui.Card
 import cashcalibur.halleluja.design.ui.Curve
 import cashcalibur.halleluja.design.ui.Hero
 import cashcalibur.halleluja.design.ui.Paged
 import cashcalibur.halleluja.design.ui.Point
+import cashcalibur.halleluja.design.ui.Portrait
 import cashcalibur.halleluja.design.ui.Rows
 import cashcalibur.halleluja.design.ui.Said
 import cashcalibur.halleluja.design.ui.ThingRow
-import cashcalibur.halleluja.design.ui.people.Blank
 import cashcalibur.halleluja.design.words.t
 import io.github.junkerderprovinz.glimstone.GlimGlyphs
 
@@ -35,7 +36,7 @@ fun LoansPage() = Paged {
     val session = App.session
     val books = App.books
     if (books.data.loans.isEmpty()) {
-        Blank(LOAN_ART, t("Are you paying something off?"), t("Add your loan. Then you can see how much you still owe and when the last payment is due.")) {
+        Blank(t("Are you paying something off?"), t("Add your loan. Then you can see how much you still owe and when the last payment is due."), { Portrait(LOAN_ART) }) {
             Btn(t("Add a loan"), GlimGlyphs.add, main = true) { session.open(Sheet.LoanEdit()) }
         }
         return@Paged

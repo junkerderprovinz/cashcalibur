@@ -30,6 +30,7 @@ import cashcalibur.halleluja.design.ui.ArtTile
 import cashcalibur.halleluja.design.ui.Aside
 import cashcalibur.halleluja.design.ui.BackBtn
 import cashcalibur.halleluja.design.ui.Bar
+import cashcalibur.halleluja.design.ui.Blank
 import cashcalibur.halleluja.design.ui.Btn
 import cashcalibur.halleluja.design.ui.Card
 import cashcalibur.halleluja.design.ui.Foot
@@ -37,10 +38,10 @@ import cashcalibur.halleluja.design.ui.FrameParts
 import cashcalibur.halleluja.design.ui.Hero
 import cashcalibur.halleluja.design.ui.ListRow
 import cashcalibur.halleluja.design.ui.Paged
+import cashcalibur.halleluja.design.ui.Portrait
 import cashcalibur.halleluja.design.ui.Rows
 import cashcalibur.halleluja.design.ui.Said
 import cashcalibur.halleluja.design.ui.ThingRow
-import cashcalibur.halleluja.design.ui.people.Blank
 import cashcalibur.halleluja.design.ui.rememberBusy
 import cashcalibur.halleluja.design.words.t
 import io.github.junkerderprovinz.glimstone.GlimGlyphs
@@ -55,7 +56,7 @@ fun GoalsPage() = Paged {
     val books = App.books
     val goals = books.data.goals
     if (goals.isEmpty()) {
-        Blank(GOAL_ART, t("What are you saving for?"), t("Give your savings a goal. Then you can see how much is still missing and when you'll get there.")) {
+        Blank(t("What are you saving for?"), t("Give your savings a goal. Then you can see how much is still missing and when you'll get there."), { Portrait(GOAL_ART) }) {
             Btn(t("Create your first savings goal"), GlimGlyphs.add, main = true) { session.open(Sheet.GoalEdit()) }
         }
         return@Paged

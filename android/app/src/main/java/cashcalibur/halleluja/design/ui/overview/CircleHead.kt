@@ -44,10 +44,11 @@ import androidx.compose.ui.unit.sp
 import cashcalibur.halleluja.design.data.Page
 import cashcalibur.halleluja.design.data.Session
 import cashcalibur.halleluja.design.data.Sheet
-import cashcalibur.halleluja.design.logic.Arc
+import cashcalibur.halleluja.design.data.toCategory
 import cashcalibur.halleluja.design.logic.Leads
 import cashcalibur.halleluja.design.logic.Now
 import cashcalibur.halleluja.design.logic.Sector
+import cashcalibur.halleluja.design.logic.Wedge
 import cashcalibur.halleluja.design.logic.anglesOf
 import cashcalibur.halleluja.design.logic.arcs
 import cashcalibur.halleluja.design.logic.euros
@@ -61,7 +62,6 @@ import cashcalibur.halleluja.design.ui.Aside
 import cashcalibur.halleluja.design.ui.Picture
 import cashcalibur.halleluja.design.ui.Rolling
 import cashcalibur.halleluja.design.ui.Said
-import cashcalibur.halleluja.design.ui.insights.toCategory
 import cashcalibur.halleluja.design.ui.pace
 import cashcalibur.halleluja.design.ui.paced
 import cashcalibur.halleluja.design.ui.tap
@@ -96,7 +96,7 @@ internal fun CircleHead() = HeadFrame {
     val angles = remember(sectors) { anglesOf(sectors) }
     var picked: String? by rememberSaveable { mutableStateOf(null) }
     val here = arcs.find { it.name == picked }
-    val pick = { arc: Arc -> picked = if (arc.name == picked) null else arc.name }
+    val pick = { arc: Wedge -> picked = if (arc.name == picked) null else arc.name }
     BoxWithConstraints(Modifier.widthIn(max = 440.dp).fillMaxWidth().aspectRatio(WIDTH / HEIGHT)) {
         val scale = maxWidth / WIDTH.dp
         Round(arcs, sectors, here, pick)
@@ -115,7 +115,7 @@ internal fun CircleHead() = HeadFrame {
     Aside(t("{tap} a part to see what is behind it.", "tap" to t("Tap")), Modifier.padding(top = 8.dp), TextAlign.Center)
 }
 
-private fun Session.follow(arc: Arc) {
+private fun Session.follow(arc: Wedge) {
     val month = monthRange(Now.month)
     when (arc.leads) {
         Leads.Free -> open(Sheet.Free)
@@ -129,7 +129,7 @@ private fun Session.follow(arc: Arc) {
 }
 
 @Composable
-private fun Round(arcs: List<Arc>, sectors: List<Sector>, here: Arc?, onPick: (Arc) -> Unit) {
+private fun Round(arcs: List<Wedge>, sectors: List<Sector>, here: Wedge?, onPick: (Wedge) -> Unit) {
     val c = GlimTheme.colors
     val pace = GlimTheme.motion.pace
     val tints: List<Color> = arcs.map { arc -> if (arc.isFree) c.statusOkSolid else arc.hue?.let { tintOf(it) } ?: c.stoneTextMuted }
@@ -162,7 +162,7 @@ private fun Round(arcs: List<Arc>, sectors: List<Sector>, here: Arc?, onPick: (A
 }
 
 @Composable
-private fun Spot(arc: Arc, i: Int, on: Boolean, size: Dp, modifier: Modifier, onClick: () -> Unit) {
+private fun Spot(arc: Wedge, i: Int, on: Boolean, size: Dp, modifier: Modifier, onClick: () -> Unit) {
     val c = GlimTheme.colors
     val pace = GlimTheme.motion.pace
     Box(
@@ -179,7 +179,7 @@ private fun Spot(arc: Arc, i: Int, on: Boolean, size: Dp, modifier: Modifier, on
 
 /** What the picked part comes to, in the middle of the circle. */
 @Composable
-private fun BoxScope.Middle(arc: Arc, onFollow: (Arc) -> Unit) {
+private fun BoxScope.Middle(arc: Wedge, onFollow: (Wedge) -> Unit) {
     val c = GlimTheme.colors
     val books = App.books
     val short = arc.sum < 0
