@@ -94,7 +94,7 @@ pub async fn unsubscribe(State(app): State<App>, Extension(who): Extension<Who>,
     Ok(Json(json!({})))
 }
 
-/// What goes to a device. The service worker makes a sentence of it.
+/// What goes to a device, which makes a sentence of it.
 #[derive(Serialize)]
 struct Message<'a> {
     code: &'a str,
@@ -107,6 +107,18 @@ struct Device {
     endpoint: String,
     browser: Vec<u8>,
     secret: Vec<u8>,
+}
+
+impl News {
+    fn message(&self) -> Message<'_> {
+        Message { code: self.code, tag: &self.key, values: &self.values }
+    }
+}
+
+/// The news for an app that asks for them itself and remembers what it has shown.
+pub async fn news(State(app): State<App>, Extension(who): Extension<Who>) -> Result<Json<Value>> {
+    let list = news::of(&*app.read(&who)?, &who, app.today())?;
+    Ok(Json(json!(list.iter().map(News::message).collect::<Vec<_>>())))
 }
 
 /// Tells everybody what has happened to their money, each thing once.
@@ -131,7 +143,7 @@ pub async fn tell(app: &App, now: DateTime) -> Result {
 
 /// What does not fit into the time comes up again in the next round.
 async fn tell_one(app: &App, who: &Who, today: Date) -> Result {
-    let list = news::of(&*app.read(who)?, who, today)?;
+    let list = news::untold(&*app.read(who)?, who, today)?;
     let start = Instant::now();
     for news in list {
         if start.elapsed() > LONGEST {
@@ -147,7 +159,7 @@ async fn tell_one(app: &App, who: &Who, today: Date) -> Result {
 /// Sends a message to every device of a person and says whether one took it.
 async fn deliver(app: &App, who: &Who, news: &News) -> Result<bool> {
     let identity = identity(app)?;
-    let message = serde_json::to_vec(&Message { code: news.code, tag: &news.key, values: &news.values })?;
+    let message = serde_json::to_vec(&news.message())?;
     let devices = devices(&app.db(), who)?;
     let sent = join_all(devices.iter().map(|device| send(app, &identity, &message, device))).await;
     let arrived = |sent: Result<bool>| {

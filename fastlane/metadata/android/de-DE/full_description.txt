@@ -1,0 +1,38 @@
+Wie viel von deinem Geld gehört bis zum nächsten Gehalt wirklich noch dir? CashCalibur sagt es dir auf einen Blick: Es nimmt, was auf dem Konto liegt, zieht ab, was noch bezahlt werden muss, und zeigt dir den Rest.
+
+Diese App braucht deinen eigenen CashCalibur-Server
+Deine Finanzen bleiben auf deinem eigenen Server. Den kostenlosen Server installierst du auf Unraid, einem NAS oder jedem Rechner mit Docker, und die App verbindet sich damit. Du hast noch keinen? Die Anleitung steht auf GitHub, und an einem Abend ist das gut zu schaffen.
+
+Was du siehst
+• Was bis zum nächsten Geldeingang noch frei ist, mit jeder Zahlung auf dem Weg dorthin
+• Alle deine Konten an einem Ort, auch Krypto
+• Deine Ausgaben nach Kategorien, wie sie sich über die Monate ändern und wohin das Geld geht
+• Deine Verträge, die CashCalibur von selbst in den Buchungen findet
+• Deine Sparziele, Kredite und Reisen
+
+Was du unterwegs machst
+• Eintragen, was du gerade bar bezahlt hast
+• Einen Beleg fotografieren und beim Einkauf ablegen, damit du ihn findest, wenn der Toaster aufgibt
+• Buchungen einsortieren und Limits für Kategorien setzen
+• Alles durchsuchen
+
+Es meldet sich rechtzeitig
+Wenn du magst, bekommst du eine Mitteilung, sobald das Geld knapp wird, ein Vertrag teurer wird, eine Kündigungsfrist abläuft oder eine Garantie endet. Die App holt sich das direkt von deinem eigenen Server, ganz ohne Push-Dienst von Google oder sonst wem.
+
+Ein Widget für den Startbildschirm
+Es zeigt, was noch frei ist, und mit einem Tipp auf das Plus trägst du eine Ausgabe ein.
+
+Gemeinsam, aber nur so weit du willst
+Jeder im Haushalt meldet sich selbst an und entscheidet, wer welches Konto sieht. Gemeinsame Ausgaben kommen in eine Kasse, und CashCalibur rechnet aus, wer wem etwas schuldet. Die Zettel am Kühlschrank können weg.
+
+Mit deiner eigenen KI, wenn du eine willst
+Verbinde den Server mit deinem Ollama oder einem Cloud-Dienst. Dann erklärt sie dir deinen Monat, schlägt Kategorien vor und beantwortet Fragen wie „Reicht mein Geld bis zum Gehalt?“. Solange du sie nicht einschaltest, bleibt sie aus.
+
+Gut zu wissen
+• Die App braucht Android 10 oder neuer und einen CashCalibur-Server.
+• Ob sich dein Konto abrufen lässt, hängt von deiner Bank ab. Der Server kann FinTS, Enable Banking und andere Dienste nutzen und liest Kontoauszüge ein.
+• Du kannst die App mit Fingerabdruck, Gesicht oder PIN sperren und alle Beträge mit einem Tipp verbergen.
+• Keine Werbung, kein Tracking, kein Kleingedrucktes.
+• Frei und quelloffen unter der AGPL-3.0: https://github.com/junkerderprovinz/cashcalibur
+
+Die App ist noch jung. Wenn etwas nicht klappt, sag mir bitte auf GitHub Bescheid. Ich freue mich über jede Meldung.

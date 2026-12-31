@@ -26,8 +26,8 @@ const AHEAD: i32 = 7;
 /// The first days of a month, in which the last one is looked back on.
 const LOOK_BACK: i8 = 7;
 
-/// What a person wants to know about and was not told yet, from the accounts
-/// they see. Needs the database as `App::read` gives it.
+/// What a person wants to know about, from the accounts they see. Needs the
+/// database as `App::read` gives it.
 pub fn of(db: &Connection, who: &Who, today: Date) -> Result<Vec<News>> {
     let wanted = people::prefs(db, who)?.remove("notify").unwrap_or_default();
     let wants = |name: &str| wanted[name].as_bool().unwrap_or(!["review", "pot"].contains(&name));
@@ -51,9 +51,14 @@ pub fn of(db: &Connection, who: &Who, today: Date) -> Result<Vec<News>> {
     if wants("pot") {
         list.extend(common(db, today)?);
     }
+    Ok(list)
+}
+
+/// The part of it that no browser of the person was told yet.
+pub fn untold(db: &Connection, who: &Who, today: Date) -> Result<Vec<News>> {
     let mut told = db.prepare("SELECT EXISTS (SELECT 1 FROM told WHERE person_id = ? AND event = ?)")?;
     let mut new = vec![];
-    for news in list {
+    for news in of(db, who, today)? {
         if !told.query_row(params![who.person, news.key], |r| r.get(0))? {
             new.push(news);
         }

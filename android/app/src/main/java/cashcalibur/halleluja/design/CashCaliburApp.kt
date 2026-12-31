@@ -15,5 +15,6 @@ class CashCaliburApp : Application() {
     val phone by lazy {
         Phone(keep, SealedShelf(keep), scope, { name -> assets.open("words/$name").bufferedReader().use { it.readText() } }, { Resources.getSystem().configuration.locales[0].language })
     }
+    val messages by lazy { Messages(this, phone) }
     val widget by lazy { HomeWidget(this, phone, keep).also { it.follow(scope) } }
 }

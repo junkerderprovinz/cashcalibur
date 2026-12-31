@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import cashcalibur.halleluja.design.logic.BankLooks
 import cashcalibur.halleluja.design.logic.Catalog
+import cashcalibur.halleluja.design.logic.Message
 import cashcalibur.halleluja.design.net.Cookies
 import cashcalibur.halleluja.design.net.Refused
 import cashcalibur.halleluja.design.net.Server
@@ -24,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.decodeFromJsonElement
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -47,6 +49,9 @@ class Phone(private val keep: Keep, private val shelf: Shelf, private val scope:
     /** Whether the app asks for the screen lock of the phone. */
     var lock: Boolean by kept("lock", { it == "true" }, Boolean::toString)
     val cover = AppLock()
+
+    /** Whether somebody wants to hear what happens to the money while the app is closed. */
+    var hears: Boolean by kept("hears", { it == "true" }, Boolean::toString)
 
     /** The picture the overview starts with. */
     var head: Head by kept("head", { id -> Head.entries.find { it.id == id } ?: Head.Road }, Head::id)
@@ -93,6 +98,7 @@ class Phone(private val keep: Keep, private val shelf: Shelf, private val scope:
         if (keep["address"] != address.toString()) {
             shelf.write(null)
             keep[GLANCE] = null
+            keep[TOLD] = null
         }
         end()
         keep["address"] = address.toString()
@@ -116,7 +122,7 @@ class Phone(private val keep: Keep, private val shelf: Shelf, private val scope:
     fun part() {
         val server = session?.server ?: return
         end()
-        for (key in listOf("address", "pin", "leaving", GLANCE)) keep[key] = null
+        for (key in listOf("address", "pin", "leaving", GLANCE, TOLD)) keep[key] = null
         server.detach()
         scope.launch {
             try {
@@ -129,6 +135,22 @@ class Phone(private val keep: Keep, private val shelf: Shelf, private val scope:
         }
     }
 
+    /** What happened to the money and was not shown on this phone yet. A server out of reach is asked again later. */
+    suspend fun messages(): List<Message> {
+        val server = session?.server ?: return emptyList()
+        val list = try {
+            WIRE.decodeFromJsonElement<List<Message>>(server.ask("GET", "news"))
+        } catch (e: Refused) {
+            return emptyList()
+        } catch (e: Untrusted) {
+            return emptyList()
+        }
+        val told = keep[TOLD]?.lines().orEmpty()
+        val new = list.filter { it.tag !in told }
+        if (new.isNotEmpty()) keep[TOLD] = (told + new.map(Message::tag)).takeLast(REMEMBER).joinToString("\n")
+        return new
+    }
+
     fun front() {
         visible = true
         session?.front()
@@ -137,6 +159,10 @@ class Phone(private val keep: Keep, private val shelf: Shelf, private val scope:
     fun back() {
         visible = false
         session?.back()
+    }
+
+    private companion object {
+        const val REMEMBER = 500
     }
 }
 

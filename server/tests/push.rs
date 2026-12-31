@@ -600,3 +600,24 @@ async fn news_goes_only_to_whoever_sees_what_it_is_about() {
     assert_eq!(told, ["access", "limit", "price"]);
     assert_eq!(his.got(&fake), Vec::<Value>::new());
 }
+
+#[tokio::test]
+async fn an_app_that_asks_for_itself_hears_everything_also_what_a_browser_was_told() {
+    let fake = Fake::start().await;
+    fake.answer("POST /send/phone", json!({}));
+    let client = Client::with(&fake).begun().await;
+    let phone = Browser::on(&client, "phone").await;
+    silence(&client, "limit").await;
+    assert_eq!(client.ok("GET", "/news", Value::Null).await, json!([]));
+
+    client.import("Giro", &["01.12.2026;Bio-Eck Supermarkt;-409,99"]).await;
+    tell(&client).await;
+    assert_eq!(codes(&phone.got(&fake)), ["limit"]);
+    let list = client.ok("GET", "/news", Value::Null).await;
+    assert_eq!(codes(list.as_array().unwrap()), ["limit"]);
+    assert_eq!(list[0]["tag"], phone.got(&fake)[0]["tag"]);
+    assert_eq!(list[0]["values"], json!({ "category": "Lebensmittel", "limit": 40000, "spent": 40999, "currency": "EUR" }));
+
+    silence(&client, "price").await;
+    assert_eq!(client.ok("GET", "/news", Value::Null).await, json!([]));
+}

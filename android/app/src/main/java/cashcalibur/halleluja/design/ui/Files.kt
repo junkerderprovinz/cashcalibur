@@ -23,6 +23,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
+import cashcalibur.halleluja.design.CashCaliburApp
+import cashcalibur.halleluja.design.Messages
 import cashcalibur.halleluja.design.data.Session
 import cashcalibur.halleluja.design.words.Words
 import cashcalibur.halleluja.design.words.t
@@ -184,4 +186,14 @@ fun rememberDictation(onHeard: (String) -> Unit): (() -> Unit)? {
     }
     val hears = remember { listen.resolveActivity(context.packageManager) != null }
     return if (hears) ({ session.reach { launcher.launch(listen) } }) else null
+}
+
+/** Asks for the leave to show notifications and then listens for news about the money. */
+@Composable
+fun rememberHearing(): () -> Unit {
+    val messages = (LocalContext.current.applicationContext as CashCaliburApp).messages
+    val session = App.session
+    fun answered() = if (messages.allowed) messages.hear() else session.say(t("CashCalibur isn't allowed to show notifications. You can allow it in the settings of your phone."))
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { answered() }
+    return { if (messages.allowed || Messages.PERMISSION == null) answered() else launcher.launch(Messages.PERMISSION) }
 }

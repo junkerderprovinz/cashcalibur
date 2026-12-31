@@ -292,6 +292,7 @@ impl App {
             )
             .route("/people/{id}/photo", get(people::photo))
             .route("/push", get(push::key).put(push::subscribe).delete(push::unsubscribe))
+            .route("/news", get(push::news).layer(turn.clone()))
             .route("/move-in/look", post(move_in::look).layer(DefaultBodyLimit::max(move_in::LARGEST)))
             .route("/move-in", post(move_in::take).layer(DefaultBodyLimit::max(move_in::LARGEST)))
             .route("/backup", post(backups::fresh))

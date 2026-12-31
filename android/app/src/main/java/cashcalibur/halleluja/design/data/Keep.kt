@@ -22,6 +22,9 @@ interface Keep {
 /** The figures the widget showed last, which go with the sign-in. */
 const val GLANCE = "glance"
 
+/** The tags of the messages this phone has shown, which go with the sign-in too. */
+const val TOLD = "told"
+
 class Preferences(context: Context) : Keep {
     private val store = context.getSharedPreferences("cashcalibur", Context.MODE_PRIVATE)
     override fun get(key: String): String? = store.getString(key, null)

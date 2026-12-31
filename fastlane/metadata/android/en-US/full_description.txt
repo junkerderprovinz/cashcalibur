@@ -1,0 +1,38 @@
+How much of your money is really still yours until payday? CashCalibur tells you at a glance: it counts what is on your account, takes off what still has to be paid, and shows what is left.
+
+This app needs your own CashCalibur server
+Your finances stay on a server of your own. You install the free server on Unraid, a NAS or any machine with Docker, and the app connects to it. No server yet? The guide is on GitHub, and an evening is enough for it.
+
+What you see
+• What is still free until your next income, with every payment on the way there
+• All your accounts, also crypto, in one place
+• Your spending by category, how it changed over the months and where the money went
+• Your contracts, which CashCalibur finds by itself in your transactions
+• Your savings goals, loans and trips
+
+What you can do on the go
+• Enter what you just paid in cash
+• Take a photo of a receipt and keep it with the purchase, so you find it when the toaster gives up
+• Sort transactions and set limits for a category
+• Search through everything
+
+It speaks up in time
+If you like, you get a notification when money gets tight, a contract gets more expensive, a notice period runs out or a warranty ends. The app asks your own server for that, without a push service of Google or anyone else.
+
+A widget for your home screen
+It shows what is still free, and a tap on the plus enters an expense.
+
+Together, but only as far as you want
+Everybody in your household gets their own sign-in and decides who sees which account. Shared costs go into a common pot, and CashCalibur works out who owes whom. No more sticky notes on the fridge.
+
+With an AI of your own, if you want one
+Connect your own Ollama or a cloud service to the server, and it explains your month, suggests categories and answers questions such as "Will my money last until payday?". It stays off until you turn it on.
+
+Good to know
+• The app needs Android 10 or later and a CashCalibur server.
+• Fetching from a bank depends on your bank. The server can use FinTS, Enable Banking and other services, and it imports statements.
+• You can lock the app with your fingerprint, face or PIN and hide all amounts with one tap.
+• No ads, no tracking, no fine print.
+• Free and open source under the AGPL-3.0: https://github.com/junkerderprovinz/cashcalibur
+
+The app is still young. If something doesn't work, please tell me on GitHub. I'm happy about every report.

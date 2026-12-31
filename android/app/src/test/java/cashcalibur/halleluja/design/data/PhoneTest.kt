@@ -8,6 +8,9 @@ import cashcalibur.halleluja.design.words.t
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -86,5 +89,34 @@ class PhoneTest {
         phone.part()
         assertSame(null, phone.session)
         assertNull(phone().session)
+    }
+
+    @Test
+    fun `leaving a server takes the figures and messages of the person along`() {
+        val phone = phone()
+        phone.join("http://tower/".toHttpUrl())
+        keep[GLANCE] = "{}"
+        keep[TOLD] = "low:1"
+        phone.join("http://castle/".toHttpUrl())
+        assertEquals(listOf(null, null), listOf(keep[GLANCE], keep[TOLD]))
+        keep[GLANCE] = "{}"
+        keep[TOLD] = "low:1"
+        phone.part()
+        assertEquals(listOf(null, null), listOf(keep[GLANCE], keep[TOLD]))
+    }
+
+    @Test
+    fun `a message is shown once on a phone`() = runBlocking {
+        val web = MockWebServer().apply { start() }
+        fun said(vararg tags: String) = web.enqueue(MockResponse.Builder().addHeader("content-type", "application/json").body(tags.joinToString(",", "[", "]") { "{\"code\":\"low\",\"tag\":\"$it\",\"values\":{}}" }).build())
+        val phone = phone()
+        phone.join(web.url("/"))
+        said("low:1", "price:2")
+        assertEquals(listOf("low:1", "price:2"), phone.messages().map { it.tag })
+        said("low:1", "price:3")
+        assertEquals(listOf("price:3"), phone.messages().map { it.tag })
+        web.enqueue(MockResponse.Builder().code(404).addHeader("content-type", "application/json").body("{\"error\":\"not_found\"}").build())
+        assertEquals(emptyList<Any>(), phone.messages())
+        web.close()
     }
 }
