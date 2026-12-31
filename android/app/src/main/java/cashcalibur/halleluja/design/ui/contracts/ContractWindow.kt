@@ -71,7 +71,7 @@ import cashcalibur.halleluja.design.ui.people.ContractPotRow
 import cashcalibur.halleluja.design.ui.people.Sum
 import cashcalibur.halleluja.design.ui.people.lasting
 import cashcalibur.halleluja.design.ui.rememberBusy
-import cashcalibur.halleluja.design.ui.rememberHearing
+import cashcalibur.halleluja.design.ui.rememberMessages
 import cashcalibur.halleluja.design.words.t
 import io.github.junkerderprovinz.glimstone.GlimGlyphs
 import io.github.junkerderprovinz.glimstone.GlimNoticeTone
@@ -211,7 +211,7 @@ private fun Fitting(c: Contract) {
 @Composable
 private fun Arrangements(id: String, c: Contract) {
     val session = App.session
-    val hear = rememberHearing()
+    val messages = rememberMessages()
     val change = { patch: (Contract) -> Contract ->
         session.run { session.patchContract(id, patch) }
         Unit
@@ -228,7 +228,7 @@ private fun Arrangements(id: String, c: Contract) {
             SwitchRow(t("Set aside {sum} every month", "sum" to money(c.perMonth.roundToLong())), c.reserve == true, hint = reserveLine(c), tile = { ArtTile("z-sparferkel") }) { on -> change { it.copy(reserve = on) } }
         }
         SwitchRow(t("Remind me to cancel"), c.remind, tile = { ArtTile("z-glocke") }) { on ->
-            if (on) hear()
+            if (on) messages.set(true)
             change { it.copy(remind = on, remindFrom = if (on) Now.today else it.remindFrom) }
         }
     }

@@ -52,6 +52,11 @@ class Messages(private val context: Context, private val phone: Phone) {
         )
     }
 
+    fun hush() {
+        phone.hears = false
+        jobs.cancel(ROUND)
+    }
+
     suspend fun tell() {
         // Nobody wants to be woken up by a price.
         if (!phone.hears || !allowed || LocalTime.now().hour !in AWAKE) return

@@ -188,6 +188,7 @@ fun Shell() {
     val typing = WindowInsets.isImeVisible
     val plus = if (view.picked.isEmpty()) plusOf(here) else null
     val nav = !typing && !here.page.isFull
+    HideOnShake()
     BackHandler(view.stops.size > 1) { view.back() }
     BackHandler(view.picked.isNotEmpty()) { view.picked = emptySet() }
     Box(Modifier.fillMaxSize()) {
@@ -199,7 +200,7 @@ fun Shell() {
             }
             if (view.picked.isNotEmpty()) Marked() else if (nav) Bar(view.tab)
         }
-        WindowHost(view.sheet, session::close) { SheetFor(it) }
+        WindowHost(view.sheet, session::close, view.sheet?.held == true) { SheetFor(it) }
         ToastHost(session, (if (nav && view.sheet == null) 48.dp else 0.dp) + if (view.sheet != null) 78.dp else if (plus != null && !typing) 88.dp else 14.dp)
     }
 }
