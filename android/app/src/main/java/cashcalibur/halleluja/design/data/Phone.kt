@@ -90,7 +90,10 @@ class Phone(private val keep: Keep, private val shelf: Shelf, private val scope:
 
     /** Goes to the server at [address], whose own certificate has the fingerprint [pin]. */
     fun join(address: HttpUrl, pin: String? = null) {
-        if (keep["address"] != address.toString()) shelf.write(null)
+        if (keep["address"] != address.toString()) {
+            shelf.write(null)
+            keep[GLANCE] = null
+        }
         end()
         keep["address"] = address.toString()
         keep["pin"] = pin
@@ -113,7 +116,7 @@ class Phone(private val keep: Keep, private val shelf: Shelf, private val scope:
     fun part() {
         val server = session?.server ?: return
         end()
-        for (key in listOf("address", "pin", "leaving")) keep[key] = null
+        for (key in listOf("address", "pin", "leaving", GLANCE)) keep[key] = null
         server.detach()
         scope.launch {
             try {
