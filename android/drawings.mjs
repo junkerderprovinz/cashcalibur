@@ -79,7 +79,7 @@ ${read("extra-glyphs.json")
 
 // The logo as filled paths, each with the layer it belongs to.
 const [, box] = source("logo.svg").match(/viewBox="([^"]*)"/);
-const logo = [...source("logo.svg").matchAll(/<g id="(\w+)">([\s\S]*?)<\/g>/g)].flatMap(([, layer, drawn]) =>
+const logo = [...source("logo.svg").matchAll(/<g id="(\w+)"[^>]*>([\s\S]*?)<\/g>/g)].flatMap(([, layer, drawn]) =>
   [...drawn.matchAll(/<(path|polygon)([^>]*?)\/?>/g)].map(([, tag, rest]) => {
     const a = attributes(rest);
     const d = tag === "path" ? spaced(a.d.replace(/\s+/g, " ").trim()) : `M${a.points.trim().replace(/\s+/g, " ")}Z`;
