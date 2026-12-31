@@ -54,6 +54,9 @@ fun signed(cents: Long): String = (if (cents > 0) "+" else "") + money(cents)
 
 /** A price below one shows its first four digits that are not zero, since a coin can cost a fraction of a cent. */
 fun price(n: Double): String = mask(sum(BigDecimal.valueOf(n), if (n > 0 && n < 1) 3 - floor(log10(n)).toInt() else 2))
+
+/** A number that is no money, with at most so many [digits] after the mark. */
+fun number(n: Double, digits: Int = 0): String = NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = digits }.format(n)
 fun coins(n: Double, sign: String): String = "${mask(NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 8 }.format(n))} $sign"
 
 /** The sign of the main currency. */

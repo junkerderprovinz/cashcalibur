@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
@@ -34,15 +36,15 @@ import io.github.junkerderprovinz.glimstone.glimOutline
 import io.github.junkerderprovinz.glimstone.glimSurface
 import io.github.junkerderprovinz.glimstone.glimType
 
-/** A screen that asks or says one thing, with its buttons at the foot. */
+/** A screen that asks or says one thing, with its buttons at the foot. With a [list] the [body] stands still over it. */
 @Composable
-fun Screen(title: String, hint: String? = null, glyph: GlimGlyphData? = null, logo: Boolean = false, foot: @Composable ColumnScope.() -> Unit = {}, body: @Composable ColumnScope.() -> Unit = {}) = key(title) {
+fun Screen(title: String, hint: String? = null, glyph: GlimGlyphData? = null, logo: Boolean = false, foot: @Composable ColumnScope.() -> Unit = {}, list: (LazyListScope.() -> Unit)? = null, body: @Composable ColumnScope.() -> Unit = {}) = key(title) {
     val born = remember { SystemClock.uptimeMillis() }
     CompositionLocalProvider(LocalBorn provides born) {
         Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 432.dp).fillMaxHeight().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Column(
-                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 16.dp).arrive(0),
+                    Modifier.weight(1f).fillMaxWidth().then(if (list == null) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(vertical = 16.dp).arrive(0),
                     verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -56,6 +58,7 @@ fun Screen(title: String, hint: String? = null, glyph: GlimGlyphData? = null, lo
                     BasicText(title, Modifier.semantics { heading() }, glimType(28.sp, -0.02f, GlimType.strong, c.stoneText).copy(lineHeight = 34.sp, textAlign = TextAlign.Center))
                     if (hint != null) Hint(hint)
                     body()
+                    if (list != null) LazyColumn(Modifier.weight(1f).fillMaxWidth(), content = list)
                 }
                 Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).arrive(1), verticalArrangement = Arrangement.spacedBy(8.dp), content = foot)
             }

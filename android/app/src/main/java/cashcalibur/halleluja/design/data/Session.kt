@@ -61,6 +61,7 @@ class Session(val server: Server, private val keep: Keep, private val scope: Cor
         private set
     val toasts = Toasts(scope)
     val access = Access(this)
+    val consent = Consent(this, keep)
 
     /** Arrangements on their way to the server. They stay on top of what it sends meanwhile, so a quick second tap never builds on an older one. */
     private val ahead = mutableStateListOf<JsonObject>()
@@ -274,6 +275,7 @@ class Session(val server: Server, private val keep: Keep, private val scope: Cor
         forget()
         deafen()
         access.forget()
+        consent.forget()
         toasts.hide()
         keep[GLANCE] = null
         keep[TOLD] = null

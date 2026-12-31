@@ -55,6 +55,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cashcalibur.halleluja.design.logic.currencySign
@@ -316,9 +317,9 @@ fun Rolling(text: String, style: TextStyle, modifier: Modifier = Modifier) {
 /** The months before and after the one a page is about. Null where there is none. */
 class MonthSteps(val name: String, val back: (() -> Unit)?, val next: (() -> Unit)?)
 
-/** The one figure a page is there for. With [months] its label turns from month to month. */
+/** The one figure a page is there for. With [months] its label turns from month to month, and [hint] explains it. */
 @Composable
-fun Hero(label: String, value: String, modifier: Modifier = Modifier, months: MonthSteps? = null, tip: String? = null, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit = {}) {
+fun Hero(label: String, value: String, modifier: Modifier = Modifier, months: MonthSteps? = null, tip: String? = null, hint: String? = null, size: TextUnit = 48.sp, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit = {}) {
     val c = GlimTheme.colors
     Column(
         modifier.fillMaxWidth().then(if (onClick == null) Modifier else Modifier.tap(name = tip, onClick = onClick)).padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 4.dp),
@@ -326,7 +327,10 @@ fun Hero(label: String, value: String, modifier: Modifier = Modifier, months: Mo
         verticalArrangement = Arrangement.spacedBy(GlimMetrics.space3),
     ) {
         if (months == null) {
-            GlimText(label, step = GlimTextStep.Section, weight = GlimType.medium, color = c.stoneTextSub, textAlign = TextAlign.Center)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GlimText(label, Modifier.weight(1f, fill = false), GlimTextStep.Section, GlimType.medium, c.stoneTextSub, TextAlign.Center)
+                if (hint != null) Hint(hint)
+            }
         } else {
             Row(Modifier.widthIn(max = 416.dp).fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 IconBtn(t("Previous month"), GlimGlyphs.back, size = 18.dp, enabled = months.back != null) { months.back?.invoke() }
@@ -334,15 +338,15 @@ fun Hero(label: String, value: String, modifier: Modifier = Modifier, months: Mo
                 IconBtn(t("Next month"), GlimGlyphs.forward, size = 18.dp, enabled = months.next != null) { months.next?.invoke() }
             }
         }
-        Fitted(value)
+        Fitted(value, size)
         content()
     }
 }
 
 /** The figure of a [Hero], which gets smaller where it is too long for the page. */
 @Composable
-private fun Fitted(value: String) = BoxWithConstraints(contentAlignment = Alignment.Center) {
-    val style = glimType(48.sp, -0.03f, GlimType.strong, GlimTheme.colors.stoneText)
+private fun Fitted(value: String, size: TextUnit) = BoxWithConstraints(contentAlignment = Alignment.Center) {
+    val style = glimType(size, -0.03f, GlimType.strong, GlimTheme.colors.stoneText)
     val measurer = rememberTextMeasurer()
     val room = constraints.maxWidth
     val scale = remember(value.length, room, style) { min(1f, room * 0.98f / measurer.measure(value.map { if (it.isDigit()) '0' else it }.joinToString(""), style.copy(fontFeatureSettings = "tnum")).size.width) }

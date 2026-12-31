@@ -3,7 +3,7 @@ package cashcalibur.halleluja.design.data
 import cashcalibur.halleluja.design.logic.Place
 
 /** A bank that has just been allowed, and the number of the newest account from before. */
-data class Landed(val bank: String, val known: Int)
+data class Landed(val bank: String, val known: Long)
 
 /** What the assistant or a rule would sort: the [count] bookings of a [name], which now lie in [from]. */
 data class Hit(val name: String, val place: Place, val count: Int, val from: String?)

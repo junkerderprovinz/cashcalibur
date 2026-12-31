@@ -29,12 +29,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentDataType
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDataType
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.selected
@@ -71,8 +73,8 @@ import io.github.junkerderprovinz.glimstone.glimSurface
 import io.github.junkerderprovinz.glimstone.glimType
 import io.github.junkerderprovinz.glimstone.isLight
 
-/** What a [Field] takes, which decides the keyboard. */
-enum class Typed { Text, Name, Amount, Digits, Address, Password, NewPassword, Code }
+/** What a [Field] takes, which decides the keyboard. A [Secret] opens something elsewhere, so the phone is not offered to remember it. */
+enum class Typed { Text, Name, Amount, Digits, Address, Password, NewPassword, Secret, Code }
 
 private fun Typed.keys(last: Boolean) = KeyboardOptions(
     capitalization = if (this == Typed.Text) KeyboardCapitalization.Sentences else if (this == Typed.Name) KeyboardCapitalization.Words else KeyboardCapitalization.None,
@@ -82,12 +84,12 @@ private fun Typed.keys(last: Boolean) = KeyboardOptions(
         Typed.Amount -> KeyboardType.Decimal
         Typed.Digits -> KeyboardType.Number
         Typed.Address -> KeyboardType.Uri
-        Typed.Password, Typed.NewPassword -> KeyboardType.Password
+        Typed.Password, Typed.NewPassword, Typed.Secret -> KeyboardType.Password
     },
     imeAction = if (last) ImeAction.Done else ImeAction.Next,
 )
 
-private val Typed.isSecret get() = this == Typed.Password || this == Typed.NewPassword
+private val Typed.isSecret get() = this == Typed.Password || this == Typed.NewPassword || this == Typed.Secret
 
 /**
  * A field whose name stands in it. Once something is typed the name moves to the end, so a filled one still says what
@@ -132,6 +134,7 @@ fun Field(
                 contentDescription = label
                 if (typed == Typed.Password) contentType = ContentType.Password
                 if (typed == Typed.NewPassword) contentType = ContentType.NewPassword
+                if (typed == Typed.Secret) contentDataType = ContentDataType.None
             },
         enabled = enabled,
         textStyle = style,
@@ -205,14 +208,13 @@ private val INNER_MINUS = Regex("(?!^)-")
 fun euroInput(typed: String): String = typed.replace('\u2212', '-').replace(NO_AMOUNT, "").replace(INNER_MINUS, "")
 fun amountOnly(typed: String): String = euroInput(typed).replace("-", "")
 
-/** The one amount a window asks for, in large figures in its middle. */
+/** The one amount a window asks for, in large figures in its middle. It is read out as [spoken]. */
 @Composable
-fun AmountInput(label: String, value: String, modifier: Modifier = Modifier, placeholder: String = plainAmount(0), focus: Boolean = false, onDone: (() -> Unit)? = null, onChange: (String) -> Unit) {
+fun AmountInput(label: String, value: String, modifier: Modifier = Modifier, placeholder: String = plainAmount(0), focus: Boolean = false, clean: (String) -> String = ::amountOnly, spoken: String = "$label in ${currencyName()}", onDone: (() -> Unit)? = null, onChange: (String) -> Unit) {
     val c = GlimTheme.colors
     val asked = remember { FocusRequester() }
     if (focus) LaunchedEffect(Unit) { asked.requestFocus() }
     val style = glimType(40.sp, -0.03f, GlimType.strong, c.stoneText).copy(fontFeatureSettings = "tnum")
-    val name = "$label in ${currencyName()}"
     Row(
         modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, indication = null) { asked.requestFocus() }.padding(vertical = GlimMetrics.space4),
         horizontalArrangement = Arrangement.spacedBy(GlimMetrics.space4, Alignment.CenterHorizontally),
@@ -220,8 +222,8 @@ fun AmountInput(label: String, value: String, modifier: Modifier = Modifier, pla
     ) {
         BasicTextField(
             value,
-            { onChange(amountOnly(it)) },
-            Modifier.weight(1f, fill = false).width(IntrinsicSize.Min).focusRequester(asked).semantics { contentDescription = name },
+            { onChange(clean(it)) },
+            Modifier.weight(1f, fill = false).width(IntrinsicSize.Min).focusRequester(asked).semantics { contentDescription = spoken },
             textStyle = style,
             keyboardOptions = Typed.Amount.keys(last = true),
             keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
