@@ -226,7 +226,7 @@ data class Extra(val day: String, val amount: Long, val mode: String)
 @Serializable
 data class Debit(val name: String, val amount: Long, val day: String, val category: String? = null, val sub: String? = null)
 
-/** [rate] is the interest of a year in percent, [pay] the first monthly payment and [from] its month. */
+/** [rate] is the interest of a year in percent, [pay] the first monthly payment and [from] its month. [debits] are what it can be tied to for as long as none of its own is known. */
 @Serializable
 data class Loan(
     val id: String,
@@ -237,7 +237,7 @@ data class Loan(
     val pay: Long,
     val from: String,
     val extras: List<Extra> = emptyList(),
-    val debits: List<Debit> = emptyList(),
+    val debits: List<Debit>? = null,
     val theirs: Boolean = false,
 )
 

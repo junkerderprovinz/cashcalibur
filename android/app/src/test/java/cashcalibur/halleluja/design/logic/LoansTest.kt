@@ -1,12 +1,16 @@
 package cashcalibur.halleluja.design.logic
 
+import cashcalibur.halleluja.design.asset
 import cashcalibur.halleluja.design.books
+import cashcalibur.halleluja.design.data.Category
 import cashcalibur.halleluja.design.data.Contract
 import cashcalibur.halleluja.design.data.Debit
 import cashcalibur.halleluja.design.data.Extra
 import cashcalibur.halleluja.design.data.Loan
 import cashcalibur.halleluja.design.reply
 import cashcalibur.halleluja.design.settle
+import cashcalibur.halleluja.design.speak
+import cashcalibur.halleluja.design.words.Language
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonObject
@@ -157,5 +161,45 @@ class LoansTest {
         val all = paidBy(car, "2026-12-27").debts(listOf(car, car.copy(id = "2", name = "Haus", from = "2027-01")))
         assertEquals(listOf(Owed("2026-12", 180_000), Owed("2027-01", 160_000)), all.ahead.take(2))
         assertEquals(listOf<Any>(190_000L, 13), listOf<Any>(all.left, all.ahead.size))
+    }
+
+    @Test
+    fun `the form tells a loan that is never paid off from one that takes too long`() {
+        fun said(l: Loan) = empty.check(l).run { listOf(now != null, endless, long) }
+        assertEquals(listOf(true, false, false), said(car))
+        assertEquals(listOf(false, true, false), said(house.copy(pay = 25_000)))
+        assertEquals(listOf(false, false, true), said(house.copy(pay = 25_100)))
+        for (open in listOf(car.copy(sum = 0), car.copy(pay = 0), car.copy(rate = -1.0))) assertEquals(listOf(false, false, false), said(open))
+    }
+
+    @Test
+    fun `interest that is saved is named from one euro on`() {
+        val now = empty.loanNow(car.copy(rate = 5.0))
+        assertEquals(listOf(null, 100L), listOf(99L, 100L).map { interestSaved(now, now.copy(interest = now.interest - it)) })
+    }
+
+    @Test
+    fun `the next payment names its day once the contract knows it`() {
+        speak(Language.English)
+        assertEquals("27 January", paidBy(car, "2027-01-27").nextPayment(car, "2027-01"))
+        assertEquals("January 2027", paidBy(car, "2027-01-27", account = null).nextPayment(car, "2027-01"))
+    }
+
+    @Test
+    fun `the first loan brings the category for its payments along`() {
+        val catalog = Catalog(asset("catalog.json"))
+        assertEquals("Kredite", empty.missingLoanCategory(catalog)?.name)
+        fun has(c: Category) = reply().copy(categories = listOf(c)).books().missingLoanCategory(catalog) == null
+        assertEquals(listOf(true, true, false), listOf(Category(name = "Kredite"), Category(name = "Raten", art = LOAN_ART), Category(name = "Wohnen")).map(::has))
+    }
+
+    @Test
+    fun `a rate reads and is typed in the language of the app`() {
+        speak(Language.German)
+        assertEquals(listOf("3", "4,25"), listOf(3.0, 4.25).map(::rateAsTyped))
+        assertEquals("3,46\u00a0%", percent(3.455).replace(' ', '\u00a0'))
+        speak(Language.English)
+        assertEquals(listOf("3", "4.25"), listOf(3.0, 4.25).map(::rateAsTyped))
+        assertEquals("3%", percent(3.0))
     }
 }

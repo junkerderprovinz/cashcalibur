@@ -125,8 +125,9 @@ fun PotPage() {
     }
 }
 
+/** A page that has nothing to show yet, with the way to begin. */
 @Composable
-private fun Blank(art: String, title: String, text: String, button: @Composable () -> Unit = {}) = Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+internal fun Blank(art: String, title: String, text: String, button: @Composable () -> Unit = {}) = Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
     Column(
         Modifier.widthIn(max = 320.dp).padding(horizontal = GlimMetrics.space6, vertical = GlimMetrics.space10),
         Arrangement.spacedBy(GlimMetrics.space7),
