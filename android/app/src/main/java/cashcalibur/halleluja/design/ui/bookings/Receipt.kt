@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import cashcalibur.halleluja.design.data.Booking
 import cashcalibur.halleluja.design.logic.NO_CATEGORY
 import cashcalibur.halleluja.design.logic.farDay
+import cashcalibur.halleluja.design.logic.isPdf
 import cashcalibur.halleluja.design.logic.label
 import cashcalibur.halleluja.design.logic.money
 import cashcalibur.halleluja.design.logic.nameOf
@@ -103,12 +104,15 @@ private fun newReceipt(b: Booking, upload: Busy, onDone: () -> Unit, choose: () 
     }
 }
 
+/** What a receipt has turned out to be. One is taken for a photo until it cannot be drawn. */
+private enum class Kept { Photo, Paper, Lost }
+
 @Composable
 private fun keptReceipt(b: Booking, upload: Busy, reader: Busy, onDone: () -> Unit, onDate: () -> Unit, read: suspend (Paper) -> Unit): FrameParts {
     val session = App.session
     val books = App.books
     val context = LocalContext.current
-    var isPaper by remember { mutableStateOf(false) }
+    var kept by remember { mutableStateOf(Kept.Photo) }
     val reading = session.view.readings[b.id]
     val others = if (reading == null || b.split != null) emptyList() else books.othersOn(reading, b)
     fun again() = session.run {
@@ -132,10 +136,10 @@ private fun keptReceipt(b: Booking, upload: Busy, reader: Busy, onDone: () -> Un
         },
     ) {
         ListRow(t("Warranty until"), sub = b.guarantee?.let(::farDay) ?: t("I'll remind you in good time"), tile = { ArtTile("z-kalender") }, onClick = onDate)
-        if (isPaper) {
-            ListRow(t("Open the receipt"), sub = "PDF", tile = { ArtTile("beleg") }) { session.run { session.attempt { session.server.load("bookings/${b.id}/receipt") }?.let { context.showPdf(session, it.bytes) } } }
-        } else {
-            Photo(b) { isPaper = true }
+        when (kept) {
+            Kept.Photo -> Photo(b) { session.run { kept = if (session.attempt { session.server.load("bookings/${b.id}/receipt") }?.let(::isPdf) == true) Kept.Paper else Kept.Lost } }
+            Kept.Lost -> Btn(t("Try again"), GlimGlyphs.retry, wide = true) { kept = Kept.Photo }
+            Kept.Paper -> ListRow(t("Open the receipt"), sub = "PDF", tile = { ArtTile("beleg") }) { session.run { session.attempt { session.server.load("bookings/${b.id}/receipt") }?.let { context.showPdf(session, it) } } }
         }
         when {
             reader.on -> Typing()
@@ -145,14 +149,14 @@ private fun keptReceipt(b: Booking, upload: Busy, reader: Busy, onDone: () -> Un
             }
             b.split != null -> Unit
             reading != null -> Small(books.whyWhole(reading, b), align = TextAlign.Center)
-            books.confided(b.account) && !isPaper -> ListRow(t("Let the AI read it"), tile = { ArtTile("c-ki") }, plain = true) { again() }
+            books.confided(b.account) && kept == Kept.Photo -> ListRow(t("Let the AI read it"), tile = { ArtTile("c-ki") }, plain = true) { again() }
         }
     }
 }
 
 private val PAPER = Color(0xFFFBF9F4)
 
-/** The photo on a strip of paper. What cannot be drawn is a PDF. */
+/** The photo on a strip of paper. [onFail] hears of one that did not come or cannot be drawn. */
 @Composable
 private fun Photo(b: Booking, onFail: () -> Unit) = Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
     val context = LocalContext.current

@@ -36,6 +36,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cashcalibur.halleluja.design.logic.stepped
 import cashcalibur.halleluja.design.ui.areaUnder
 import cashcalibur.halleluja.design.ui.drawnTo
 import cashcalibur.halleluja.design.ui.pathThrough
@@ -44,7 +45,6 @@ import io.github.junkerderprovinz.glimstone.GlimColors
 import io.github.junkerderprovinz.glimstone.GlimTheme
 import io.github.junkerderprovinz.glimstone.GlimType
 import io.github.junkerderprovinz.glimstone.glimType
-import kotlin.math.roundToInt
 
 /** A line of a [Plot] in cents, dashed from the place [open] on. A [thin] one is only there to compare with. */
 internal class Line(val values: List<Long>, val color: Color, val open: Int = values.lastIndex, val thin: Boolean = false)
@@ -79,7 +79,7 @@ internal fun Plot(
                 contentDescription = label
                 stateDescription = said
                 progressBarRangeInfo = ProgressBarRangeInfo((at ?: last).toFloat(), 0f..last.coerceAtLeast(1).toFloat(), (last - 1).coerceAtLeast(0))
-                setProgress { pick(it.roundToInt()); true }
+                setProgress { pick(stepped(it, at ?: last)); true }
             }
             .scrub(count, ::pick),
     ) {

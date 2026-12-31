@@ -1,5 +1,8 @@
 package cashcalibur.halleluja.design.logic
 
+import kotlin.math.ceil
+import kotlin.math.floor
+
 /** A day put together from its parts, which stays between [first] and [last]. */
 fun dayWithin(year: Int, month: Int, day: Int, first: String, last: String): String =
     dayIn("$year-${two(month)}", day).coerceAtLeast(first).coerceAtMost(last)
@@ -21,3 +24,6 @@ enum class Span(val key: Char, val most: Int) { Days('d', 180), Weeks('w', 52), 
 
 fun periodOf(n: Int, span: Span): String = "${n.coerceIn(1, span.most)}${span.key}"
 fun spanOf(period: String, among: List<Span>): Span = among.find { period.endsWith(it.key) } ?: among.first()
+
+/** The entry a step [to] a place between two of them leads to. TalkBack moves a slider with two ends by less than half of the way. */
+fun stepped(to: Float, at: Int): Int = (if (to > at) ceil(to) else floor(to)).toInt()

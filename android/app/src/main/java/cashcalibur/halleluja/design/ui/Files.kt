@@ -31,13 +31,18 @@ import cashcalibur.halleluja.design.words.Words
 import cashcalibur.halleluja.design.words.t
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.RequestBody
 import okio.BufferedSink
+import okio.buffer
 import okio.source
+
+private const val SHORT = 64 * 1024L
 
 /** A file somebody chose. It is read while it goes out, so a large backup never lies in memory as a whole. */
 class Picked(val name: String, val type: String?, val size: Long, private val from: ContentResolver, val uri: Uri) {
@@ -49,7 +54,20 @@ class Picked(val name: String, val type: String?, val size: Long, private val fr
         }
     }
 
-    fun open() = from.openInputStream(uri) ?: throw IOException("$uri is gone")
+    fun open(): InputStream = try {
+        from.openInputStream(uri) ?: throw IOException("$uri is gone")
+    } catch (e: SecurityException) {
+        throw IOException(e)
+    }
+
+    /** What a short text says, or null where this is none or cannot be read. */
+    suspend fun text(): String? = withContext(Dispatchers.IO) {
+        try {
+            open().source().buffer().use { if (it.request(SHORT)) null else it.readUtf8() }
+        } catch (e: IOException) {
+            null
+        }
+    }
 
     /** Tells this file from any other one. */
     val mark: String get() = "$name $size $uri"
@@ -84,6 +102,7 @@ fun rememberPhotoPick(onPick: (Uri) -> Unit): () -> Unit {
 }
 
 private const val SHOTS = "shots"
+private const val DOWNLOAD = "download"
 
 /** Another app gets to one file of this one and to nothing beside it. */
 private fun Context.lend(file: File): Uri = FileProvider.getUriForFile(this, "$packageName.files", file)
@@ -122,30 +141,38 @@ private fun Session.reach(launch: () -> Unit): Boolean = try {
 /** Opens a page in the browser of the phone. Tells whether there is one. */
 fun Context.browse(session: Session, address: String): Boolean = session.reach { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address))) }
 
-/** Keeps a file where somebody wants it on the phone. */
+/** Keeps a file where somebody wants it on the phone. [onDone] comes once it is there or nobody wants it any more. */
 @Composable
-fun rememberSave(): (name: String, type: String, bytes: ByteArray) -> Unit {
+fun rememberSave(onDone: () -> Unit = {}): (name: String, type: String, write: (OutputStream) -> Unit) -> Unit {
     val from = LocalContext.current.contentResolver
     val session = App.session
-    var waiting: ByteArray? by remember { mutableStateOf(null) }
+    var waiting: ((OutputStream) -> Unit)? by remember { mutableStateOf(null) }
     var called by rememberSaveable { mutableStateOf("") }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val uri = result.data?.data
-        val bytes = waiting
+        val write = waiting
         waiting = null
-        if (uri == null || bytes == null) return@rememberLauncherForActivityResult
-        session.run { session.say(if (write(from, uri, bytes)) t("{name} is saved.", "name" to called) else t("The file couldn't be saved there. Try another folder.")) }
+        if (uri == null || write == null) {
+            onDone()
+            return@rememberLauncherForActivityResult
+        }
+        session.run {
+            val kept = put(from, uri, write)
+            onDone()
+            session.say(if (kept) t("{name} is saved.", "name" to called) else t("The file couldn't be saved there. Try another folder."))
+        }
     }
-    return { name, type, bytes ->
-        waiting = bytes
+    return { name, type, write ->
+        waiting = write
         called = name
-        session.reach { launcher.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type).putExtra(Intent.EXTRA_TITLE, name)) }
+        val asked = session.reach { launcher.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type).putExtra(Intent.EXTRA_TITLE, name)) }
+        if (!asked) onDone()
     }
 }
 
-private suspend fun write(to: ContentResolver, uri: Uri, bytes: ByteArray): Boolean = withContext(Dispatchers.IO) {
+private suspend fun put(to: ContentResolver, uri: Uri, write: (OutputStream) -> Unit): Boolean = withContext(Dispatchers.IO) {
     try {
-        (to.openOutputStream(uri, "wt") ?: throw IOException("$uri is gone")).use { it.write(bytes) }
+        (to.openOutputStream(uri, "wt") ?: throw IOException("$uri is gone")).use(write)
         true
     } catch (e: IOException) {
         false
@@ -154,14 +181,19 @@ private suspend fun write(to: ContentResolver, uri: Uri, bytes: ByteArray): Bool
     }
 }
 
-/** Fetches the file at a path of the server and asks where to keep it. */
+/** Fetches the file at a path of the server and asks where to keep it. Until then it lies in the cache. */
 @Composable
 fun rememberDownload(): suspend (path: String, method: String) -> Unit {
+    val context = LocalContext.current
     val session = App.session
-    val save = rememberSave()
+    val save = rememberSave { context.shelf(DOWNLOAD).delete() }
     return { path, method ->
-        session.attempt { session.server.load(path, method) }?.let { got ->
-            save(got.name, MimeTypeMap.getSingleton().getMimeTypeFromExtension(got.name.substringAfterLast('.')) ?: "application/octet-stream", got.bytes)
+        val file = context.shelf(DOWNLOAD)
+        val name = session.attempt { session.server.fetch(path, method, file) }
+        if (name == null) {
+            file.delete()
+        } else {
+            save(name, MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.')) ?: "application/octet-stream") { out -> file.inputStream().use { it.copyTo(out) } }
         }
     }
 }

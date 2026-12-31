@@ -76,4 +76,11 @@ class ReceiptsTest {
     @Test
     fun `a warranty names its year and whether it is over`() =
         assertEquals(listOf("Garantie bis 20. Dezember 2028", "Garantie war bis 21. Dezember 2026"), listOf("2028-12-20", "2026-12-21").map(::guaranteeSaid))
+
+    @Test
+    fun `a PDF is told by how it begins`() {
+        assertTrue(isPdf("%PDF-1.7".encodeToByteArray()))
+        assertFalse(isPdf(byteArrayOf(-1, -40, -1, -32)))
+        assertFalse(isPdf(byteArrayOf()))
+    }
 }

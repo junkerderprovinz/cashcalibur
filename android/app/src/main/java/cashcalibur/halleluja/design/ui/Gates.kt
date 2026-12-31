@@ -1,5 +1,7 @@
 package cashcalibur.halleluja.design.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,7 +17,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -165,8 +169,15 @@ private fun Untrusted(session: Session) {
 private fun Cover(onUnlock: () -> Unit) {
     val phone = App.phone
     val session = App.session
-    LaunchedEffect(Unit) { onUnlock() }
-    Box(Modifier.fillMaxSize().background(GlimTheme.colors.stoneGround)) {
+    val activity = LocalActivity.current
+    val focus = LocalFocusManager.current
+    LaunchedEffect(Unit) {
+        focus.clearFocus()
+        onUnlock()
+    }
+    BackHandler { activity?.moveTaskToBack(true) }
+    // Takes every touch, so that none reaches the page below.
+    Box(Modifier.fillMaxSize().background(GlimTheme.colors.stoneGround).pointerInput(Unit) {}) {
         Screen(
             t("CashCalibur is locked."),
             glyph = GlimGlyphs.tabSecurity,

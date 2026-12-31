@@ -84,7 +84,10 @@ internal class MovingIn(private val session: Session, private val busy: Busy) {
     }
 
     private suspend fun look() = busy.run {
+        val (app, picked) = from to file
         val seen = session.attempt { WIRE.decodeFromJsonElement<Haul>(send { path, form, mark -> session.server.upload("POST", "move-in/look?$path", form, mark) }) } ?: return@run
+        // Somebody who went back meanwhile is past this answer.
+        if (from != app || file != picked) return@run
         if (seen.unclear != null) {
             table = seen.unclear
             step = MoveStep.Columns

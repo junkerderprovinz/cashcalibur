@@ -144,7 +144,7 @@ private fun letterParts(id: String, c: Contract, onSent: (Boolean) -> Unit): Fra
         at = "letter",
         back = { session.open(Sheet.ContractCard(id)) },
         foot = {
-            Btn(t("Save"), GlimGlyphs.save, enabled = isReady) { save("${letterTitle(c)}.txt", "text/plain", letter.toByteArray()) }
+            Btn(t("Save"), GlimGlyphs.save, enabled = isReady) { save("${letterTitle(c)}.txt", "text/plain") { it.write(letter.toByteArray()) } }
             Btn(t("Copy"), GlimGlyphs.copy, main = true, enabled = isReady) { context.copy(session, letter, t("The letter is copied.")) }
         },
     ) {

@@ -47,6 +47,7 @@ import cashcalibur.halleluja.design.ui.Tile
 import cashcalibur.halleluja.design.ui.Typed
 import cashcalibur.halleluja.design.ui.artParts
 import cashcalibur.halleluja.design.ui.euroInput
+import cashcalibur.halleluja.design.ui.people.turnFor
 import cashcalibur.halleluja.design.ui.rememberBusy
 import cashcalibur.halleluja.design.ui.seeing
 import cashcalibur.halleluja.design.words.named
@@ -168,7 +169,7 @@ private fun whatArchivingDoes(books: Books, a: Account): String = listOf(
 private fun ShareStep(a: Account, back: () -> Unit) {
     val session = App.session
     SheetFrame(t("Share|an account"), seeing(), back, { BackBtn(back) }, steady = true) {
-        Seers(a.given, listOf(a)) { person -> session.run { session.attempt { session.actAll(session.books.turnFor(listOf(a.id), person)) } } }
+        Seers(a.given, listOf(a)) { person -> session.run { session.turnFor(listOf(a.id), person) } }
     }
 }
 

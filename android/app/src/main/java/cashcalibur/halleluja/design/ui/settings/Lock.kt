@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -82,13 +83,17 @@ internal fun Lock() {
     val session = App.session
     val books = App.books
     var facts: LockFacts? by remember { mutableStateOf(null) }
-    LaunchedEffect(session.access.changes, books.data.rev) {
-        session.attempt(::signInSentence) { session.access.facts() }?.let { facts = it }
+    var isLost by remember { mutableStateOf(false) }
+    var tries by remember { mutableIntStateOf(0) }
+    LaunchedEffect(session.access.changes, books.data.rev, tries) {
+        isLost = false
+        val said = session.attempt(::signInSentence) { session.access.facts() }
+        if (said == null) isLost = true else facts = said
         if (session.stage == Stage.Ready && !session.books.data.locked && phone.lock) phone.lock = false
     }
     val known = facts
     if (known == null) {
-        Typing()
+        if (isLost) Btn(t("Try again"), GlimGlyphs.retry, wide = true) { tries++ } else Typing()
         return
     }
     SignInCard(known)

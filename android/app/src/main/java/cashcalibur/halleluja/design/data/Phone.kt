@@ -31,9 +31,16 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * The app on this phone: which server it talks to and how it looks here. [tables] reads one of the word tables by its
- * file name, and [spoken] names the language of the phone.
+ * file name, [clear] takes the messages off the screen, and [spoken] names the language of the phone.
  */
-class Phone(private val keep: Keep, private val shelf: Shelf, private val scope: CoroutineScope, private val tables: (String) -> String, private val spoken: () -> String) {
+class Phone(
+    private val keep: Keep,
+    private val shelf: Shelf,
+    private val scope: CoroutineScope,
+    private val tables: (String) -> String,
+    private val clear: () -> Unit,
+    private val spoken: () -> String,
+) {
     /** A setting of this phone, which is written down with every change. */
     private fun <T> kept(key: String, read: (String?) -> T, write: (T) -> String?) = object : ReadWriteProperty<Any?, T> {
         private var now by mutableStateOf(read(keep[key]))
@@ -97,6 +104,7 @@ class Phone(private val keep: Keep, private val shelf: Shelf, private val scope:
     fun join(address: HttpUrl, pin: String? = null) {
         if (keep["address"] != address.toString()) {
             shelf.write(null)
+            clear()
             keep[GLANCE] = null
             keep[TOLD] = null
             keep[Consent.LEFT] = null
@@ -110,7 +118,7 @@ class Phone(private val keep: Keep, private val shelf: Shelf, private val scope:
     private fun begin(address: HttpUrl, pin: String?) {
         val mine = scope + SupervisorJob(scope.coroutineContext.job)
         life = mine
-        session = Session(Server(address, Cookies(address, shelf), pin) { Words.language.locale.toLanguageTag() }, keep, mine).also { if (visible) it.front() }
+        session = Session(Server(address, Cookies(address, shelf), pin) { Words.language.locale.toLanguageTag() }, keep, mine, clear = clear).also { if (visible) it.front() }
     }
 
     private fun end() {
@@ -123,6 +131,7 @@ class Phone(private val keep: Keep, private val shelf: Shelf, private val scope:
     fun part() {
         val server = session?.server ?: return
         end()
+        clear()
         for (key in listOf("address", "pin", "leaving", GLANCE, TOLD, Consent.LEFT)) keep[key] = null
         server.detach()
         scope.launch {
@@ -138,9 +147,10 @@ class Phone(private val keep: Keep, private val shelf: Shelf, private val scope:
 
     /** What happened to the money and was not shown on this phone yet. A server out of reach is asked again later. */
     suspend fun messages(): List<Message> {
-        val server = session?.server ?: return emptyList()
+        val session = session ?: return emptyList()
         val list = try {
-            WIRE.decodeFromJsonElement<List<Message>>(server.ask("GET", "news"))
+            session.partAtLast()
+            WIRE.decodeFromJsonElement<List<Message>>(session.server.ask("GET", "news"))
         } catch (e: Refused) {
             return emptyList()
         } catch (e: Untrusted) {

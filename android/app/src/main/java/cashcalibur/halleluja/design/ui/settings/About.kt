@@ -149,7 +149,7 @@ private fun Help() = Card(t("Help"), t("The error report contains the log and yo
             GlimReadmeButton(t("Email"), GlimGlyphs.mail, colors.stoneText, DARK, Color.White, { context.mail(session, "mailto:hello@halleluja.design?subject=CashCalibur") })
             GlimReadmeButton(
                 t("Error report"), GlimGlyphs.diagnostics, colors.stoneText, DARK, Color.White,
-                { if (!busy.on) session.run { busy.run { session.attempt { session.server.ask("GET", "report") }?.let { save("$name.txt", "text/plain", it.jsonPrimitive.content.encodeToByteArray()) } } } },
+                { if (!busy.on) session.run { busy.run { session.attempt { session.server.ask("GET", "report") }?.let { said -> save("$name.txt", "text/plain") { it.write(said.jsonPrimitive.content.encodeToByteArray()) } } } } },
                 sub = t("Download"),
             )
         }

@@ -57,4 +57,12 @@ class WheelsTest {
         assertEquals(Span.Weeks, spanOf("6w", listOf(Span.Months, Span.Weeks)))
         assertEquals(Span.Months, spanOf("6d", listOf(Span.Months, Span.Weeks)))
     }
+
+    @Test
+    fun `a small step moves on by one entry`() {
+        assertEquals(1, stepped(0.05f, 0))
+        assertEquals(0, stepped(0.95f, 1))
+        assertEquals(3, stepped(3f, 2))
+        assertEquals(2, stepped(2f, 2))
+    }
 }

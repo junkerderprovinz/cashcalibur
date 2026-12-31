@@ -45,7 +45,8 @@ class MainActivity : ComponentActivity() {
             widget
             messages.resume()
         }
-        if (savedInstanceState == null) follow(intent)
+        // The list of recent apps brings the intent of the widget along once more.
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) follow(intent)
     }
 
     override fun onNewIntent(intent: Intent) {

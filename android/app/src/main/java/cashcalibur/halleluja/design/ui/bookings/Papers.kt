@@ -40,7 +40,7 @@ internal suspend fun paperOf(files: ContentResolver, picked: Picked): Paper = wi
 
 private fun photoBody(bytes: ByteArray) = bytes.toRequestBody("image/jpeg".toMediaType())
 
-internal suspend fun Session.keptReceipt(id: String): Paper? = attempt { server.load("bookings/$id/receipt") }?.let { Paper(photoBody(it.bytes), id, isPhoto = true) }
+internal suspend fun Session.keptReceipt(id: String): Paper? = attempt { server.load("bookings/$id/receipt") }?.let { Paper(photoBody(it), id, isPhoto = true) }
 
 /**
  * Lets the assistant read a photo. It is about a booking or the account of a new one, which [of] names, since whoever

@@ -166,7 +166,7 @@ private fun ThisMonth(a: Account, isEmpty: Boolean, choice: @Composable () -> Un
     val books = App.books
     val days = remember(books, a) { books.monthOn(a) }
     val now = days.indexOfFirst { it.day == Now.today }
-    var picked: Int? by remember { mutableStateOf(null) }
+    var picked: Int? by remember(days.first().day) { mutableStateOf(null) }
     val at = picked ?: now
     val here = days[at]
     val label = when {

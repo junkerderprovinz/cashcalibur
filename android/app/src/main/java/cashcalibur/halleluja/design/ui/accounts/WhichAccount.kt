@@ -28,6 +28,7 @@ import cashcalibur.halleluja.design.ui.ListRow
 import cashcalibur.halleluja.design.ui.Rows
 import cashcalibur.halleluja.design.ui.Said
 import cashcalibur.halleluja.design.ui.Seers
+import cashcalibur.halleluja.design.ui.people.turnFor
 import cashcalibur.halleluja.design.ui.rememberBusy
 import cashcalibur.halleluja.design.ui.seeing
 import cashcalibur.halleluja.design.words.named
@@ -82,7 +83,7 @@ internal fun WhoSees(name: String, since: Long, done: () -> Unit, frame: Frame) 
                 if (list.size == 1) t("Who else should see {name}?", "name" to named(list[0].name))
                 else t("Who else should see the {n} accounts from {bank}? You can change it for each account later.", "n" to list.size, "bank" to named(name)),
             )
-            Seers(everywhere, list) { person -> session.run { session.attempt { session.actAll(session.books.turnFor(list.map { it.id }, person)) } } }
+            Seers(everywhere, list) { person -> session.run { session.turnFor(list.map { it.id }, person) } }
         },
     )
 }

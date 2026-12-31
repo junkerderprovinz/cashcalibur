@@ -1,9 +1,11 @@
 package cashcalibur.halleluja.design.net
 
 import cashcalibur.halleluja.design.data.Reply
+import java.io.File
 import java.io.IOException
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
+import java.time.Duration
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
@@ -40,6 +42,7 @@ import okhttp3.sse.EventSourceListener
 import okhttp3.sse.EventSources
 import okio.ByteString
 import okio.ByteString.Companion.encodeUtf8
+import okio.sink
 
 /** Reads what the server says, also what a newer one says beside it. It leaves out what is null and writes everything else, since the server does not know which values the app takes for granted. */
 val WIRE = Json {
@@ -52,9 +55,6 @@ val WIRE = Json {
 /** What a change came to. [undo] takes it back, where the server can. */
 @Serializable
 data class Done(val result: JsonElement = JsonNull, val undo: String? = null, val state: Reply)
-
-/** A file the server made, under the name it gives it. */
-class Download(val name: String, val bytes: ByteArray)
 
 @Serializable
 private class Refusal(val error: String? = null, val askPassword: Boolean = false, val askCode: Boolean = false, val retryAfter: Int = 0)
@@ -83,17 +83,20 @@ fun isAtHome(host: String): Boolean = when {
 }
 
 /** One CashCalibur server, spoken to the way its own page does. */
-class Server(val address: HttpUrl, private val cookies: Cookies, pin: String?, private val language: () -> String) {
+class Server(val address: HttpUrl, private val cookies: Cookies, pin: String?, waits: Duration = Duration.ofSeconds(90), private val language: () -> String) {
     private val trust = PinnedTrust(pin)
     val http: OkHttpClient = OkHttpClient.Builder()
         .cookieJar(cookies)
         .sslSocketFactory(SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }.socketFactory, trust)
         .apply { if (pin != null) hostnameVerifier { host, session -> trusted(pin, session) || HttpsURLConnection.getDefaultHostnameVerifier().verify(host, session) } }
         .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
+        .readTimeout(waits)
         .writeTimeout(90, TimeUnit.SECONDS)
         .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("Accept-Language", language()).build()) }
         .build()
+
+    /** Waits for what the server works on for minutes without a word, such as a large backup. */
+    private val patiently = http.newBuilder().readTimeout(30, TimeUnit.MINUTES).build()
 
     private val presses = Presses()
 
@@ -107,28 +110,35 @@ class Server(val address: HttpUrl, private val cookies: Cookies, pin: String?, p
     val origin: String get() = url("").toString().removeSuffix("/")
 
     /** Talks to the server and reads what it says. [body] goes out as JSON, together with the revision [since] that is known here. */
-    suspend fun ask(method: String, path: String, body: JsonObject? = null, since: Long? = null): JsonElement {
+    suspend fun ask(method: String, path: String, body: JsonObject? = null, since: Long? = null, patient: Boolean = false): JsonElement {
         val press = if (method == "GET") null else presses.of("$method $path $body")
         val sent = (if (since == null) body else JsonObject(body.orEmpty() + ("since" to JsonPrimitive(since))))?.toString()
-        val answer = send(request(method, path, sent?.toRequestBody(JSON), press), path)
+        val answer = send(request(method, path, sent?.toRequestBody(JSON), press), path, patient)
         presses.answered(press)
         return answer
     }
 
     /** The same for a file or a form. [what] tells it from any other one. */
-    suspend fun upload(method: String, path: String, body: RequestBody, what: String): JsonElement {
+    suspend fun upload(method: String, path: String, body: RequestBody, what: String, patient: Boolean = false): JsonElement {
         val press = presses.of("$method $path $what")
-        val answer = send(request(method, path, body, press), path)
+        val answer = send(request(method, path, body, press), path, patient)
         presses.answered(press)
         return answer
     }
 
-    suspend fun load(path: String, method: String = "GET"): Download = withContext(Dispatchers.IO) {
-        reach(request(method, path, if (method == "GET") null else EMPTY, null), path).use { answer ->
+    suspend fun load(path: String): ByteArray = file(path, "GET", http) { it.body.bytes() }
+
+    /** Puts a file the server makes [into] another one, since a backup with all receipts can be larger than the memory. Tells the name it goes by. */
+    suspend fun fetch(path: String, method: String, into: File): String = file(path, method, patiently) { answer ->
+        into.sink().use { answer.body.source().readAll(it) }
+        answer.header("content-disposition")?.let { NAME.find(it)?.groupValues?.get(1) } ?: path
+    }
+
+    private suspend fun <T> file(path: String, method: String, client: OkHttpClient, read: (Response) -> T): T = withContext(Dispatchers.IO) {
+        reach(request(method, path, null, null), path, client).use { answer ->
             check(answer)
-            val name = answer.header("content-disposition")?.let { NAME.find(it)?.groupValues?.get(1) } ?: path
             try {
-                Download(name, answer.body.bytes())
+                read(answer)
             } catch (e: IOException) {
                 throw Refused(Refused.OFFLINE)
             }
@@ -162,8 +172,8 @@ class Server(val address: HttpUrl, private val cookies: Cookies, pin: String?, p
         .apply { if (press != null) header("Idempotency-Key", press) }
         .build()
 
-    private suspend fun send(request: Request, path: String): JsonElement = withContext(Dispatchers.IO) {
-        reach(request, path).use { answer ->
+    private suspend fun send(request: Request, path: String, patient: Boolean): JsonElement = withContext(Dispatchers.IO) {
+        reach(request, path, if (patient) patiently else http).use { answer ->
             check(answer)
             val said = try {
                 answer.body.string()
@@ -183,11 +193,11 @@ class Server(val address: HttpUrl, private val cookies: Cookies, pin: String?, p
     }
 
     /** Asks once more where the session is said to be over, since another request may just be renewing it. */
-    private suspend fun reach(request: Request, path: String): Response {
+    private suspend fun reach(request: Request, path: String, client: OkHttpClient): Response {
         val renews = path.startsWith("signin/") && request.method != "GET"
         val mine = if (renews) CompletableDeferred<Unit>().also { renewal = it } else null
         val answer = try {
-            call(request)
+            call(request, client)
         } finally {
             mine?.complete(Unit)
         }
@@ -195,11 +205,11 @@ class Server(val address: HttpUrl, private val cookies: Cookies, pin: String?, p
         answer.close()
         delay(RENEWED_MS)
         renewal?.await()
-        return call(request)
+        return call(request, client)
     }
 
-    private suspend fun call(request: Request): Response = suspendCancellableCoroutine { waiting ->
-        val call = http.newCall(request)
+    private suspend fun call(request: Request, client: OkHttpClient): Response = suspendCancellableCoroutine { waiting ->
+        val call = client.newCall(request)
         waiting.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onResponse(call: Call, response: Response) = waiting.resume(response)

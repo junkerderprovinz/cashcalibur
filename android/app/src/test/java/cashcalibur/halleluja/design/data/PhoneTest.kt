@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -22,8 +23,9 @@ class PhoneTest {
     private val keep = Memory()
     private val drawer = Drawer()
     private var spoken = "de"
+    private var cleared = 0
 
-    private fun phone() = Phone(keep, drawer, CoroutineScope(StandardTestDispatcher() + Job()), ::asset) { spoken }
+    private fun phone() = Phone(keep, drawer, CoroutineScope(StandardTestDispatcher() + Job()), ::asset, { cleared++ }) { spoken }
 
     @Test
     fun `the look and the head are still there after a start`() {
@@ -118,5 +120,35 @@ class PhoneTest {
         web.enqueue(MockResponse.Builder().code(404).addHeader("content-type", "application/json").body("{\"error\":\"not_found\"}").build())
         assertEquals(emptyList<Any>(), phone.messages())
         web.close()
+    }
+
+    @Test
+    fun `a sign-out the server has not heard of comes before any message`() = runBlocking {
+        val web = MockWebServer().apply { start() }
+        fun said(body: String, code: Int = 200) = web.enqueue(MockResponse.Builder().code(code).addHeader("content-type", "application/json").body(body).build())
+        val phone = phone()
+        phone.join(web.url("/"))
+        keep["leaving"] = "true"
+        said("{\"error\":\"internal\"}", 502)
+        assertEquals(emptyList<Any>(), phone.messages())
+        said("{}")
+        said("[]")
+        phone.messages()
+        assertEquals(listOf("/api/signin/v1/logout", "/api/signin/v1/logout", "/api/news"), List(web.requestCount) { web.takeRequest().url.encodedPath })
+        assertNull(keep["leaving"])
+        web.close()
+    }
+
+    @Test
+    fun `messages on the screen go with the person they are for`() {
+        val phone = phone()
+        phone.join("http://tower/".toHttpUrl())
+        assertEquals(1, cleared)
+        phone.join("http://tower/".toHttpUrl(), "AA:BB")
+        assertEquals(1, cleared)
+        runBlocking { withTimeoutOrNull(100) { phone.session?.signOut() } }
+        assertEquals(2, cleared)
+        phone.part()
+        assertEquals(3, cleared)
     }
 }

@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cashcalibur.halleluja.design.logic.currencySign
+import cashcalibur.halleluja.design.logic.stepped
 import cashcalibur.halleluja.design.words.t
 import io.github.junkerderprovinz.glimstone.GlimGlyphs
 import io.github.junkerderprovinz.glimstone.GlimMetrics
@@ -219,7 +220,7 @@ fun Curve(points: List<Point>, at: Int, label: String, modifier: Modifier = Modi
                     contentDescription = label
                     stateDescription = points[here].say
                     progressBarRangeInfo = ProgressBarRangeInfo(here.toFloat(), 0f..points.lastIndex.toFloat(), max(0, points.size - 2))
-                    setProgress { onPick(it.roundToInt().coerceIn(points.indices)); true }
+                    setProgress { onPick(stepped(it, here).coerceIn(points.indices)); true }
                 }
                 .scrub(points.size, onPick),
         ) {

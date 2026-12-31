@@ -14,6 +14,7 @@ import cashcalibur.halleluja.design.net.jsonOf
 import cashcalibur.halleluja.design.reply
 import cashcalibur.halleluja.design.speak
 import cashcalibur.halleluja.design.words.Language
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -133,6 +134,21 @@ class SessionTest {
         assertFalse(sent.await())
         assertFalse(session.prefs.dense)
         assertTrue(session.toasts.said != null)
+    }
+
+    @Test
+    fun `quick arrangements reach the server one after the other`() = with { session ->
+        session.sync()
+        val under = AtomicInteger()
+        val together = AtomicInteger()
+        answers = {
+            together.accumulateAndGet(under.incrementAndGet(), ::maxOf)
+            Thread.sleep(100)
+            under.decrementAndGet()
+            done(reply(27, JANE, full = false))
+        }
+        listOf("dense", "hide").map { async { session.prefer(jsonOf(mapOf(it to true)) as JsonObject) } }.forEach { it.await() }
+        assertEquals(1, together.get())
     }
 
     @Test

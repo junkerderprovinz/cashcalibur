@@ -1,6 +1,8 @@
 package cashcalibur.halleluja.design.net
 
 import cashcalibur.halleluja.design.data.Contract
+import java.time.Duration
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -9,6 +11,7 @@ import kotlinx.serialization.json.jsonObject
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.SocketEffect
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,7 +20,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class Drawer(var text: String? = null) : Shelf {
     override fun read() = text
@@ -32,6 +37,9 @@ class ServerTest {
     private val web = MockWebServer()
     private val drawer = Drawer()
     private lateinit var server: Server
+
+    @get:Rule
+    val folder = TemporaryFolder()
 
     @Before
     fun start() {
@@ -137,10 +145,31 @@ class ServerTest {
     }
 
     @Test
-    fun `a file keeps the name the server gives it`() = runBlocking {
-        web.enqueue(MockResponse.Builder().addHeader("content-disposition", "attachment; filename=\"december.csv\"").body("a;b").build())
-        val file = server.load("export.csv")
-        assertEquals("december.csv" to "a;b", file.name to String(file.bytes))
+    fun `a large file goes straight to the disk`() = runBlocking {
+        web.enqueue(MockResponse.Builder().addHeader("content-disposition", "attachment; filename=\"all.zip\"").body("x".repeat(100_000)).build())
+        assertEquals("all.zip", server.fetch("backup", "POST", folder.root.resolve("copy")))
+        assertEquals(100_000, folder.root.resolve("copy").length())
+    }
+
+    @Test
+    fun `a file that breaks off is refused`() {
+        web.enqueue(MockResponse.Builder().body("x".repeat(100_000)).onResponseBody(SocketEffect.CloseSocket()).build())
+        assertEquals(Refused.OFFLINE, refused { server.fetch("backup", "POST", folder.root.resolve("copy")) }.code)
+    }
+
+    @Test
+    fun `only what takes long is waited for`() = runBlocking {
+        val hasty = Server(web.url("/"), Cookies(web.url("/"), drawer), null, Duration.ofMillis(200)) { "en" }
+        fun late() = web.enqueue(json("{\"ok\":true}").headersDelay(600, TimeUnit.MILLISECONDS).build())
+        late()
+        assertEquals(Refused.OFFLINE, refused { hasty.ask("GET", "state") }.code)
+        late()
+        assertEquals("{\"ok\":true}", hasty.ask("POST", "backups/1/restore", patient = true).toString())
+        late()
+        assertEquals("{\"ok\":true}", hasty.upload("POST", "backups/restore", "x".toRequestBody(), "x", patient = true).toString())
+        late()
+        hasty.fetch("backup", "POST", folder.root.resolve("copy"))
+        assertEquals("{\"ok\":true}", folder.root.resolve("copy").readText())
     }
 
     @Test

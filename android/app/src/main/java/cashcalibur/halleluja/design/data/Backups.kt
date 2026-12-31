@@ -42,13 +42,13 @@ suspend fun Session.keptBackups(): KeptBackups = WIRE.decodeFromJsonElement(serv
 /** Puts a backup the server keeps in place of everything that is here. Null when somebody closes the question for the password. */
 suspend fun Session.restore(name: String, password: String?): Restored? = restored {
     val path = server.address.newBuilder().addPathSegment(name).build().encodedPathSegments.last()
-    server.ask("POST", "backups/$path/restore", JsonObject(if (password == null) emptyMap() else mapOf("password" to JsonPrimitive(password))))
+    server.ask("POST", "backups/$path/restore", JsonObject(if (password == null) emptyMap() else mapOf("password" to JsonPrimitive(password))), patient = true)
 }
 
 /** The same with a file from the phone, which [mark] tells from any other one. The server reads the password before the [file]. */
 suspend fun Session.restoreFile(name: String, file: RequestBody, mark: String, password: String?): Restored? = restored {
     val form = MultipartBody.Builder().setType(MultipartBody.FORM).apply { if (password != null) addFormDataPart("password", password) }.addFormDataPart("file", name, file).build()
-    server.upload("POST", "backups/restore", form, mark)
+    server.upload("POST", "backups/restore", form, mark, patient = true)
 }
 
 private suspend fun Session.restored(send: suspend () -> JsonElement): Restored? {

@@ -66,6 +66,7 @@ import cashcalibur.halleluja.design.logic.money
 import cashcalibur.halleluja.design.logic.nextDayOf
 import cashcalibur.halleluja.design.logic.shareOf
 import cashcalibur.halleluja.design.logic.shortDay
+import cashcalibur.halleluja.design.logic.stepped
 import cashcalibur.halleluja.design.ui.App
 import cashcalibur.halleluja.design.ui.Aside
 import cashcalibur.halleluja.design.ui.pace
@@ -242,7 +243,7 @@ private fun BoxScope.Coin(road: Road, scale: Float, rider: Rider, free: Free, da
                 contentDescription = label
                 stateDescription = said
                 progressBarRangeInfo = ProgressBarRangeInfo(day.toFloat(), 0f..free.days.toFloat(), (free.days - 1).coerceAtLeast(0))
-                setProgress { send(it); true }
+                setProgress { send(stepped(it, day).toFloat()); true }
             }
             .graphicsLayer { if (rider.held) { scaleX = 1.18f; scaleY = 1.18f } }
             .padding((GRIP - COIN) / 2)

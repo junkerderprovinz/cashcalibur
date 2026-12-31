@@ -52,3 +52,7 @@ fun shrunk(width: Int, height: Int, longest: Int): Pair<Int, Int> {
     val scale = minOf(1.0, longest.toDouble() / maxOf(width, height))
     return (width * scale).roundToInt() to (height * scale).roundToInt()
 }
+
+private val PDF = "%PDF".encodeToByteArray()
+
+fun isPdf(bytes: ByteArray): Boolean = bytes.take(PDF.size) == PDF.toList()

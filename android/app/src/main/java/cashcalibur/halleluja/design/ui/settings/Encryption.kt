@@ -161,7 +161,7 @@ fun RecoveryCodesWindow(codes: List<String>, signIn: Boolean, said: String?) {
         t("Recovery codes"),
         foot = {
             Btn(t("Copy all"), GlimGlyphs.copy) { context.copy(session, codes.joinToString("\n"), copied, secret = true) }
-            Btn(t("Download"), GlimGlyphs.download) { save("cashcalibur-codes.txt", "text/plain", codes.joinToString("\n", postfix = "\n").encodeToByteArray()) }
+            Btn(t("Download"), GlimGlyphs.download) { save("cashcalibur-codes.txt", "text/plain") { it.write(codes.joinToString("\n", postfix = "\n").encodeToByteArray()) } }
             Btn(t("I've saved them"), GlimGlyphs.check, main = true, onClick = done)
         },
     ) {

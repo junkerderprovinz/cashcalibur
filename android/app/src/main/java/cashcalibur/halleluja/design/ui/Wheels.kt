@@ -53,6 +53,7 @@ import cashcalibur.halleluja.design.logic.endAt
 import cashcalibur.halleluja.design.logic.longDay
 import cashcalibur.halleluja.design.logic.nth
 import cashcalibur.halleluja.design.logic.startAt
+import cashcalibur.halleluja.design.logic.stepped
 import cashcalibur.halleluja.design.logic.yearDay
 import cashcalibur.halleluja.design.words.Words
 import cashcalibur.halleluja.design.words.t
@@ -65,7 +66,6 @@ import io.github.junkerderprovinz.glimstone.glimType
 import io.github.junkerderprovinz.glimstone.isLight
 import java.time.Month
 import java.time.format.TextStyle
-import kotlin.math.roundToInt
 
 private val TALL = 44.dp
 private val RAISED = Color(0xFF57534A)
@@ -117,7 +117,7 @@ private fun Wheel(label: String, items: List<String>, at: Int, modifier: Modifie
                 stateDescription = words.getOrElse(at) { "" }
                 progressBarRangeInfo = ProgressBarRangeInfo(at.toFloat(), 0f..maxOf(items.lastIndex, 1).toFloat(), maxOf(items.size - 2, 0))
                 setProgress { to ->
-                    pick(to.roundToInt())
+                    pick(stepped(to, at))
                     true
                 }
             },

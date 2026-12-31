@@ -44,8 +44,6 @@ import io.github.junkerderprovinz.glimstone.GlimGlyphs
 import io.github.junkerderprovinz.glimstone.GlimNoticeTone
 import io.github.junkerderprovinz.glimstone.GlimText
 import java.util.Locale
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -149,8 +147,12 @@ private fun SetUp(back: () -> Unit, done: suspend (EnableAccess) -> Unit, frame:
     val choose = rememberFilePick("*/*") { key = it }
     fun go(file: Picked) = session.run {
         busy.run {
+            val text = file.text()
+            if (text == null) {
+                session.say(t("I can't read this file. Please choose it again."))
+                return@run
+            }
             session.attempt {
-                val text = withContext(Dispatchers.IO) { file.open().bufferedReader().use { it.readText() } }
                 WIRE.decodeFromJsonElement<EnableAccess>(session.server.ask("PUT", "enable", jsonOf(mapOf("app" to app.trim(), "key" to text, "address" to session.server.origin)) as JsonObject))
             }?.let { done(it) }
         }

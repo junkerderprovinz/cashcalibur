@@ -48,7 +48,7 @@ enum class Stage { Loading, Locked, Moved, Renewing, Offline, Stranger, Untruste
 private val NOTHING get() = Books(Reply(rev = 0, today = LocalDate.now().toString(), person = Me()))
 
 /** The app at one server: what it knows and how it is changed. It is only touched on the main thread. */
-class Session(val server: Server, private val keep: Keep, private val scope: CoroutineScope, private val work: CoroutineContext = Dispatchers.Default) {
+class Session(val server: Server, private val keep: Keep, private val scope: CoroutineScope, private val work: CoroutineContext = Dispatchers.Default, private val clear: () -> Unit = {}) {
     var stage by mutableStateOf(Stage.Loading)
         private set
 
@@ -148,11 +148,15 @@ class Session(val server: Server, private val keep: Keep, private val scope: Cor
         }
     }
 
+    /** Tells the server of a sign-out it has not heard of yet. */
+    internal suspend fun partAtLast() {
+        if (keep[LEAVING] == null) return
+        server.ask("POST", "signin/v1/logout")
+        keep[LEAVING] = null
+    }
+
     private suspend fun catchUp(from: Int) {
-        if (keep[LEAVING] != null) {
-            server.ask("POST", "signin/v1/logout")
-            keep[LEAVING] = null
-        }
+        partAtLast()
         do {
             told = 0
             val reply = read(server.ask("GET", "state?since=$rev"), serializer<Reply>())
@@ -222,7 +226,7 @@ class Session(val server: Server, private val keep: Keep, private val scope: Cor
     suspend fun prefer(patch: JsonObject): Boolean {
         ahead += patch
         try {
-            return tell(command("prefs", "patch" to patch))
+            return inTurn { tell(command("prefs", "patch" to patch)) }
         } finally {
             ahead -= patch
         }
@@ -277,6 +281,7 @@ class Session(val server: Server, private val keep: Keep, private val scope: Cor
         access.forget()
         consent.forget()
         toasts.hide()
+        clear()
         keep[GLANCE] = null
         keep[TOLD] = null
         books = NOTHING
