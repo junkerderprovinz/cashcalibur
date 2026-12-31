@@ -28,6 +28,7 @@ import cashcalibur.halleluja.design.net.Refused
 import cashcalibur.halleluja.design.net.addressFrom
 import cashcalibur.halleluja.design.ui.signin.Moved
 import cashcalibur.halleluja.design.ui.signin.SignIn
+import cashcalibur.halleluja.design.ui.signin.Threshold
 import cashcalibur.halleluja.design.words.signInSentence
 import cashcalibur.halleluja.design.words.t
 import coil3.ImageLoader
@@ -61,19 +62,21 @@ private fun AtServer(session: Session, onUnlock: () -> Unit) {
     val pictures = remember { ImageLoader.Builder(context).components { add(OkHttpNetworkFetcherFactory(callFactory = { session.server.http })) }.build() }
     DisposableEffect(pictures) { onDispose(pictures::shutdown) }
     CompositionLocalProvider(LocalSession provides session, LocalPictures provides pictures) {
-        when (session.stage) {
-            Stage.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Logo(96.dp) }
-            Stage.Locked -> SignIn()
-            Stage.Moved -> Moved()
-            Stage.Renewing -> Screen(t("CashCalibur is being encrypted again."), glyph = GlimGlyphs.tabSecurity) {
-                Middle(t("This usually takes only a few minutes. After that it carries on here by itself."))
+        Threshold(session.stage) {
+            when (session.stage) {
+                Stage.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Logo(96.dp) }
+                Stage.Locked -> SignIn()
+                Stage.Moved -> Moved()
+                Stage.Renewing -> Screen(t("CashCalibur is being encrypted again."), glyph = GlimGlyphs.tabSecurity) {
+                    Middle(t("This usually takes only a few minutes. After that it carries on here by itself."))
+                }
+                Stage.Offline -> Screen(t("The server isn't answering."), glyph = GlimGlyphs.cloud, foot = { Again(); Elsewhere() }) { Middle(t("Is it running, and are you on its network?")) }
+                Stage.Stranger -> Screen(t("There's no password here yet."), glyph = GlimGlyphs.tabSecurity, foot = { Again(); Elsewhere() }) {
+                    Middle(t("Open CashCalibur once at its address in your home network, for example the IP of the server, and set a password under Settings > Lock. After that it also works at {host}.", "host" to session.server.address.host))
+                }
+                Stage.Untrusted -> Untrusted(session)
+                Stage.Ready -> Ready(session, onUnlock)
             }
-            Stage.Offline -> Screen(t("The server isn't answering."), glyph = GlimGlyphs.cloud, foot = { Again(); Elsewhere() }) { Middle(t("Is it running, and are you on its network?")) }
-            Stage.Stranger -> Screen(t("There's no password here yet."), glyph = GlimGlyphs.tabSecurity, foot = { Again(); Elsewhere() }) {
-                Middle(t("Open CashCalibur once at its address in your home network, for example the IP of the server, and set a password under Settings > Lock. After that it also works at {host}.", "host" to session.server.address.host))
-            }
-            Stage.Untrusted -> Untrusted(session)
-            Stage.Ready -> Ready(session, onUnlock)
         }
     }
 }

@@ -17,19 +17,22 @@ import cashcalibur.halleluja.design.data.rgb
 import cashcalibur.halleluja.design.logic.tint
 
 private const val OPAQUE = 0xFF000000
-private val OUTLINES by lazy { LOGO_PARTS.map { addPathNodes(it.path) } }
+internal val LOGO_OUTLINES by lazy { LOGO_PARTS.map { addPathNodes(it.path) } }
 
-/** The logo with its rim and rays in the [accent] colour. The sword stays golden. */
-private fun logoIn(accent: String): ImageVector {
-    val (x, y, w, h) = LOGO_BOX.split(" ").map(String::toFloat)
+/** The colour of each part of the logo, with its rim and rays in the [accent] colour. The sword stays golden. */
+internal fun logoColours(accent: String): List<Color> {
     val plain = accent.equals(Look.GOLD, ignoreCase = true)
     val golds = HashMap<Long, Color>()
-    val builder = ImageVector.Builder("Logo", w.dp, h.dp, w, h).addGroup(translationX = -x, translationY = -y)
-    LOGO_PARTS.forEachIndexed { i, part ->
+    return LOGO_PARTS.map { part ->
         val takes = !plain && (part.layer == "ring" || part.layer == "rays")
-        val fill = if (takes) golds.getOrPut(part.fill) { Color(tint((part.fill and 0xFFFFFF).toInt(), accent.rgb()).toLong() or OPAQUE) } else Color(part.fill)
-        builder.addPath(OUTLINES[i], fill = SolidColor(fill))
+        if (takes) golds.getOrPut(part.fill) { Color(tint((part.fill and 0xFFFFFF).toInt(), accent.rgb()).toLong() or OPAQUE) } else Color(part.fill)
     }
+}
+
+private fun logoIn(accent: String): ImageVector {
+    val (x, y, w, h) = LOGO_BOX.split(" ").map(String::toFloat)
+    val builder = ImageVector.Builder("Logo", w.dp, h.dp, w, h).addGroup(translationX = -x, translationY = -y)
+    logoColours(accent).forEachIndexed { i, colour -> builder.addPath(LOGO_OUTLINES[i], fill = SolidColor(colour)) }
     return builder.clearGroup().build()
 }
 
