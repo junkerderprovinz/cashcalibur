@@ -8,7 +8,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextAlign
 import cashcalibur.halleluja.design.data.Booking
 import cashcalibur.halleluja.design.data.Insight
 import cashcalibur.halleluja.design.data.Sheet
@@ -21,7 +20,6 @@ import cashcalibur.halleluja.design.ui.App
 import cashcalibur.halleluja.design.ui.Btn
 import cashcalibur.halleluja.design.ui.Glyphs
 import cashcalibur.halleluja.design.ui.Paged
-import cashcalibur.halleluja.design.ui.Said
 import cashcalibur.halleluja.design.ui.SwipePage
 import cashcalibur.halleluja.design.ui.Swipes
 import cashcalibur.halleluja.design.ui.overview.DayLine
@@ -33,9 +31,6 @@ import cashcalibur.halleluja.design.words.t
 import io.github.junkerderprovinz.glimstone.GlimEmptyState
 import io.github.junkerderprovinz.glimstone.GlimMetrics
 import io.github.junkerderprovinz.glimstone.GlimPictures
-import io.github.junkerderprovinz.glimstone.GlimText
-import io.github.junkerderprovinz.glimstone.GlimTextStep
-import io.github.junkerderprovinz.glimstone.GlimTheme
 
 /** Three ways to look at the same days, side by side on a strip. What belongs to the one in view follows below. */
 @Composable
@@ -78,14 +73,6 @@ internal fun Halves(left: @Composable () -> Unit, right: @Composable () -> Unit)
     Box(Modifier.weight(1f)) { left() }
     Box(Modifier.weight(1f)) { right() }
 }
-
-/** The line below the figure of a page. */
-@Composable
-internal fun HeroLine(text: String) = Said(text, align = TextAlign.Center)
-
-/** A quiet word on what is above it. */
-@Composable
-internal fun Aside(text: String, modifier: Modifier = Modifier) = GlimText(text, modifier, GlimTextStep.Subline, color = GlimTheme.colors.stoneTextMuted)
 
 @Composable
 internal fun Empty(text: String) = GlimEmptyState(text, Modifier.fillMaxWidth(), GlimPictures.empty, nested = true)

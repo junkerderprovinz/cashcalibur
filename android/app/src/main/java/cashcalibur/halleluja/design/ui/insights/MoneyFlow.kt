@@ -62,6 +62,7 @@ import cashcalibur.halleluja.design.ui.Card
 import cashcalibur.halleluja.design.ui.CategoryTile
 import cashcalibur.halleluja.design.ui.Figure
 import cashcalibur.halleluja.design.ui.Hero
+import cashcalibur.halleluja.design.ui.HeroLine
 import cashcalibur.halleluja.design.ui.Tile
 import cashcalibur.halleluja.design.ui.drawnTo
 import cashcalibur.halleluja.design.ui.overview.MonthLine

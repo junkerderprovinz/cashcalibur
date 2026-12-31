@@ -31,6 +31,7 @@ import cashcalibur.halleluja.design.logic.letterTitle
 import cashcalibur.halleluja.design.net.WIRE
 import cashcalibur.halleluja.design.ui.App
 import cashcalibur.halleluja.design.ui.ArtTile
+import cashcalibur.halleluja.design.ui.Aside
 import cashcalibur.halleluja.design.ui.BackBtn
 import cashcalibur.halleluja.design.ui.Btn
 import cashcalibur.halleluja.design.ui.Cap

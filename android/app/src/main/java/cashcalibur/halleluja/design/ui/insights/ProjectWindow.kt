@@ -38,6 +38,7 @@ import cashcalibur.halleluja.design.logic.words
 import cashcalibur.halleluja.design.net.command
 import cashcalibur.halleluja.design.ui.App
 import cashcalibur.halleluja.design.ui.ArtTile
+import cashcalibur.halleluja.design.ui.Aside
 import cashcalibur.halleluja.design.ui.BookingTile
 import cashcalibur.halleluja.design.ui.Btn
 import cashcalibur.halleluja.design.ui.Cap

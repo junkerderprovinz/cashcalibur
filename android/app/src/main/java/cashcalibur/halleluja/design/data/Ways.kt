@@ -19,9 +19,6 @@ fun Session.showBookings(filter: Filter, account: String? = null) {
     view.go(Page.Bookings)
 }
 
-/** Opens what is expected: the contract behind it, or else just this one time. */
-fun Session.openComing(b: Expected) = open(if (b.contract != null) Sheet.ContractCard(b.contract) else Sheet.Coming(b.id))
-
 /** Goes to the page of a category, or to the bookings that have none, for the days of [r]. */
 fun Session.toCategory(name: String?, r: Range) {
     if (name == null) return showBookings(filterOf(r).copy(category = NO_CATEGORY))

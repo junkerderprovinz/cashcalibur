@@ -6,7 +6,7 @@ import androidx.compose.ui.Modifier
 import cashcalibur.halleluja.design.data.Sheet
 import cashcalibur.halleluja.design.logic.money
 import cashcalibur.halleluja.design.logic.others
-import cashcalibur.halleluja.design.logic.readerOf
+import cashcalibur.halleluja.design.logic.serviceOf
 import cashcalibur.halleluja.design.net.command
 import cashcalibur.halleluja.design.net.jsonOf
 import cashcalibur.halleluja.design.ui.App
@@ -69,7 +69,7 @@ private fun LentAssistant() {
     val session = App.session
     val ki = App.books.data.ki
     val offered = ki.offered == true
-    val reader = ki.service?.let(::readerOf)
+    val reader = serviceOf(ki.service)?.reader
     val goes = if (reader == null) t("Your transactions go to the AI server you all use here.") else t("Your transactions go to {reader} for this.", "reader" to reader)
     val hint = "$goes ${t("While the switch is off, it learns nothing about your accounts, not even through the people you share them with.")}"
     Card(t("Assistant"), hint.takeIf { offered }, 4) {

@@ -29,6 +29,7 @@ import cashcalibur.halleluja.design.logic.toCents
 import cashcalibur.halleluja.design.ui.AmountInput
 import cashcalibur.halleluja.design.ui.App
 import cashcalibur.halleluja.design.ui.ArtTile
+import cashcalibur.halleluja.design.ui.Aside
 import cashcalibur.halleluja.design.ui.BackBtn
 import cashcalibur.halleluja.design.ui.Bar
 import cashcalibur.halleluja.design.ui.Btn

@@ -37,6 +37,7 @@ import cashcalibur.halleluja.design.logic.purseOf
 import cashcalibur.halleluja.design.logic.relativeDay
 import cashcalibur.halleluja.design.logic.shortDay
 import cashcalibur.halleluja.design.logic.shortened
+import cashcalibur.halleluja.design.logic.windowOf
 import cashcalibur.halleluja.design.logic.worthText
 import cashcalibur.halleluja.design.ui.App
 import cashcalibur.halleluja.design.ui.BookingRow
@@ -46,6 +47,7 @@ import cashcalibur.halleluja.design.ui.CategoryTile
 import cashcalibur.halleluja.design.ui.CoinTile
 import cashcalibur.halleluja.design.ui.Curve
 import cashcalibur.halleluja.design.ui.Hero
+import cashcalibur.halleluja.design.ui.HeroLine
 import cashcalibur.halleluja.design.ui.Limited
 import cashcalibur.halleluja.design.ui.ListRow
 import cashcalibur.halleluja.design.ui.Note
@@ -225,13 +227,12 @@ private fun LargePayments(a: Account) {
     Card(t("Larger payments"), place = 3) {
         Limited(list, t("Show all"), first = 6) { payment ->
             val place = books.placeOf(payment)
-            val contract = payment.contract
             ListRow(
                 payment.name,
                 sub = books.dayOf(payment),
                 value = money(-payment.amount),
                 tile = { CategoryTile(place.category, place.sub) },
-                onClick = if (contract == null) null else ({ session.open(Sheet.ContractCard(contract)) }),
+                onClick = if (payment.contract == null) null else ({ session.open(books.windowOf(payment)) }),
             )
         }
         if (list.isEmpty()) GlimEmptyState(t("Nothing big is coming up in the next three months."), art = GlimPictures.empty, nested = true)

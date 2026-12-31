@@ -17,7 +17,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import cashcalibur.halleluja.design.data.Account
 import cashcalibur.halleluja.design.logic.Now
@@ -29,9 +28,9 @@ import cashcalibur.halleluja.design.ui.App
 import cashcalibur.halleluja.design.ui.Btn
 import cashcalibur.halleluja.design.ui.Curve
 import cashcalibur.halleluja.design.ui.Hero
+import cashcalibur.halleluja.design.ui.HeroLine
 import cashcalibur.halleluja.design.ui.Paged
 import cashcalibur.halleluja.design.ui.Point
-import cashcalibur.halleluja.design.ui.Said
 import cashcalibur.halleluja.design.ui.SwipePage
 import cashcalibur.halleluja.design.ui.Swipes
 import cashcalibur.halleluja.design.words.t
@@ -51,10 +50,6 @@ import kotlinx.serialization.json.put
 
 private const val CARDS = "cards"
 private const val LIST = "list"
-
-/** A line under the figure of a page. */
-@Composable
-internal fun HeroLine(text: String) = Said(text, align = TextAlign.Center)
 
 /** Why coins are worth something else than the sum says. */
 @Composable

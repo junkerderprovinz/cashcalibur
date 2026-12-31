@@ -37,6 +37,7 @@ import cashcalibur.halleluja.design.logic.flickerCode
 import cashcalibur.halleluja.design.logic.frames
 import cashcalibur.halleluja.design.ui.ArtTile
 import cashcalibur.halleluja.design.ui.BackBtn
+import cashcalibur.halleluja.design.ui.Blank
 import cashcalibur.halleluja.design.ui.Field
 import cashcalibur.halleluja.design.ui.ForwardFoot
 import cashcalibur.halleluja.design.ui.FrameParts
@@ -77,7 +78,7 @@ internal fun Asked(name: String, q: BankQuestion, stop: () -> Unit, answer: (Str
             frame(
                 FrameParts(name, at = at, back = stop, foot = { if (confirms && q.button) ForwardFoot(stop, t("I've approved it"), GlimGlyphs.check) { answer("ok") } else BackBtn(stop) }) {
                     if (!confirms) AskingBank()
-                    else Blank(t("Approve the sign-in in your banking app"), sign = { ArtTile(PHONE, big = true) }) { if (q.text.isNotEmpty()) Remark(q.text) }
+                    else Blank(t("Approve the sign-in in your banking app"), picture = { ArtTile(PHONE, big = true) }) { if (q.text.isNotEmpty()) Remark(q.text) }
                 },
             )
         }

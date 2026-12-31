@@ -25,6 +25,7 @@ import cashcalibur.halleluja.design.logic.spell
 import cashcalibur.halleluja.design.net.command
 import cashcalibur.halleluja.design.ui.App
 import cashcalibur.halleluja.design.ui.ArtTile
+import cashcalibur.halleluja.design.ui.Aside
 import cashcalibur.halleluja.design.ui.BackBtn
 import cashcalibur.halleluja.design.ui.Bar
 import cashcalibur.halleluja.design.ui.Blank
@@ -34,6 +35,7 @@ import cashcalibur.halleluja.design.ui.Card
 import cashcalibur.halleluja.design.ui.CategoryTile
 import cashcalibur.halleluja.design.ui.FrameParts
 import cashcalibur.halleluja.design.ui.Hero
+import cashcalibur.halleluja.design.ui.HeroLine
 import cashcalibur.halleluja.design.ui.Limited
 import cashcalibur.halleluja.design.ui.ListRow
 import cashcalibur.halleluja.design.ui.Nothing

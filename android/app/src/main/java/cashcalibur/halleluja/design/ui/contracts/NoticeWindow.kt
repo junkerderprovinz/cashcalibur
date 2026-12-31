@@ -24,6 +24,7 @@ import cashcalibur.halleluja.design.logic.spellNotice
 import cashcalibur.halleluja.design.logic.spellPeriod
 import cashcalibur.halleluja.design.logic.termsLine
 import cashcalibur.halleluja.design.ui.App
+import cashcalibur.halleluja.design.ui.Aside
 import cashcalibur.halleluja.design.ui.Btn
 import cashcalibur.halleluja.design.ui.Cap
 import cashcalibur.halleluja.design.ui.DateWheels

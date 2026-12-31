@@ -34,6 +34,7 @@ import cashcalibur.halleluja.design.logic.turned
 import cashcalibur.halleluja.design.logic.usualHolder
 import cashcalibur.halleluja.design.net.command
 import cashcalibur.halleluja.design.ui.App
+import cashcalibur.halleluja.design.ui.Aside
 import cashcalibur.halleluja.design.ui.Btn
 import cashcalibur.halleluja.design.ui.Drop
 import cashcalibur.halleluja.design.ui.Field

@@ -48,6 +48,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -380,10 +381,24 @@ fun Cap(text: String, hint: String? = null, modifier: Modifier = Modifier) =
 fun Note(text: String, modifier: Modifier = Modifier, tone: GlimNoticeTone = GlimNoticeTone.Neutral, onClose: (() -> Unit)? = null, action: (@Composable () -> Unit)? = null) =
     GlimNotice(text, modifier.fillMaxWidth(), tone, onClose, t("Close the message"), action)
 
-/** A paragraph of explanation under a heading. */
+/** A paragraph of explanation under a heading. One in the middle has lines of about the same length. */
 @Composable
 fun Said(text: String, modifier: Modifier = Modifier, align: TextAlign = TextAlign.Unspecified) =
-    BasicText(text, modifier, glimType(15.sp, GlimType.TRACKING_BODY, color = GlimTheme.colors.stoneTextSub).copy(lineHeight = 23.sp, textAlign = align))
+    BasicText(text, modifier, glimType(15.sp, GlimType.TRACKING_BODY, color = GlimTheme.colors.stoneTextSub).copy(lineHeight = 23.sp, textAlign = align, lineBreak = if (align == TextAlign.Center) LineBreak.Heading else LineBreak.Unspecified))
+
+/** A line that says what else there is about a card or a drawing. */
+@Composable
+fun Aside(text: String, modifier: Modifier = Modifier, align: TextAlign = TextAlign.Start) =
+    BasicText(
+        text,
+        modifier.fillMaxWidth(),
+        glimType(13.sp, GlimType.TRACKING_BODY, color = GlimTheme.colors.stoneTextMuted)
+            .copy(lineHeight = 18.sp, textAlign = align, lineBreak = if (align == TextAlign.Center) LineBreak.Heading else LineBreak.Unspecified),
+    )
+
+/** A line under the figure of a page. */
+@Composable
+fun HeroLine(text: String) = Said(text, align = TextAlign.Center)
 
 /** One choice of a [Seg]. */
 class Pick<T>(val value: T, val name: String, val glyph: GlimGlyphData? = null)

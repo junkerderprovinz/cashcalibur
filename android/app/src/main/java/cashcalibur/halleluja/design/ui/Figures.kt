@@ -147,7 +147,7 @@ fun Spark(values: List<Double>, modifier: Modifier = Modifier) {
     }
 }
 
-private fun pathThrough(points: List<Offset>, step: Boolean) = Path().apply {
+internal fun pathThrough(points: List<Offset>, step: Boolean) = Path().apply {
     points.forEachIndexed { i, p ->
         if (i == 0) {
             moveTo(p.x, p.y)
@@ -158,7 +158,7 @@ private fun pathThrough(points: List<Offset>, step: Boolean) = Path().apply {
     }
 }
 
-private fun areaUnder(line: Path, points: List<Offset>, bottom: Float) = Path().apply {
+internal fun areaUnder(line: Path, points: List<Offset>, bottom: Float) = Path().apply {
     addPath(line)
     lineTo(points.last().x, bottom)
     lineTo(points.first().x, bottom)

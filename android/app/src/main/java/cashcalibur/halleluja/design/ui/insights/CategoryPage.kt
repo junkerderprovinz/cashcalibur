@@ -35,6 +35,7 @@ import cashcalibur.halleluja.design.ui.Card
 import cashcalibur.halleluja.design.ui.CategoryTile
 import cashcalibur.halleluja.design.ui.Glyphs
 import cashcalibur.halleluja.design.ui.Hero
+import cashcalibur.halleluja.design.ui.HeroLine
 import cashcalibur.halleluja.design.ui.Limited
 import cashcalibur.halleluja.design.ui.ListRow
 import cashcalibur.halleluja.design.ui.Nothing

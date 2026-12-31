@@ -11,7 +11,6 @@ import cashcalibur.halleluja.design.data.INCOME
 import cashcalibur.halleluja.design.data.Kind
 import cashcalibur.halleluja.design.data.Page
 import cashcalibur.halleluja.design.data.Sheet
-import cashcalibur.halleluja.design.data.openComing
 import cashcalibur.halleluja.design.data.showBookings
 import cashcalibur.halleluja.design.data.toCategory
 import cashcalibur.halleluja.design.logic.NO_CATEGORY
@@ -35,6 +34,7 @@ import cashcalibur.halleluja.design.logic.spentAll
 import cashcalibur.halleluja.design.logic.spentLine
 import cashcalibur.halleluja.design.logic.stillComing
 import cashcalibur.halleluja.design.logic.whenOf
+import cashcalibur.halleluja.design.logic.windowOf
 import cashcalibur.halleluja.design.ui.App
 import cashcalibur.halleluja.design.ui.ArtTile
 import cashcalibur.halleluja.design.ui.Bar
@@ -42,6 +42,7 @@ import cashcalibur.halleluja.design.ui.Btn
 import cashcalibur.halleluja.design.ui.Card
 import cashcalibur.halleluja.design.ui.CategoryTile
 import cashcalibur.halleluja.design.ui.Hero
+import cashcalibur.halleluja.design.ui.HeroLine
 import cashcalibur.halleluja.design.ui.Limited
 import cashcalibur.halleluja.design.ui.ListRow
 import cashcalibur.halleluja.design.ui.Rows
@@ -135,7 +136,7 @@ private fun IncomeRows(shown: Range) {
     if (dated.isEmpty() && salary == null && earned.isEmpty()) Empty(t("No money came in during this period."))
     Rows {
         for (b in dated) ComingRow(b.sub?.let(::named) ?: b.name, b.day, b.amount, b.place) { session.open(Sheet.BookingCard(b.id)) }
-        if (salary != null) ComingRow(salary.sub?.let(::named) ?: salary.name, salary.day, salary.amount, Place(salary.category, salary.sub)) { session.openComing(salary) }
+        if (salary != null) ComingRow(salary.sub?.let(::named) ?: salary.name, salary.day, salary.amount, Place(salary.category, salary.sub)) { session.open(books.windowOf(salary)) }
         for ((place, sum) in earned) {
             ListRow(place.label, value = euros(sum), tile = { CategoryTile(place.category, place.sub) }) { session.showBookings(filterOf(shown).copy(category = place.category, sub = place.sub ?: WHOLE)) }
         }

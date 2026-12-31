@@ -29,6 +29,7 @@ import cashcalibur.halleluja.design.net.WIRE
 import cashcalibur.halleluja.design.ui.App
 import cashcalibur.halleluja.design.ui.Btn
 import cashcalibur.halleluja.design.ui.Card
+import cashcalibur.halleluja.design.ui.Foot
 import cashcalibur.halleluja.design.ui.IconBtn
 import cashcalibur.halleluja.design.ui.ListRow
 import cashcalibur.halleluja.design.ui.Named
@@ -78,7 +79,6 @@ private fun VersionCard(known: ServerVersion?, onKnown: (ServerVersion) -> Unit)
     val busy = rememberBusy()
     var failed by remember { mutableStateOf(false) }
     val state = freshnessOf(known, busy.on, failed)
-    val refused = t("CashCalibur can't replace itself inside a container.")
     Column(verticalArrangement = Arrangement.spacedBy(GlimMetrics.space6)) {
         ListRow("CashCalibur", value = known?.version) { context.browse(session, "$REPO/releases/latest") }
         GlimText(
@@ -94,20 +94,22 @@ private fun VersionCard(known: ServerVersion?, onKnown: (ServerVersion) -> Unit)
             color = if (state == Freshness.Failed) GlimTheme.colors.statusFailText else GlimTheme.colors.stoneTextSub,
         )
         SwitchRow(
-            t("Update automatically"), false, sub = refused,
-            hint = t("Once a day CashCalibur looks for a new version and downloads it in the background. It starts the next time you open it, so running work notices nothing."), enabled = false,
+            t("Update automatically"), false,
+            hint = t("Once a day CashCalibur looks for a new version and downloads it in the background. It starts the next time you open it, so running work notices nothing.") + " " + t("CashCalibur can't replace itself inside a container."), enabled = false,
         ) {}
-        if (state == Freshness.Behind) Btn(t("How to update"), GlimGlyphs.link, main = true, wide = true) { context.browse(session, "$REPO#update") }
-        Btn(t("Check for updates"), GlimGlyphs.refresh, wide = true, busy = busy.on) {
-            session.run {
-                busy.run {
-                    val now = session.attempt({ null }) { session.serverVersion("POST") }
-                    failed = now == null
-                    if (now != null) onKnown(now)
+        Foot {
+            if (state == Freshness.Behind) Btn(t("How to update"), GlimGlyphs.link, main = true) { context.browse(session, "$REPO#update") }
+            Btn(t("Check for updates"), GlimGlyphs.refresh, busy = busy.on) {
+                session.run {
+                    busy.run {
+                        val now = session.attempt({ null }) { session.serverVersion("POST") }
+                        failed = now == null
+                        if (now != null) onKnown(now)
+                    }
                 }
             }
+            Btn(t("What's new"), GlimGlyphs.whatsNew) { session.open(Sheet.News) }
         }
-        Btn(t("What's new"), GlimGlyphs.whatsNew, wide = true) { session.open(Sheet.News) }
     }
 }
 

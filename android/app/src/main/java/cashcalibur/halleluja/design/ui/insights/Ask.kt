@@ -51,6 +51,7 @@ import cashcalibur.halleluja.design.logic.question
 import cashcalibur.halleluja.design.logic.questions
 import cashcalibur.halleluja.design.logic.signed
 import cashcalibur.halleluja.design.ui.App
+import cashcalibur.halleluja.design.ui.Aside
 import cashcalibur.halleluja.design.ui.Blank
 import cashcalibur.halleluja.design.ui.Btn
 import cashcalibur.halleluja.design.ui.CategoryTile
