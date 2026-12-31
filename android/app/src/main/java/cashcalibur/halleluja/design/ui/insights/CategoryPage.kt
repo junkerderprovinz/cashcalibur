@@ -76,12 +76,12 @@ private fun CategoryView(c: Category) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Picture(c.art, Modifier.size(128.dp), named(c.name), tint, 48.sp) }
     Hero(labelOf(shown, day), money(spent), months = monthSteps(session.view.shownRange, session)) { HeroLine(books.categoryLine(c, shown, spent, day.at + 1)) }
     SpendingLine(day, counted, named(c.name), tint, c.limit, if (c.kind == Kind.In) 1 else -1) { books.spentIn(c.name, it) }
-    val edit = @Composable { Btn(t("Edit"), GlimGlyphs.pencil, wide = true) { session.open(Sheet.CategoryEdit(c.name)) } }
+    val edit = @Composable { Btn(t("Edit"), GlimGlyphs.pencil, wide = true) { session.open(Sheet.CategoryEdit(c.id)) } }
     if (c.kind != null) {
         Halves({ PeriodSelect() }, edit)
     } else {
         PeriodSelect()
-        Halves({ Btn(if (c.limit != null) t("Change limit") else t("Set a limit"), Glyphs.pie, wide = true) { session.open(Sheet.Limit(c.name)) } }, edit)
+        Halves({ Btn(if (c.limit != null) t("Change limit") else t("Set a limit"), Glyphs.pie, wide = true) { session.open(Sheet.Limit(c.id!!)) } }, edit)
     }
     if (c.subs.isNotEmpty()) Breakdown(c, shown, tint)
     Card(t("Transactions"), place = 0) {

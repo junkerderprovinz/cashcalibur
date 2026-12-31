@@ -49,7 +49,7 @@ import kotlin.math.roundToInt
 /** A line of a [Plot] in cents, dashed from the place [open] on. A [thin] one is only there to compare with. */
 internal class Line(val values: List<Long>, val color: Color, val open: Int = values.lastIndex, val thin: Boolean = false)
 
-/** The course of one or more figures over [count] places, of which a finger picks one. What is [said] of it is read out. */
+/** The course of one or more figures over [count] places, of which a finger picks one. What is [said] of it is read out. The [limit] goes past both ends by [reach]. */
 @Composable
 internal fun Plot(
     lines: List<Line>,
@@ -64,6 +64,7 @@ internal fun Plot(
     shade: Float? = null,
     dots: Boolean = false,
     limit: Pair<Long, String>? = null,
+    reach: Dp = 0.dp,
     onPick: (Int) -> Unit,
 ) {
     val c = GlimTheme.colors
@@ -88,7 +89,7 @@ internal fun Plot(
             for (line in lines) draw(line, line.values.mapIndexed(::spot), shade)
         }
         if (drawn.value < 1f) return@Canvas
-        if (limit != null) limitAt(spot(0, limit.first).y, limit.second, room, c, measurer)
+        if (limit != null) limitAt(spot(0, limit.first).y, limit.second, reach.toPx(), c, measurer)
         if (dots) for (line in lines) line.values.forEachIndexed { i, v -> drawCircle(line.color, 3.5.dp.toPx(), spot(i, v)) }
         if (at != null) {
             val x = spot(at, 0).x
@@ -115,11 +116,11 @@ private fun DrawScope.draw(line: Line, spots: List<Offset>, shade: Float?) {
     if (open < spots.lastIndex) drawPath(pathThrough(spots.drop(open), step = false), line.color, style = Stroke(wide, join = StrokeJoin.Round, pathEffect = dashes))
 }
 
-private fun DrawScope.limitAt(y: Float, text: String, room: Float, c: GlimColors, measurer: TextMeasurer) {
-    drawLine(c.stoneTextMuted, Offset(-room, y), Offset(size.width + room, y), 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
+private fun DrawScope.limitAt(y: Float, text: String, reach: Float, c: GlimColors, measurer: TextMeasurer) {
+    drawLine(c.stoneTextMuted, Offset(-reach, y), Offset(size.width + reach, y), 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
     val said = measurer.measure(text, glimType(12.sp, GlimType.TRACKING_META, GlimType.medium, c.stoneTextSub))
     val side = 4.dp.toPx()
-    val corner = Offset(-room, (y - said.size.height - 3.dp.toPx()).coerceAtLeast(0f))
+    val corner = Offset(-reach, y - said.size.height - 3.dp.toPx())
     drawRoundRect(c.stoneGround, corner, Size(said.size.width + side * 2, said.size.height.toFloat()), CornerRadius(side))
     drawText(said, topLeft = corner + Offset(side, 0f))
 }

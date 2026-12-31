@@ -413,6 +413,25 @@ fun <T> Seg(label: String, items: List<Pick<T>>, value: T, modifier: Modifier = 
     label,
 )
 
+/** The same for choices whose glyphs speak for themselves, small enough to stand beside a heading. */
+@Composable
+fun <T> GlyphSeg(label: String, items: List<Pick<T>>, value: T, onChange: (T) -> Unit) {
+    val c = GlimTheme.colors
+    Row(Modifier.glimSurface(c.stoneSurface2, glimOutline(c.shape.control)).padding(3.dp).semantics { contentDescription = label }.selectableGroup()) {
+        for (item in items) {
+            val on = item.value == value
+            Box(
+                Modifier
+                    .size(46.dp, 34.dp)
+                    .glimSurface(if (on) c.accent else Color.Transparent, glimOutline(c.shape.control))
+                    .selectable(on, remember { MutableInteractionSource() }, indication = null, role = Role.RadioButton) { onChange(item.value) }
+                    .semantics { contentDescription = item.name },
+                contentAlignment = Alignment.Center,
+            ) { if (item.glyph != null) GlimGlyph(item.glyph, size = 18.dp, color = if (on) c.accentContrast else c.stoneText) }
+        }
+    }
+}
+
 /** A setting that is on or off. The whole row turns it. */
 @Composable
 fun SwitchRow(label: String, checked: Boolean, sub: String? = null, hint: String? = null, enabled: Boolean = true, tile: (@Composable () -> Unit)? = null, value: String? = null, onChange: (Boolean) -> Unit) =
@@ -436,7 +455,7 @@ fun Facts(facts: List<Fact>, modifier: Modifier = Modifier) = Column(modifier.fi
         val press = fact.onClick?.let { Modifier.tap(name = "${t("Change {what}", "what" to fact.name)}, ${fact.value}", onClick = it) } ?: Modifier.semantics(mergeDescendants = true) {}
         Row(press.fillMaxWidth().padding(vertical = 9.dp), horizontalArrangement = Arrangement.spacedBy(GlimMetrics.space8), verticalAlignment = Alignment.CenterVertically) {
             GlimText(fact.name, Modifier.weight(1f), color = c.stoneTextSub)
-            Row(Modifier.weight(1.4f, fill = false), horizontalArrangement = Arrangement.spacedBy(GlimMetrics.space3), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1.4f), horizontalArrangement = Arrangement.spacedBy(GlimMetrics.space3, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                 Figure(fact.value, Modifier.weight(1f, fill = false), weight = if (fact.strong) GlimType.strong else GlimType.medium, align = TextAlign.End)
                 if (fact.onClick != null) GlimGlyph(GlimGlyphs.forward, size = 14.dp, color = c.stoneTextMuted)
             }

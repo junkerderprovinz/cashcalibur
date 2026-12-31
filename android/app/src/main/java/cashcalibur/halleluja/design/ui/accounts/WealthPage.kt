@@ -27,9 +27,11 @@ import cashcalibur.halleluja.design.logic.trend
 import cashcalibur.halleluja.design.ui.App
 import cashcalibur.halleluja.design.ui.Btn
 import cashcalibur.halleluja.design.ui.Curve
+import cashcalibur.halleluja.design.ui.GlyphSeg
 import cashcalibur.halleluja.design.ui.Hero
 import cashcalibur.halleluja.design.ui.HeroLine
 import cashcalibur.halleluja.design.ui.Paged
+import cashcalibur.halleluja.design.ui.Pick
 import cashcalibur.halleluja.design.ui.Point
 import cashcalibur.halleluja.design.ui.SwipePage
 import cashcalibur.halleluja.design.ui.Swipes
@@ -38,18 +40,12 @@ import io.github.junkerderprovinz.glimstone.GlimEmptyState
 import io.github.junkerderprovinz.glimstone.GlimGlyphs
 import io.github.junkerderprovinz.glimstone.GlimMetrics
 import io.github.junkerderprovinz.glimstone.GlimPictures
-import io.github.junkerderprovinz.glimstone.GlimSelector
-import io.github.junkerderprovinz.glimstone.GlimSelectorItem
-import io.github.junkerderprovinz.glimstone.GlimSelectorScale
 import io.github.junkerderprovinz.glimstone.GlimText
 import io.github.junkerderprovinz.glimstone.GlimTextStep
 import io.github.junkerderprovinz.glimstone.GlimType
 import kotlin.math.min
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-
-private const val CARDS = "cards"
-private const val LIST = "list"
 
 /** Why coins are worth something else than the sum says. */
 @Composable
@@ -69,13 +65,9 @@ fun WealthPage() {
         Trend()
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             GlimText(t("Accounts"), Modifier.weight(1f).semantics { heading() }, GlimTextStep.Section, GlimType.strong)
-            GlimSelector(
-                listOf(GlimSelectorItem(CARDS, t("Tiles"), GlimGlyphs.layoutCards), GlimSelectorItem(LIST, t("List"), GlimGlyphs.viewList)),
-                if (dense) LIST else CARDS,
-                { session.run { session.prefer(buildJsonObject { put("dense", it == LIST) }) } },
-                label = t("View|of the accounts"),
-                scale = GlimSelectorScale.Small,
-            )
+            GlyphSeg(t("View|of the accounts"), listOf(Pick(false, t("Tiles"), GlimGlyphs.layoutCards), Pick(true, t("List"), GlimGlyphs.viewList)), dense) {
+                session.run { session.prefer(buildJsonObject { put("dense", it) }) }
+            }
         }
         if (shown.isEmpty()) GlimEmptyState(t("No account connected yet"), art = GlimPictures.emptyConnections, nested = true)
         else Column(verticalArrangement = Arrangement.spacedBy(if (dense) 6.dp else 12.dp)) { for (a in shown) key(a.id) { if (dense) AccountLine(a) else AccountCard(a) } }

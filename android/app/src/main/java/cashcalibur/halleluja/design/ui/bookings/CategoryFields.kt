@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -70,14 +71,17 @@ import cashcalibur.halleluja.design.ui.tap
 import cashcalibur.halleluja.design.ui.tintAt
 import cashcalibur.halleluja.design.ui.tintOf
 import cashcalibur.halleluja.design.words.t
-import io.github.junkerderprovinz.glimstone.GlimConfirmButton
+import io.github.junkerderprovinz.glimstone.GLIM_CONFIRM_ARMED_MS
+import io.github.junkerderprovinz.glimstone.GlimButton
+import io.github.junkerderprovinz.glimstone.GlimButtonSize
 import io.github.junkerderprovinz.glimstone.GlimGlyph
 import io.github.junkerderprovinz.glimstone.GlimGlyphs
-import io.github.junkerderprovinz.glimstone.GlimLabelMode
 import io.github.junkerderprovinz.glimstone.GlimMetrics
 import io.github.junkerderprovinz.glimstone.GlimNoticeTone
 import io.github.junkerderprovinz.glimstone.GlimTheme
+import io.github.junkerderprovinz.glimstone.GlimTone
 import io.github.junkerderprovinz.glimstone.GlimType
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.int
 
@@ -172,12 +176,21 @@ private fun Subs(form: CategoryForm, uses: (String) -> Int, onChange: (CategoryF
 @Composable
 private fun SubRow(s: SubPart, tint: Color, uses: Int, modifier: Modifier, grip: Modifier, onArt: () -> Unit, onName: (String) -> Unit, onDrop: () -> Unit) = Row(modifier, Arrangement.spacedBy(GlimMetrics.space4), Alignment.CenterVertically) {
     val art = App.phone.catalog.artOf(s)
-    Box(Modifier.size(44.dp, 48.dp).then(grip), contentAlignment = Alignment.Center) { GlimGlyph(GlimGlyphs.grip, size = 16.dp, color = GlimTheme.colors.stoneTextMuted) }
+    Box(Modifier.size(24.dp, 48.dp).then(grip), contentAlignment = Alignment.Center) { GlimGlyph(GlimGlyphs.grip, size = 16.dp, color = GlimTheme.colors.stoneTextMuted) }
     val change = if (s.name.isEmpty()) t("Change the picture for the subcategory") else t("Change the picture for {name}", "name" to s.name)
     Box(Modifier.tap(name = change, onClick = onArt)) { Picture(art, Modifier.size(48.dp), s.name, tint) }
-    Field(if (uses > 0) "${t("Subcategory")}, ${count(uses)}" else t("Subcategory"), s.name, onName, Modifier.weight(1f), hint = t("Name"), focus = s.was == null)
+    var sure by remember { mutableStateOf(false) }
+    Field(t("Subcategory"), s.name, onName, Modifier.weight(1f), hint = t("Name"), sub = if (uses > 0 && !sure) count(uses) else null, named = false, focus = s.was == null)
     val delete = if (s.name.isEmpty()) t("Delete the subcategory") else t("Delete {name}", "name" to s.name)
-    if (uses == 0) IconBtn(delete, GlimGlyphs.trash, size = 18.dp, boxed = true, onClick = onDrop) else GlimConfirmButton(delete, onDrop, glyph = GlimGlyphs.trash, question = t("Really delete?"), mode = GlimLabelMode.Glyph)
+    if (sure) {
+        LaunchedEffect(Unit) {
+            delay(GLIM_CONFIRM_ARMED_MS)
+            sure = false
+        }
+        GlimButton(t("Really delete?"), onDrop, tone = GlimTone.Danger, size = GlimButtonSize.Key)
+    } else {
+        IconBtn(delete, GlimGlyphs.trash, size = 18.dp, boxed = true) { if (uses > 0) sure = true else onDrop() }
+    }
 }
 
 private fun tintNames() = listOf(t("Red"), t("Orange"), t("Yellow"), t("Green"), t("Turquoise"), t("Blue"), t("Purple"), t("Pink"))

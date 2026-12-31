@@ -92,7 +92,7 @@ fun SearchPage() = Paged {
             ListRow(named(a.name), sub = sub, value = money(books.worthOf(a)), tile = { AccountTile(a) }) { follow { view.go(Page.Account, a.id) } }
         }
         Hits(t("Contracts"), hits.contracts) { c ->
-            ListRow(c.name, sub = named(c.sub ?: c.category.orEmpty()).ifEmpty { null }, value = money(c.amount), tile = { CategoryTile(c.category, c.sub) }) { follow { session.open(Sheet.ContractCard(c.name)) } }
+            ListRow(c.name, sub = named(c.sub ?: c.category.orEmpty()).ifEmpty { null }, value = money(c.amount), tile = { CategoryTile(c.category, c.sub) }) { follow { session.open(Sheet.ContractCard(c.id!!)) } }
         }
         Hits(t("Loans"), hits.loans) { l ->
             ListRow(l.name, sub = t("{amount} a month", "amount" to money(l.pay)), tile = { ArtTile(l.art) }) { follow { session.open(Sheet.LoanEdit(l.id)) } }

@@ -8,11 +8,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -132,7 +130,8 @@ private fun <T> ServiceTile(item: TileChoice<T>, on: Boolean, onClick: () -> Uni
         Alignment.CenterVertically,
     ) {
         if (item.mark != null && brand != null) {
-            GlimMark(remember(item.mark) { markOf(item.mark, brand) }, if (isWord) Modifier.height(26.dp).widthIn(max = 112.dp) else Modifier.size(36.dp), lit)
+            // A mark cannot tell its size without bounds on both sides, which the grid asks it for.
+            Box(if (isWord) Modifier.size(112.dp, 26.dp) else Modifier.size(36.dp), Alignment.CenterStart) { GlimMark(remember(item.mark) { markOf(item.mark, brand) }, lit = lit) }
         } else if (item.glyph != null) {
             Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { GlimGlyph(item.glyph, size = 28.dp, color = ink) }
         }

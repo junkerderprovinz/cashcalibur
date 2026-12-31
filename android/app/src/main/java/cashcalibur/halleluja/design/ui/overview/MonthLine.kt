@@ -68,6 +68,7 @@ fun MonthLine(series: List<Series>, tint: Color? = null, limit: Long? = null, li
                 shade = if (series.size == 1) 0.14f else null,
                 dots = months.size <= 12,
                 limit = limit?.let { it to listOfNotNull(limitName, euros(it)).joinToString(" ") },
+                reach = 18.dp,
             ) { view.focus = months[it] }
             Ticks(ticks(months, at), months.size, at)
         }

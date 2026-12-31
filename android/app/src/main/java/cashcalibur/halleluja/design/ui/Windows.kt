@@ -39,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,14 +56,17 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
@@ -77,6 +81,7 @@ import io.github.junkerderprovinz.glimstone.LocalGlimColors
 import io.github.junkerderprovinz.glimstone.glimSurface
 import io.github.junkerderprovinz.glimstone.glimType
 import io.github.junkerderprovinz.glimstone.isLight
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -167,8 +172,7 @@ fun SheetFrame(
     // On the dark ramps the second surface all but matches a window, so everything on it moves up one step.
     val c = if (page.isLight) page else page.copy(stoneSurface2 = page.stoneSurface3, stoneSurface3 = page.stoneHoverRaised)
     val corner = c.shape.card.dp + 4.dp
-    val screen = LocalWindowInfo.current.containerDpSize.height
-    val height: Dp = screen * 0.92f
+    val height: Dp = LocalWindowInfo.current.containerDpSize.height * 0.92f
     if (back != null) BackHandler(onBack = back)
     CompositionLocalProvider(LocalGlimColors provides c) {
         Column(
@@ -245,31 +249,61 @@ private class PullDown(private val slide: Slide) : NestedScrollConnection {
 
 private const val AWAY = "away"
 
-/** The buttons of a window at its end, with [Drop] at the start. They stand one above the other where they do not fit side by side. */
+/** The least part of its sides a button in a [Foot] keeps. */
+private const val LEAST = 0.65f
+
+/** What a button takes beside its words: both sides, the glyph and the gap after it. */
+private val BESIDE = GlimMetrics.btnPadX * 2 + 16.dp + GlimMetrics.btnGap
+
+/** Draws everything [by] a factor smaller, except words. */
+private class Snug(private val full: Density, private val by: Float) : Density {
+    override val density = full.density * by
+    override val fontScale = full.fontScale / by
+
+    override fun TextUnit.toDp() = with(full) { toDp() } / by
+
+    override fun Dp.toSp() = with(full) { (this@toSp * by).toSp() }
+}
+
+/**
+ * The buttons of a window at its end, with [Drop] at the start. Where they do not fit side by side they draw in their
+ * sides, and where that is not enough they stand one above the other.
+ */
 @Composable
-fun Foot(modifier: Modifier = Modifier, buttons: @Composable () -> Unit) = Layout(buttons, modifier.fillMaxWidth()) { items, constraints ->
-    val width = constraints.maxWidth
-    val gap = GlimMetrics.space4.roundToPx()
-    val room = width - gap * max(0, items.size - 1)
-    // A button likes to be wider than its words, but gives that up to stay beside the others.
-    val wide = items.map { it.maxIntrinsicWidth(Constraints.Infinity) }.takeIf { it.sum() <= room } ?: items.map { it.minIntrinsicWidth(Constraints.Infinity) }
-    if (wide.sum() > room) {
-        val placed = items.map { it.measure(Constraints.fixedWidth(width)) }
-        return@Layout layout(width, placed.sumOf { it.height } + gap * (items.size - 1)) {
-            var y = 0
-            for (button in placed.asReversed()) {
-                button.placeRelative(0, y)
-                y += button.height + gap
+fun Foot(modifier: Modifier = Modifier, buttons: @Composable () -> Unit) {
+    val full = LocalDensity.current
+    var by by remember { mutableFloatStateOf(1f) }
+    val drawnIn: @Composable () -> Unit = { CompositionLocalProvider(LocalDensity provides if (by == 1f) full else Snug(full, by), buttons) }
+    // The first set is only measured. It never asks its question, so how far the second draws in stays the same while that does.
+    Layout(listOf(buttons, drawnIn), modifier.fillMaxWidth()) { (plain, items), constraints ->
+        val width = constraints.maxWidth
+        val gap = GlimMetrics.space4.roundToPx()
+        val tall = GlimMetrics.btnHKey.roundToPx()
+        val room = width - gap * max(0, items.size - 1)
+        val over = plain.sumOf { it.minIntrinsicWidth(Constraints.Infinity) } - room
+        val part = 1 - over / (BESIDE.toPx() * max(1, items.size))
+        by = if (over <= 0 || part < LEAST) 1f else floor(part * 20) / 20
+        val least = items.map { it.minIntrinsicWidth(Constraints.Infinity) }
+        // A button likes to be wider than its words, but gives that up to stay beside the others.
+        val wide = items.map { it.maxIntrinsicWidth(Constraints.Infinity) }.takeIf { it.sum() <= room } ?: least
+        if (wide.sum() > room) {
+            val placed = items.map { it.measure(Constraints(width, width, tall)) }
+            return@Layout layout(width, placed.sumOf { it.height } + gap * (items.size - 1)) {
+                var y = 0
+                for (button in placed.asReversed()) {
+                    button.placeRelative(0, y)
+                    y += button.height + gap
+                }
             }
         }
-    }
-    val placed = items.mapIndexed { i, it -> it.measure(Constraints.fixedWidth(wide[i])) }
-    layout(width, placed.maxOfOrNull { it.height } ?: 0) {
-        var x = width
-        for (i in items.indices.reversed()) {
-            x -= placed[i].width
-            placed[i].placeRelative(if (items[i].layoutId == AWAY) 0 else x, 0)
-            x -= gap
+        val placed = items.mapIndexed { i, it -> it.measure(Constraints(wide[i], wide[i], tall)) }
+        layout(width, placed.maxOfOrNull { it.height } ?: 0) {
+            var x = width
+            for (i in items.indices.reversed()) {
+                x -= placed[i].width
+                placed[i].placeRelative(if (items[i].layoutId == AWAY) 0 else x, 0)
+                x -= gap
+            }
         }
     }
 }

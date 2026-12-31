@@ -94,7 +94,8 @@ private val Typed.isPassword get() = this == Typed.Password || this == Typed.New
 
 /**
  * A field whose name stands in it. Once something is typed the name moves to the end, so a filled one still says what
- * it is. [clean] drops what does not belong into the field while it is typed, and [onDone] takes the last key.
+ * it is. Where its place says so already it needs no name at the end and is not [named]. [sub] is a line below what is
+ * typed, [clean] drops what does not belong into the field and [onDone] takes the last key.
  */
 @Composable
 fun Field(
@@ -104,6 +105,8 @@ fun Field(
     modifier: Modifier = Modifier,
     glyph: GlimGlyphData? = null,
     hint: String = label,
+    sub: String? = null,
+    named: Boolean = true,
     typed: Typed = Typed.Text,
     lines: Int = 1,
     focus: Boolean = false,
@@ -160,9 +163,12 @@ fun Field(
             if (glyph != null) GlimGlyph(glyph, size = 18.dp, color = c.stoneTextSub)
             Box(Modifier.weight(1f).padding(vertical = if (lines == 1) 0.dp else GlimMetrics.space6)) {
                 if (value.isEmpty()) BasicText(hint, style = style.copy(color = c.fieldPlaceholder), maxLines = lines, overflow = TextOverflow.Ellipsis)
-                inner()
+                Column(Modifier.padding(vertical = if (sub == null) 0.dp else GlimMetrics.space3)) {
+                    inner()
+                    if (sub != null) GlimText(sub, step = GlimTextStep.Subline, color = c.stoneTextSub)
+                }
             }
-            if (value.isNotEmpty() && lines == 1) GlimText(label, Modifier.widthIn(max = 140.dp), GlimTextStep.Subline, color = c.stoneTextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (value.isNotEmpty() && lines == 1 && named) GlimText(label, Modifier.widthIn(max = 140.dp), GlimTextStep.Subline, color = c.stoneTextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (typed.isPassword) IconBtn(if (seen) t("Hide the password") else t("Show the password"), if (seen) GlimGlyphs.eyeOff else GlimGlyphs.eye, size = 18.dp) { seen = !seen }
         }
     }
