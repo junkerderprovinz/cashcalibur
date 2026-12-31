@@ -33,7 +33,7 @@ export function CardsWindow() {
   const changed = () => state.hidden.length !== MORE_CARDS.length || state.hidden.some((c) => !MORE_CARDS.includes(c)) || state.cards.some((c, i) => c !== CARDS[i]);
   const toggle = (c: CardId) => prefer({ hidden: state.hidden.includes(c) ? state.hidden.filter((x) => x !== c) : [...state.hidden, c] });
   return (
-    <SheetFrame steady title={t("Customise cards")} foot={<><Show when={changed()}><Action label={t("Reset")} glyph="IconUndo" onClick={() => prefer({ cards: CARDS, hidden: MORE_CARDS })} /></Show><Action label={t("Done")} glyph="IconCheck" main onClick={close} /></>}>
+    <SheetFrame steady title={t("Customise cards")} foot={<><Show when={changed()}><Action label={t("Reset|the cards")} glyph="IconUndo" onClick={() => prefer({ cards: CARDS, hidden: MORE_CARDS })} /></Show><Action label={t("Done")} glyph="IconCheck" main onClick={close} /></>}>
       <p class="said">{t("Hold a card and drag it into place.")}{width() === "phone" && ` ${t("You can also do that right on the overview.")}`} {t("There are more cards further down.")}</p>
       <div ref={box} class="sortlist">
         <For each={list()}>

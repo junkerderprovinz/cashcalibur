@@ -28,7 +28,7 @@ const SETTINGS: Setting[] = [
   { name: t("Connect an AI"), page: "ki", words: t("assistant artificial intelligence"), when: owner },
   { name: t("What the AI does"), page: "ki", card: t("What it does"), words: t("assistant read receipt dictate ask question"), when: asks },
   { name: t("Invite someone"), page: "personen", words: t("share family flatmate partner"), when: owner },
-  { name: t("Name and picture"), page: "personen", words: t("profile photo avatar figure"), when: () => state.people.length > 1 },
+  { name: t("Name and picture"), page: "personen", words: t("profile photo avatar character"), when: () => state.people.length > 1 },
   { name: t("Widget for the home screen"), page: "widget" },
   { name: t("Password"), page: "sperre", card: t("Sign-in"), words: t("change password lock login") },
   { name: t("Two-factor authentication"), page: "sperre", card: t("Sign-in"), words: t("2fa code authenticator") },

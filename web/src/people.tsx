@@ -103,7 +103,7 @@ function looks(p: Accessor<Person>, title: string, done: () => void, back?: () =
     say(t("Saved."));
   });
   return steps(builder, (loaded): FrameParts => (loaded ? {
-    title: t("Build a figure"), at: "build", roomy: true, back: () => setBuilder(),
+    title: t("Build a character"), at: "build", roomy: true, back: () => setBuilder(),
     body: <loaded.Builder recipe={shown().figure} onTake={(figure, photo) => { setPicked({ figure, photo }); setBuilder(); }} />,
   } : {
     title, at: "looks", back,
@@ -113,7 +113,7 @@ function looks(p: Accessor<Person>, title: string, done: () => void, back?: () =
         <span class="portrait"><Face p={shown()} name={name().trim() || nameOf(p())} /></span>
         <Field label={t("Name")} value={name()} onChange={setName} />
         <div class="oneline">
-          <Action label={t("Build a figure")} glyph="IconPencil" disabled={busy()} onClick={() => void build()} />
+          <Action label={t("Build a character")} glyph="IconPencil" disabled={busy()} onClick={() => void build()} />
           <Action label={t("Photo")} glyph="IconFileImage" disabled={busy()} onClick={() => void choose()} />
           <Show when={portraitOf(shown())}><Action label={t("No picture")} glyph="IconClose" onClick={() => setPicked("none")} /></Show>
         </div>

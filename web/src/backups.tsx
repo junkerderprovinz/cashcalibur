@@ -89,7 +89,7 @@ function BackupCard(props: { settings: Settings; hueIndex: number }) {
     >
       <Action label={t("Export")} glyph="IconExport" disabled={busy()} onClick={() => void run(() => download("backup", t("The backup"), "POST")).then(() => refetch())} />
       <Action label={t("Import")} glyph="IconImport" disabled={busy()} onClick={() => open({ kind: "backups" })} />
-      <Action label={t("Save as a table")} glyph="IconFileSheet" disabled={busy()} onClick={() => void run(() => download("export.csv", t("The table")))} />
+      <Action label={t("Save as a spreadsheet")} glyph="IconFileSheet" disabled={busy()} onClick={() => void run(() => download("export.csv", t("The table")))} />
     </AutoBackupCard>
   );
 }

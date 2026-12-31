@@ -267,7 +267,7 @@ function JarHead() {
 const R = 100;
 const ROUND = 2 * Math.PI * R;
 const APART = 0.37;
-const FREE = t("Left to spend");
+const FREE = t("Left to spend|until payday");
 const SPENT = t("spent");
 const LOOSE = t("No category");
 interface Part { id: string; art: Art | null; sum: number; tint?: Tint; line: string; run: () => void }

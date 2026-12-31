@@ -56,8 +56,6 @@ const NAMES: [RegExp, string][] = [
   [/^trade republic\b/i, "Trade Republic"], [/^n26\b/i, "N26"], [/^revolut\b/i, "Revolut"], [/^bunq\b/i, "bunq"],
 ];
 const OTHER: Look = { ground: "#2F4A63", ink: "#FFFFFF" };
-/** What stands where an account kept by hand has no bank. */
-export const HAND_BANK = "Von Hand";
 /** Any name but the bank's own is written out, since the lettering of the bank leaves the rest away. */
 const lookFor = (bank: string): Look | undefined => {
   if (LOOKS[bank]) return LOOKS[bank];

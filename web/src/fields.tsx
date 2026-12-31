@@ -32,7 +32,7 @@ export const WriteRow = (props: { label: string; glyph: string; hint: string; va
     <span class="chev" aria-hidden="true"><Glyph name="IconPencil" size={14} /></span>
   </label>
 );
-export const SymbolButton = (props: { art: Art; tile?: JSX.Element; onClick: () => void }) => <button type="button" class="artpick" onClick={() => props.onClick()}>{props.tile ?? <Picture art={props.art} />}<span>{t("Change the picture")}</span></button>;
+export const SymbolButton = (props: { art: Art; tile?: JSX.Element; onClick: () => void }) => <button type="button" class="artpick" onClick={() => props.onClick()}>{props.tile ?? <Picture art={props.art} />}<span>{t("Change picture")}</span></button>;
 /** Keeps what belongs to an amount. An overdrawn account starts with a minus. */
 export const euroInput = (v: string) => v.replace("\u2212", "-").replace(/[^\d.,-]/g, "").replace(/(?!^)-/g, "");
 export const amountOnly = (v: string) => euroInput(v).replace("-", "");

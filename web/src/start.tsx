@@ -68,7 +68,7 @@ export function Start() {
         </Screen>
       </Match>
       <Match when={step() === "ki"}>
-        <Screen title={t("Would you like to add an AI?")} glyph="IconKi" foot={<><Action label={t("Continue without AI")} glyph="IconForward" main wide disabled={busy()} onClick={() => void withoutKi()} /><Action label={t("Set up an AI")} glyph="IconKi" wide onClick={withKi} /></>}>
+        <Screen title={t("Would you like to add an AI?")} glyph="IconKi" foot={<><Action label={t("Continue without AI")} glyph="IconForward" main wide disabled={busy()} onClick={() => void withoutKi()} /><Action label={t("Set up AI")} glyph="IconKi" wide onClick={withKi} /></>}>
           <p class="said">{t("It explains your month and answers questions. You need an AI server of your own or the key to an online service for that. You can also do this later.")}</p>
         </Screen>
       </Match>

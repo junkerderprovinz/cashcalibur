@@ -11,6 +11,7 @@ import { SPANS, lastMonths, monthRange, monthsOf, nextDayOf, thisYear, within, t
 import { sentence } from "./refusals.ts";
 import { SHARES, everyday, shareOf, type Share } from "./sorts.ts";
 import { WHOLE, act, arrange, lastUndo, send, set, state, type Filter, type Ki, type Place, type Prefs, type Sheet } from "./state.ts";
+import { bothNames } from "./stored-names.ts";
 import { countsForTax } from "./tax.ts";
 import { Refused } from "./wire.ts";
 
@@ -238,7 +239,7 @@ export function routeOf(b: Booking) {
   return b.route && `${name(b.route[0])} > ${name(b.route[1])}`;
 }
 /** Whether a booking has the word in its name, its place, a note or its amount. The word comes in small letters. */
-export const mentions = (b: Booking, word: string) => `${nameOfBooking(b)} ${named(b.category ?? (b.fix ? "" : "Ohne Kategorie"))} ${named(b.sub ?? "")} ${noteOf(b).text} ${b.purpose ?? ""} ${routeOf(b) ?? ""}`.toLowerCase().includes(word) || hasAmount(word, b.amount);
+export const mentions = (b: Booking, word: string) => [nameOfBooking(b), ...bothNames(b.category ?? (b.fix ? "" : "Ohne Kategorie")), ...bothNames(b.sub), noteOf(b).text, b.purpose, routeOf(b)].join(" ").toLowerCase().includes(word) || hasAmount(word, b.amount);
 /** Whether the list of bookings shows this one, after accounts, filter and search. */
 export function listed(b: Booking) {
   const { filter, find, off, archive, accounts } = state;

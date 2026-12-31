@@ -156,8 +156,8 @@ function Body(props: { c: Contract }) {
       <Show when={!monthly(props.c) && bookings().length > 0}><h3 class="cap">{t("Debited so far")}</h3><Facts list={bookings().slice(0, 4).map((b) => [longDay(b.day).replace(/^\S+ /, ""), money(-(b.split?.sum ?? b.amount))])} /></Show>
       <Show when={props.c.theirs}><p class="from">{t("Only whoever created this contract can change it.")}</p></Show>
       <Show when={!loan() && !props.c.theirs}>
-        <div class="labelled rhythm"><Cap hint={why()}>{t("How often")}</Cap>
-          <PeriodPick label={t("How often")} list={RHYTHMS.map(([n, label]) => [`${n}m`, label])} units={["m"]} value={`${props.c.every ?? 1}m`} later onChange={(period) => change({ every: parseInt(period) })} />
+        <div class="labelled rhythm"><Cap hint={why()}>{t("How often|a contract is debited")}</Cap>
+          <PeriodPick label={t("How often|a contract is debited")} list={RHYTHMS.map(([n, label]) => [`${n}m`, label])} units={["m"]} value={`${props.c.every ?? 1}m`} later onChange={(period) => change({ every: parseInt(period) })} />
         </div>
         <div class="rows">
           <Show when={!monthly(props.c)}>

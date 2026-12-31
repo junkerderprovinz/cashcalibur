@@ -45,7 +45,7 @@ export const NAMES: Record<string, string> = {
   "Verliehenes Geld": "Money lent",
 
   // Figures
-  "Figur": "Figure", "Frau": "Woman", "Mädchen": "Girl", "Ältere Frau": "Older woman", "Mann": "Man", "Junge": "Boy", "Älterer Mann": "Older man",
+  "Figur": "Character", "Frau": "Woman", "Mädchen": "Girl", "Ältere Frau": "Older woman", "Mann": "Man", "Junge": "Boy", "Älterer Mann": "Older man",
   "Haut": "Skin", "Haare": "Hair", "Ohne": "None", "Augen": "Eyes", "Augenbrauen": "Eyebrows", "Brauen": "Brows", "Passend": "Matching", "Mund": "Mouth", "Gesicht": "Face", "Bart": "Beard",
   "Brille": "Glasses", "Kopfbedeckung": "Headwear", "Kopf": "Head", "Schmuck": "Jewellery", "Oberteil": "Top",
   "Schwarz": "Black", "Dunkelbraun": "Dark brown", "Braun": "Brown", "Dunkelblond": "Dark blond", "Blond": "Blond", "Kupfer": "Copper", "Dunkelgrau": "Dark grey", "Grau": "Grey", "Weiß": "White",

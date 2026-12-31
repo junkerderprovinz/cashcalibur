@@ -117,7 +117,7 @@ function portionParts({ before, sum, turn: first, said: heading, note, leave, sa
       <>
         <Show when={before}><Action label={t("Stop sharing")} glyph="IconUndo" class="away" disabled={busy()} onClick={() => run(undo)} /></Show>
         <Action label={t("Cancel")} glyph="IconClose" onClick={leave} />
-        <Action label={before ? t("Save") : t("Split")} glyph={before ? "IconSave" : "IconCheck"} main disabled={busy() || alone() || split().left !== 0} onClick={() => run(() => save(chosen()))} />
+        <Action label={before ? t("Save") : t("Split|with people")} glyph={before ? "IconSave" : "IconCheck"} main disabled={busy() || alone() || split().left !== 0} onClick={() => run(() => save(chosen()))} />
       </>
     ),
     body: (
@@ -227,7 +227,7 @@ export function SettleWindow(props: { from: string; to: string }) {
         <Show when={offers.length}>
           <div class="labelled">
             <Cap hint={t("The transaction then doesn't count as income.")}>{t("Did the money come in with one of these transactions?")}</Cap>
-            <Options label={t("Transaction")} value={picked()} onChange={pick} items={[...offers.map((b) => ({ id: b.id, name: b.name, sub: `${shortDay(b.day)}, ${accountName(b.account)}`, end: money(b.amount) })), { id: NONE, name: t("None of these"), sub: t("If it was cash, for example") }]} />
+            <Options label={t("Transaction")} value={picked()} onChange={pick} items={[...offers.map((b) => ({ id: b.id, name: b.name, sub: `${shortDay(b.day)}, ${accountName(b.account)}`, end: money(b.amount) })), { id: NONE, name: t("None of these|transactions"), sub: t("If it was cash, for example") }]} />
           </div>
         </Show>
       </div>
