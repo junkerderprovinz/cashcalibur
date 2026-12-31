@@ -10,9 +10,10 @@ import "./former-name.ts";
 import { AccountPage, Worth } from "./account-pages.tsx";
 import { Ask } from "./ask.tsx";
 import { Bookings } from "./bookings.tsx";
-import { thisMonth } from "./calendar.ts";
+import { history as recorded, thisMonth } from "./calendar.ts";
 import { Contracts } from "./contracts.tsx";
 import { Analysis, CategoryPage } from "./evaluation.tsx";
+import { monthName } from "./format.ts";
 import { Arrived, Curtain, Invitation, Moved, Offline, Reauth, Renewing, SignInOrCode, Stranger } from "./gate.tsx";
 import { Glyph } from "./glyph.tsx";
 import { Goals } from "./goals.tsx";
@@ -25,9 +26,9 @@ import "./look.ts";
 import { arrive } from "./motion.ts";
 import { PotPage } from "./pot.tsx";
 import { ProjectPage, Projects } from "./projects.tsx";
-import { keepHearing, tellLanguage, wasTapped } from "./push.ts";
+import { keepHearing, tellLanguage } from "./push.ts";
 import { sentence } from "./refusals.ts";
-import { YearReview } from "./review.tsx";
+import { MonthReview, YearReview } from "./review.tsx";
 import { SearchHead, SearchPage } from "./search-page.tsx";
 import { Settings, settingName } from "./settings.tsx";
 import { followShakes } from "./shake.ts";
@@ -63,13 +64,6 @@ const PLUS: Record<string, { label: string; sheet: Sheet }> = {
 /** What a wide window keeps at the foot of the rail. On a phone these open from the head of each page. */
 const ASIDE = ["suche", "fragen", "einstellungen"];
 if (!location.hash) history.replaceState(null, "", "#/uebersicht");
-/** The message about a finished month leads to the overview with the review of that month, which is then no part of the address. */
-function askedReview() {
-  const [at, month] = parse();
-  if (at !== "uebersicht" || !month) return;
-  history.replaceState(null, "", "#/uebersicht");
-  return month;
-}
 
 const VIEWS = ["auswertung", "geldfluss", "verlauf"];
 /** The views of the evaluation share one page, so they share its place too. */
@@ -83,7 +77,6 @@ function turn(from: string, to: string, back: boolean) {
 
 function App(props: { width: Width }) {
   let view!: HTMLElement;
-  const review = askedReview();
   const [path, setPath] = createSignal(parse());
   const top = () => path()[0];
   const sub = (): string | undefined => path()[1];
@@ -97,8 +90,6 @@ function App(props: { width: Width }) {
   let way: string | undefined;
   // The search belongs to the tab it was opened from.
   const [asker, setAsker] = createSignal("uebersicht");
-  const showReview = async (month?: string) => { if (month && await wasTapped(month)) open({ kind: "ki-month", month }); };
-  const moved = () => { const month = askedReview(); follow(); void showReview(month); };
   const follow = () => {
     const next = parse();
     const to = next.join("/");
@@ -116,8 +107,8 @@ function App(props: { width: Width }) {
     set({ picked: [], sheet: null });
     setPath(next);
   };
-  onMount(() => { addEventListener("hashchange", moved); void showReview(review); });
-  onCleanup(() => removeEventListener("hashchange", moved));
+  onMount(() => addEventListener("hashchange", follow));
+  onCleanup(() => removeEventListener("hashchange", follow));
   onCleanup(followShakes());
   createEffect(on(place, (at) => { view.scrollTop = places.get(at) ?? 0; }));
   arrive(() => view, key);
@@ -138,9 +129,10 @@ function App(props: { width: Width }) {
     if (top() === "einstellungen") return (!wide() && settingName(sub())) || t("Settings");
     if (top() === "konto") return accountName(sub()!) || t("Accounts");
     if (top() === "projekte" && sub()) return state.projects.find((p) => p.id === sub())?.name ?? BELOW.projekte();
+    if (top() === "rueckblick" && sub()) return t("Your {month}", { month: monthName(sub()!) });
     return (sub() && named(sub()!)) ?? BELOW[top()]?.() ?? NAV[tabAt(tab())]?.[1] ?? "";
   };
-  const up = () => (deep() ? (top() === "konto" ? "vermoegen" : top()) : (homeOf() ?? "uebersicht"));
+  const up = () => (deep() && top() !== "rueckblick" ? (top() === "konto" ? "vermoegen" : top()) : (homeOf() ?? "uebersicht"));
   const above = () => BELOW[up()]?.() ?? NAV[tabAt(up())]?.[1];
   const climb = () => (top() === "konto" ? shrink(() => go(up())) : go(up()));
   const leave = () => (stack.length ? history.back() : go(up()));
@@ -180,7 +172,7 @@ function App(props: { width: Width }) {
       case "ziele": return <Goals />;
       case "kredite": return <Loans />;
       case "projekte": return id ? <ProjectPage id={id} /> : <Projects />;
-      case "rueckblick": return <YearReview />;
+      case "rueckblick": return id && recorded().includes(id) ? <MonthReview month={id} /> : <YearReview />;
       case "fragen": return <Ask />;
       case "suche": return <SearchPage />;
       case "kasse": return <PotPage />;

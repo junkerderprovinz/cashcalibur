@@ -95,7 +95,7 @@ export const shell = {
   "When a contract gets more expensive": "Wenn ein Vertrag teurer wird",
   "Before bank access expires": "Bevor ein Bankzugriff abläuft",
   "When someone pays for everyone": "Wenn jemand etwas für alle bezahlt",
-  "Monthly review by the AI": "Monatsrückblick der KI",
+  "When the review of a month is ready": "Wenn der Monatsrückblick fertig ist",
   "From another app": "Aus einer anderen App",
   "Finanzguru, Wallet, YNAB and others": "Finanzguru, Wallet, YNAB und andere",
   "List, totals and receipts": "Liste, Summen und Belege",

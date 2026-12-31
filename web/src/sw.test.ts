@@ -96,18 +96,14 @@ test("the message about a review leads to its month", async () => {
   const shown = vi.fn();
   registration.showNotification = shown;
   await tell("push", { data: { json: () => ({ code: "review", tag: "review", values: { month: "2026-12" } }) } });
-  expect(shown.mock.calls[0][1].data).toBe("/#/uebersicht/2026-12");
+  expect(shown.mock.calls[0][1].data).toBe("/#/rueckblick/2026-12");
 });
 
-test("a tapped message about a review leaves a note for the page", async () => {
+test("a tapped message opens its page", async () => {
   const opened: string[] = [];
   clients.openWindow = async (link) => { opened.push(link); };
-  const tapped = (data: string) => tell("notificationclick", { notification: { close: () => {}, data } });
-  await tapped("/#/kasse");
-  expect(shelves.has("tapped")).toBe(false);
-  await tapped("/#/uebersicht/2026-12");
-  expect([...shelves.get("tapped")!.keys()]).toEqual(["/2026-12"]);
-  expect(opened).toEqual(["/#/kasse", "/#/uebersicht/2026-12"]);
+  await tell("notificationclick", { notification: { close: () => {}, data: "/#/kasse" } });
+  expect(opened).toEqual(["/#/kasse"]);
 });
 
 test("the message about a common expense names the own share and leads to the pot", async () => {

@@ -14,6 +14,7 @@ import { bestDepot, nextPayout, paid } from "./payouts.ts";
 import { monthRange, type Range } from "./periods.ts";
 import { PotCard } from "./pot.tsx";
 import { ProjectRow } from "./projects.tsx";
+import { coverOf, monthToShow } from "./slides.ts";
 import { state, type CardId } from "./state.ts";
 import { lastDebit, open, setRange, showBookings, spentParts } from "./store.ts";
 import { Action, Bar, BookingRow, CategoryTile, PicRing, Picture, Rolling, Row, go } from "./ui.tsx";
@@ -29,13 +30,17 @@ const Lead = (props: { value: number; sub: JSX.Element; to: string; name: string
   </button>
 );
 
-export const YearCard = () => (
-  <Card title={t("Your year")} hueIndex={6}>
-    <button type="button" class="yearcard" onClick={() => go("rueckblick")}>
-      <span class="yearcard-art" aria-hidden="true"><Picture art="p-feuerwerk" /><i /><i /><i /></span>
-      <span class="tx"><b>{t("Your year {year}", { year: thisMonth().slice(0, 4) })}</b><span class="sb">{t("What cost a lot, where you often went and what was left")}</span></span>
-      <span class="chev" aria-hidden="true"><Glyph name="IconForward" size={14} /></span>
-    </button>
+const Look = (props: { art: string; name: string; sub: string; to: string }) => (
+  <button type="button" class="yearcard" onClick={() => go(props.to)}>
+    <span class="yearcard-art" aria-hidden="true"><Picture art={props.art} /><i /><i /><i /></span>
+    <span class="tx"><b>{props.name}</b><span class="sb">{props.sub}</span></span>
+    <span class="chev" aria-hidden="true"><Glyph name="IconForward" size={14} /></span>
+  </button>
+);
+export const ReviewCard = () => (
+  <Card title={t("Review")} hueIndex={6}>
+    <Look art={coverOf(monthToShow())} name={t("Your {month}", { month: monthName(monthToShow()) })} sub={t("What stood out, and what is coming up")} to={`rueckblick/${monthToShow()}`} />
+    <Look art="p-feuerwerk" name={t("Your year {year}", { year: thisMonth().slice(0, 4) })} sub={t("What cost a lot, where you often went and what was left")} to="rueckblick" />
   </Card>
 );
 
@@ -139,7 +144,7 @@ const DividendsCard = () => (
 export const MORE: Record<Exclude<CardId, "vermoegen" | "ki" | "grenzen" | "offen" | "kommt">, HomeCard> = {
   ziele: { body: () => <GoalsCard /> },
   kredite: { body: () => <LoansCard /> },
-  jahr: { body: () => <YearCard /> },
+  jahr: { body: () => <ReviewCard /> },
   monat: { body: () => <MonthCard /> },
   wofuer: { body: () => <WhatForCard /> },
   zuletzt: { body: () => <LatestCard /> },
