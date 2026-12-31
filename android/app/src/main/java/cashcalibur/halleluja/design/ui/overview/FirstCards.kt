@@ -7,9 +7,11 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
@@ -48,6 +50,7 @@ import cashcalibur.halleluja.design.ui.Rows
 import cashcalibur.halleluja.design.ui.Said
 import cashcalibur.halleluja.design.ui.Spark
 import cashcalibur.halleluja.design.ui.accounts.AccountPocket
+import cashcalibur.halleluja.design.ui.flushEnd
 import cashcalibur.halleluja.design.ui.tap
 import cashcalibur.halleluja.design.words.named
 import cashcalibur.halleluja.design.words.t
@@ -79,7 +82,7 @@ internal fun WorthCard() = Card(t("My net worth"), place = 0) {
         if (books.worth > 0 && books.data.worth.isNotEmpty()) Spark((books.data.worth.map { it.value } + books.worth).map(Long::toDouble), Modifier.padding(top = GlimMetrics.space5))
     }
     Row(
-        Modifier.padding(top = GlimMetrics.space6).toCardEdges().horizontalScroll(rememberScrollState()).padding(start = CARD_SIDE, end = CARD_SIDE, top = 4.dp, bottom = 6.dp),
+        Modifier.padding(top = GlimMetrics.space6).toCardEdges().horizontalScroll(rememberScrollState()).padding(start = CARD_SIDE, end = CARD_SIDE, top = 4.dp, bottom = 6.dp).height(IntrinsicSize.Min),
         Arrangement.spacedBy(10.dp),
     ) { for (a in books.active) AccountPocket(a) }
 }
@@ -97,7 +100,7 @@ internal fun KiCard() = Card(t("Your AI"), place = 4) {
         Rows(Modifier.padding(top = GlimMetrics.space4)) {
             for (find in finds) {
                 ListRow(find.name, sub = find.sub, tile = { ArtTile(find.art) }, end = {
-                    IconBtn(t("Hide {name}", "name" to find.name), GlimGlyphs.close, size = 14.dp) { session.run { session.prefer(JsonObject(mapOf("seen" to jsonOf(seen + find.id)))) } }
+                    IconBtn(t("Hide {name}", "name" to find.name), GlimGlyphs.close, Modifier.flushEnd(14.dp), 14.dp) { session.run { session.prefer(JsonObject(mapOf("seen" to jsonOf(seen + find.id)))) } }
                 }) { session.open(find.to) }
             }
         }

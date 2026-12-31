@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -257,4 +258,10 @@ fun IconBtn(label: String, glyph: GlimGlyphData, modifier: Modifier = Modifier, 
             .alpha(if (enabled) 1f else 0.38f),
         contentAlignment = Alignment.Center,
     ) { GlimGlyph(glyph, size = size, color = c.stoneTextSub) }
+}
+
+/** Ends the glyph of an [IconBtn] where the row ends, so that only its touch area reaches further. */
+fun Modifier.flushEnd(size: Dp): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width - ((48.dp - size) / 2).roundToPx(), placeable.height) { placeable.placeRelative(0, 0) }
 }

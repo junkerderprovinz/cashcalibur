@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -76,13 +78,14 @@ private fun Pocket(a: Account, look: BankLook?, modifier: Modifier, format: (Lon
     val shape = glimOutline(c.shape.card)
     val ground = if (look == null) Modifier.glimSurface(c.stoneSurface3, shape) else Modifier.bankGround(look, shape, GlimTheme.lighting.raised)
     val own = App.phone.looks.lookOf(a)
-    Column(modifier.width(138.dp).heightIn(min = 96.dp).then(ground).padding(12.dp).clearAndSetSemantics {}) {
+    Column(modifier.width(138.dp).fillMaxHeight().heightIn(min = 96.dp).then(ground).padding(12.dp).clearAndSetSemantics {}) {
         Row(Modifier.fillMaxWidth().height(28.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Box(contentAlignment = Alignment.CenterStart) {
                 Emblem(a, if (look == null) own.copy(ink = GREY) else own, 24.dp, 38.dp, if (look == null) Modifier.faded(0f, 0.7f) else Modifier)
             }
             end()
         }
+        Spacer(Modifier.weight(1f))
         GlimText(named(a.name), Modifier.padding(top = 8.dp), weight = GlimType.medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Holder(a)
         Figure(App.books.worthText(a, format), size = 16.sp, weight = GlimType.strong)
