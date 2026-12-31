@@ -111,3 +111,7 @@ dependencies {
     testImplementation("com.squareup.okhttp3:mockwebserver3:5.5.1")
     testImplementation("com.squareup.okhttp3:okhttp-tls:5.5.1")
 }
+
+// The info page names the design system the app is built with.
+val glimstone = configurations["implementation"].dependencies.first { it.name == "glimstone" }.version!!.removePrefix("v")
+android.defaultConfig.buildConfigField("String", "GLIMSTONE", "\"$glimstone\"")

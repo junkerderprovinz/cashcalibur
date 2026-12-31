@@ -52,7 +52,6 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonPrimitive
 
 private const val REPO = "https://github.com/junkerderprovinz/cashcalibur"
-private const val DESIGN = "5.5.0"
 
 private suspend fun Session.serverVersion(method: String): ServerVersion = WIRE.decodeFromJsonElement(server.ask(method, "version"))
 
@@ -119,7 +118,7 @@ private fun Components(known: ServerVersion?) = Card(t("Components"), place = 1)
         Part(t("Server"), known?.version, t("Fetches your transactions and adds everything up."), REPO)
         Part(t("App"), BuildConfig.VERSION_NAME, t("Shows everything on your phone."), REPO)
         if (known != null) Part("SQLite", known.sqlite, t("The database that holds your transactions."), "https://github.com/sqlite/sqlite")
-        Part("GlimStone", DESIGN, t("The screens are built with this design system."), "https://github.com/junkerderprovinz/glimstone")
+        Part("GlimStone", BuildConfig.GLIMSTONE, t("The screens are built with this design system."), "https://github.com/junkerderprovinz/glimstone")
     }
 }
 
