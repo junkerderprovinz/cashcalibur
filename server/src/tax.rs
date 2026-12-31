@@ -26,9 +26,9 @@ use crate::bookings;
 use crate::error::{Error, Result};
 use crate::export::{harmless, sheet};
 use crate::ids::Id;
-use crate::receipts;
+use crate::language::Language;
+use crate::{names, receipts};
 
-const RECEIPTS: &str = "Belege";
 /// Windows gives up on paths beyond some length.
 const LONGEST: usize = 60;
 const CHUNK: usize = 64 << 10;
@@ -127,20 +127,20 @@ pub struct Year {
 
 /// The list, the sums and the receipts of a year in one file. The receipts are
 /// readable in it, so it goes out as it is made and never touches the disk.
-pub async fn folder(State(app): State<App>, Extension(who): Extension<Who>, Query(Year { year }): Query<Year>) -> Result<Response> {
+pub async fn folder(State(app): State<App>, Extension(who): Extension<Who>, Query(Year { year }): Query<Year>, language: Language) -> Result<Response> {
     let turn = app.folders.turn(who.person).await;
     let entries = entries(&*app.read(&who)?, year)?;
     let (out, parts) = mpsc::channel(4);
     tokio::task::spawn_blocking(move || {
         let _turn = turn;
         let outlet = Outlet(out);
-        if let Err(e) = pack(&app, &entries, &outlet).and_then(|()| Ok(outlet.send(None)?)) {
+        if let Err(e) = pack(&app, &entries, language, &outlet).and_then(|()| Ok(outlet.send(None)?)) {
             tracing::warn!("the folder for the tax return broke off: {}", e.code());
         }
     });
     let headers = [
         (header::CONTENT_TYPE, "application/zip".to_owned()),
-        (header::CONTENT_DISPOSITION, format!("attachment; filename=\"cashcalibur-steuer-{year}.zip\"")),
+        (header::CONTENT_DISPOSITION, format!("attachment; filename=\"cashcalibur-{}-{year}.zip\"", language.pick("tax", "steuer"))),
         (header::CACHE_CONTROL, "private, no-store".to_owned()),
         (header::CONTENT_ENCODING, "identity".to_owned()),
     ];
@@ -179,7 +179,7 @@ impl Write for &Outlet {
     }
 }
 
-fn pack(app: &App, entries: &[Entry], out: impl Write) -> Result {
+fn pack(app: &App, entries: &[Entry], language: Language, out: impl Write) -> Result {
     let now = ZonedDateTime::now();
     let at = zip::DateTime::from_date_and_time(
         now.year().try_into()?,
@@ -194,7 +194,11 @@ fn pack(app: &App, entries: &[Entry], out: impl Write) -> Result {
     let folder = app.folder(receipts::FOLDER)?;
     let width = entries.len().to_string().len().max(3);
     let mut packed: HashMap<&str, String> = HashMap::new();
-    let mut list = sheet(&["Nr.", "Tag", "Name", "Betrag", "Ganzer Betrag", "Kategorie", "Unterkategorie", "Konto", "Notiz", "Beleg"])?;
+    let head = language.pick(
+        ["No.", "Date", "Name", "Amount", "Full amount", "Category", "Subcategory", "Account", "Note", "Receipt"],
+        ["Nr.", "Tag", "Name", "Betrag", "Ganzer Betrag", "Kategorie", "Unterkategorie", "Konto", "Notiz", "Beleg"],
+    );
+    let mut list = sheet(language, &head)?;
     for (nr, entry) in (1..).zip(entries) {
         let receipt = match entry.receipt.as_deref() {
             None => String::new(),
@@ -205,15 +209,15 @@ fn pack(app: &App, entries: &[Entry], out: impl Write) -> Result {
                     let name = match opened {
                         Ok(bytes) => {
                             let ending = stored.rsplit('.').next().unwrap_or_default();
-                            let name = format!("{nr:0width$} {} {}.{ending}", entry.day, plain(&entry.name));
+                            let name = format!("{nr:0width$} {} {}.{ending}", entry.day, plain(&entry.name, language));
                             // A photo does not get any smaller.
-                            zip.start_file(format!("{RECEIPTS}/{name}"), options.compression_method(CompressionMethod::Stored))?;
+                            zip.start_file(format!("{}/{name}", language.pick("Receipts", "Belege")), options.compression_method(CompressionMethod::Stored))?;
                             zip.write_all(&bytes)?;
                             name
                         }
                         Err(e) => {
                             tracing::warn!("the folder for the tax return goes without {}/{stored}: {e:#}", receipts::FOLDER);
-                            "nicht lesbar".to_owned()
+                            language.pick("unreadable", "nicht lesbar").to_owned()
                         }
                     };
                     packed.insert(stored, name.clone());
@@ -226,16 +230,16 @@ fn pack(app: &App, entries: &[Entry], out: impl Write) -> Result {
             format!("{nr:0width$}"),
             entry.day.clone(),
             text(&entry.name),
-            money(entry.amount),
-            money(entry.whole),
-            text(&entry.category),
-            text(&entry.sub),
+            money(entry.amount, language),
+            money(entry.whole, language),
+            text(names::shown(&entry.category, language)),
+            text(names::shown(&entry.sub, language)),
             text(&entry.account),
             text(&entry.note),
             receipt,
         ])?;
     }
-    for (name, table) in [("Buchungen.csv", list), ("Summen.csv", sums(entries)?)] {
+    for (name, table) in [(language.pick("Transactions.csv", "Buchungen.csv"), list), (language.pick("Totals.csv", "Summen.csv"), sums(entries, language)?)] {
         zip.start_file(name, options)?;
         zip.write_all(&table.into_inner()?)?;
     }
@@ -245,30 +249,32 @@ fn pack(app: &App, entries: &[Entry], out: impl Write) -> Result {
 
 /// The sum of every category, followed by those of its subcategories in a
 /// column of their own, so nobody adds them up twice.
-fn sums(entries: &[Entry]) -> Result<csv::Writer<Vec<u8>>> {
-    let mut out = sheet(&["Kategorie", "Unterkategorie", "Buchungen", "Summe", "Davon"])?;
-    let sum = |list: &[Entry]| money(list.iter().map(|e| e.amount).sum());
+fn sums(entries: &[Entry], language: Language) -> Result<csv::Writer<Vec<u8>>> {
+    let head = language.pick(["Category", "Subcategory", "Transactions", "Total", "Of which"], ["Kategorie", "Unterkategorie", "Buchungen", "Summe", "Davon"]);
+    let mut out = sheet(language, &head)?;
+    let sum = |list: &[Entry]| money(list.iter().map(|e| e.amount).sum(), language);
+    let shown = |name: &str| harmless(names::shown(name, language).to_owned());
     for category in entries.chunk_by(|a, b| a.category == b.category) {
-        let name = harmless(category[0].category.clone());
+        let name = shown(&category[0].category);
         out.write_record([name.as_str(), "", &category.len().to_string(), &sum(category), ""])?;
         for sub in category.chunk_by(|a, b| a.sub == b.sub).filter(|sub| !sub[0].sub.is_empty()) {
-            out.write_record([name.as_str(), &harmless(sub[0].sub.clone()), &sub.len().to_string(), "", &sum(sub)])?;
+            out.write_record([name.as_str(), &shown(&sub[0].sub), &sub.len().to_string(), "", &sum(sub)])?;
         }
     }
     Ok(out)
 }
 
-fn money(cents: i64) -> String {
+fn money(cents: i64, language: Language) -> String {
     let sign = if cents < 0 { "-" } else { "" };
-    format!("{sign}{},{:02}", cents.abs() / 100, cents.abs() % 100)
+    format!("{sign}{}{}{:02}", cents.abs() / 100, language.pick(".", ","), cents.abs() % 100)
 }
 
 /// A name every system takes for a file.
-fn plain(name: &str) -> String {
+fn plain(name: &str, language: Language) -> String {
     let safe: String = name.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { ' ' } else { c }).collect();
     let words: String = safe.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(LONGEST).collect();
     let words = words.trim_end_matches([' ', '.']);
-    if words.is_empty() { "Beleg".to_owned() } else { words.to_owned() }
+    if words.is_empty() { language.pick("Receipt", "Beleg").to_owned() } else { words.to_owned() }
 }
 
 #[cfg(test)]
@@ -277,13 +283,13 @@ mod tests {
 
     #[test]
     fn a_name_becomes_one_that_every_system_takes() {
-        assert_eq!(plain("  Maler: Müller/Söhne \"GmbH & Co.\" KG. "), "Maler Müller Söhne GmbH & Co. KG");
-        assert_eq!(plain("???"), "Beleg");
-        assert_eq!(plain(&"Ä".repeat(200)).chars().count(), LONGEST);
+        assert_eq!(plain("  Maler: Müller/Söhne \"GmbH & Co.\" KG. ", Language::German), "Maler Müller Söhne GmbH & Co. KG");
+        assert_eq!(plain("???", Language::German), "Beleg");
+        assert_eq!(plain(&"Ä".repeat(200), Language::German).chars().count(), LONGEST);
     }
 
     #[test]
     fn money_keeps_its_sign_below_one() {
-        assert_eq!([money(-5), money(123456), money(0)], ["-0,05", "1234,56", "0,00"]);
+        assert_eq!([-5, 123456, 0].map(|cents| money(cents, Language::German)), ["-0,05", "1234,56", "0,00"]);
     }
 }

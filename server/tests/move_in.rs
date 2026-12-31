@@ -59,6 +59,21 @@ async fn with_dollars() -> (Fake, Client) {
     (fake, client)
 }
 
+#[tokio::test]
+async fn an_english_export_finds_the_way_back_into_the_same_places() {
+    let client = Client::new().await;
+    let giro = client.account("Giro").await["id"].clone();
+    let rent = json!({ "do": "addBooking", "account": giro, "name": "Dach", "amount": -123_450, "day": "2026-12-03", "category": "Wohnen", "sub": "Miete" });
+    client.act(rent).await;
+    let (_, _, file) = client.asking("GET", "/export.csv", &[("accept-language", "en")], vec![]).await;
+
+    let other = Client::new().await;
+    let seen = look(&other, "tabelle", json!({}), &file).await;
+    assert_eq!(seen["categories"], json!([{ "group": "Housing", "name": "Rent", "count": 1, "place": { "category": "Wohnen", "sub": "Miete" } }]));
+    take(&other, "tabelle", json!({}), &file).await;
+    assert_eq!(lines(&other).await, ["2026-12-03 Dach -123450 Wohnen/Miete"]);
+}
+
 const WALLET: &str = "account;category;currency;amount;ref_currency_amount;type;payment_type;note;date;transfer;payee;labels\n\
     Haushalt;Groceries;EUR;42.5;42.5;Expense;Cash;;2026-11-03 10:15:00;false;Markthalle;\n\
     Haushalt;Bar, cafe;EUR;3.2;3.2;Expense;Cash;Kuchen;2026-11-04 10:15:00;false;;\n\

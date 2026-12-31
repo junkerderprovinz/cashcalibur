@@ -16,9 +16,10 @@ use crate::contracts::Contract;
 use crate::error::Result;
 use crate::free::Free;
 use crate::goals::{self, Goal, Joint};
+use crate::language::Language;
 use crate::notice::{deadline, term_end};
 use crate::payee::words;
-use crate::{contracts, rates, sorts};
+use crate::{contracts, names, rates, sorts};
 
 /// How many finished months say what is usual.
 const PAST: i32 = 5;
@@ -51,6 +52,7 @@ pub struct Basis {
 }
 
 pub struct Facts {
+    language: Language,
     money: Money,
     plain: Plain,
     /// Single figures by what they are.
@@ -121,11 +123,11 @@ impl Months {
 }
 
 impl Facts {
-    fn new(db: &Connection, german: bool) -> Result<Facts> {
-        let money = Money { currency: rates::main(db)?, german };
+    fn new(db: &Connection, language: Language) -> Result<Facts> {
+        let money = Money { currency: rates::main(db)?, german: language == Language::German };
         let sql = "SELECT count(*), min(substr(day, 1, 7)), (SELECT count(*) FROM temp.seen_contract) FROM temp.seen_booking";
         let basis = db.query_row(sql, [], |r| Ok(Basis { bookings: r.get(0)?, since: r.get(1)?, contracts: r.get(2)? }))?;
-        Ok(Facts { money, plain: Plain::new(db)?, figures: Map::new(), latest: vec![], rows: vec![], known: vec![], basis })
+        Ok(Facts { language, money, plain: Plain::new(db)?, figures: Map::new(), latest: vec![], rows: vec![], known: vec![], basis })
     }
 
     fn sum(&mut self, what: &str, cents: i64) {
@@ -138,7 +140,11 @@ impl Facts {
     }
 
     fn row(&mut self, about: impl Into<String>, row: Row) {
-        let name = self.name(&row.name);
+        let name = match row.kind {
+            "month" | "more" | "usual" => names::shown(&row.name, self.language),
+            _ => &row.name,
+        };
+        let name = self.name(name);
         self.known.push(row.amount);
         self.rows.push(Told { row, about: about.into(), name });
     }
@@ -152,8 +158,8 @@ impl Facts {
     }
 
     /// How a month went.
-    pub fn month(db: &Connection, german: bool, last: Date, today: Date) -> Result<Facts> {
-        let mut facts = Facts::new(db, german)?;
+    pub fn month(db: &Connection, language: Language, last: Date, today: Date) -> Result<Facts> {
+        let mut facts = Facts::new(db, language)?;
         let this = month(last);
         let months = Months::read(db, last, today)?;
         let sql = "SELECT (SELECT -coalesce(sum(counts), 0) FROM spending WHERE account_id IN temp.visible AND substr(day, 1, 7) = ?1 AND day <= ?2),
@@ -177,8 +183,8 @@ impl Facts {
     }
 
     /// Everything a question may be about.
-    pub fn all(db: &Connection, german: bool, today: Date, question: &str) -> Result<Facts> {
-        let mut facts = Facts::new(db, german)?;
+    pub fn all(db: &Connection, language: Language, today: Date, question: &str) -> Result<Facts> {
+        let mut facts = Facts::new(db, language)?;
         facts.say("today", today.to_string());
         let contracts = contracts::list(db, today)?;
         let at_payday = facts.free(db, &contracts, today)?;
@@ -267,7 +273,7 @@ impl Facts {
         let mut rows = subs.query([months_later(today.first_of_month(), -3), today])?;
         while let Some(r) = rows.next()? {
             let (name, category, amount): (String, String, i64) = (r.get(0)?, r.get(1)?, r.get(3)?);
-            if about(asked, &name) {
+            if about(asked, &name) || about(asked, names::shown(&name, Language::English)) {
                 self.row("spent in a month", Row { kind: "month", name, amount, category: Some(category), month: r.get(2)? });
             }
         }

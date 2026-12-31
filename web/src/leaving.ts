@@ -1,6 +1,7 @@
 import { thisMonth } from "./calendar.ts";
 import type { Account, Contract } from "./data.ts";
 import { joined } from "./format.ts";
+import { named, plural, t } from "./i18n.ts";
 import { nameOf, others } from "./persons.ts";
 import { state } from "./state.ts";
 
@@ -21,18 +22,19 @@ export function whatGoes(a: Account, cut: string | null, along = false) {
   const left = along ? 0 : free + loans;
   const seeing = others().filter((p) => a.shared?.includes(p.id)).map(nameOf);
   return [
-    mine.length ? `${mine.length === 1 ? "Die Buchung dieses Kontos verschwindet" : `Die ${mine.length} Buchungen dieses Kontos verschwinden`} mit, auch aus der Auswertung.` : "Auf diesem Konto gibt es keine Buchungen.",
-    ...(seeing.length ? [`Auch ${joined(seeing)} ${seeing.length === 1 ? "sieht" : "sehen"} es dann nicht mehr.`] : []),
-    ...(goals ? [goals === 1 ? "Ein Sparziel darauf verschwindet auch." : `${goals} Sparziele darauf verschwinden auch.`] : []),
-    ...(cut ? [`Die Verbindung zu ${cut} wird getrennt.`] : []),
-    ...(left ? [left === 1 ? "Ein Vertrag wurde nur hier abgebucht. Er bleibt und zählt weiter mit." : `${left} Verträge wurden nur hier abgebucht. Sie bleiben und zählen weiter mit.`] : []),
-    ...(gone ? [gone === 1 ? "Ein Vertrag wurde nur hier abgebucht. Er verschwindet auch." : `${gone} Verträge wurden nur hier abgebucht. Sie verschwinden auch.`] : []),
-    ...(along && loans ? [loans === 1 ? "Der Vertrag eines Kredits bleibt und zählt weiter mit." : `${loans} Verträge von Krediten bleiben und zählen weiter mit.`] : []),
+    mine.length ? plural(mine.length, "The transaction on this account goes too, also from Insights.", "The {n} transactions on this account go too, also from Insights.") : t("There are no transactions on this account."),
+    ...(seeing.length ? [plural(seeing.length, "{names} won't see it any more either.", "{names} won't see it any more either.|several", { names: joined(seeing) })] : []),
+    ...(goals ? [plural(goals, "A savings goal on it goes too.", "{n} savings goals on it go too.")] : []),
+    ...(cut ? [t("The connection to {bank} ends.", { bank: named(cut) })] : []),
+    ...(left ? [plural(left, "One contract was only paid from here. It stays and still counts.", "{n} contracts were only paid from here. They stay and still count.")] : []),
+    ...(gone ? [plural(gone, "One contract was only paid from here. It goes too.", "{n} contracts were only paid from here. They go too.")] : []),
+    ...(along && loans ? [plural(loans, "The contract of a loan stays and still counts.", "{n} contracts of loans stay and still count.")] : []),
   ].join(" ");
 }
 
 /** What archiving an account would keep, or nothing where there is nothing on it. */
 export function whatStays(a: Account) {
-  const kept = [...(state.bookings.some((b) => b.account === a.id) ? ["Buchungen"] : []), ...(state.goals.some((g) => g.account === a.id) ? ["Sparziele"] : [])];
-  return kept.length ? `Alle ${kept.join(" und ")} bleiben erhalten` : undefined;
+  const goals = state.goals.some((g) => g.account === a.id);
+  if (state.bookings.some((b) => b.account === a.id)) return goals ? t("All transactions and savings goals are kept") : t("All transactions are kept");
+  return goals ? t("All savings goals are kept") : undefined;
 }

@@ -2,6 +2,7 @@ import { For, Show, createMemo, createSignal } from "solid-js";
 import { useBusy } from "./busy.ts";
 import { EXCHANGES, chainOf, exchangeMark, isSecret, type Exchange } from "./coins.tsx";
 import { Field } from "./fields.tsx";
+import { t } from "./i18n.ts";
 import { state } from "./state.ts";
 import { SearchField, Tiles } from "./tiles.tsx";
 import { steps, type FrameParts } from "./ui.tsx";
@@ -19,15 +20,15 @@ export function byRoute(route: Route, way: Way): () => FrameParts {
     if (name) way.done(name);
   });
   const parts = {
-    title: `${route.name} verbinden`, back: way.back,
+    title: t("Connect {name}", { name: route.name }), back: way.back,
     body: (
       <div class="stack">
         <p class="said">{route.said}</p>
-        <For each={route.fields}>{(label, i) => <Field label={label} glyph="IconKey" secret={/Token|Key|Secret/.test(label)} value={typed()[i()]} onChange={(v) => setTyped(typed().with(i(), v))} />}</For>
+        <For each={route.fields}>{(label, i) => <Field label={label} glyph="IconKey" secret={/token|key|secret/i.test(label)} value={typed()[i()]} onChange={(v) => setTyped(typed().with(i(), v))} />}</For>
         <Show when={route.from}><p class="from">{route.from}</p></Show>
       </div>
     ),
-    foot: forwardFoot(way.back, "Verbinden", "IconLink", () => void go(), () => busy() || typed().some((v) => !v.trim())),
+    foot: forwardFoot(way.back, t("Connect"), "IconLink", () => void go(), () => busy() || typed().some((v) => !v.trim())),
   };
   return () => parts;
 }
@@ -46,21 +47,21 @@ export function byAddress(way: Way): () => FrameParts {
   });
   const kind = createMemo(() => (secret() ? "secret" : (chain()?.sign ?? (address().trim() ? "other" : ""))));
   const told = () => {
-    if (kind() === "secret") return <p class="note warn" role="alert">Das sieht nach deinem geheimen Schlüssel oder deinen Wiederherstellungswörtern aus. Gib sie nirgends ein, auch hier nicht.</p>;
-    if (kind() in NAMES) return <p class="note ok" role="status">{NAMES[kind()]} erkannt.{many() && " Mit dem xpub findet die App alle Adressen dieser Wallet."}</p>;
-    return kind() && <p class="note">Diese Adresse erkenne ich noch nicht. Bitcoin, Ethereum, Solana und Litecoin gehen.</p>;
+    if (kind() === "secret") return <p class="note warn" role="alert">{t("This looks like your secret key or your recovery words. Don't enter them anywhere, not even here.")}</p>;
+    if (kind() in NAMES) return <p class="note ok" role="status">{many() ? t("{coin} recognised. With the xpub the app finds every address of this wallet.", { coin: NAMES[kind()] }) : t("{coin} recognised.", { coin: NAMES[kind()] })}</p>;
+    return kind() && <p class="note">{t("I don't recognise this address yet. Bitcoin, Ethereum, Solana and Litecoin work.")}</p>;
   };
   const parts = {
-    title: "Wallet verbinden", back: way.back,
+    title: t("Connect a wallet"), back: way.back,
     body: (
       <div class="stack">
-        <p class="said">Die öffentliche Adresse reicht. Damit sieht die App den Stand, ausgeben kann sie nichts.</p>
-        <Field label="Adresse oder xpub" glyph="IconLink" hint="Adresse oder xpub, etwa bc1…" value={address()} onChange={setAddress} />
+        <p class="said">{t("The public address is enough. It lets the app see the balance, but not spend anything.")}</p>
+        <Field label={t("Address or xpub")} glyph="IconLink" hint={t("Address or xpub, such as bc1…")} value={address()} onChange={setAddress} />
         {told()}
-        <Field label="Name" hint="Name, etwa Hardware-Wallet" value={name()} onChange={setName} />
+        <Field label={t("Name")} hint={t("Name, such as Hardware wallet")} value={name()} onChange={setName} />
       </div>
     ),
-    foot: forwardFoot(way.back, "Verbinden", "IconLink", () => void go(), () => busy() || !chain() || secret()),
+    foot: forwardFoot(way.back, t("Connect"), "IconLink", () => void go(), () => busy() || !chain() || secret()),
   };
   return () => parts;
 }
@@ -73,12 +74,12 @@ export function byExchange(way: Way, first?: Exchange) {
   return steps(exchange, (x) => {
     if (x) return withKey(x, way, first ? way.back : () => setExchange());
     return {
-      title: "Welche Börse?", back: way.back,
+      title: t("Which exchange?"), back: way.back,
       body: (
         <div class="stack exchanges">
-          <SearchField label="Börse suchen" hint="Name deiner Börse" value={find()} onChange={setFind} />
+          <SearchField label={t("Search for an exchange")} hint={t("Name of your exchange")} value={find()} onChange={setFind} />
           <Tiles groups={[""]} items={hits().map((e) => ({ id: e.id, name: e.name, group: "", mark: exchangeMark(e.name)! }))} onPick={pick} />
-          <Show when={!hits().length}><p class="nothing">Diese Börse ist nicht dabei. Deine Coins kannst du über die Wallet-Adresse oder von Hand eintragen.</p></Show>
+          <Show when={!hits().length}><p class="nothing">{t("I can't find this exchange. You can add your coins with the wallet address or by hand.")}</p></Show>
         </div>
       ),
     };
@@ -89,6 +90,12 @@ function withKey(x: Exchange, way: Way, back: () => void): FrameParts {
   const [secret, setSecret] = createSignal("");
   const [phrase, setPhrase] = createSignal("");
   const { busy, run } = useBusy();
+  const said = () => {
+    const values = { exchange: x.name, rights: x.rights ?? t("reading") };
+    return state.banks.some((b) => b.via === x.id && b.name !== way.bank)
+      ? t("{exchange} is already connected. For another account, create an API key there and allow it only {rights}. The app can then read, but not trade or withdraw anything.", values)
+      : t("Create an API key at {exchange} and allow it only {rights}. The app can then read, but not trade or withdraw anything.", values);
+  };
   const ready = () => !!key().trim() && (x.secret === false || !!secret().trim()) && (!x.phrase || !!phrase().trim());
   const go = () => run(async () => {
     // A field of one line runs the frame of a PEM key together with what is inside it.
@@ -100,13 +107,13 @@ function withKey(x: Exchange, way: Way, back: () => void): FrameParts {
     title: x.name, back,
     body: (
       <div class="stack">
-        <p class="said">{state.banks.some((b) => b.via === x.id && b.name !== way.bank) ? `${x.name} ist schon verbunden. Für ein weiteres Konto leg dort einen API-Key an` : `Leg bei ${x.name} einen API-Key an`} und erlaube ihm nur {x.rights ?? "das Lesen"}. So kann die App lesen, aber nichts handeln und nichts auszahlen.</p>
-        <Field label="API-Key" glyph="IconKey" value={key()} onChange={setKey} />
-        <Show when={x.secret !== false}><Field label="API-Secret" glyph="IconKey" secret value={secret()} onChange={setSecret} /></Show>
-        <Show when={x.phrase}><Field label="Passphrase" glyph="IconKey" secret value={phrase()} onChange={setPhrase} /></Show>
+        <p class="said">{said()}</p>
+        <Field label={t("API key")} glyph="IconKey" value={key()} onChange={setKey} />
+        <Show when={x.secret !== false}><Field label={t("API secret")} glyph="IconKey" secret value={secret()} onChange={setSecret} /></Show>
+        <Show when={x.phrase}><Field label={t("Passphrase")} glyph="IconKey" secret value={phrase()} onChange={setPhrase} /></Show>
         <Show when={x.hint}><p class="from">{x.hint}</p></Show>
       </div>
     ),
-    foot: forwardFoot(back, "Verbinden", "IconLink", () => void go(), () => busy() || !ready()),
+    foot: forwardFoot(back, t("Connect"), "IconLink", () => void go(), () => busy() || !ready()),
   };
 }

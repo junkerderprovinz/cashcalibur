@@ -80,6 +80,11 @@ describe("a dictated sentence", () => {
     expect(ki.asOrder("Schreibwaren 5 Euro")).toBe("Trag Schreibwaren 5 Euro ein");
     for (const order of ["Trag 5 Euro beim Bäcker ein", "Bitte notiere 5 Euro für Kaffee", "schreib 5 Euro auf"]) expect(ki.asOrder(order)).toBe(order);
   });
+
+  test("is an order in English as well", () => {
+    for (const order of ["Add £12 at the bakery", "Please note £5 for coffee"]) expect(ki.asOrder(order)).toBe(order);
+    expect(ki.asOrder("Notebook 5 pounds")).toBe("Trag Notebook 5 pounds ein");
+  });
 });
 
 test("connecting an assistant switches on what is shown as on", async () => {

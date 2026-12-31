@@ -7,6 +7,7 @@ import { CategoryPick } from "./categories.tsx";
 import { AMOUNT, CATEGORY, DAY, NAME, askColumns, type Columns, type Table } from "./columns.tsx";
 import { count, farMonth, money } from "./format.ts";
 import { tap } from "./hints.ts";
+import { locale, named, t } from "./i18n.ts";
 import { heldBy } from "./persons.ts";
 import { pickFile } from "./pick-file.ts";
 import { send, state, type Place } from "./state.ts";
@@ -16,28 +17,28 @@ import { Action, CategoryTile, Facts, Row, SheetFrame, Tile, accountName, type F
 import { forwardFoot, walk } from "./way.tsx";
 import { ask } from "./wire.ts";
 
-const source = (id: keyof typeof APP_MARKS, name: string): Choice => ({ id, name, group: "Aus einer App", mark: APP_MARKS[id] });
+const source = (id: keyof typeof APP_MARKS, name: string): Choice => ({ id, name, group: t("From an app"), mark: APP_MARKS[id] });
 const APPS = [source("finanzguru", "Finanzguru"), source("wallet", "Wallet"), source("ynab", "YNAB"), source("moneymoney", "MoneyMoney"), source("outbank", "Outbank"), source("monarch", "Monarch"), source("securo", "Securo"), source("firefly", "Firefly III"), source("finanzblick", "finanzblick"), source("lexware", "FinanzManager"), source("moneymanager", "Money Manager"), source("monefy", "Monefy"), source("actual", "Actual Budget"), source("quicken", "Quicken"), source("banking4", "Banking4"), source("gnucash", "GnuCash"), source("onemoney", "1Money"), source("moneytracker", "Money Tracker"), source("cashew", "Cashew"), source("sure", "Sure"), source("ezbookkeeping", "ezBookkeeping")];
-const FROM: Choice[] = [...APPS, { id: "tabelle", name: "Tabelle", group: "Aus einer Datei", mark: "IconFileSheet" }];
+const FROM: Choice[] = [...APPS, { id: "tabelle", name: t("Spreadsheet"), group: t("From a file"), mark: "IconFileSheet" }];
 
 /** How to get the file out of an app that does not simply save a CSV under its own name. */
 const SAVE: Record<string, string> = {
-  wallet: "Speicher deine Buchungen in Wallet von BudgetBakers als CSV-Datei",
-  lexware: "Exportier deine Buchungen in Lexware FinanzManager als QIF-Datei",
-  moneymanager: "Speicher deine Buchungen in Money Manager als Excel-Datei",
-  actual: "Exportier deine Daten in den Einstellungen von Actual Budget als ZIP-Datei",
-  quicken: "Speicher deine Buchungen in Quicken über „File“, „File Export“ und „QIF File“ als Datei",
-  banking4: "Exportier die Buchungen eines Kontos in Banking4 über „Werkzeuge“ und „Datenexport“ als SUPA-Datei",
-  gnucash: "Such die Datei, in der GnuCash deine Buchungen speichert,",
-  onemoney: "Exportier deine Buchungen in 1Money als CSV-Datei",
-  moneytracker: "Exportier deine Buchungen in Money Tracker als Excel-Datei",
-  cashew: "Speicher in den Einstellungen von Cashew über „Datendatei exportieren“ eine Datei",
-  sure: "Erstell in den Einstellungen von Sure unter „Exporte“ eine ZIP-Datei",
-  ezbookkeeping: "Exportier deine Daten in ezBookkeeping als CSV-Datei",
+  wallet: t("Save your transactions in Wallet by BudgetBakers as a CSV file, then choose it here."),
+  lexware: t("Export your transactions in Lexware FinanzManager as a QIF file, then choose it here."),
+  moneymanager: t("Save your transactions in Money Manager as an Excel file, then choose it here."),
+  actual: t("Export your data in the settings of Actual Budget as a ZIP file, then choose it here."),
+  quicken: t("Save your transactions in Quicken to a file with “File”, “File Export” and “QIF File”, then choose it here."),
+  banking4: t("Export the transactions of one account in Banking4 as a SUPA file with “Werkzeuge” and “Datenexport”, then choose it here."),
+  gnucash: t("Find the file in which GnuCash keeps your transactions, then choose it here."),
+  onemoney: t("Export your transactions in 1Money as a CSV file, then choose it here."),
+  moneytracker: t("Export your transactions in Money Tracker as an Excel file, then choose it here."),
+  cashew: t("Save a file with “Export data file” in the settings of Cashew, then choose it here."),
+  sure: t("Create a ZIP file under “Exports” in the settings of Sure, then choose it here."),
+  ezbookkeeping: t("Export your data in ezBookkeeping as a CSV file, then choose it here."),
 };
 /** Phones gray out files whose ending they do not know, and those of GnuCash may have none. */
 const ANY_FILE = new Set(["banking4", "gnucash", "cashew"]);
-const NEW = "Ein neues Konto";
+const NEW = t("A new account");
 /** What a file holds and where the server would put it. Without a booking there is no first and last day. */
 interface Look { count: number; known: number; from: string | null; to: string | null; undated: number; trades: number; accounts: Arriving[]; categories: { group: string; name: string; count: number; place: Place | null }[] }
 
@@ -92,38 +93,38 @@ export function MoveInWindow() {
 
   const chooseFile = (): FrameParts => ({
     title: app().name, back: toTiles,
-    hint: "Bevor etwas übernommen wird, siehst du, was wohin kommt. Was schon da ist, kommt nicht doppelt.",
+    hint: t("Before anything is added, you'll see what goes where. Anything already here won't be added twice."),
     body: (
       <div class="stack">
-        <p class="said">{from() === "tabelle" ? "Die Tabelle aus Excel oder als CSV-Datei braucht mindestens Datum, Name und Betrag. Alles andere ist willkommen, aber nicht nötig." : `${SAVE[from()!] ?? `Speicher deine Buchungen in ${app().name} als CSV-Datei`} und wähl sie dann hier aus.`}</p>
-        <Action label="Datei wählen" glyph="IconUpload" main wide disabled={busy()} onClick={() => void choose()} />
+        <p class="said">{from() === "tabelle" ? t("The spreadsheet from Excel or as a CSV file needs at least a date, a name and an amount. Anything else is welcome, but not needed.") : SAVE[from()!] ?? t("Save your transactions in {app} as a CSV file, then choose it here.", { app: app().name })}</p>
+        <Action label={t("Choose a file")} glyph="IconUpload" main wide disabled={busy()} onClick={() => void choose()} />
       </div>
     ),
-    foot: <Action label="Zurück" glyph="IconBack" onClick={toTiles} />,
+    foot: <Action label={t("Back")} glyph="IconBack" onClick={toTiles} />,
   });
   const map = (): FrameParts => {
     const { count: all, known, from: first, to, accounts, categories } = found()!;
     const nameless = accounts.length === 1 && !accounts[0].name;
     const chosen = accounts[0]?.account;
-    const period = (begin: string, end: string) => (begin === end ? farMonth(end) : `${farMonth(begin)} bis ${end >= state.today.slice(0, 7) ? "heute" : farMonth(end)}`);
+    const period = (begin: string, end: string) => (begin === end ? farMonth(end) : t("{start} to {end}", { start: farMonth(begin), end: end >= state.today.slice(0, 7) ? t("today") : farMonth(end) }));
     return {
-      title: "Passt das so?", back: toFile,
+      title: t("Does this look right?"), back: toFile,
       body: (
         <div class="stack">
-          <Facts list={[["Buchungen", `${all.toLocaleString("de-DE")}${known ? `, ${known.toLocaleString("de-DE")} schon da` : ""}`], ["Konten", accounts.length], ...(nameless ? [["Konto", chosen ? accountName(chosen) : NEW, () => setStep("account")] as [string, string, () => void]] : []), ...(first && to ? [["Zeitraum", period(first.slice(0, 7), to.slice(0, 7))] as [string, string]] : [])]} />
+          <Facts list={[[t("Transactions"), known ? t("{n}, {known} already here", { n: all.toLocaleString(locale), known: known.toLocaleString(locale) }) : all.toLocaleString(locale)], [t("Accounts"), accounts.length], ...(nameless ? [[t("Account"), chosen ? named(accountName(chosen)) : NEW, () => setStep("account")] as [string, string, () => void]] : []), ...(first && to ? [[t("Period"), period(first.slice(0, 7), to.slice(0, 7))] as [string, string]] : [])]} />
           <Show when={hints(found()!, state.accounts)}>{(said) => <p class="from">{said()}</p>}</Show>
           <Show when={!nameless}>
             <div class="rows">
-              <For each={accounts}>{(a) => { const here = state.accounts.find((x) => x.id === a.account); return <Row name={a.name || "Ohne Kontoname"} sub={goal(a)} tile={here ? <AccountTile a={here} /> : <Tile glyph="IconAdd" />} under={a.count ? count(a.count) : undefined} />; }}</For>
+              <For each={accounts}>{(a) => { const here = state.accounts.find((x) => x.id === a.account); return <Row name={a.name || t("No account name")} sub={goal(a)} tile={here ? <AccountTile a={here} /> : <Tile glyph="IconAdd" />} under={a.count ? count(a.count) : undefined} />; }}</For>
             </div>
           </Show>
-          <Show when={categories.length}><p class="from">Links steht der Name aus der Datei. {tap()} eine Zeile an, wenn sie woanders hingehört.</p></Show>
+          <Show when={categories.length}><p class="from">{t("The name from the file is on the left. {tap} a row if it belongs somewhere else.", { tap: tap() })}</p></Show>
           <div class="rows">
-            <For each={categories}>{({ name, count: n, place }, i) => <Row name={name} sub={place ? `zu ${place.sub ?? place.category}` : "bleibt ohne Kategorie"} ask={!place} tile={<CategoryTile name={place?.category ?? null} sub={place?.sub} />} under={count(n)} onClick={() => setStep(i())} />}</For>
+            <For each={categories}>{({ name, count: n, place }, i) => <Row name={name} sub={place ? t("to {account}", { account: named(place.sub ?? place.category) }) : t("stays without a category")} ask={!place} tile={<CategoryTile name={place?.category ?? null} sub={place?.sub} />} under={count(n)} onClick={() => setStep(i())} />}</For>
           </div>
         </div>
       ),
-      foot: forwardFoot(toFile, "Übernehmen", "IconImport", () => void take(), busy),
+      foot: forwardFoot(toFile, t("Apply"), "IconImport", () => void take(), busy),
     };
   };
   const account = (): FrameParts => {
@@ -137,25 +138,25 @@ export function MoveInWindow() {
       if (step() === "account") setTo(before);
     };
     return {
-      title: "Wohin mit den Buchungen?", back,
+      title: t("Where should the transactions go?"), back,
       body: (
         <div class="rows">
           <Row name={NEW} tile={<Tile glyph="IconAdd" />} plain picked={!now} onClick={() => void put("")} />
-          <For each={takers()}>{(a) => <Row name={a.name} sub={heldBy(a)} tile={<AccountTile a={a} />} value={money(worthOf(a))} plain picked={a.id === now} onClick={() => void put(a.id)} />}</For>
+          <For each={takers()}>{(a) => <Row name={named(a.name)} sub={heldBy(a)} tile={<AccountTile a={a} />} value={money(worthOf(a))} plain picked={a.id === now} onClick={() => void put(a.id)} />}</For>
         </div>
       ),
-      foot: <Action label="Zurück" glyph="IconBack" onClick={back} />,
+      foot: <Action label={t("Back")} glyph="IconBack" onClick={back} />,
     };
   };
   const place = (at: number): FrameParts => {
     const { categories } = found()!;
     const back = () => setStep("map");
     const put = (p: Place) => { setFound({ ...found()!, categories: categories.with(at, { ...categories[at], place: p }) }); back(); };
-    return { title: `Wohin mit „${categories[at].name}“?`, back, body: <CategoryPick value={categories[at].place} onPick={put} />, foot: <Action label="Zurück" glyph="IconBack" onClick={back} /> };
+    return { title: t("Where should “{name}” go?", { name: categories[at].name }), back, body: <CategoryPick value={categories[at].place} onPick={put} />, foot: <Action label={t("Back")} glyph="IconBack" onClick={back} /> };
   };
   const parts = walk(() => (from() ? step() : undefined), (now) => {
     if (now === "columns") return askColumns({ table: table()!, roles: [DAY, NAME, AMOUNT, CATEGORY], busy, back: toFile, done: (picked) => { setColumns(picked); void look(); } });
-    const drawn = now === undefined ? { title: "Woher ziehst du um?", body: <Tiles groups={["Aus einer App", "Aus einer Datei"]} items={FROM} onPick={setFrom} /> } : now === "file" ? chooseFile() : now === "map" ? map() : now === "account" ? account() : place(now);
+    const drawn = now === undefined ? { title: t("Where are you moving from?"), body: <Tiles groups={[t("From an app"), t("From a file")]} items={FROM} onPick={setFrom} /> } : now === "file" ? chooseFile() : now === "map" ? map() : now === "account" ? account() : place(now);
     return () => drawn;
   });
   return <SheetFrame steady title={parts().title!} hint={parts().hint} back={parts().back} foot={parts().foot}>{parts().body}</SheetFrame>;

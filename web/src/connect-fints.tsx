@@ -5,6 +5,7 @@ import { useBusy } from "./busy.ts";
 import { Field } from "./fields.tsx";
 import { flickerCode } from "./flicker.ts";
 import { Flicker } from "./flicker.tsx";
+import { t } from "./i18n.ts";
 import { sentence } from "./refusals.ts";
 import { useSignIn, type Question } from "./sign-in.ts";
 import { send, state } from "./state.ts";
@@ -39,9 +40,9 @@ export function byFints(way: Way, byStatement: (bank: string) => void) {
     const { busy, run } = useBusy();
     const go = () => run(async () => { if (await attempt(send("fints", { product: number().trim() }, "PUT").then(() => true))) setAt(lost ? "banks" : "again"); });
     return {
-      title: "FinTS einrichten", back: way.back,
-      body: <div class="stack"><p class="said">Mit FinTS holt die App deine Buchungen ohne Umweg bei der Bank. Dafür brauchst du einmal eine Registriernummer, die dann für alle Banken reicht. Die gibt es kostenlos auf fints.org.</p><Field label="Registriernummer" glyph="IconKey" value={number()} onChange={setNumber} /></div>,
-      foot: forwardFoot(way.back, "Weiter", "IconForward", () => void go(), () => busy() || !number().trim()),
+      title: t("Set up FinTS"), back: way.back,
+      body: <div class="stack"><p class="said">{t("With FinTS the app gets your transactions straight from the bank. You only need to get a registration number once, and it then works for every bank. It's free on fints.org.")}</p><Field label={t("Registration number")} glyph="IconKey" value={number()} onChange={setNumber} /></div>,
+      foot: forwardFoot(way.back, t("Continue"), "IconForward", () => void go(), () => busy() || !number().trim()),
     };
   };
   const list = (): FrameParts => {
@@ -59,15 +60,15 @@ export function byFints(way: Way, byStatement: (bank: string) => void) {
     }));
     const files = () => (find().trim() ? fileOnly(find()) : []);
     return {
-      title: "Welche Bank?", back: way.back,
+      title: t("Which bank?"), back: way.back,
       body: (
         <div class="stack">
-          <SearchField label="Bank suchen" hint="Name deiner Bank" value={find()} onChange={setFind} />
+          <SearchField label={t("Search for a bank")} hint={t("Name of your bank")} value={find()} onChange={setFind} />
           <div class="rows banklist">
-            <For each={banks()}>{(b) => <Row name={b.name} sub={b.name !== again && state.banks.some((x) => x.name === b.name) ? "schon verbunden" : b.city} tile={<BankTile bank={b.name} />} onClick={() => setAt(b)} />}</For>
+            <For each={banks()}>{(b) => <Row name={b.name} sub={b.name !== again && state.banks.some((x) => x.name === b.name) ? t("already connected") : b.city} tile={<BankTile bank={b.name} />} onClick={() => setAt(b)} />}</For>
             <For each={files()}>{(name) => <Row name={name} sub={BANK_LIMITS[name].short} tile={<BankTile bank={name} />} onClick={() => byStatement(name)} />}</For>
-            <Show when={!find().trim()}><p class="nothing">Tipp den Namen, den Ort oder die Bankleitzahl ein.</p></Show>
-            <Show when={searched() && !banks().length && !files().length}><p class="nothing">Diese Bank ist nicht dabei. Versuch es mit einem Teil des Namens.</p></Show>
+            <Show when={!find().trim()}><p class="nothing">{t("Type the name, the town or the bank code.")}</p></Show>
+            <Show when={searched() && !banks().length && !files().length}><p class="nothing">{t("I can't find this bank. Try a part of its name.")}</p></Show>
           </div>
         </div>
       ),
@@ -76,7 +77,7 @@ export function byFints(way: Way, byStatement: (bank: string) => void) {
   return walk(at, (now) => {
     if (now === "again") return signIn(again!, way.back, way.done, enrol);
     if (typeof now === "object") return signIn(now.name, () => setAt("banks"), way.done, enrol, now);
-    const parts = now === "setup" ? (state.person.owner ? setUp() : ownersPart("FinTS", way.back, "Die Registriernummer für FinTS")) : now === "banks" ? list() : { title: "FinTS", back: way.back, body: <Typing /> };
+    const parts = now === "setup" ? (state.person.owner ? setUp() : ownersPart("FinTS", way.back, t("The registration number for FinTS is still missing here. It's best to ask whoever set up CashCalibur. After that you can connect your bank."))) : now === "banks" ? list() : { title: "FinTS", back: way.back, body: <Typing /> };
     return () => parts;
   });
 }
@@ -105,54 +106,54 @@ function signIn(name: string, leave: () => void, done: (name: string) => void, e
       title: name, back: leave,
       body: (
         <div class="stack">
-          <p class="said">Nimm dieselben Daten wie beim Online-Banking. Sie bleiben verschlüsselt auf deinem Server.</p>
-          <Show when={bank}><Field label="Anmeldename" glyph="IconAccounts" value={login()} onChange={setLogin} /></Show>
-          <Field label="PIN" hint={knowsPin() ? "PIN, falls sie neu ist" : undefined} glyph="IconKey" secret value={pin()} onChange={setPin} />
-          <Show when={asksAddress()}><Field label="FinTS-Adresse" glyph="IconServer" hint="FinTS-Adresse der Bank, etwa https://…" value={address()} onChange={setAddress} /></Show>
+          <p class="said">{t("Use the same details as for online banking. They stay encrypted on your server.")}</p>
+          <Show when={bank}><Field label={t("Login name")} glyph="IconAccounts" value={login()} onChange={setLogin} /></Show>
+          <Field label="PIN" hint={knowsPin() ? t("PIN, if it is new") : undefined} glyph="IconKey" secret value={pin()} onChange={setPin} />
+          <Show when={asksAddress()}><Field label={t("FinTS address")} glyph="IconServer" hint={t("FinTS address of the bank, such as https://…")} value={address()} onChange={setAddress} /></Show>
           <Show when={bank}><HandHint /></Show>
         </div>
       ),
-      foot: forwardFoot(leave, "Anmelden", "IconSignIn", () => void go(), () => busy() || !ready()),
+      foot: forwardFoot(leave, t("Sign in"), "IconSignIn", () => void go(), () => busy() || !ready()),
     };
   });
 }
 
 function askedBy(name: string, q: Question, stop: () => void, answer: (text: string) => void): FrameParts {
-  const back = <Action label="Zurück" glyph="IconBack" onClick={stop} />;
+  const back = <Action label={t("Back")} glyph="IconBack" onClick={stop} />;
   const at = String(q.nr);
-  if (q.step === "method") return { title: "Wie gibst du frei?", at, back: stop, foot: back, body: <div class="rows"><For each={q.methods}>{(m) => <Row name={m.name} plain onClick={() => answer(m.id)} />}</For></div> };
-  if (q.step === "device" && q.devices.length) return { title: "Auf welchem Gerät?", at, back: stop, foot: back, body: <div class="rows"><For each={q.devices}>{(d) => <Row name={d} plain tile={<Tile art="c-smartphone" />} onClick={() => answer(d)} />}</For></div> };
+  if (q.step === "method") return { title: t("How do you approve?"), at, back: stop, foot: back, body: <div class="rows"><For each={q.methods}>{(m) => <Row name={m.name} plain onClick={() => answer(m.id)} />}</For></div> };
+  if (q.step === "device" && q.devices.length) return { title: t("On which device?"), at, back: stop, foot: back, body: <div class="rows"><For each={q.devices}>{(d) => <Row name={d} plain tile={<Tile art="c-smartphone" />} onClick={() => answer(d)} />}</For></div> };
   if (q.step === "device" || q.step === "tan") {
     const [typed, setTyped] = createSignal("");
     const tan = q.step === "tan" ? q : undefined;
     return {
-      title: tan ? name : "Auf welchem Gerät?", at, back: stop,
+      title: tan ? name : t("On which device?"), at, back: stop,
       body: (
         <div class="stack">
-          <Show when={tan} fallback={<p class="said">Die Bank verrät nicht, welche Geräte du hast. Wie heißt deins dort?</p>}>
-            {(t) => (
+          <Show when={tan} fallback={<p class="said">{t("The bank doesn't say which devices you have. What is yours called there?")}</p>}>
+            {(asked) => (
               <>
-                <Show when={t().wrong}><p class="note warn" role="alert">Diese TAN hat die Bank nicht angenommen.</p></Show>
-                <p class="said" style={{ "white-space": "pre-line" }}>{t().text || "Die Bank möchte eine TAN von dir."}</p>
-                <Show when={t().picture}>{(src) => <img src={src()} alt="Grafik für deinen TAN-Generator" style={{ "max-width": "100%", "justify-self": "center", background: "white" }} />}</Show>
-                <Show when={flickerCode(t().flicker ?? "")}>{(code) => <Flicker code={code()} />}</Show>
+                <Show when={asked().wrong}><p class="note warn" role="alert">{t("The bank didn't accept this TAN.")}</p></Show>
+                <p class="said" style={{ "white-space": "pre-line" }}>{asked().text || t("The bank wants a TAN from you.")}</p>
+                <Show when={asked().picture}>{(src) => <img src={src()} alt={t("Picture for your TAN generator")} style={{ "max-width": "100%", "justify-self": "center", background: "white" }} />}</Show>
+                <Show when={flickerCode(asked().flicker ?? "")}>{(code) => <Flicker code={code()} />}</Show>
               </>
             )}
           </Show>
-          <Field label={tan ? "TAN" : "Name des Geräts"} glyph={tan ? "IconKey" : undefined} value={typed()} onChange={setTyped} focus />
+          <Field label={tan ? "TAN" : t("Name of the device")} glyph={tan ? "IconKey" : undefined} value={typed()} onChange={setTyped} focus />
         </div>
       ),
-      foot: forwardFoot(stop, "Weiter", "IconForward", () => answer(typed().trim()), () => !typed().trim()),
+      foot: forwardFoot(stop, t("Continue"), "IconForward", () => answer(typed().trim()), () => !typed().trim()),
     };
   }
   const confirm = q.step === "confirm" ? q : undefined;
   return {
     title: name, at, back: stop,
     body: (
-      <Show when={confirm} fallback={<div class="blank small"><Tile glyph="IconSync" /><h2>Die Bank wird gefragt</h2></div>}>
-        {(c) => <div class="blank small"><Tile art="c-smartphone" /><h2>Gib die Anmeldung in deiner Banking-App frei</h2><Show when={c().text}><p class="from">{c().text}</p></Show></div>}
+      <Show when={confirm} fallback={<div class="blank small"><Tile glyph="IconSync" /><h2>{t("Asking the bank")}</h2></div>}>
+        {(c) => <div class="blank small"><Tile art="c-smartphone" /><h2>{t("Approve the sign-in in your banking app")}</h2><Show when={c().text}><p class="from">{c().text}</p></Show></div>}
       </Show>
     ),
-    foot: confirm?.button ? forwardFoot(stop, "Ist freigegeben", "IconCheck", () => answer("ok")) : back,
+    foot: confirm?.button ? forwardFoot(stop, t("I've approved it"), "IconCheck", () => answer("ok")) : back,
   };
 }

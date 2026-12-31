@@ -3,6 +3,7 @@ import type { TileMark } from "@glimstone/core";
 import { Show } from "solid-js";
 import { BANK_MARKS } from "./bank-marks.ts";
 import { EXCHANGE_MARKS } from "./exchange-marks.ts";
+import { t } from "./i18n.ts";
 
 /** Coins without a mark of their own show the first letters of their sign. */
 export function CoinTile(props: { sign: string }) {
@@ -28,20 +29,20 @@ export const isSecret = (text: string) => /^[xyz]prv/.test(text.trim()) || new R
 /** The names of its fields differ from exchange to exchange, `secret` and `phrase` say which of them it hands out. */
 export interface Exchange { id: keyof typeof EXCHANGE_MARKS | "coinbase"; name: string; rights?: string; secret?: false; phrase?: true; hint?: string }
 export const EXCHANGES: Exchange[] = [
-  { id: "binance", name: "Binance", rights: "„Enable Reading“" },
+  { id: "binance", name: "Binance", rights: t("“Enable Reading”") },
   { id: "btcde", name: "Bitcoin.de" },
   { id: "bitfinex", name: "Bitfinex" },
   { id: "bitget", name: "Bitget", phrase: true },
-  { id: "bitpanda", name: "Bitpanda", rights: "„Balance“ und „Trading“", secret: false },
+  { id: "bitpanda", name: "Bitpanda", rights: t("“Balance” and “Trading”"), secret: false },
   { id: "bitstamp", name: "Bitstamp" },
   { id: "bitvavo", name: "Bitvavo" },
   { id: "bybit", name: "Bybit" },
-  { id: "coinbase", name: "Coinbase", rights: "„View“" },
+  { id: "coinbase", name: "Coinbase", rights: t("“View”") },
   { id: "crypto_com", name: "Crypto.com" },
   { id: "gate", name: "Gate" },
   { id: "gemini", name: "Gemini" },
   { id: "htx", name: "HTX" },
-  { id: "kraken", name: "Kraken", rights: "„Query Funds“ und „Query Ledger Entries“", hint: "Das API-Secret heißt bei Kraken „Private Key“." },
+  { id: "kraken", name: "Kraken", rights: t("“Query Funds” and “Query Ledger Entries”"), hint: t("Kraken calls the API secret “Private Key”.") },
   { id: "kucoin", name: "KuCoin", phrase: true },
   { id: "okx", name: "OKX", phrase: true },
   { id: "poloniex", name: "Poloniex" },

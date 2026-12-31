@@ -1,5 +1,6 @@
 import { Show, createMemo, on, type Accessor } from "solid-js";
 import { plainName } from "./data.ts";
+import { t } from "./i18n.ts";
 import { send } from "./state.ts";
 import { attempt } from "./store.ts";
 import { Action, type FrameParts } from "./ui.tsx";
@@ -17,14 +18,14 @@ export const walk = <T,>(step: Accessor<T>, draw: (step: T) => Parts): Parts => 
   return () => at()();
 };
 export const forwardFoot = (back: () => void, label: string, glyph: string, go: () => void, off: Accessor<boolean> = () => false) => (
-  <><Action label="Zurück" glyph="IconBack" onClick={back} /><Action label={label} glyph={glyph} main disabled={off()} onClick={go} /></>
+  <><Action label={t("Back")} glyph="IconBack" onClick={back} /><Action label={label} glyph={glyph} main disabled={off()} onClick={go} /></>
 );
-/** What stands in the place of a setup that is the owner's to do. */
-export const ownersPart = (title: string, back: () => void, missing: string): FrameParts => ({
+/** What stands in the place of a setup that is the owner's to do. `said` tells what is missing. */
+export const ownersPart = (title: string, back: () => void, said: string): FrameParts => ({
   title, back,
-  body: <p class="said">{missing} fehlt hier noch. Frag am besten, wer CashCalibur eingerichtet hat. Danach kannst du deine Bank verbinden.</p>,
-  foot: <Action label="Zurück" glyph="IconBack" onClick={back} />,
+  body: <p class="said">{said}</p>,
+  foot: <Action label={t("Back")} glyph="IconBack" onClick={back} />,
 });
-export const HandHint = () => <Show when={byHand().length}><p class="note">Führst du das Konto hier schon von Hand? Nach dem Verbinden kannst du es auswählen, dann hast du es nicht doppelt.</p></Show>;
+export const HandHint = () => <Show when={byHand().length}><p class="note">{t("Do you already keep this account here by hand? You can pick it after connecting, so you won't have it twice.")}</p></Show>;
 /** Resolves to the name the bank has got here. With `again` it renews the access of the bank with that name. */
 export const connectBank = (way: string, name: string, fields: Record<string, string>, again?: string) => attempt(send<string>("banks", { way, name: again ?? name, renew: !!again, fields }));

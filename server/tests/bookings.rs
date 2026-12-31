@@ -312,6 +312,21 @@ async fn the_export_disarms_formulas() {
 }
 
 #[tokio::test]
+async fn the_export_is_in_the_language_of_the_request() {
+    let c = Client::new().await;
+    let giro = c.account("Giro").await["id"].clone();
+    c.act(json!({ "do": "addBooking", "account": giro, "name": "Dach", "amount": -123_450, "day": "2026-12-03", "category": "Wohnen", "sub": "Miete" })).await;
+    for (wanted, table) in [
+        ("de-AT,en;q=0.5", "Tag;Name;Betrag;Kategorie;Unterkategorie;Konto;Notiz\n2026-12-03;Dach;-1234,50;Wohnen;Miete;Giro;\n"),
+        ("en-GB,de;q=0.5", "Date,Name,Amount,Category,Subcategory,Account,Note\n2026-12-03,Dach,-1234.50,Housing,Rent,Giro,\n"),
+        ("fr", "Date,Name,Amount,Category,Subcategory,Account,Note\n2026-12-03,Dach,-1234.50,Housing,Rent,Giro,\n"),
+    ] {
+        let (_, _, bytes) = c.asking("GET", "/export.csv", &[("accept-language", wanted)], vec![]).await;
+        assert_eq!(String::from_utf8(bytes).unwrap(), format!("\u{feff}{table}"), "{wanted}");
+    }
+}
+
+#[tokio::test]
 async fn the_export_holds_every_booking_once_and_the_newest_first() {
     let c = Client::new().await;
     let lines: Vec<String> = (0..5002).map(|i| format!("{:02}.11.2026;Laden {i};-1,00", 1 + i % 28)).collect();

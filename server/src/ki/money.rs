@@ -36,6 +36,15 @@ impl Money {
         }
     }
 
+    /// What the page may show for it, in German and in English.
+    fn signs(&self) -> [&str; 2] {
+        match self.currency.as_str() {
+            "USD" => ["$", "US$"],
+            "AUD" => ["AU$", "A$"],
+            _ => [self.sign(); 2],
+        }
+    }
+
     /// Every sum in a text, without its sign. A number is one when the currency
     /// stands right before or behind it, as in "€ 9", "9€/Jahr" or "9-Euro-Ticket".
     pub fn sums(&self, text: &str) -> Vec<i64> {
@@ -46,14 +55,16 @@ impl Money {
             let end = number.find(|c: char| !c.is_ascii_digit() && !matches!(c, '.' | ',')).unwrap_or(number.len());
             let (number, after) = number.split_at(end);
             let before = before.trim_end();
-            let leads = before.ends_with(self.sign()) || self.is_name(before.rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or_default());
+            let leads =
+                self.signs().iter().any(|sign| before.ends_with(sign)) || self.is_name(before.rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or_default());
             let behind = after.trim_start_matches(|c: char| c.is_whitespace() || c == '-');
             let word = behind.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-            let follows = if self.is_name(word) { Some(&behind[word.len()..]) } else { behind.strip_prefix(self.sign()) };
+            let follows = if self.is_name(word) { Some(&behind[word.len()..]) } else { self.signs().iter().find_map(|sign| behind.strip_prefix(sign)) };
             if leads || follows.is_some() {
                 sums.extend(cents(number.trim_end_matches(['.', ','])));
             }
-            rest = follows.unwrap_or(after);
+            // Behind a sum that has its sign, the next one belongs to the next sum.
+            rest = follows.filter(|_| !leads).unwrap_or(after);
         }
         sums
     }
@@ -93,6 +104,13 @@ mod tests {
         assert_eq!(EURO(true).sums("Am 20.12. waren es 12 € bei 30 Einkäufen, dazu 10\u{2013}15 €"), [1200, 1500]);
         assert_eq!(Money { currency: "CHF".into(), german: true }.sums("CHF 80.\u{2013} und 1.200 CHF, nicht 7 €"), [8000, 120_000]);
         assert_eq!(Money { currency: "USD".into(), german: false }.sums("$12.50 for lunch, 1,200 USD in all, not 7 €"), [1250, 120_000]);
+    }
+
+    #[test]
+    fn a_sum_is_found_with_the_sign_of_either_language() {
+        for (currency, text) in [("AUD", "AU$ 12, A$12 and 12 A$"), ("USD", "$12, US$12 and 12 US$")] {
+            assert_eq!(Money { currency: currency.into(), german: false }.sums(text), [1200, 1200, 1200], "{currency}");
+        }
     }
 
     #[test]

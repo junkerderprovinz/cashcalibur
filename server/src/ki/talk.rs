@@ -11,11 +11,12 @@ use sha2::{Digest, Sha256};
 use super::entry::{self, Dictated, Entry};
 use super::facts::{Basis, Facts, Row};
 use super::plain::Plain;
-use super::{Model, Question, Setup, ask_for, confided, object};
+use super::{Model, Question, Setup, ask_for, confided, object, tongue};
 use crate::app::App;
 use crate::auth::Who;
 use crate::calendar::days_later;
 use crate::error::{Error, Result};
+use crate::language::Language;
 
 /// How long a text is kept for facts that have not changed.
 const KEPT: i32 = 60;
@@ -61,7 +62,7 @@ struct Said {
     rows: Vec<Value>,
 }
 
-pub async fn answer(State(app): State<App>, Extension(who): Extension<Who>, Json(asked): Json<Asked>) -> Result<Json<Answer>> {
+pub async fn answer(State(app): State<App>, Extension(who): Extension<Who>, page: Language, Json(asked): Json<Asked>) -> Result<Json<Answer>> {
     let setup = Setup::with(&*confided(&app, &who)?, |s| s.ask || s.entry)?;
     if asked.question.chars().count() > LONGEST {
         return Err(Error::Invalid("question_too_long"));
@@ -79,10 +80,10 @@ pub async fn answer(State(app): State<App>, Extension(who): Extension<Who>, Json
     if asked.question.trim().is_empty() {
         return Err(Error::Invalid("question_missing"));
     }
-    let language = setup.language(asked.language);
+    let language = tongue(asked.language, page);
     let (model, facts, text) = {
         let db = confided(&app, &who)?;
-        let facts = Facts::all(&db, language.starts_with("de"), app.today(), &asked.question)?;
+        let facts = Facts::all(&db, Language::of(&language), app.today(), &asked.question)?;
         let plain = Plain::new(&db)?;
         let before = &asked.before[asked.before.len().saturating_sub(4)..];
         let said = |text: &str| plain.text(&text.chars().take(LONGEST).collect::<String>(), 7);
@@ -103,7 +104,7 @@ pub struct About {
 
 /// How a month went, the running one if none is named. The same facts get the
 /// same words again without asking twice.
-pub async fn review(State(app): State<App>, Extension(who): Extension<Who>, Json(about): Json<About>) -> Result<Json<Answer>> {
+pub async fn review(State(app): State<App>, Extension(who): Extension<Who>, page: Language, Json(about): Json<About>) -> Result<Json<Answer>> {
     let task = "Sum the month up in two or three sentences: what was spent, what was earned if that is among the facts, and what stands out most \
                 against the usual. Put the three largest rows into rows.";
     let today = app.today();
@@ -113,8 +114,9 @@ pub async fn review(State(app): State<App>, Extension(who): Extension<Who>, Json
     };
     let (model, facts, language) = {
         let db = confided(&app, &who)?;
-        let language = Setup::with(&db, |s| s.review)?.language(about.language);
-        (Model::kept(&app, &db)?, Facts::month(&db, language.starts_with("de"), last, today)?, language)
+        Setup::with(&db, |s| s.review)?;
+        let language = tongue(about.language, page);
+        (Model::kept(&app, &db)?, Facts::month(&db, Language::of(&language), last, today)?, language)
     };
     let shown = facts.shown();
     let key = hex::encode(Sha256::digest(json!([model.name, language, task, shown]).to_string()));
@@ -137,14 +139,14 @@ fn done(facts: Facts, said: Said) -> Answer {
 }
 
 async fn say(app: &App, who: &Who, model: &Model, facts: &Facts, language: &str, task: &str, text: &Value) -> Result<Said> {
-    let tongue = match language.get(..2) {
+    let written = match language.get(..2) {
         Some("de") => "German, and address the user informally with du".to_owned(),
         Some("en") => "English".to_owned(),
         _ => format!("the language with the code {language}"),
     };
     let task = format!(
         "You are the assistant in a finance app and talk to its user about their money. {task}\n\
-         Write in {tongue}. Write plainly and kindly, without lists, headings or links.\n\
+         Write in {written}. Write plainly and kindly, without lists, headings or links.\n\
          Every figure has been worked out already and stands under facts. Never calculate. Name only sums that stand there or in the question, \
          exactly or rounded to a whole number, and write them with their currency.\n\
          Put into rows the number of each row from the facts that the answer names, up to three, or none. Never put a sum there.\n\

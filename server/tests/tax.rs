@@ -16,6 +16,10 @@ async fn folder(client: &Client, year: i32) -> BTreeMap<String, Vec<u8>> {
     let (status, head, bytes) = client.full("GET", &format!("/tax.zip?year={year}"), "", vec![]).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(head["content-disposition"], format!("attachment; filename=\"cashcalibur-steuer-{year}.zip\""));
+    unpacked(bytes)
+}
+
+fn unpacked(bytes: Vec<u8>) -> BTreeMap<String, Vec<u8>> {
     let mut zip = ZipArchive::new(Cursor::new(bytes)).unwrap();
     let mut files = BTreeMap::new();
     for i in 0..zip.len() {
@@ -91,6 +95,35 @@ async fn the_folder_holds_the_list_the_sums_and_the_receipts_of_a_year() {
     let last = folder(&client, 2025).await;
     assert_eq!(table(&last, "Buchungen.csv"), ["001;2025-12-31;Miete;-890,00;-890,00;Wohnen;;Giro;;"]);
     assert_eq!(folder(&client, 2024).await.len(), 2);
+}
+
+#[tokio::test]
+async fn the_folder_is_in_the_language_of_the_request() {
+    let client = Client::on_disk().begun().await;
+    let account = client.account("Giro").await["id"].clone();
+    let rent = json!({ "do": "addBooking", "account": account, "name": "???", "amount": -119_050, "day": "2026-03-04", "category": "Wohnen", "sub": "Miete" });
+    let rent = client.act(rent).await;
+    let lamp = client.act(json!({ "do": "addBooking", "account": account, "name": "Lampe", "amount": -1200, "day": "2026-03-05" })).await;
+    attach(&client, &rent, PHOTO).await;
+    for id in [&rent, &lamp] {
+        client.act(says(id, json!(true))).await;
+    }
+
+    let (_, head, bytes) = client.asking("GET", "/tax.zip?year=2026", &[("accept-language", "fr, en-GB;q=0.9, de;q=0.8")], vec![]).await;
+    assert_eq!(head["content-disposition"], "attachment; filename=\"cashcalibur-tax-2026.zip\"");
+    let files = unpacked(bytes);
+    assert_eq!(files.keys().collect::<Vec<_>>(), ["Receipts/001 2026-03-04 Receipt.jpg", "Totals.csv", "Transactions.csv"]);
+    let whole = |name: &str| String::from_utf8(files[name].clone()).unwrap();
+    assert_eq!(
+        whole("Transactions.csv"),
+        "\u{feff}No.,Date,Name,Amount,Full amount,Category,Subcategory,Account,Note,Receipt\n\
+         001,2026-03-04,???,-1190.50,-1190.50,Housing,Rent,Giro,,001 2026-03-04 Receipt.jpg\n\
+         002,2026-03-05,Lampe,-12.00,-12.00,No category,,Giro,,\n"
+    );
+    assert_eq!(
+        whole("Totals.csv"),
+        "\u{feff}Category,Subcategory,Transactions,Total,Of which\nHousing,,1,-1190.50,\nHousing,Rent,1,,-1190.50\nNo category,,1,-12.00,\n"
+    );
 }
 
 #[tokio::test]

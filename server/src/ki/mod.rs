@@ -28,6 +28,7 @@ use serde_json::{Value, json};
 use crate::app::App;
 use crate::auth::Who;
 use crate::error::{Error, Result};
+use crate::language::Language;
 use crate::people::KI_KEY;
 use crate::{patience, settings};
 use services::{Line, Listed};
@@ -76,7 +77,6 @@ struct Setup {
     service: Option<String>,
     address: Option<String>,
     model: Option<String>,
-    language: Option<String>,
     ask: bool,
     review: bool,
     sort: bool,
@@ -95,12 +95,13 @@ impl Setup {
         let setup = Setup::read(db)?;
         if setup.on && task(&setup) { Ok(setup) } else { Err(Error::Invalid("ki_off")) }
     }
+}
 
-    /// The code of the language to write in.
-    fn language(&self, wanted: Option<String>) -> String {
-        let fits = |l: &String| (2..=5).contains(&l.len()) && l.chars().all(|c| c.is_ascii_alphabetic() || c == '-');
-        wanted.or(self.language.clone()).filter(fits).unwrap_or_else(|| "de".into())
-    }
+/// The code of the language to write in, that of the page unless another one is
+/// asked for.
+fn tongue(wanted: Option<String>, page: Language) -> String {
+    let fits = |l: &String| (2..=5).contains(&l.len()) && l.chars().all(|c| c.is_ascii_alphabetic() || c == '-');
+    wanted.filter(fits).unwrap_or_else(|| page.code().into())
 }
 
 /// What somebody sees and the assistant may know. Whoever has not switched it on

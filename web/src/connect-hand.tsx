@@ -9,6 +9,7 @@ import { AMOUNT, DAY, NAME, PURPOSE, askColumns, type Columns, type Table } from
 import type { Account, Art, Sort } from "./data.ts";
 import { Field, SymbolButton, euroInput } from "./fields.tsx";
 import { currencySign, money, toNumber } from "./format.ts";
+import { named, t } from "./i18n.ts";
 import { SEEING, Seers, ShareRow, turned } from "./people.tsx";
 import { heldBy } from "./persons.ts";
 import { pickFile } from "./pick-file.ts";
@@ -22,7 +23,7 @@ import { forwardFoot, walk, type Way } from "./way.tsx";
 import { ask } from "./wire.ts";
 
 const CHOICE = RUNS.map(([heading, sorts]) => ({ heading, entries: sorts.map((value) => ({ value, label: SORTS[value].name })) }));
-export const SortPick = (props: { value: Sort; onChange: (sort: Sort) => void }) => <Select label="Art des Kontos" hideLabel width="fill" groups={CHOICE} value={props.value} onChange={props.onChange} />;
+export const SortPick = (props: { value: Sort; onChange: (sort: Sort) => void }) => <Select label={t("Type of account")} hideLabel width="fill" groups={CHOICE} value={props.value} onChange={props.onChange} />;
 
 export function byHand(way: Way) {
   const [name, setName] = createSignal("");
@@ -38,23 +39,23 @@ export function byHand(way: Way) {
   const amount = () => toNumber(balance());
   const toForm = () => setStep("form");
   const go = () => run(async () => { if (await attempt(confirmed(() => act({ do: "addAccount", name: name().trim(), balance: amount(), sort: sort(), art: shown(), shared: shared() })))) way.done(name().trim()); });
-  const back = () => <Action label="Zurück" glyph="IconBack" onClick={toForm} />;
+  const back = () => <Action label={t("Back")} glyph="IconBack" onClick={toForm} />;
   return steps(step, (at) => at === "art"
-    ? { title: "Bild wählen", back: toForm, body: <ArtGrid from={ACCOUNT_PICTURES} hint="Zum Beispiel Sparschwein" value={shown()} onPick={(x) => { setArt(x); toForm(); }} />, foot: back() }
+    ? { title: t("Choose a picture"), back: toForm, body: <ArtGrid from={ACCOUNT_PICTURES} hint={t("For example piggy bank")} value={shown()} onPick={(x) => { setArt(x); toForm(); }} />, foot: back() }
     : at === "share"
-    ? { title: "Freigeben", back: toForm, hint: SEEING, body: <div class="stack"><Seers value={shared()} onTurn={(person) => setShared(turned(shared(), person))} /></div>, foot: back() }
+    ? { title: t("Share|an account"), back: toForm, hint: SEEING, body: <div class="stack"><Seers value={shared()} onTurn={(person) => setShared(turned(shared(), person))} /></div>, foot: back() }
     : {
-      title: "Konto von Hand", back: way.back,
+      title: t("Account by hand"), back: way.back,
       body: (
         <div class="stack">
           <SymbolButton art={shown()} tile={isPictured(account()) ? undefined : <AccountTile a={account()} />} onClick={() => setStep("art")} />
-          <Field label="Name" hint="Name, etwa Bargeld oder Sparbuch" value={name()} onChange={setName} />
+          <Field label={t("Name")} hint={t("Name, such as Cash or Savings")} value={name()} onChange={setName} />
           <SortPick value={sort()} onChange={setSaid} />
-          <Field label="Was jetzt drauf ist" hint={`Was jetzt drauf ist, in ${currencySign()}`} value={balance()} onChange={setBalance} clean={euroInput} number />
+          <Field label={t("What's in it now")} hint={t("What's in it now, in {currency}", { currency: currencySign() })} value={balance()} onChange={setBalance} clean={euroInput} number />
           <ShareRow value={shared()} onClick={() => setStep("share")} />
         </div>
       ),
-      foot: forwardFoot(way.back, "Anlegen", "IconCheck", () => void go(), () => busy() || !name().trim() || Number.isNaN(amount())),
+      foot: forwardFoot(way.back, t("Create"), "IconCheck", () => void go(), () => busy() || !name().trim() || Number.isNaN(amount())),
     });
 }
 
@@ -76,7 +77,7 @@ export function byFile(way: Way, bank = "") {
   const { busy, run } = useBusy();
   const to = () => destination(name().trim(), chosen());
   const goesTo = (a: Account) => { const there = to(); return "account" in there && there.account === a.id; };
-  const pick = (a?: Account) => { setChosen(a?.id); setName(a?.name ?? bank); };
+  const pick = (a?: Account) => { setChosen(a?.id); setName(a ? named(a.name) : bank); };
   const look = (picked: File) => run(async () => {
     const seen = await attempt(ask<Look>("POST", `import/look${columns && `?columns=${columns}`}`, picked));
     if (!seen) return;
@@ -103,24 +104,24 @@ export function byFile(way: Way, bank = "") {
   return walk(table, (unclear) => {
     if (unclear) return askColumns({ table: unclear, roles: [DAY, AMOUNT, NAME, PURPOSE], busy, back: () => { setFile(); setTable(); }, done: (picked) => { columns = inOrder(picked); void look(file()!); } });
     const parts = {
-      title: "Kontoauszug einlesen", back: way.back,
+      title: t("Import a bank statement"), back: way.back,
       body: (
         <div class="stack">
-          <p class="said">Das geht mit jeder Bank, auch wenn sie oben nicht dabei ist: als CSV, OFX, QIF, MT940 oder CAMT. Was schon da ist, kommt nicht doppelt.</p>
+          <p class="said">{t("This works with every bank, even one that isn't listed: as CSV, OFX, QIF, MT940 or CAMT. Anything already here won't be added twice.")}</p>
           <Show when={file() && found()}>{(seen) => <p class="said">{contents(seen())}</p>}</Show>
-          <Action label={file()?.name ?? "Datei wählen"} glyph={file() ? "IconCheck" : "IconUpload"} wide disabled={busy()} onClick={() => void choose()} />
+          <Action label={file()?.name ?? t("Choose a file")} glyph={file() ? "IconCheck" : "IconUpload"} wide disabled={busy()} onClick={() => void choose()} />
           <Show when={file()}>
-            <Field label="Name des Kontos" value={name()} onChange={(typed) => { setChosen(); setName(typed); }} />
+            <Field label={t("Name of the account")} value={name()} onChange={(typed) => { setChosen(); setName(typed); }} />
             <Show when={takers().length}>
-              <p class="from">Oder tipp ein Konto an, das es hier schon gibt.</p>
+              <p class="from">{t("Or tap an account that is already here.")}</p>
               <div class="rows">
-                <For each={takers()}>{(a) => <Row name={a.name} sub={heldBy(a)} tile={<AccountTile a={a} />} value={money(worthOf(a))} plain picked={goesTo(a)} onClick={() => pick(a)} />}</For>
+                <For each={takers()}>{(a) => <Row name={named(a.name)} sub={heldBy(a)} tile={<AccountTile a={a} />} value={money(worthOf(a))} plain picked={goesTo(a)} onClick={() => pick(a)} />}</For>
               </div>
             </Show>
           </Show>
         </div>
       ),
-      foot: forwardFoot(way.back, "Einlesen", "IconImport", () => void go(), () => busy() || !file() || !name().trim()),
+      foot: forwardFoot(way.back, t("Import|a statement"), "IconImport", () => void go(), () => busy() || !file() || !name().trim()),
     };
     return () => parts;
   });

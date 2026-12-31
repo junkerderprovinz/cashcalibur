@@ -420,6 +420,27 @@ async fn a_wish_is_held_against_the_money_that_is_left() {
     assert!(sent["messages"][0]["content"].as_str().unwrap().contains("Write in English"));
 }
 
+#[tokio::test]
+async fn the_assistant_speaks_the_language_of_the_page() {
+    let (fake, c) = assisted().await;
+    let account = c.account("Giro Lina").await["id"].clone();
+    c.act(json!({ "do": "addBooking", "account": account, "name": "Dach", "amount": -89_000, "day": "2026-12-03", "category": "Wohnen", "sub": "Miete" })).await;
+    for (wanted, tongue, names) in [("de", "Write in German", ["Wohnen", "Miete"]), ("en-GB", "Write in English", ["Housing", "Rent"])] {
+        for (path, body) in [("/ki/ask", json!({ "question": "Wie viel ging für Rent und Miete weg?" })), ("/ki/review", json!({}))] {
+            fake.answer(OLLAMA, says(json!({ "text": "Ok.", "rows": [1] })));
+            let headers = [("content-type", "application/json"), ("accept-language", wanted)];
+            let (status, _, answer) = c.asking("POST", path, &headers, body.to_string().into_bytes()).await;
+            assert_eq!(status, StatusCode::OK);
+            assert!(asked(&fake)["messages"][0]["content"].as_str().unwrap().contains(tongue), "{path} {wanted}");
+            if path == "/ki/ask" {
+                assert_eq!(told(&facts_sent(&fake), "spent in a month").into_iter().map(|(name, _)| name).collect::<Vec<_>>(), names);
+                let answer: Value = serde_json::from_slice(&answer).unwrap();
+                assert_eq!(answer["rows"][0]["name"], "Wohnen", "the page knows a category by its stored name");
+            }
+        }
+    }
+}
+
 /// The facts that went along with the last question.
 fn facts_sent(fake: &Fake) -> Value {
     let text: Value = serde_json::from_str(asked(fake)["messages"][1]["content"].as_str().unwrap()).unwrap();

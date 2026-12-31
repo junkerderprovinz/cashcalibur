@@ -1,15 +1,16 @@
 import { ago } from "./bank-times.ts";
 import type { Account } from "./data.ts";
-import { money } from "./format.ts";
+import { joined, money } from "./format.ts";
+import { t } from "./i18n.ts";
 import { state } from "./state.ts";
 import { worthOf } from "./store.ts";
 
 const signsOf = (list: Account[]) => [...new Set(list.flatMap((a) => (a.coins ?? []).map(([sign]) => sign)))];
-const named = (signs: string[]) => (signs.length > 2 ? `${signs.length} Coins` : signs.join(" und "));
+const named = (signs: string[]) => (signs.length > 2 ? t("{n} coins", { n: signs.length }) : joined(signs));
 const isPriced = (sign: string) => sign in state.coins;
 
 /** What an account is worth, as long as that is known. */
-export const worthText = (a: Account, format = money) => (!worthOf(a) && !signsOf([a]).every(isPriced) ? "unbekannt" : format(worthOf(a)));
+export const worthText = (a: Account, format = money) => (!worthOf(a) && !signsOf([a]).every(isPriced) ? t("unknown") : format(worthOf(a)));
 
 /** The server asks for prices every half hour, so after this long something is wrong. */
 const OLD = 6 * 3_600_000;
@@ -20,7 +21,10 @@ export function doubts(list: Account[], now = Date.now()): string[] {
   const priced = signs.filter(isPriced);
   const old = priced.filter((s) => now - Date.parse(state.coins[s].at) > OLD);
   const lines: string[] = [];
-  if (without.length) lines.push(list.some(worthOf) ? `Ohne ${named(without)}, dafür fehlt der Kurs` : `Für ${named(without)} fehlt der Kurs`);
-  if (old.length) lines.push(`Kurse${old.length < priced.length ? ` von ${named(old)}` : ""} zuletzt abgerufen ${ago(old.map((s) => state.coins[s].at).sort()[0], now)}`);
+  if (without.length) lines.push(list.some(worthOf) ? t("Without {coins}, the price is missing", { coins: named(without) }) : t("The price for {coins} is missing", { coins: named(without) }));
+  if (old.length) {
+    const values = { coins: named(old), when: ago(old.map((s) => state.coins[s].at).sort()[0], now) };
+    lines.push(old.length < priced.length ? t("Prices of {coins} last updated {when}", values) : t("Prices last updated {when}", values));
+  }
   return lines;
 }

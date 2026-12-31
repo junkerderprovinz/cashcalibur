@@ -1,5 +1,5 @@
-import { count } from "./format.ts";
-import { heldBy } from "./persons.ts";
+import { named as shown, plural, t } from "./i18n.ts";
+import { others } from "./persons.ts";
 import { state } from "./state.ts";
 import { active, isMine } from "./store.ts";
 import { named } from "./whose.ts";
@@ -10,9 +10,11 @@ export interface Arriving { name: string; account: string | null; count: number 
 /** Where the bookings of an account in the file go. */
 export function goal({ account }: Pick<Arriving, "account">): string {
   const here = state.accounts.find((a) => a.id === account);
-  if (!here) return "neu";
-  const holder = heldBy(here);
-  return `zu ${here.name}${holder ? `, ${holder[0].toLowerCase()}${holder.slice(1)}` : ""}`;
+  if (!here) return t("new");
+  const name = shown(here.name);
+  const holder = others().find((p) => p.id === here.holder);
+  if (!holder) return t("to {account}", { account: name });
+  return holder.name ? t("to {account}, from {person}", { account: name, person: holder.name }) : t("to {account}, shared with you", { account: name });
 }
 
 /** The accounts that can take bookings from a file, my own first. Coins have none. */
@@ -30,17 +32,18 @@ export function hints({ accounts, undated, trades }: { accounts: Arriving[]; und
   const nameless = accounts.find((a) => !a.name);
   if (nameless) {
     const known = here.find((a) => a.id === nameless.account);
-    said.push("In der Datei steht kein Kontoname.", known ? `Die Buchungen kommen zu „${known.name}“.` : "Für die Buchungen entsteht ein neues Konto.");
+    said.push(t("The file has no account name."), known ? t("The transactions go to “{name}”.", { name: shown(known.name) }) : t("A new account is created for the transactions."));
   }
-  if (undated) said.push(undated === 1 ? "Eine Zeile bleibt weg, weil ich ihr Datum nicht lesen kann." : `${undated} Zeilen bleiben weg, weil ich ihr Datum nicht lesen kann.`);
-  if (trades) said.push(trades === 1 ? "Eine Depotbuchung bleibt weg, weil ich nur Geldkonten übernehme." : `${trades.toLocaleString("de-DE")} Depotbuchungen bleiben weg, weil ich nur Geldkonten übernehme.`);
+  if (undated) said.push(plural(undated, "One row is left out because I can't read its date.", "{n} rows are left out because I can't read their dates."));
+  if (trades) said.push(plural(trades, "One investment transaction is left out because I only import money accounts.", "{n} investment transactions are left out because I only import money accounts."));
   return said.join(" ");
 }
 
 /** An account can arrive with nothing but the balance it began with. */
 export function arrived(bookings: number, accounts: Arriving[], app: string): string {
   const n = bookings || accounts.filter((a) => !a.account).length;
-  if (!n) return "Es war schon alles da.";
-  const what = bookings ? count(n) : n === 1 ? "1 Konto" : `${n} Konten`;
-  return `${what} aus ${app} ${n === 1 ? "ist" : "sind"} jetzt hier.`;
+  if (!n) return t("Everything was already here.");
+  return bookings
+    ? plural(n, "1 transaction from {app} is here now.", "{n} transactions from {app} are here now.", { app })
+    : plural(n, "1 account from {app} is here now.", "{n} accounts from {app} are here now.", { app });
 }

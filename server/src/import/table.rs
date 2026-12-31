@@ -9,18 +9,29 @@ use crate::intake::{Entry, Statement};
 use crate::limits::cut;
 use crate::payee::words;
 
-const DAY: &[&str] = &["buchungstag", "buchungsdatum", "booking date", "belegdatum", "buchung", "datum", "date"];
-const AMOUNT: &[&str] = &["betrag", "umsatz in", "umsatz", "amount", "soll haben"];
+const DAY: &[&str] = &["buchungstag", "buchungsdatum", "booking date", "belegdatum", "buchung", "datum", "transaction date", "posting date", "date", "day"];
+const AMOUNT: &[&str] = &["betrag", "umsatz in", "umsatz", "amount", "value", "soll haben"];
 /// Two columns some banks have for the amount.
-const SPENT: &[&str] = &["soll", "debit"];
-const GOT: &[&str] = &["haben", "credit"];
-const PAYEE: &[&str] =
-    &["name zahlungsbeteiligter", "beguenstigter", "begünstigter", "auftraggeber", "empfänger", "empfaenger", "partner name", "payee", "name"];
+const SPENT: &[&str] = &["soll", "debit", "money out"];
+const GOT: &[&str] = &["haben", "credit", "money in"];
+const PAYEE: &[&str] = &[
+    "name zahlungsbeteiligter",
+    "beguenstigter",
+    "begünstigter",
+    "auftraggeber",
+    "empfänger",
+    "empfaenger",
+    "partner name",
+    "payee",
+    "merchant",
+    "counterparty",
+    "name",
+];
 const PAID_TO: &[&str] = &["zahlungsempfänger"];
 const PAID_BY: &[&str] = &["zahlungspflichtige", "zahlungspflichtiger"];
 /// One column that holds either the amount or an S or H beside it.
 const SIDE: &[&str] = &["soll haben"];
-const PURPOSE: &[&str] = &["verwendungszweck", "payment reference", "buchungstext", "beschreibung", "description", "reference", "text"];
+const PURPOSE: &[&str] = &["verwendungszweck", "payment reference", "buchungstext", "beschreibung", "description", "reference", "text", "note"];
 const OTHER_IBAN: &[&str] = &["iban zahlungsbeteiligter", "kontonummer iban", "partner iban", "iban"];
 const OWN_IBAN: &[&str] = &["iban auftragskonto", "iban auftraggeberkonto", "iban kontoinhaber", "auftragskonto"];
 const BALANCE: &[&str] = &["saldo", "balance"];
@@ -376,6 +387,24 @@ mod tests {
             assert_eq!(list.len(), count);
             assert_eq!((second.iban.as_deref(), second.balance), (Some("DE75512108001245126199"), Some((date(2026, 12, 22), 20000))));
         }
+    }
+
+    #[test]
+    fn an_exported_table_is_read_in_english() {
+        let s = one("Date,Name,Amount,Category,Subcategory,Account,Note\n2026-12-03,Dach,-1234.50,Housing,Rent,Giro,\"Flur, oben\"\n");
+        assert_eq!((s.entries[0].payee.as_str(), s.entries[0].purpose.as_str(), s.entries[0].amount), ("Dach", "Flur, oben", -123_450));
+        let s = one("No.,Date,Name,Amount,Full amount,Category,Subcategory,Account,Note,Receipt\n001,2026-12-03,Dach,-30.00,-100.00,Housing,,Giro,,\n");
+        assert_eq!((s.entries[0].payee.as_str(), s.entries[0].amount), ("Dach", -3000));
+    }
+
+    #[test]
+    fn a_table_of_an_english_bank_names_its_columns_in_its_own_way() {
+        for head in ["Transaction Date,Merchant,Amount", "Posting Date,Counterparty,Value", "Day,Name,Amount"] {
+            let s = one(&format!("{head}\n2026-12-03,Shop,-1.00\n"));
+            assert_eq!((s.entries[0].payee.as_str(), s.entries[0].amount), ("Shop", -100), "{head}");
+        }
+        let s = one("Date,Description,Money Out,Money In\n2026-12-01,Rent,890.00,\n2026-12-02,Salary,,2100.00\n");
+        assert_eq!((s.entries[0].amount, s.entries[1].amount), (-89_000, 210_000));
     }
 
     #[test]

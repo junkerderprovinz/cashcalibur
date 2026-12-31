@@ -36,7 +36,7 @@ use crate::press::Press;
 use crate::rates;
 use crate::sorting::Sorter;
 use crate::ways::converted;
-use crate::{accounts, bookings, goals, limits};
+use crate::{accounts, bookings, goals, limits, names};
 use apps::{Found, Label, Read, Row};
 
 pub const LARGEST: usize = 50 << 20;
@@ -332,15 +332,19 @@ fn suggest(db: &Connection, found: &Found, choices: &Choices) -> Result<Vec<Look
     Ok(list)
 }
 
-/// The same name wins, then income for what brings money, then what the name
-/// sounds like.
+/// The same name in either language wins, then income for what brings money,
+/// then what the name sounds like.
 fn guess(db: &Connection, sorter: &Sorter, label: &Label, sum: i64) -> Result<Option<i64>> {
     let sql = "SELECT c.id FROM category c LEFT JOIN category p ON p.id = c.parent_id
                WHERE fold(c.name) = fold(?1) OR p.id IS NULL AND fold(c.name) = fold(?2)
                ORDER BY fold(c.name) = fold(?1) DESC, fold(coalesce(p.name, '')) = fold(?2) DESC, p.id IS NOT NULL LIMIT 1";
-    let same = db.query_row(sql, [&label.name, &label.group], |r| r.get(0)).optional()?;
-    if same.is_some() {
-        return Ok(same);
+    let same = |name: &str, group: &str| db.query_row(sql, [name, group], |r| r.get(0)).optional();
+    let found = match same(&label.name, &label.group)? {
+        None => same(names::stored(&label.name), names::stored(&label.group))?,
+        found => found,
+    };
+    if found.is_some() {
+        return Ok(found);
     }
     if sum > 0 {
         return places::fixed(db, "in");

@@ -5,6 +5,7 @@ import type { Account } from "./data.ts";
 import { euros } from "./format.ts";
 import { Glyph } from "./glyph.tsx";
 import { grow } from "./grow.ts";
+import { named, t } from "./i18n.ts";
 import { heldBy } from "./persons.ts";
 import { worthText } from "./prices.ts";
 import { bankOf, synced } from "./store.ts";
@@ -34,13 +35,13 @@ const Ghost = (props: { a: Account }) => {
 };
 
 const Holder = (props: { a: Account }) => <Show when={heldBy(props.a)}>{(said) => <span class="holder">{said()}</span>}</Show>;
-const spoken = (a: Account) => [a.name, heldBy(a)].filter(Boolean).join(", ");
+const spoken = (a: Account) => [named(a.name), heldBy(a)].filter(Boolean).join(", ");
 
 /** An account to switch on or off, small enough that several fit side by side. */
 export const AccountChip = (props: { a: Account; on: boolean; onClick: () => void }) => (
   <button type="button" class={props.a.archived ? "pickaccount shelved" : "pickaccount"} aria-pressed={props.on} aria-label={`${spoken(props.a)}, ${worthText(props.a)}`} style={paint(accountLook(props.a))} onClick={() => props.onClick()}>
     <span class="pickaccount-top">{pocketMark(props.a)}<i aria-hidden="true"><Show when={props.on}><Glyph name="IconCheck" size={12} /></Show></i></span>
-    <span class="pickaccount-name">{props.a.name}</span>
+    <span class="pickaccount-name">{named(props.a.name)}</span>
     <Holder a={props.a} />
     <b class="glim-num">{worthText(props.a, euros)}</b>
   </button>
@@ -48,17 +49,17 @@ export const AccountChip = (props: { a: Account; on: boolean; onClick: () => voi
 
 export function AccountCard(props: { a: Account }) {
   const hand = () => props.a.bank === null;
-  const name = () => (props.a.archived ? (hand() ? "Archiviert" : `${props.a.name}, archiviert`) : hand() ? "Von Hand geführt" : props.a.name);
+  const name = () => (props.a.archived ? (hand() ? t("Archived") : t("{name}, archived", { name: named(props.a.name) })) : hand() ? t("Kept by hand") : named(props.a.name));
   return (
     <button type="button" class={props.a.archived ? "account archived" : "account"} style={paint(accountLook(props.a))} data-konto={props.a.id} onClick={(e) => grow(e.currentTarget, `konto/${props.a.id}`)}>
       <Ghost a={props.a} />
-      <span class="account-top"><Show when={!isPictured(props.a)} fallback={<><Portrait a={props.a} class="accounthead-art" /><b>{props.a.name}</b></>}><Letterhead look={accountLook(props.a)} name={props.a.bank ?? props.a.name} /></Show></span>
+      <span class="account-top"><Show when={!isPictured(props.a)} fallback={<><Portrait a={props.a} class="accounthead-art" /><b>{named(props.a.name)}</b></>}><Letterhead look={accountLook(props.a)} name={named(props.a.bank ?? props.a.name)} /></Show></span>
       <span class="account-foot">
         <span>
           <span class="account-name">{name()}</span>
           <Holder a={props.a} />
           <Show when={!heldBy(props.a) && !hand() && !props.a.archived}>
-            <span class="account-state"><Glyph name={synced(props.a) ? "IconSync" : "IconPencil"} size={12} /><Show when={bankOf(props.a)} fallback="nicht mehr verbunden">{(b) => (soon(b()) ? `Zugriff ${soon(b())}` : isCut(b()) ? "Zugriff fehlt" : fetched(b()))}</Show></span>
+            <span class="account-state"><Glyph name={synced(props.a) ? "IconSync" : "IconPencil"} size={12} /><Show when={bankOf(props.a)} fallback={t("no longer connected")}>{(b) => (soon(b()) ? t("Access: {time}", { time: soon(b())! }) : isCut(b()) ? t("No access") : fetched(b()))}</Show></span>
           </Show>
         </span>
         <span class="account-sum glim-num">{worthText(props.a)}</span>
@@ -68,9 +69,9 @@ export function AccountCard(props: { a: Account }) {
 }
 /** The same account as one low line, for people with many of them. */
 export const AccountLine = (props: { a: Account }) => (
-  <button type="button" class={props.a.archived ? "accountline archived" : "accountline"} style={paint(accountLook(props.a))} data-konto={props.a.id} aria-label={`${spoken(props.a)}, ${props.a.bank ?? "von Hand geführt"}, ${worthText(props.a)}`} onClick={(e) => grow(e.currentTarget, `konto/${props.a.id}`)}>
+  <button type="button" class={props.a.archived ? "accountline archived" : "accountline"} style={paint(accountLook(props.a))} data-konto={props.a.id} aria-label={`${spoken(props.a)}, ${props.a.bank ? named(props.a.bank) : t("kept by hand")}, ${worthText(props.a)}`} onClick={(e) => grow(e.currentTarget, `konto/${props.a.id}`)}>
     <Show when={isPictured(props.a)} fallback={<BankMark look={accountLook(props.a)} />}><Portrait a={props.a} class="accountline-art" /></Show>
-    <span class="accountline-name">{props.a.name}<Holder a={props.a} /></span>
+    <span class="accountline-name">{named(props.a.name)}<Holder a={props.a} /></span>
     <b class="glim-num">{worthText(props.a)}</b>
   </button>
 );
@@ -78,7 +79,7 @@ export const AccountLine = (props: { a: Account }) => (
 export const AccountPocket = (props: { a: Account }) => (
   <button type="button" class="pickaccount" style={paint(accountLook(props.a))} data-konto={props.a.id} aria-label={`${spoken(props.a)}, ${worthText(props.a)}`} onClick={(e) => grow(e.currentTarget, `konto/${props.a.id}`)}>
     <span class="pickaccount-top">{pocketMark(props.a)}</span>
-    <span class="pickaccount-name">{props.a.name}</span>
+    <span class="pickaccount-name">{named(props.a.name)}</span>
     <Holder a={props.a} />
     <b class="glim-num">{worthText(props.a)}</b>
   </button>
@@ -89,8 +90,8 @@ export const AccountHead = (props: { a: Account; children: JSX.Element }) => (
   <section class={props.a.archived ? "accounthead archived" : "accounthead"} style={paint(accountLook(props.a))} data-grown={props.a.id}>
     <Ghost a={props.a} />
     <span class="account-top">
-      <Show when={!isPictured(props.a)} fallback={<><Portrait a={props.a} class="accounthead-art" /><b>Von Hand geführt</b></>}><Letterhead look={{ ...accountLook(props.a), ...(props.a.bank === null && { word: undefined }) }} name={props.a.bank ?? "Von Hand geführt"} /></Show>
-      <Show when={props.a.archived}><span class="badge">Archiviert</span></Show>
+      <Show when={!isPictured(props.a)} fallback={<><Portrait a={props.a} class="accounthead-art" /><b>{t("Kept by hand")}</b></>}><Letterhead look={{ ...accountLook(props.a), ...(props.a.bank === null && { word: undefined }) }} name={props.a.bank === null ? t("Kept by hand") : named(props.a.bank)} /></Show>
+      <Show when={props.a.archived}><span class="badge">{t("Archived")}</span></Show>
     </span>
     {props.children}
   </section>

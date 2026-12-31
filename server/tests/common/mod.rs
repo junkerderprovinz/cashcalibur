@@ -19,7 +19,8 @@ use tempfile::TempDir;
 use tower::ServiceExt;
 use tracing::subscriber::DefaultGuard;
 
-/// One browser on a server. It keeps cookies as browsers do.
+/// One browser on a server, in German where a request says nothing else. It keeps
+/// cookies as browsers do.
 pub struct Client {
     pub app: App,
     router: Router,
@@ -252,6 +253,9 @@ impl Client {
         let mut request = Request::builder().method(method).uri(format!("/api{path}"));
         for (name, value) in headers {
             request = request.header(*name, *value);
+        }
+        if !headers.iter().any(|(name, _)| *name == "accept-language") {
+            request = request.header(header::ACCEPT_LANGUAGE, "de");
         }
         let cookies = cookies_for(&self.cookies.lock().unwrap(), &format!("/api{path}"));
         if !cookies.is_empty() {

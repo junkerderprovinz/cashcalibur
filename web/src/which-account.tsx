@@ -4,6 +4,7 @@ import { AccountTile } from "./bank-tile.tsx";
 import { useBusy } from "./busy.ts";
 import type { Account } from "./data.ts";
 import { money } from "./format.ts";
+import { named, t } from "./i18n.ts";
 import { SEEING, Seers, turnFor } from "./people.tsx";
 import { given, others } from "./persons.ts";
 import { actAll, state } from "./state.ts";
@@ -15,16 +16,16 @@ import { brought, fresh, joining, left } from "./whose.ts";
 /** The account of a bank and what the user keeps by hand that it could be. `apart` is there while it can still stay on its own. */
 export const OwnPick = (props: { a: Account; own: Account[]; picked?: Account; onPick: (own?: string) => void; apart?: boolean }) => (
   <div class="stack">
-    <Facts list={[["Bank", props.a.bank], ["Konto", props.a.name], ["Stand", money(worthOf(props.a))]]} />
-    <p class="said">Führst du es hier schon? Dann tipp es an. Deine alten Buchungen bleiben und werden mit denen der Bank abgeglichen.</p>
+    <Facts list={[[t("Bank"), props.a.bank && named(props.a.bank)], [t("Account"), named(props.a.name)], [t("Balance"), money(worthOf(props.a))]]} />
+    <p class="said">{t("Do you already keep it here? Then tap it. Your old transactions stay and are matched with those from the bank.")}</p>
     <div class="rows">
-      <Show when={props.apart}><Row name="Ein neues Konto" tile={<Tile glyph="IconAdd" />} plain picked={!props.picked} onClick={() => props.onPick()} /></Show>
-      <For each={props.own}>{(own) => <Row name={own.name} tile={<AccountTile a={own} />} value={money(worthOf(own))} plain picked={own.id === props.picked?.id} onClick={() => props.onPick(own.id)} />}</For>
+      <Show when={props.apart}><Row name={t("A new account")} tile={<Tile glyph="IconAdd" />} plain picked={!props.picked} onClick={() => props.onPick()} /></Show>
+      <For each={props.own}>{(own) => <Row name={named(own.name)} tile={<AccountTile a={own} />} value={money(worthOf(own))} plain picked={own.id === props.picked?.id} onClick={() => props.onPick(own.id)} />}</For>
     </div>
   </div>
 );
 
-const waiting = (bank: string): FrameParts => ({ title: bank, body: <div class="blank small"><Tile glyph="IconSync" /><h2>Die Bank wird gefragt</h2></div> });
+const waiting = (bank: string): FrameParts => ({ title: named(bank), body: <div class="blank small"><Tile glyph="IconSync" /><h2>{t("Asking the bank")}</h2></div> });
 /** Runs once there is something to ask about, or once the bank has nothing more to bring. */
 const onceThere = (bank: string, list: () => Account[], there: (list: Account[]) => void, nothing: () => void) => {
   let over = false;
@@ -44,14 +45,14 @@ export function whoSees(name: string, since: number, done: () => void): Accessor
   const ids = () => list().map((a) => a.id);
   const everywhere = () => others().map((p) => p.id).filter((id) => list().every((a) => given(a).includes(id)));
   return steps(come, (there) => !there ? waiting(name) : {
-    title: "Freigeben", hint: SEEING,
+    title: t("Share|an account"), hint: SEEING,
     body: (
       <div class="stack">
-        <p class="said">{list().length === 1 ? `Wer soll ${list()[0].name} noch sehen?` : `Wer soll die ${list().length} Konten von ${name} noch sehen? Beim Konto selbst kannst du das später einzeln ändern.`}</p>
+        <p class="said">{list().length === 1 ? t("Who else should see {name}?", { name: named(list()[0].name) }) : t("Who else should see the {n} accounts from {bank}? You can change it for each account later.", { n: list().length, bank: named(name) })}</p>
         <Seers value={everywhere()} of={list()} onTurn={(person) => void turnFor(ids(), person)} />
       </div>
     ),
-    foot: <Action label="Fertig" glyph="IconCheck" main onClick={done} />,
+    foot: <Action label={t("Done")} glyph="IconCheck" main onClick={done} />,
   });
 }
 
@@ -76,10 +77,10 @@ export function whichAccount(bank: string, since: number, done: () => void): Acc
     const go = () => (next() < 0 ? void finish() : setAt(next()));
     const pick = (own?: string) => { if (!busy()) setPicks({ ...picks(), [a.id]: own }); };
     const back = before < 0 ? undefined : () => setAt(before);
-    const label = () => (next() < 0 ? "Fertig" : "Weiter");
+    const label = () => (next() < 0 ? t("Done") : t("Continue"));
     const glyph = () => (next() < 0 ? "IconCheck" : "IconForward");
     return {
-      title: "Welches Konto ist das?", at: a.id, back,
+      title: t("Which account is this?"), at: a.id, back,
       body: <OwnPick a={a} own={free(a)} picked={picked(a)} onPick={pick} apart />,
       foot: back ? forwardFoot(back, label(), glyph(), go, busy) : <Action label={label()} glyph={glyph()} main disabled={busy()} onClick={go} />,
     };

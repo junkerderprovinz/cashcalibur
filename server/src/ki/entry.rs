@@ -49,7 +49,7 @@ struct Said {
 
 const ORDERS: &[&str] = &["trag", "trage", "buch", "buche", "notier", "notiere"];
 /// These also begin a question, as in "Schreib mir, wie viel es war".
-const ORDERS_OR_QUESTIONS: &[&str] = &["schreib", "schreibe", "add", "enter", "note"];
+const ORDERS_OR_QUESTIONS: &[&str] = &["schreib", "schreibe", "add", "enter", "note", "write", "log", "record"];
 const QUESTION_WORDS: &[&str] = &[
     "wie", "wieviel", "was", "wo", "wofür", "wann", "warum", "wer", "ob", "welche", "welchen", "welcher", "welches", "how", "what", "where", "when", "why",
     "which", "whether",
@@ -69,6 +69,7 @@ const INCOME: &[&str] = &[
     "rückerstattung",
     "erstattung",
     "salary",
+    "wages",
     "income",
     "refund",
 ];
@@ -88,10 +89,14 @@ fn heard(money: &Money, sentence: &str, today: Date) -> Option<Said> {
     if !ORDERS.contains(&order.as_str()) && !(ORDERS_OR_QUESTIONS.contains(&order.as_str()) && !any(&until_sum, QUESTION_WORDS)) {
         return None;
     }
+    if order == "add" && words.get(1).is_some_and(|w| bare(w) == "up") {
+        return None;
+    }
     words.remove(0);
     let day = day::take(&mut words, today);
     let source = words.iter().find(|w| INCOME.contains(&bare(w).as_str())).copied();
-    let income = (source.is_some() || any(&words, RECEIVED)) && !any(&words, &["an", "to"]);
+    let given_to = if ORDERS.contains(&order.as_str()) || order.starts_with("schreib") { "an" } else { "to" };
+    let income = (source.is_some() || any(&words, RECEIVED)) && !any(&words, &[given_to]);
     let before = if income { BEFORE_PAYER } else { BEFORE_SHOP };
     let mut shop: Vec<&str> = vec![];
     let mut at = false;
@@ -101,7 +106,8 @@ fn heard(money: &Money, sentence: &str, today: Date) -> Option<Said> {
         if plain == "ein" && ends && !shop.is_empty() {
             break;
         }
-        if word.starts_with(|c: char| c.is_ascii_digit()) || word.contains(['€', '$', '£']) || money.is_name(&plain) || RECEIVED.contains(&plain.as_str()) {
+        let of_sum = word.starts_with(|c: char| c.is_ascii_digit()) || word.contains(['€', '$', '£']) || !money.sums(word).is_empty() || money.is_name(&plain);
+        if of_sum || RECEIVED.contains(&plain.as_str()) {
             continue;
         }
         if shop.is_empty() && before.contains(&plain.as_str()) {
@@ -229,8 +235,26 @@ mod tests {
     }
 
     #[test]
+    fn an_order_is_understood_in_english() {
+        let yesterday = Day::On(date(2026, 12, 24));
+        assert_eq!(said("Add €12 at the bakery"), Some((Some(1200), Some("bakery".into()), Day::Unsaid)));
+        assert_eq!(said("Please add €4.50 for a coffee yesterday"), Some((Some(450), Some("coffee".into()), yesterday)));
+        assert_eq!(said("Add €12 at the bakery on 20 December"), Some((Some(1200), Some("bakery".into()), Day::On(date(2026, 12, 20)))));
+        for order in ["Add", "Enter", "Note", "Record", "Log", "Write down"] {
+            assert_eq!(said(&format!("{order} 12 euros at Tesco")), Some((Some(1200), Some("Tesco".into()), Day::Unsaid)), "{order}");
+        }
+        assert_eq!(said("Add up my spending in December"), None);
+        assert_eq!(said("Write me how much I spent at Tesco"), None);
+    }
+
+    #[test]
     fn the_sum_carries_the_sign_of_the_main_currency() {
-        for (currency, sentence) in [("USD", "Trag beim Bäcker 12 $ ein"), ("CAD", "Trag 12 CA$ beim Bäcker ein"), ("CHF", "Trag 12 CHF beim Bäcker ein")] {
+        for (currency, sentence) in [
+            ("USD", "Trag beim Bäcker 12 $ ein"),
+            ("CAD", "Trag 12 CA$ beim Bäcker ein"),
+            ("CHF", "Trag 12 CHF beim Bäcker ein"),
+            ("CHF", "Trag beim Bäcker CHF12 ein"),
+        ] {
             let said = heard(&Money { currency: currency.into(), german: true }, sentence, TODAY).unwrap();
             assert_eq!((said.amount, said.shop.as_deref()), (Some(1200), Some("Bäcker")), "{sentence}");
         }
@@ -244,6 +268,11 @@ mod tests {
         assert_eq!(income("Trag 500 € Gehalt ein"), Some((true, Some("Gehalt".into()))));
         assert_eq!(income("Trag 80 € von der Oma bekommen ein"), Some((true, Some("Oma".into()))));
         assert_eq!(income("Trag 80 € Rückzahlung an Oma ein"), Some((false, None)));
+        assert_eq!(income("Add €500 salary"), Some((true, Some("salary".into()))));
+        assert_eq!(income("Add €80 received from Grandma"), Some((true, Some("Grandma".into()))));
+        assert_eq!(income("Add €900 wages"), Some((true, Some("wages".into()))));
+        assert_eq!(income("Add €40 refund for an order"), Some((true, Some("refund".into()))));
+        assert_eq!(income("Add €40 refund to Grandma"), Some((false, None)));
         assert_eq!(income("Trag 80 € für die Gehaltsabrechnung ein"), Some((false, Some("Gehaltsabrechnung".into()))));
     }
 

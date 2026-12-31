@@ -14,7 +14,7 @@ pub enum Day {
     Unclear,
 }
 
-const DAYS: &[(&str, i32)] = &[("heute", 0), ("today", 0), ("gestern", 1), ("yesterday", 1), ("vorgestern", 2)];
+const DAYS: &[(&str, i32)] = &[("heute", 0), ("today", 0), ("gestern", 1), ("yesterday", 1), ("vorgestern", 2), ("tonight", 0)];
 const TIMES: &[&str] = &["früh", "morgen", "vormittag", "mittag", "nachmittag", "abend", "nacht", "morning", "afternoon", "evening", "night"];
 const WEEKDAYS: &[&[&str]] = &[
     &["montag", "monday"],
@@ -83,7 +83,7 @@ const PERIODS: &[&str] = &[
 ];
 /// Words that go with the day behind them.
 const LEADS: &[&str] =
-    &["am", "an", "on", "vom", "den", "der", "in", "im", "letzten", "letzte", "letzter", "last", "vergangenen", "diesen", "this", "für", "for"];
+    &["am", "an", "on", "vom", "den", "der", "in", "im", "letzten", "letzte", "letzter", "last", "vergangenen", "diesen", "this", "für", "for", "the"];
 
 pub fn bare(word: &str) -> String {
     word.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()
@@ -122,6 +122,15 @@ fn phrase(words: &[&str], i: usize, today: Date) -> Option<(usize, Day)> {
     let at = |n: usize| words.get(i + n).map(|w| bare(w)).unwrap_or_default();
     let (first, second, third) = (at(0), at(1), at(2));
     let ago = |days: i32| Day::On(days_later(today, -days));
+    if (first.as_str(), second.as_str(), third.as_str()) == ("day", "before", "yesterday") {
+        return Some((3, ago(2)));
+    }
+    if first == "this" && TIMES.contains(&second.as_str()) {
+        return Some((2, ago(0)));
+    }
+    if let Some(found) = month_first(words, i, today) {
+        return Some(found);
+    }
     if let Some((_, days)) = DAYS.iter().find(|(day, _)| *day == first) {
         return Some((1, ago(*days)));
     }
@@ -134,7 +143,7 @@ fn phrase(words: &[&str], i: usize, today: Date) -> Option<(usize, Day)> {
     if third == "ago" {
         return Some((3, span(&first, &second).map_or(Day::Unclear, ago)));
     }
-    if vague(&first, &second) {
+    if vague(&first, &second) && month_first(words, i + 1, today).is_none() {
         return Some((2, Day::Unclear));
     }
     let led = |by: &[&str]| i > 0 && by.contains(&bare(words[i - 1]).as_str());
@@ -188,35 +197,70 @@ fn weekday(word: &str) -> Option<i32> {
     (0..).zip(WEEKDAYS).find(|(_, names)| names.iter().any(begins)).map(|(n, _)| n)
 }
 
+/// The number in a word such as "20th".
+fn ordinal(word: &str) -> Option<i16> {
+    ["st", "nd", "rd", "th"].iter().find_map(|ending| word.strip_suffix(ending))?.parse().ok()
+}
+
+fn year(word: Option<&&str>) -> Option<i16> {
+    bare(word?).parse().ok().filter(|y| (1900..2100).contains(y))
+}
+
+/// Whether nothing at `i` could make a sum of the number before it.
+fn closes(words: &[&str], i: usize) -> bool {
+    words.get(i).is_none_or(|w| ["at", "for", "from", "in"].contains(&bare(w).as_str()))
+}
+
+/// A date such as "December 20th" or "March 3, 2025". A number that stands
+/// before something else may be a sum.
+fn month_first(words: &[&str], i: usize, today: Date) -> Option<(usize, Day)> {
+    let month = month(&bare(words.get(i)?))?;
+    let word = bare(words.get(i + 1)?);
+    let year = year(words.get(i + 2));
+    let day = ordinal(&word).or_else(|| word.parse().ok().filter(|_| year.is_some() || closes(words, i + 2)))?;
+    Some((2 + usize::from(year.is_some()), on(day, Some(month), year, today)?))
+}
+
 /// A date such as "20. Dezember", "20.12." or, after "am", just "20.".
 fn date(words: &[&str], i: usize, today: Date) -> Option<(usize, Day)> {
     let numbers = |n: usize| -> Vec<i16> {
-        let parts = words.get(i + n).map(|w| w.trim_end_matches([',', '!'])).unwrap_or_default().split('.').filter(|p| !p.is_empty());
-        parts.map(str::parse).collect::<Result<_, _>>().unwrap_or_default()
+        let word = words.get(i + n).map(|w| w.trim_end_matches([',', '!'])).unwrap_or_default();
+        if let Some(day) = ordinal(word) {
+            return vec![day];
+        }
+        word.split('.').filter(|p| !p.is_empty()).map(str::parse).collect::<Result<_, _>>().unwrap_or_default()
     };
     let dotted = |n: usize| words.get(i + n).is_some_and(|w| w.trim_end_matches(',').ends_with('.'));
     let led = i > 0 && ["am", "vom", "den", "on"].contains(&bare(words[i - 1]).as_str());
-    let named = words.get(i + 1).and_then(|w| month(&bare(w)));
-    let year = numbers(2).first().copied().filter(|y| (1900..2100).contains(y));
+    let of = usize::from(words.get(i + 1).is_some_and(|w| bare(w) == "of"));
+    let named = words.get(i + 1 + of).and_then(|w| month(&bare(w)));
+    let year = year(words.get(i + 2 + of));
+    let nth = ordinal(&bare(words[i])).is_some() && closes(words, i + 1);
+    let after_on = words[..i].iter().rev().map(|w| bare(w)).find(|w| w != "the").is_some_and(|w| w == "on");
     let (here, next) = (numbers(0), numbers(1));
     let (count, day, month, year) = match (&here[..], &next[..], named) {
-        (&[day], _, Some(month)) => (2 + usize::from(year.is_some()), day, Some(month), year),
+        (&[day], _, Some(month)) => (2 + of + usize::from(year.is_some()), day, Some(month), year),
         (&[day], &[month], _) if dotted(0) && dotted(1) => (2, day, Some(month), None),
-        (&[day], ..) if dotted(0) && led => (1, day, None, None),
+        (&[day], ..) if dotted(0) && led || nth && after_on => (1, day, None, None),
         (&[day, month], ..) if dotted(0) || led => (1, day, Some(month), None),
         (&[day, month, year], ..) => (1, day, Some(month), Some(if year < 100 { 2000 + year } else { year })),
         _ => return None,
     };
+    Some((count, on(day, month, year, today)?))
+}
+
+/// The latest such day until today, or None if the numbers are none of a date.
+fn on(day: i16, month: Option<i16>, year: Option<i16>, today: Date) -> Option<Day> {
     if !(1..=31).contains(&day) || month.is_some_and(|m| !(1..=12).contains(&m)) {
         return None;
     }
-    let on = |year: i16, month: i16| Date::new(year, month as i8, day as i8).ok().filter(|d| *d <= today);
+    let past = |year: i16, month: i16| Date::new(year, month as i8, day as i8).ok().filter(|d| *d <= today);
     let found = match (month, year) {
-        (Some(month), Some(year)) => on(year, month),
-        (Some(month), None) => on(today.year(), month).or_else(|| on(today.year() - 1, month)),
-        (None, _) => (0..3).map(|back| months_later(today.first_of_month(), -back)).find_map(|m| on(m.year(), m.month().into())),
+        (Some(month), Some(year)) => past(year, month),
+        (Some(month), None) => past(today.year(), month).or_else(|| past(today.year() - 1, month)),
+        (None, _) => (0..3).map(|back| months_later(today.first_of_month(), -back)).find_map(|m| past(m.year(), m.month().into())),
     };
-    Some((count, found.map_or(Day::Unclear, Day::On)))
+    Some(found.map_or(Day::Unclear, Day::On))
 }
 
 #[cfg(test)]
@@ -256,8 +300,19 @@ mod tests {
             ("am 20. Rewe", 2026, 12, 20),
             ("am 31. Rewe", 2026, 10, 31),
             ("Rewe am Freitag, den 4. Dezember", 2026, 12, 4),
+            ("Tesco on Friday", 2026, 12, 18),
+            ("Tesco the day before yesterday", 2026, 12, 23),
+            ("Tesco this morning", 2026, 12, 25),
+            ("Tesco on 20 December", 2026, 12, 20),
+            ("Tesco on the 20th of December", 2026, 12, 20),
+            ("Tesco on 3rd March 2025", 2025, 3, 3),
+            ("Tesco on December 20th", 2026, 12, 20),
+            ("Tesco on March 3, 2025", 2025, 3, 3),
+            ("Tesco on December 20", 2026, 12, 20),
+            ("Tesco on the 31st", 2026, 10, 31),
         ] {
-            assert_eq!(taken(said), (Day::On(date(year, month, day)), "Rewe".into()), "{said}");
+            let shop = if said.contains("Tesco") { "Tesco" } else { "Rewe" };
+            assert_eq!(taken(said), (Day::On(date(year, month, day)), shop.into()), "{said}");
         }
     }
 
@@ -283,16 +338,30 @@ mod tests {
             "am ersten Weihnachtsfeiertag",
             "am Zwanzigsten",
             "an Heiligabend",
+            "last night",
+            "in December",
         ] {
             assert_eq!(taken(&format!("Rewe {said}")), (Day::Unclear, "Rewe".into()), "{said}");
         }
     }
 
     #[test]
+    fn a_sum_behind_a_month_is_no_day_of_it() {
+        assert_eq!(taken("Rewe im Dezember 12 €"), (Day::Unclear, "Rewe 12 €".into()));
+    }
+
+    #[test]
     fn sums_and_names_are_no_day() {
-        for said in
-            ["12.50 € bei Rewe", "Gehalt für November", "1.200 € Miete", "vor allem Brot", "die letzten Kekse", "beim Bäcker am Morgen", "am Weihnachtsmarkt"]
-        {
+        for said in [
+            "12.50 € bei Rewe",
+            "Gehalt für November",
+            "1.200 € Miete",
+            "vor allem Brot",
+            "die letzten Kekse",
+            "beim Bäcker am Morgen",
+            "am Weihnachtsmarkt",
+            "at the 5th Avenue Deli",
+        ] {
             assert_eq!(taken(said), (Day::Unsaid, said.into()));
         }
     }

@@ -1,10 +1,12 @@
+import { language, t } from "./i18n.ts";
+
 /** A bank as Enable Banking lists it. */
 export interface Listed { name: string; country: string; personal: boolean; business: boolean; connected: string | null }
 
 /** Banks that hand out less than the rest. `file` ones have no way in at all, so their export is read instead. */
 export const BANK_LIMITS: Record<string, { short: string; text: string; file?: boolean }> = {
-  "Trade Republic": { short: "nur Beträge und Datum", text: "Trade Republic gibt über diesen Weg nur Betrag und Datum heraus. Namen und Depot kommen dazu, wenn du den CSV-Export der App einliest." },
-  "Scalable Capital": { short: "nur mit CSV-Export", text: "", file: true },
+  "Trade Republic": { short: t("only amounts and dates"), text: t("Trade Republic only shares amounts and dates this way. Names and investments are added when you import the CSV export from their app.") },
+  "Scalable Capital": { short: t("only with a CSV export"), text: "", file: true },
 };
 
 const words = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean);
@@ -14,7 +16,7 @@ export const fileOnly = (find: string) => Object.keys(BANK_LIMITS).filter((name)
 
 /** More than anybody scrolls through. Whoever does not find their bank types on. */
 const SHOWN = 40;
-const { compare } = new Intl.Collator("de");
+const { compare } = new Intl.Collator(language);
 /** Those of the home country come first, then whatever begins with what was typed. */
 export function findBanks(list: Listed[], find: string, home: string) {
   const start = find.trim().toLowerCase();

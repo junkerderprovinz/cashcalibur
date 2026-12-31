@@ -5,6 +5,7 @@ import { useBusy } from "./busy.ts";
 import { leaving } from "./came-back.ts";
 import { Field } from "./fields.tsx";
 import { toClipboard } from "./files.ts";
+import { language, t } from "./i18n.ts";
 import { pickFile } from "./pick-file.ts";
 import { sentence } from "./refusals.ts";
 import { state } from "./state.ts";
@@ -16,7 +17,7 @@ import { ask, type Refused } from "./wire.ts";
 
 const RETURN = `${location.origin}/api/enable/return`;
 const HOME = new Intl.Locale(navigator.language).region ?? "DE";
-const countries = new Intl.DisplayNames("de", { type: "region" });
+const countries = new Intl.DisplayNames(language, { type: "region" });
 
 /** Hands over to the bank, which sends the browser back once the user has decided. */
 const leaveFor = async (what: { bank: string; country: string; business: boolean } | { renew: string }) => {
@@ -33,8 +34,8 @@ function toBank(name: string, back: () => void, what: Parameters<typeof leaveFor
   const go = () => run(async () => setGone(await leaveFor(what)));
   return {
     title: name, back,
-    body: <div class="stack"><p class="said">Du meldest dich gleich bei deiner Bank an und erlaubst das Lesen. Überweisen kann die App nicht.</p><Show when={BANK_LIMITS[name]?.text}>{(text) => <p class="note">{text()}</p>}</Show><Show when={"bank" in what}><HandHint /></Show></div>,
-    foot: forwardFoot(back, "Zur Bank", "IconExternalLink", () => void go(), () => busy() || gone()),
+    body: <div class="stack"><p class="said">{t("Next you sign in at your bank and allow reading. The app can't transfer any money.")}</p><Show when={BANK_LIMITS[name]?.text}>{(text) => <p class="note">{text()}</p>}</Show><Show when={"bank" in what}><HandHint /></Show></div>,
+    foot: forwardFoot(back, t("To the bank"), "IconExternalLink", () => void go(), () => busy() || gone()),
   };
 }
 /** Allows the access to a bank again that is here already. */
@@ -46,7 +47,7 @@ export function renewEnable(way: Way, bank: string): Accessor<FrameParts> {
 const ReturnAddress = () => (
   <>
     <p class="link">{RETURN}</p>
-    <Action label="Adresse kopieren" glyph="IconCopy" wide onClick={() => void toClipboard(RETURN, "Die Adresse ist kopiert.")} />
+    <Action label={t("Copy address")} glyph="IconCopy" wide onClick={() => void toClipboard(RETURN, t("The address is copied."))} />
   </>
 );
 
@@ -86,45 +87,45 @@ export function byEnable(way: Way, byStatement: (bank: string) => void) {
       else setAt("left");
     });
     return {
-      title: "Enable Banking einrichten", back: way.back,
+      title: t("Set up Enable Banking"), back: way.back,
       body: (
         <div class="stack">
-          <p class="said">Das machst du nur einmal, danach reicht es für Banken in ganz Europa. Beides bekommst du in deinem Konto bei Enable Banking.</p>
-          <Field label="Anwendungs-ID" glyph="IconKey" value={app()} onChange={setApp} />
-          <Action label={key()?.name ?? "Schlüsseldatei wählen"} glyph={key() ? "IconCheck" : "IconUpload"} wide onClick={() => void choose()} />
-          <p class="from">Als Rückadresse trägst du dort ein:</p>
+          <p class="said">{t("You only do this once, and then it covers banks all over Europe. You get both in your account at Enable Banking.")}</p>
+          <Field label={t("Application ID")} glyph="IconKey" value={app()} onChange={setApp} />
+          <Action label={key()?.name ?? t("Choose the key file")} glyph={key() ? "IconCheck" : "IconUpload"} wide onClick={() => void choose()} />
+          <p class="from">{t("Enter this there as the redirect URL:")}</p>
           <ReturnAddress />
         </div>
       ),
-      foot: forwardFoot(way.back, "Weiter", "IconForward", () => void go(), () => busy() || !app().trim() || !key()),
+      foot: forwardFoot(way.back, t("Continue"), "IconForward", () => void go(), () => busy() || !app().trim() || !key()),
     };
   };
   const whatIsLeft = (): FrameParts => ({
-    title: "Fast fertig", back: () => setAt("setup"),
+    title: t("Almost done"), back: () => setAt("setup"),
     body: (
       <div class="stack">
-        <Show when={missing().accounts}><p class="note warn">Verknüpf bei Enable Banking noch deine eigenen Konten mit der Anwendung. Vorher gibt es nichts zu lesen.</p></Show>
-        <Show when={missing().address}><p class="note warn">Bei Enable Banking fehlt noch die Rückadresse. Ohne sie findest du von der Bank nicht hierher zurück.</p><ReturnAddress /></Show>
+        <Show when={missing().accounts}><p class="note warn">{t("Link your own accounts to the application at Enable Banking. Until then there is nothing to read.")}</p></Show>
+        <Show when={missing().address}><p class="note warn">{t("The redirect URL is still missing at Enable Banking. Without it you won't find your way back here from the bank.")}</p><ReturnAddress /></Show>
       </div>
     ),
-    foot: forwardFoot(() => setAt("setup"), "Weiter", "IconForward", () => void load()),
+    foot: forwardFoot(() => setAt("setup"), t("Continue"), "IconForward", () => void load()),
   });
   const list = (): FrameParts => {
     const [find, setFind] = createSignal(lookedFor(way));
     const hits = () => findBanks(banks() ?? [], find(), HOME);
     const nothing = () => !hits().length && !fileOnly(find()).length;
-    const sub = (b: Listed) => (b.connected && b.connected !== way.bank ? "schon verbunden" : (BANK_LIMITS[b.name]?.short ?? (b.country === HOME ? undefined : countries.of(b.country))));
+    const sub = (b: Listed) => (b.connected && b.connected !== way.bank ? t("already connected") : (BANK_LIMITS[b.name]?.short ?? (b.country === HOME ? undefined : countries.of(b.country))));
     return {
-      title: "Welche Bank?", back: way.back,
+      title: t("Which bank?"), back: way.back,
       body: (
         <div class="stack">
-          <SearchField label="Bank suchen" hint="Name deiner Bank" value={find()} onChange={setFind} />
-          <Show when={!trouble()} fallback={<><p class="nothing">{sentence(trouble()!)}</p><Action label="Noch einmal versuchen" glyph="IconRetry" wide onClick={() => void load()} /><Show when={state.person.owner}><Action label="Zugang neu eintragen" glyph="IconKey" wide onClick={() => setAt("setup")} /></Show></>}>
+          <SearchField label={t("Search for a bank")} hint={t("Name of your bank")} value={find()} onChange={setFind} />
+          <Show when={!trouble()} fallback={<><p class="nothing">{sentence(trouble()!)}</p><Action label={t("Try again")} glyph="IconRetry" wide onClick={() => void load()} /><Show when={state.person.owner}><Action label={t("Enter the access details again")} glyph="IconKey" wide onClick={() => setAt("setup")} /></Show></>}>
             <Show when={banks()} fallback={<Typing />}>
               <div class="rows banklist">
                 <For each={hits()}>{(b) => <Row name={b.name} sub={sub(b)} tile={<BankTile bank={b.name} />} onClick={() => setAt(b)} />}</For>
                 <For each={fileOnly(find())}>{(name) => <Row name={name} sub={BANK_LIMITS[name].short} tile={<BankTile bank={name} />} onClick={() => byStatement(name)} />}</For>
-                <Show when={nothing()}><p class="nothing">Diese Bank ist nicht dabei. Versuch es mit einem Teil des Namens.</p></Show>
+                <Show when={nothing()}><p class="nothing">{t("I can't find this bank. Try a part of its name.")}</p></Show>
               </div>
             </Show>
           </Show>
@@ -133,7 +134,7 @@ export function byEnable(way: Way, byStatement: (bank: string) => void) {
     };
   };
   return walk(at, (now) => {
-    const parts = now === "wait" ? { title: "Enable Banking", back: way.back, body: <Typing /> } : now === "setup" ? (state.person.owner ? setUp() : ownersPart("Enable Banking", way.back, "Der Zugang zu Enable Banking")) : now === "left" ? whatIsLeft() : now === "banks" ? list()
+    const parts = now === "wait" ? { title: "Enable Banking", back: way.back, body: <Typing /> } : now === "setup" ? (state.person.owner ? setUp() : ownersPart("Enable Banking", way.back, t("Access to Enable Banking is still missing here. It's best to ask whoever set up CashCalibur. After that you can connect your bank."))) : now === "left" ? whatIsLeft() : now === "banks" ? list()
       : toBank(now.name, toBanks, { bank: now.name, country: now.country, business: !now.personal });
     return () => parts;
   });
