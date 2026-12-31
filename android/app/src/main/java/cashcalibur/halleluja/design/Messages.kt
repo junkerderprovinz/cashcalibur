@@ -52,6 +52,11 @@ class Messages(private val context: Context, private val phone: Phone) {
         )
     }
 
+    /** Android forgets the round when somebody stops the app by force. */
+    fun resume() {
+        if (phone.hears && jobs.getPendingJob(ROUND) == null) hear()
+    }
+
     fun hush() {
         phone.hears = false
         jobs.cancel(ROUND)

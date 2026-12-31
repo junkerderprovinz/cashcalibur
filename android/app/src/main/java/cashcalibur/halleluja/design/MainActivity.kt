@@ -41,7 +41,10 @@ class MainActivity : ComponentActivity() {
             }
             Root(phone, ::unlock)
         }
-        (application as CashCaliburApp).widget
+        (application as CashCaliburApp).run {
+            widget
+            messages.resume()
+        }
         if (savedInstanceState == null) follow(intent)
     }
 
