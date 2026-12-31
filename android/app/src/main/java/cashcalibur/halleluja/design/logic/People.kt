@@ -3,6 +3,7 @@ package cashcalibur.halleluja.design.logic
 import cashcalibur.halleluja.design.data.Account
 import cashcalibur.halleluja.design.data.Person
 import cashcalibur.halleluja.design.net.command
+import cashcalibur.halleluja.design.words.named
 import cashcalibur.halleluja.design.words.t
 import kotlinx.serialization.json.JsonObject
 
@@ -30,6 +31,19 @@ fun answerOf(person: String, accounts: List<Account>): String? = when {
     accounts.any { person in it.asked } -> t("Hasn't answered yet")
     accounts.any { person in it.declined } -> t("Doesn't want to see it")
     else -> null
+}
+
+/** What there is to say about a person in the list of all: what they see, or what they still have to do. */
+fun Books.standingOf(p: Person): String {
+    if (p.id == data.person.id) return if (p.name.isEmpty()) t("Name and picture") else t("That's you")
+    if (!p.joined) return t("Invited, but not here yet")
+    val seen = data.accounts.filter { p.id in it.shared }
+    return when {
+        seen.size > 1 -> t("Sees {account} and {n} more", "account" to named(seen[0].name), "n" to seen.size - 1)
+        seen.size == 1 -> t("Sees {account}", "account" to named(seen[0].name))
+        data.accounts.any { p.id in it.asked } -> t("Hasn't answered yet")
+        else -> t("Sees nothing of yours")
+    }
 }
 
 /** The list without [id] where it was in it, and else with it. */

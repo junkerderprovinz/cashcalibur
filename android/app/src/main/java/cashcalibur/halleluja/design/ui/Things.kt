@@ -1,10 +1,12 @@
 package cashcalibur.halleluja.design.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -50,25 +52,26 @@ fun ThingRow(art: String?, name: String, value: String, sub: String? = null, und
 @Composable
 fun Portrait(art: String?, name: String = "") = Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Picture(art, Modifier.size(128.dp), name, letterSize = 48.sp) }
 
-/** A person wherever one is shown. The initial stands in while there is no picture, or none that loads. */
+/** A person wherever one is shown, [big] where the window is about them. The initial stands in while there is no picture, or none that loads. A photo just [taken] shows before it is saved. */
 @Composable
-fun Face(p: Person?, name: String = p?.let { App.books.nameOf(it) }.orEmpty()) = Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+fun Face(p: Person?, name: String = p?.let { App.books.nameOf(it) }.orEmpty(), big: Boolean = false, taken: ByteArray? = null) = Box(Modifier.size(if (big) 128.dp else 40.dp), contentAlignment = Alignment.Center) {
     val c = GlimTheme.colors
-    val path = p?.portrait
-    var loaded by remember(path) { mutableStateOf(false) }
+    val picture = taken ?: p?.portrait?.let { App.session.server.url(it).toString() }
+    val isFigure = taken == null && p?.figure != null
+    var loaded by remember(picture) { mutableStateOf(false) }
     if (!loaded) {
-        Box(Modifier.size(40.dp).glimSurface(c.stoneSurface2, glimOutline(c.shape.nested)), contentAlignment = Alignment.Center) {
-            BasicText(name.take(1).uppercase(), style = glimType(16.sp, 0f, GlimType.strong, c.stoneTextSub))
+        Box(Modifier.fillMaxSize().glimSurface(c.stoneSurface2, glimOutline(c.shape.nested)), contentAlignment = Alignment.Center) {
+            BasicText(name.take(1).uppercase(), style = glimType(if (big) 48.sp else 16.sp, 0f, GlimType.strong, c.stoneTextSub))
         }
     }
-    if (path != null) {
+    if (picture != null) {
         AsyncImage(
-            App.session.server.url(path).toString(),
+            picture,
             contentDescription = null,
             LocalPictures.current,
-            if (p.figure != null) Modifier.requiredSize(44.dp) else Modifier.size(40.dp).clip(glimOutline(20f)),
+            if (isFigure && !big) Modifier.requiredSize(44.dp) else if (isFigure) Modifier.fillMaxSize() else Modifier.fillMaxSize().clip(CircleShape),
             onSuccess = { loaded = true },
-            contentScale = if (p.figure != null) ContentScale.Fit else ContentScale.Crop,
+            contentScale = if (isFigure) ContentScale.Fit else ContentScale.Crop,
         )
     }
 }

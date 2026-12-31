@@ -65,12 +65,18 @@ fun addressFrom(typed: String): HttpUrl? {
     return if (isAtHome(https.host)) "http://$text".toHttpUrlOrNull()?.resolve("/") else https
 }
 
-private val PRIVATE = Regex("""10\..*|192\.168\..*|172\.(1[6-9]|2\d|3[01])\..*|127\..*|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\..*""")
+/** Loopback, private and link-local addresses, and those a private network such as Tailscale hands out. */
+private val PRIVATE = Regex("""(0|10|127)\..*|192\.168\..*|169\.254\..*|172\.(1[6-9]|2\d|3[01])\..*|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\..*""")
+private val PRIVATE_V6 = Regex("""::1|f[cd].*|fe[89ab].*""")
 
-private fun isAtHome(host: String): Boolean = when {
+/** Endings that only mean something in the network around the server, the same ones it knows itself. */
+private val INSIDE = Regex(""".+\.(local|localhost|internal|lan|home|arpa|fritz\.box)""")
+
+/** Whether a [host] is only found in the own network. */
+fun isAtHome(host: String): Boolean = when {
     host.first().isDigit() && host.all { it.isDigit() || it == '.' } -> PRIVATE.matches(host)
-    ':' in host -> host.startsWith("fd") || host.startsWith("fe80")
-    else -> '.' !in host || host.endsWith(".local") || host.endsWith(".lan") || host.endsWith(".home.arpa")
+    ':' in host -> PRIVATE_V6.matches(host)
+    else -> '.' !in host || INSIDE.matches(host)
 }
 
 /** One CashCalibur server, spoken to the way its own page does. */
