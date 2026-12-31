@@ -10,16 +10,10 @@ import cashcalibur.halleluja.design.words.sentence
 import cashcalibur.halleluja.design.words.t
 import kotlin.math.abs
 
-/** Troubles that last until the person does something about them. */
-private val LOCKED = setOf("access_missing", "access_expired", "access_refused", "pin_wrong", "access_locked", "confirm_needed", "product_missing", "product_refused", "enable_missing")
-
-/** An access that ends within a week has to be allowed again soon. */
-private const val SOON = 7
-
-private val Bank.isShut get() = givenUp || trouble in LOCKED
+private val Bank.isShut get() = givenUp || isCut
 
 /** Banks that let nobody in any more, or soon will not. */
-val Books.ending: List<Bank> get() = data.banks.filter { it.isShut || (it.until != null && daysBetween(data.today, it.until) <= SOON) }
+val Books.ending: List<Bank> get() = data.banks.filter { it.isShut || soon(it) != null }
 
 fun Books.endLine(b: Bank): String {
     if (b.isShut) return sentence(b.trouble.orEmpty())
