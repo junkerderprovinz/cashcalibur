@@ -14,7 +14,9 @@ import kotlinx.serialization.json.jsonPrimitive
 
 /** A category everybody can start with, and its subcategories with their pictures. */
 @Serializable
-data class Entry(val name: String, val art: String, val hue: Int, val subs: List<List<String>> = emptyList(), val kind: Kind? = null, val ask: String? = null)
+data class Entry(val name: String, val art: String, val hue: Int, val subs: List<List<String>> = emptyList(), val kind: Kind? = null, val ask: String? = null) {
+    val category: Category get() = Category(name = name, art = art, hue = JsonPrimitive(hue), kind = kind, subs = subs.map { (name, art) -> Sub(name, art) })
+}
 
 /** What the web interface keeps in its tables: the categories to start with, and all pictures with their names and the words they are found by. */
 @Serializable
@@ -75,9 +77,7 @@ class Catalog(text: String) {
 
     /** What somebody starts with who picked these on the way in. */
     fun firstWith(picked: Set<String>): List<Category> =
-        (base.dropLast(1) + optional.filter { it.name in picked } + base.takeLast(1) + unspent).map { e ->
-            Category(name = e.name, art = e.art, hue = JsonPrimitive(e.hue), kind = e.kind, subs = e.subs.map { (name, art) -> Sub(name, art) })
-        }
+        (base.dropLast(1) + optional.filter { it.name in picked } + base.takeLast(1) + unspent).map { it.category }
 
     private companion object {
         val BREAKS = Regex("""[^\p{L}]+""")

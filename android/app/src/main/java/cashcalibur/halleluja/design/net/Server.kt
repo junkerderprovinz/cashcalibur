@@ -39,10 +39,11 @@ import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
 import okhttp3.sse.EventSources
 
-/** Reads what the server says, also what a newer one says beside it, and writes nothing that is not set. */
+/** Reads what the server says, also what a newer one says beside it. It leaves out what is null and writes everything else, since the server does not know which values the app takes for granted. */
 val WIRE = Json {
     ignoreUnknownKeys = true
     explicitNulls = false
+    encodeDefaults = true
     coerceInputValues = true
 }
 

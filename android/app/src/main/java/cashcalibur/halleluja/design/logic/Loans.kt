@@ -1,10 +1,17 @@
 package cashcalibur.halleluja.design.logic
 
+import cashcalibur.halleluja.design.data.Category
 import cashcalibur.halleluja.design.data.Debit
 import cashcalibur.halleluja.design.data.Extra
 import cashcalibur.halleluja.design.data.Loan
 import cashcalibur.halleluja.design.net.WIRE
 import cashcalibur.halleluja.design.net.command
+import cashcalibur.halleluja.design.words.Language
+import cashcalibur.halleluja.design.words.Words
+import cashcalibur.halleluja.design.words.t
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.text.NumberFormat
 import kotlin.math.ceil
 import kotlin.math.ln
 import kotlin.math.pow
@@ -15,6 +22,12 @@ import kotlinx.serialization.json.encodeToJsonElement
 
 /** The months in a hundred years. Nothing is followed for longer. */
 const val CENTURY = 1200
+
+/** The picture of a loan that has none of its own, and of the category for its payments. */
+const val LOAN_ART = "kredit"
+
+/** Less interest saved than this many cents is not worth a word. */
+private const val WORTH_SAYING = 100L
 
 /** A month of a loan: what is owed after its payment, and the interest in it. */
 data class Step(val month: String, val left: Long, val interest: Long, val pay: Long)
@@ -111,6 +124,37 @@ fun Books.debts(loans: List<Loan> = data.loans): Debts {
     val months = generateSequence(first) { monthAfter(it) }.take(CENTURY).takeWhile { end != null && it <= end }
     return Debts(all.sumOf { it.left }, all.sumOf { it.pay }, end, months.map { Owed(it, leftIn(it)) }.toList())
 }
+
+/** The interest that is saved going from one plan to another, where it is worth a word. */
+fun interestSaved(now: LoanNow, then: LoanNow): Long? = (now.interest - then.interest).takeIf { it >= WORTH_SAYING }
+
+/** What there is to say about a loan while it is typed. There is a [now] once everything is filled in and the payments lead to an end. They do not where the interest is more than the payment, which is [endless], or where they take more than a hundred years, which is [long]. */
+class LoanCheck(val now: LoanNow?, val endless: Boolean, val long: Boolean)
+
+fun Books.check(l: Loan): LoanCheck {
+    val filled = l.sum > 0 && l.pay > 0 && l.rate >= 0
+    val endless = filled && !covers(l.sum, l.rate, l.pay)
+    val now = if (filled && !endless) loanNow(l) else null
+    val long = now != null && now.left > 0 && now.end == null
+    return LoanCheck(now.takeUnless { long }, endless, long)
+}
+
+/** When the next payment goes off. Until the first debit nobody knows its day. */
+fun Books.nextPayment(l: Loan, month: String): String =
+    data.contracts.find { it.name == l.name && !it.account.isNullOrEmpty() }?.nextDebit?.let(::shortDay) ?: farMonth(month)
+
+/** The category for the payments of a loan, which count as spending, where there is none yet. */
+fun Books.missingLoanCategory(catalog: Catalog): Category? =
+    catalog.optional.first { it.art == LOAN_ART }.category.takeUnless { loan -> data.categories.any { it.name == loan.name || it.art == loan.art } }
+
+/** Another person can have stored a rate with more digits than anybody reads. */
+fun percent(rate: Double): String = t("{rate}%", "rate" to NumberFormat.getNumberInstance(Words.language.locale).apply {
+    maximumFractionDigits = 2
+    roundingMode = RoundingMode.HALF_UP
+}.format(rate))
+
+fun rateAsTyped(rate: Double): String =
+    BigDecimal.valueOf(rate).stripTrailingZeros().toPlainString().let { if (Words.language == Language.German) it.replace('.', ',') else it }
 
 /** The command that keeps a loan, where one without an id is new. The contract that pays it follows it, and one that is paid off has none. [debit] is the one that was picked for it. */
 fun Books.putLoan(l: Loan, debit: Debit? = null): JsonObject {

@@ -1,8 +1,10 @@
 package cashcalibur.halleluja.design.net
 
+import cashcalibur.halleluja.design.data.Contract
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -150,5 +152,12 @@ class ServerTest {
         } catch (e: IllegalStateException) {
             // A type without a place in JSON is a slip in the app.
         }
+    }
+
+    @Test
+    fun `what is as the app takes it for granted is written all the same`() {
+        val said = WIRE.encodeToJsonElement(Contract("7", "Rent", 90_000, day = 1)).jsonObject
+        assertEquals(JsonPrimitive(1), said["day"])
+        assertFalse("until" in said)
     }
 }
