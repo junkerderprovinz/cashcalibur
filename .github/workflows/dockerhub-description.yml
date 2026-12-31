@@ -1,0 +1,30 @@
+# Pushes the README to the Docker Hub overview on demand. image.yml does the
+# same after a full multi-arch build; this run builds nothing, so a failing sync
+# can be traced to the credential alone.
+name: Docker Hub description
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    name: Sync README to Docker Hub
+    # While GitHub's runners are all busy, GitHub-Runner sets CI_RUNNER and own
+    # events run on its fallback runner. Pull requests from forks never do.
+    runs-on: ${{ (contains(fromJSON('["push", "release", "workflow_dispatch", "schedule"]'), github.event_name) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # Unlike image.yml there is no gate: a missing secret or a refused login
+      # has to turn the run red.
+      - name: Sync README to Docker Hub
+        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ vars.DOCKERHUB_USERNAME }}/cashcalibur
+          short-description: "A finance tracker for your own server that shows what is left until payday."
+          enable-url-completion: true

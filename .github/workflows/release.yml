@@ -1,0 +1,65 @@
+name: Release
+
+# Creates the GitHub release for a pushed vX.Y.Z tag, with the text from
+# .github/release-notes/<tag>.md and the Android app attached.
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+jobs:
+  glimstone:
+    uses: junkerderprovinz/junkerderprovinz/.github/workflows/glimstone-current.yml@77a7d8dc35435a0c1a1909ce45a3dc9b6e643c28 # main
+
+  android:
+    needs: glimstone
+    uses: ./.github/workflows/android.yml
+    secrets: inherit
+
+  release:
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: android
+          path: app
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" app/* --verify-tag --title "$GITHUB_REF_NAME" --notes-file ".github/release-notes/$GITHUB_REF_NAME.md"
+
+  # Google Play takes its first bundle by hand, so this waits for PLAY_TRACK.
+  google-play:
+    needs: release
+    if: vars.PLAY_TRACK != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: android
+          path: app
+      - name: Release notes
+        run: |
+          set -eu
+          code="$(sed -n 's/^cashcaliburVersionCode=//p' android/gradle.properties)"
+          mkdir whatsnew
+          for lang in en-US de-DE; do
+            cp "fastlane/metadata/android/$lang/changelogs/$code.txt" "whatsnew/whatsnew-$lang"
+          done
+      - uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          packageName: cashcalibur.halleluja.design
+          releaseFiles: app/cashcalibur-android.aab
+          track: ${{ vars.PLAY_TRACK }}
+          status: completed
+          whatsNewDirectory: whatsnew
