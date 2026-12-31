@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Black, because the window shows before the app has read its look, and
+         a black frame before a grey page is seen less than a grey one before
+         a black page. -->
+    <color name="ground">#000000</color>
+</resources>

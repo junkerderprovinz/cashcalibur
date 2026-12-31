@@ -1,0 +1,173 @@
+package cashcalibur.halleluja.design.ui
+
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentResolver
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.speech.RecognizerIntent
+import android.webkit.MimeTypeMap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
+import cashcalibur.halleluja.design.data.Session
+import cashcalibur.halleluja.design.words.Words
+import cashcalibur.halleluja.design.words.t
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.RequestBody
+import okio.BufferedSink
+import okio.source
+
+/** A file somebody chose. It is read while it goes out, so a large backup never lies in memory as a whole. */
+class Picked(val name: String, val type: String?, val size: Long, private val from: ContentResolver, private val uri: Uri) {
+    val body: RequestBody = object : RequestBody() {
+        override fun contentType(): MediaType? = type?.toMediaTypeOrNull()
+        override fun contentLength(): Long = size
+        override fun writeTo(sink: BufferedSink) {
+            open().source().use(sink::writeAll)
+        }
+    }
+
+    fun open() = from.openInputStream(uri) ?: throw IOException("$uri is gone")
+
+    /** Tells this file from any other one. */
+    val mark: String get() = "$name $size $uri"
+}
+
+private fun pickedFrom(from: ContentResolver, uri: Uri): Picked {
+    val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+    val (name, size) = from.query(uri, columns, null, null, null)?.use { found ->
+        if (found.moveToFirst()) found.getString(0) to (if (found.isNull(1)) -1L else found.getLong(1)) else null
+    } ?: (null to -1L)
+    return Picked(name ?: uri.lastPathSegment.orEmpty(), from.getType(uri), size, from, uri)
+}
+
+/** Lets somebody choose a file of one of the [types]. Nothing comes back when they think better of it. */
+@Composable
+fun rememberFilePick(vararg types: String, onPick: (Picked) -> Unit): () -> Unit {
+    val from = LocalContext.current.contentResolver
+    val session = App.session
+    val picked by rememberUpdatedState(onPick)
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) picked(pickedFrom(from, uri)) }
+    return { session.reach { launcher.launch(arrayOf(*types)) } }
+}
+
+private const val SHOTS = "shots"
+
+/** Another app gets to one file of this one and to nothing beside it. */
+private fun Context.lend(file: File): Uri = FileProvider.getUriForFile(this, "$packageName.files", file)
+
+private fun Context.shelf(name: String): File = File(cacheDir, SHOTS).apply { mkdirs() }.resolve(name)
+
+/** Takes a photo with the camera app. The next one takes the place of the last. */
+@Composable
+fun rememberCamera(onPick: (Picked) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val session = App.session
+    val picked by rememberUpdatedState(onPick)
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        val file = context.shelf("receipt.jpg")
+        if (taken && file.length() > 0) picked(Picked(file.name, "image/jpeg", file.length(), context.contentResolver, context.lend(file)))
+    }
+    return { session.reach { launcher.launch(context.lend(context.shelf("receipt.jpg").apply { delete() })) } }
+}
+
+/** Runs what another app has to do, and says so where the phone has none for it. */
+private fun Session.reach(launch: () -> Unit) = try {
+    launch()
+} catch (e: ActivityNotFoundException) {
+    say(t("Your phone has no app for this."))
+}
+
+/** Keeps a file where somebody wants it on the phone. */
+@Composable
+fun rememberSave(): (name: String, type: String, bytes: ByteArray) -> Unit {
+    val from = LocalContext.current.contentResolver
+    val session = App.session
+    var waiting: ByteArray? by remember { mutableStateOf(null) }
+    var called by rememberSaveable { mutableStateOf("") }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val uri = result.data?.data
+        val bytes = waiting
+        waiting = null
+        if (uri == null || bytes == null) return@rememberLauncherForActivityResult
+        session.run { session.say(if (write(from, uri, bytes)) t("{name} is saved.", "name" to called) else t("The file couldn't be saved there. Try another folder.")) }
+    }
+    return { name, type, bytes ->
+        waiting = bytes
+        called = name
+        session.reach { launcher.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type).putExtra(Intent.EXTRA_TITLE, name)) }
+    }
+}
+
+private suspend fun write(to: ContentResolver, uri: Uri, bytes: ByteArray): Boolean = withContext(Dispatchers.IO) {
+    try {
+        (to.openOutputStream(uri, "wt") ?: throw IOException("$uri is gone")).use { it.write(bytes) }
+        true
+    } catch (e: IOException) {
+        false
+    } catch (e: SecurityException) {
+        false
+    }
+}
+
+/** Fetches the file at a path of the server and asks where to keep it. */
+@Composable
+fun rememberDownload(): suspend (path: String, method: String) -> Unit {
+    val session = App.session
+    val save = rememberSave()
+    return { path, method ->
+        session.attempt { session.server.load(path, method) }?.let { got ->
+            save(got.name, MimeTypeMap.getSingleton().getMimeTypeFromExtension(got.name.substringAfterLast('.')) ?: "application/octet-stream", got.bytes)
+        }
+    }
+}
+
+/** Hands a [text] to another app, such as one for messages. */
+fun Context.share(text: String, subject: String? = null) {
+    val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+    if (subject != null) intent.putExtra(Intent.EXTRA_SUBJECT, subject)
+    startActivity(Intent.createChooser(intent, null))
+}
+
+/** Puts [text] on the clipboard and says [done]. A [secret] one does not show in the preview of the phone. */
+fun Context.copy(session: Session, text: String, done: String, secret: Boolean = false) {
+    val clip = ClipData.newPlainText(null, text)
+    if (secret) clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+    getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+    session.say(done)
+}
+
+/** Listens with the dictation of the phone, or is null where it has none. */
+@Composable
+fun rememberDictation(onHeard: (String) -> Unit): (() -> Unit)? {
+    val context = LocalContext.current
+    val session = App.session
+    val heard by rememberUpdatedState(onHeard)
+    val listen = remember(Words.language) {
+        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Words.language.locale.toLanguageTag())
+    }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()?.ifEmpty { null }?.let(heard)
+    }
+    val hears = remember { listen.resolveActivity(context.packageManager) != null }
+    return if (hears) ({ session.reach { launcher.launch(listen) } }) else null
+}

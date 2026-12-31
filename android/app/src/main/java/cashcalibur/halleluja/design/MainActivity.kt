@@ -1,0 +1,72 @@
+package cashcalibur.halleluja.design
+
+import android.app.KeyguardManager
+import android.graphics.Color
+import android.hardware.biometrics.BiometricManager.Authenticators
+import android.hardware.biometrics.BiometricPrompt
+import android.os.Build
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.SystemClock
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
+import cashcalibur.halleluja.design.ui.Root
+import cashcalibur.halleluja.design.ui.isDark
+import cashcalibur.halleluja.design.words.t
+
+class MainActivity : ComponentActivity() {
+    private val phone get() = (application as CashCaliburApp).phone
+    private var asking: CancellationSignal? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        setContent {
+            val dark = phone.look.isDark()
+            LaunchedEffect(dark) {
+                val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
+                enableEdgeToEdge(bars, bars)
+            }
+            // Figures that are locked away should not show in the list of recent apps either.
+            LaunchedEffect(phone.lock) {
+                val secure = WindowManager.LayoutParams.FLAG_SECURE
+                window.setFlags(if (phone.lock) secure else 0, secure)
+            }
+            Root(phone, ::unlock)
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        phone.speak()
+        phone.cover.entered(phone.lock, getSystemService(KeyguardManager::class.java).isDeviceSecure, SystemClock.elapsedRealtime())
+        phone.front()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        phone.cover.left(SystemClock.elapsedRealtime())
+        phone.back()
+    }
+
+    /** Asks for the finger, the face or the screen lock, whichever the phone has. */
+    private fun unlock() {
+        asking?.cancel()
+        val signal = CancellationSignal()
+        asking = signal
+        val prompt = BiometricPrompt.Builder(this).setTitle(t("CashCalibur is locked."))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            prompt.setAllowedAuthenticators(Authenticators.BIOMETRIC_WEAK or Authenticators.DEVICE_CREDENTIAL)
+        } else {
+            @Suppress("DEPRECATION")
+            prompt.setDeviceCredentialAllowed(true)
+        }
+        prompt.build().authenticate(signal, mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = phone.cover.unlocked()
+        })
+    }
+}

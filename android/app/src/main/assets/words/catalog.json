@@ -1,0 +1,5086 @@
+{
+ "base": [
+  {
+   "name": "Wohnen",
+   "art": "wohnen",
+   "hue": 6,
+   "subs": [
+    [
+     "Miete",
+     "schluessel"
+    ],
+    [
+     "Nebenkosten",
+     "l-nebenkosten"
+    ],
+    [
+     "Strom & Heizung",
+     "strom"
+    ],
+    [
+     "Internet",
+     "router"
+    ],
+    [
+     "Möbel & Haushalt",
+     "sofa"
+    ],
+    [
+     "Haushaltsgeräte",
+     "waschmaschine"
+    ],
+    [
+     "Reparaturen",
+     "handwerk"
+    ],
+    [
+     "Baumarkt",
+     "baumarkt"
+    ],
+    [
+     "Garten",
+     "garten"
+    ]
+   ]
+  },
+  {
+   "name": "Lebensmittel",
+   "art": "lebensmittel",
+   "hue": 3,
+   "subs": [
+    [
+     "Supermarkt",
+     "einkaufswagen"
+    ],
+    [
+     "Bäcker",
+     "brot"
+    ],
+    [
+     "Getränke",
+     "getraenke"
+    ],
+    [
+     "Tabak",
+     "z-zigarette"
+    ]
+   ]
+  },
+  {
+   "name": "Gastronomie",
+   "art": "restaurant",
+   "hue": 1,
+   "subs": [
+    [
+     "Restaurant",
+     "teller"
+    ],
+    [
+     "Café",
+     "cafe"
+    ],
+    [
+     "Lieferdienst",
+     "pizza"
+    ],
+    [
+     "Mittagspause",
+     "brotdose"
+    ],
+    [
+     "Bar & Kneipe",
+     "e-cocktail"
+    ]
+   ]
+  },
+  {
+   "name": "Mobilität",
+   "art": "unterwegs",
+   "hue": 5,
+   "subs": [
+    [
+     "Tankstelle & Ladesäule",
+     "tanken"
+    ],
+    [
+     "Werkstatt & HU",
+     "f-hebebuehne"
+    ],
+    [
+     "Reifen & Ersatzteile",
+     "reifen"
+    ],
+    [
+     "Kfz-Versicherung & Steuer",
+     "dokumente"
+    ],
+    [
+     "Parken & Maut",
+     "parkuhr"
+    ],
+    [
+     "Bus & Bahn",
+     "bahn"
+    ],
+    [
+     "Fahrrad",
+     "fahrrad"
+    ],
+    [
+     "Taxi & Mietwagen",
+     "taxi"
+    ]
+   ]
+  },
+  {
+   "name": "Telefon & Medien",
+   "art": "medien",
+   "hue": 4,
+   "subs": [
+    [
+     "Handy",
+     "sim"
+    ],
+    [
+     "Streaming",
+     "fernseher"
+    ],
+    [
+     "Musik & Hörbücher",
+     "c-musikabo"
+    ],
+    [
+     "Zeitungen",
+     "b-zeitung"
+    ],
+    [
+     "Apps & Software",
+     "computer"
+    ],
+    [
+     "Rundfunkbeitrag",
+     "radio"
+    ]
+   ]
+  },
+  {
+   "name": "Freizeit & Reisen",
+   "art": "freizeit",
+   "hue": 2,
+   "subs": [
+    [
+     "Hotels & Unterkünfte",
+     "bett"
+    ],
+    [
+     "Anreise",
+     "flugzeug"
+    ],
+    [
+     "Ausflüge",
+     "strand"
+    ],
+    [
+     "Kino",
+     "klappe"
+    ],
+    [
+     "Konzerte",
+     "h-ticket"
+    ],
+    [
+     "Kultur",
+     "h-theatermaske"
+    ],
+    [
+     "Feste & Feiern",
+     "feier"
+    ],
+    [
+     "Sport",
+     "sport"
+    ],
+    [
+     "Spiele",
+     "spiele"
+    ],
+    [
+     "Hobby",
+     "palette"
+    ],
+    [
+     "Vereine & Mitgliedschaften",
+     "s-pokal"
+    ],
+    [
+     "Lotto & Glücksspiel",
+     "z-lotto"
+    ]
+   ]
+  },
+  {
+   "name": "Einkäufe",
+   "art": "kleidung",
+   "hue": 7,
+   "subs": [
+    [
+     "Kleidung",
+     "jeans"
+    ],
+    [
+     "Schuhe",
+     "schuhe"
+    ],
+    [
+     "Schmuck & Uhren",
+     "schmuck"
+    ],
+    [
+     "Technik",
+     "kopfhoerer"
+    ],
+    [
+     "Bücher",
+     "buch"
+    ],
+    [
+     "Onlineshops",
+     "paket"
+    ],
+    [
+     "Post & Versand",
+     "b-posttasche"
+    ]
+   ]
+  },
+  {
+   "name": "Gesundheit & Pflege",
+   "art": "gesundheit",
+   "hue": 0,
+   "subs": [
+    [
+     "Arzt",
+     "stethoskop"
+    ],
+    [
+     "Zahnarzt",
+     "zahnarzt"
+    ],
+    [
+     "Apotheke",
+     "medizin"
+    ],
+    [
+     "Brille & Hörgerät",
+     "brille"
+    ],
+    [
+     "Therapie",
+     "m-psyche"
+    ],
+    [
+     "Massage",
+     "massage"
+    ],
+    [
+     "Drogerie",
+     "pflege"
+    ],
+    [
+     "Kosmetik",
+     "kosmetik"
+    ],
+    [
+     "Friseur",
+     "schere"
+    ]
+   ]
+  },
+  {
+   "name": "Versicherungen",
+   "art": "versicherung",
+   "hue": 5,
+   "subs": [
+    [
+     "Haftpflicht",
+     "schild"
+    ],
+    [
+     "Hausrat & Gebäude",
+     "sessel"
+    ],
+    [
+     "Krankenversicherung",
+     "kassenkarte"
+    ],
+    [
+     "Zahnzusatz",
+     "zahnschutz"
+    ],
+    [
+     "Berufsunfähigkeit",
+     "kruecken"
+    ],
+    [
+     "Unfall",
+     "unfall"
+    ],
+    [
+     "Rechtsschutz",
+     "waage"
+    ],
+    [
+     "Leben",
+     "rettungsring"
+    ],
+    [
+     "Reise",
+     "reiseschutz"
+    ]
+   ]
+  },
+  {
+   "name": "Geschenke",
+   "art": "geschenke",
+   "hue": 0,
+   "subs": [
+    [
+     "Geschenke",
+     "tuete"
+    ],
+    [
+     "Spenden",
+     "spenden"
+    ]
+   ]
+  },
+  {
+   "name": "Steuern & Gebühren",
+   "art": "dokumente",
+   "hue": 2,
+   "subs": [
+    [
+     "Steuern",
+     "rechner"
+    ],
+    [
+     "Gebühren",
+     "rathaus"
+    ],
+    [
+     "Strafzettel & Bußgelder",
+     "strafzettel"
+    ],
+    [
+     "Bankgebühren",
+     "z-bank"
+    ],
+    [
+     "Beratung & Recht",
+     "b-paragraf"
+    ]
+   ]
+  },
+  {
+   "name": "Sonstiges",
+   "art": "z-regenbogen",
+   "hue": 4,
+   "subs": []
+  }
+ ],
+ "optional": [
+  {
+   "name": "Kredite",
+   "art": "kredit",
+   "hue": 6,
+   "ask": "House, car or instalments",
+   "subs": [
+    [
+     "Immobilie",
+     "hauskredit"
+    ],
+    [
+     "Auto & Leasing",
+     "autoschluessel"
+    ],
+    [
+     "Ratenkauf",
+     "ratenkauf"
+    ],
+    [
+     "Privatkredit",
+     "geldsack"
+    ]
+   ]
+  },
+  {
+   "name": "Kinder",
+   "art": "kinder",
+   "hue": 1,
+   "ask": "Childcare, clothes, pocket money",
+   "subs": [
+    [
+     "Betreuung",
+     "baukloetze"
+    ],
+    [
+     "Windeln & Babynahrung",
+     "baby"
+    ],
+    [
+     "Kinderkleidung",
+     "kinderkleidung"
+    ],
+    [
+     "Spielzeug",
+     "holzzug"
+    ],
+    [
+     "Taschengeld",
+     "boerse"
+    ],
+    [
+     "Sport & Vereine",
+     "s-fussball"
+    ],
+    [
+     "Unterhalt",
+     "p-unterhalt"
+    ]
+   ]
+  },
+  {
+   "name": "Bildung",
+   "art": "bildung",
+   "hue": 4,
+   "ask": "School, university or courses",
+   "subs": [
+    [
+     "Schule",
+     "rucksack"
+    ],
+    [
+     "Studium",
+     "diplom"
+    ],
+    [
+     "Kurse & Fortbildungen",
+     "tafel"
+    ],
+    [
+     "Lernmaterial",
+     "lernmaterial"
+    ]
+   ]
+  },
+  {
+   "name": "Haustier",
+   "art": "haustier",
+   "hue": 3,
+   "ask": "Food and vet",
+   "subs": [
+    [
+     "Futter",
+     "futter"
+    ],
+    [
+     "Tierarzt",
+     "tierarzt"
+    ],
+    [
+     "Zubehör",
+     "leine"
+    ],
+    [
+     "Tierversicherung",
+     "v-hund"
+    ]
+   ]
+  },
+  {
+   "name": "Selbstständig",
+   "art": "b-aktentasche",
+   "hue": 5,
+   "ask": "Working for yourself",
+   "subs": [
+    [
+     "Büro",
+     "b-schreibtisch"
+    ],
+    [
+     "Material",
+     "n-material"
+    ],
+    [
+     "Werbung",
+     "z-megafon"
+    ],
+    [
+     "Reisekosten",
+     "reisen"
+    ],
+    [
+     "Weiterbildung",
+     "j-onlinekurs"
+    ]
+   ]
+  }
+ ],
+ "unspent": [
+  {
+   "name": "Einkommen",
+   "art": "einkommen",
+   "hue": 3,
+   "kind": "in",
+   "subs": [
+    [
+     "Gehalt",
+     "scheine"
+    ],
+    [
+     "Nebenverdienst",
+     "geldbeutel"
+    ],
+    [
+     "Kindergeld",
+     "kinderwagen"
+    ],
+    [
+     "Steuererstattung",
+     "beleg"
+    ],
+    [
+     "Zinsen & Dividenden",
+     "muenzpflanze"
+    ],
+    [
+     "Rente",
+     "a-rente"
+    ],
+    [
+     "Arbeitslosengeld & Elterngeld",
+     "o-arbeitsamt"
+    ],
+    [
+     "Mieteinnahmen",
+     "a-mietshaus"
+    ],
+    [
+     "Unterhalt",
+     "p-unterhalt"
+    ],
+    [
+     "Verkäufe",
+     "n-flohmarkt"
+    ],
+    [
+     "Rückzahlungen",
+     "z-muenzstapel"
+    ]
+   ]
+  },
+  {
+   "name": "Ersparnisse & Anlagen",
+   "art": "sparen",
+   "hue": 7,
+   "kind": "save",
+   "subs": [
+    [
+     "Rücklagen",
+     "tresor"
+    ],
+    [
+     "ETF-Sparplan",
+     "etf"
+    ],
+    [
+     "Aktien",
+     "depot"
+    ],
+    [
+     "Krypto",
+     "krypto"
+    ],
+    [
+     "Altersvorsorge",
+     "sanduhr"
+    ],
+    [
+     "Bausparen",
+     "a-bausparen"
+    ]
+   ]
+  },
+  {
+   "name": "Umbuchung",
+   "art": "tausch",
+   "hue": 5,
+   "kind": "move",
+   "subs": [
+    [
+     "Bargeldabhebung",
+     "z-geldautomat"
+    ]
+   ]
+  }
+ ],
+ "pictures": [
+  [
+   "wohnen",
+   "Haus",
+   "haus wohnung wohnen miete heim"
+  ],
+  [
+   "lebensmittel",
+   "Einkaufskorb",
+   "lebensmittel einkauf supermarkt nahrung"
+  ],
+  [
+   "restaurant",
+   "Burger",
+   "restaurant essen imbiss lieferdienst"
+  ],
+  [
+   "cafe",
+   "Kaffee",
+   "café cafe kaffee bäcker frühstück"
+  ],
+  [
+   "unterwegs",
+   "Bus",
+   "unterwegs bus verkehr mobil"
+  ],
+  [
+   "auto",
+   "Auto",
+   "auto kfz fahrzeug wagen werkstatt"
+  ],
+  [
+   "tanken",
+   "Zapfsäule",
+   "tanken benzin sprit"
+  ],
+  [
+   "bahn",
+   "Zug",
+   "bahn zug bahnfahrt"
+  ],
+  [
+   "fahrrad",
+   "Fahrrad",
+   "fahrrad rad"
+  ],
+  [
+   "freizeit",
+   "Popcorn",
+   "freizeit kino kultur hobby ausgehen unterhaltung"
+  ],
+  [
+   "sport",
+   "Hantel und Ball",
+   "sport fitness verein training"
+  ],
+  [
+   "spiele",
+   "Controller",
+   "spiele spiel gaming"
+  ],
+  [
+   "feier",
+   "Torte",
+   "feier geburtstag party fest"
+  ],
+  [
+   "medien",
+   "Handy",
+   "telefon handy medien internet streaming"
+  ],
+  [
+   "computer",
+   "Laptop",
+   "computer technik elektronik software"
+  ],
+  [
+   "strom",
+   "Glühbirne",
+   "strom gas energie heizung nebenkosten"
+  ],
+  [
+   "versicherung",
+   "Regenschirm",
+   "versicherung schutz"
+  ],
+  [
+   "gesundheit",
+   "Herz",
+   "gesundheit arzt"
+  ],
+  [
+   "medizin",
+   "Medizin",
+   "apotheke medizin medikamente"
+  ],
+  [
+   "pflege",
+   "Seife und Kamm",
+   "pflege drogerie friseur kosmetik"
+  ],
+  [
+   "kleidung",
+   "Kleidung",
+   "kleidung schuhe mode"
+  ],
+  [
+   "kinder",
+   "Teddy",
+   "kinder kind kita spielzeug"
+  ],
+  [
+   "baby",
+   "Fläschchen",
+   "baby"
+  ],
+  [
+   "bildung",
+   "Bücher",
+   "bildung schule studium kurs bücher"
+  ],
+  [
+   "haustier",
+   "Napf",
+   "haustier hund katze tier futter"
+  ],
+  [
+   "reisen",
+   "Koffer",
+   "reise reisen ausflug hotel"
+  ],
+  [
+   "strand",
+   "Sonnenschirm",
+   "urlaub ferien strand meer"
+  ],
+  [
+   "garten",
+   "Pflanze",
+   "garten pflanzen balkon blumen"
+  ],
+  [
+   "handwerk",
+   "Werkzeugkiste",
+   "handwerk werkzeug baumarkt reparatur"
+  ],
+  [
+   "geschenke",
+   "Geschenk",
+   "geschenke geschenk weihnachten"
+  ],
+  [
+   "spenden",
+   "Hand mit Herz",
+   "spenden spende hilfe"
+  ],
+  [
+   "einkommen",
+   "Geldsack",
+   "einkommen gehalt lohn"
+  ],
+  [
+   "sparen",
+   "Sparschwein",
+   "sparen rücklage vorsorge"
+  ],
+  [
+   "depot",
+   "Balken mit Münze",
+   "depot aktien fonds anlage"
+  ],
+  [
+   "karten",
+   "Bankkarten",
+   "karte karten kreditkarte bank kredit"
+  ],
+  [
+   "dokumente",
+   "Urkunde",
+   "steuer steuern gebühren amt vertrag dokumente"
+  ],
+  [
+   "tausch",
+   "Pfeile",
+   "tausch umbuchung"
+  ],
+  [
+   "kredit",
+   "Kredit",
+   "kredit kredite raten darlehen"
+  ],
+  [
+   "schluessel",
+   "Miete",
+   "miete"
+  ],
+  [
+   "l-nebenkosten",
+   "Nebenkosten",
+   "nebenkosten"
+  ],
+  [
+   "router",
+   "Internet",
+   "internet"
+  ],
+  [
+   "sofa",
+   "Möbel & Haushalt",
+   "möbel haushalt"
+  ],
+  [
+   "waschmaschine",
+   "Haushaltsgeräte",
+   "haushaltsgeräte"
+  ],
+  [
+   "baumarkt",
+   "Baumarkt",
+   "baumarkt"
+  ],
+  [
+   "einkaufswagen",
+   "Supermarkt",
+   "supermarkt"
+  ],
+  [
+   "brot",
+   "Bäcker",
+   "bäcker"
+  ],
+  [
+   "getraenke",
+   "Getränke",
+   "getränke"
+  ],
+  [
+   "z-zigarette",
+   "Tabak",
+   "tabak"
+  ],
+  [
+   "teller",
+   "Restaurant",
+   "restaurant"
+  ],
+  [
+   "pizza",
+   "Lieferdienst",
+   "lieferdienst"
+  ],
+  [
+   "brotdose",
+   "Mittagspause",
+   "mittagspause"
+  ],
+  [
+   "e-cocktail",
+   "Bar & Kneipe",
+   "bar kneipe"
+  ],
+  [
+   "f-hebebuehne",
+   "Werkstatt & HU",
+   "werkstatt hu"
+  ],
+  [
+   "reifen",
+   "Reifen & Ersatzteile",
+   "reifen ersatzteile"
+  ],
+  [
+   "parkuhr",
+   "Parken & Maut",
+   "parken maut"
+  ],
+  [
+   "taxi",
+   "Taxi & Mietwagen",
+   "taxi mietwagen"
+  ],
+  [
+   "sim",
+   "Handy",
+   "handy"
+  ],
+  [
+   "fernseher",
+   "Streaming",
+   "streaming"
+  ],
+  [
+   "c-musikabo",
+   "Musik & Hörbücher",
+   "musik hörbücher"
+  ],
+  [
+   "b-zeitung",
+   "Zeitungen",
+   "zeitungen"
+  ],
+  [
+   "radio",
+   "Rundfunkbeitrag",
+   "rundfunkbeitrag"
+  ],
+  [
+   "bett",
+   "Hotels & Unterkünfte",
+   "hotels unterkünfte"
+  ],
+  [
+   "flugzeug",
+   "Anreise",
+   "anreise"
+  ],
+  [
+   "klappe",
+   "Kino",
+   "kino"
+  ],
+  [
+   "h-ticket",
+   "Konzerte",
+   "konzerte"
+  ],
+  [
+   "h-theatermaske",
+   "Kultur",
+   "kultur"
+  ],
+  [
+   "palette",
+   "Hobby",
+   "hobby"
+  ],
+  [
+   "s-pokal",
+   "Vereine & Mitgliedschaften",
+   "vereine mitgliedschaften"
+  ],
+  [
+   "z-lotto",
+   "Lotto & Glücksspiel",
+   "lotto glücksspiel"
+  ],
+  [
+   "jeans",
+   "Kleidung",
+   "kleidung"
+  ],
+  [
+   "schuhe",
+   "Schuhe",
+   "schuhe"
+  ],
+  [
+   "schmuck",
+   "Schmuck & Uhren",
+   "schmuck uhren"
+  ],
+  [
+   "kopfhoerer",
+   "Technik",
+   "technik"
+  ],
+  [
+   "buch",
+   "Bücher",
+   "bücher"
+  ],
+  [
+   "paket",
+   "Onlineshops",
+   "onlineshops"
+  ],
+  [
+   "b-posttasche",
+   "Post & Versand",
+   "post versand"
+  ],
+  [
+   "stethoskop",
+   "Arzt",
+   "arzt"
+  ],
+  [
+   "zahnarzt",
+   "Zahnarzt",
+   "zahnarzt"
+  ],
+  [
+   "brille",
+   "Brille & Hörgerät",
+   "brille hörgerät"
+  ],
+  [
+   "m-psyche",
+   "Therapie",
+   "therapie"
+  ],
+  [
+   "massage",
+   "Massage",
+   "massage"
+  ],
+  [
+   "kosmetik",
+   "Kosmetik",
+   "kosmetik"
+  ],
+  [
+   "schere",
+   "Friseur",
+   "friseur"
+  ],
+  [
+   "schild",
+   "Haftpflicht",
+   "haftpflicht"
+  ],
+  [
+   "sessel",
+   "Hausrat & Gebäude",
+   "hausrat gebäude"
+  ],
+  [
+   "kassenkarte",
+   "Krankenversicherung",
+   "krankenversicherung"
+  ],
+  [
+   "zahnschutz",
+   "Zahnzusatz",
+   "zahnzusatz"
+  ],
+  [
+   "kruecken",
+   "Berufsunfähigkeit",
+   "berufsunfähigkeit"
+  ],
+  [
+   "unfall",
+   "Unfall",
+   "unfall"
+  ],
+  [
+   "waage",
+   "Rechtsschutz",
+   "rechtsschutz"
+  ],
+  [
+   "rettungsring",
+   "Leben",
+   "leben"
+  ],
+  [
+   "reiseschutz",
+   "Reise",
+   "reise"
+  ],
+  [
+   "tuete",
+   "Geschenke",
+   "geschenke"
+  ],
+  [
+   "rechner",
+   "Steuern",
+   "steuern"
+  ],
+  [
+   "rathaus",
+   "Gebühren",
+   "gebühren"
+  ],
+  [
+   "strafzettel",
+   "Strafzettel & Bußgelder",
+   "strafzettel bußgelder"
+  ],
+  [
+   "z-bank",
+   "Bankgebühren",
+   "bankgebühren"
+  ],
+  [
+   "b-paragraf",
+   "Beratung & Recht",
+   "beratung recht"
+  ],
+  [
+   "hauskredit",
+   "Immobilie",
+   "immobilie"
+  ],
+  [
+   "autoschluessel",
+   "Auto & Leasing",
+   "auto leasing"
+  ],
+  [
+   "ratenkauf",
+   "Ratenkauf",
+   "ratenkauf"
+  ],
+  [
+   "geldsack",
+   "Privatkredit",
+   "privatkredit"
+  ],
+  [
+   "baukloetze",
+   "Betreuung",
+   "betreuung"
+  ],
+  [
+   "kinderkleidung",
+   "Kinderkleidung",
+   "kinderkleidung"
+  ],
+  [
+   "holzzug",
+   "Spielzeug",
+   "spielzeug"
+  ],
+  [
+   "boerse",
+   "Taschengeld",
+   "taschengeld"
+  ],
+  [
+   "s-fussball",
+   "Sport & Vereine",
+   "sport vereine"
+  ],
+  [
+   "p-unterhalt",
+   "Unterhalt",
+   "unterhalt"
+  ],
+  [
+   "rucksack",
+   "Schule",
+   "schule"
+  ],
+  [
+   "diplom",
+   "Studium",
+   "studium"
+  ],
+  [
+   "tafel",
+   "Kurse & Fortbildungen",
+   "kurse fortbildungen"
+  ],
+  [
+   "lernmaterial",
+   "Lernmaterial",
+   "lernmaterial"
+  ],
+  [
+   "futter",
+   "Futter",
+   "futter"
+  ],
+  [
+   "tierarzt",
+   "Tierarzt",
+   "tierarzt"
+  ],
+  [
+   "leine",
+   "Zubehör",
+   "zubehör"
+  ],
+  [
+   "v-hund",
+   "Tierversicherung",
+   "tierversicherung"
+  ],
+  [
+   "b-schreibtisch",
+   "Büro",
+   "büro"
+  ],
+  [
+   "n-material",
+   "Material",
+   "material"
+  ],
+  [
+   "z-megafon",
+   "Werbung",
+   "werbung"
+  ],
+  [
+   "j-onlinekurs",
+   "Weiterbildung",
+   "weiterbildung"
+  ],
+  [
+   "scheine",
+   "Gehalt",
+   "gehalt"
+  ],
+  [
+   "geldbeutel",
+   "Nebenverdienst",
+   "nebenverdienst"
+  ],
+  [
+   "kinderwagen",
+   "Kindergeld",
+   "kindergeld"
+  ],
+  [
+   "beleg",
+   "Steuererstattung",
+   "steuererstattung"
+  ],
+  [
+   "muenzpflanze",
+   "Zinsen & Dividenden",
+   "zinsen dividenden"
+  ],
+  [
+   "a-rente",
+   "Rente",
+   "rente"
+  ],
+  [
+   "o-arbeitsamt",
+   "Arbeitslosengeld & Elterngeld",
+   "arbeitslosengeld elterngeld"
+  ],
+  [
+   "a-mietshaus",
+   "Mieteinnahmen",
+   "mieteinnahmen"
+  ],
+  [
+   "n-flohmarkt",
+   "Verkäufe",
+   "verkäufe"
+  ],
+  [
+   "z-muenzstapel",
+   "Rückzahlungen",
+   "rückzahlungen"
+  ],
+  [
+   "tresor",
+   "Rücklagen",
+   "rücklagen"
+  ],
+  [
+   "etf",
+   "ETF-Sparplan",
+   "etf sparplan"
+  ],
+  [
+   "krypto",
+   "Krypto",
+   "krypto"
+  ],
+  [
+   "sanduhr",
+   "Altersvorsorge",
+   "altersvorsorge"
+  ],
+  [
+   "a-bausparen",
+   "Bausparen",
+   "bausparen"
+  ],
+  [
+   "z-geldautomat",
+   "Bargeldabhebung",
+   "bargeldabhebung"
+  ]
+ ],
+ "reserve": [
+  [
+   "Zahlungskarten",
+   [
+    [
+     "karte-kreditkarte",
+     "Kreditkarte",
+     "karte prepaid"
+    ],
+    [
+     "karte-visa",
+     "Visa",
+     "kreditkarte debitkarte"
+    ],
+    [
+     "karte-mastercard",
+     "Mastercard",
+     "kreditkarte debitkarte"
+    ],
+    [
+     "karte-amex",
+     "American Express",
+     "amex kreditkarte"
+    ],
+    [
+     "karte-girocard",
+     "girocard",
+     "ec-karte bankkarte ec"
+    ],
+    [
+     "karte-maestro",
+     "Maestro",
+     "bankkarte ec-karte"
+    ],
+    [
+     "karte-diners",
+     "Diners Club",
+     "kreditkarte"
+    ],
+    [
+     "karte-discover",
+     "Discover",
+     "kreditkarte"
+    ],
+    [
+     "karte-jcb",
+     "JCB",
+     "kreditkarte"
+    ],
+    [
+     "karte-unionpay",
+     "UnionPay",
+     "kreditkarte"
+    ],
+    [
+     "karte-paypal",
+     "PayPal",
+     "guthaben bezahlen"
+    ],
+    [
+     "karte-applepay",
+     "Apple Pay",
+     "handy bezahlen"
+    ],
+    [
+     "karte-googlepay",
+     "Google Pay",
+     "handy bezahlen"
+    ],
+    [
+     "karte-klarna",
+     "Klarna",
+     "raten rechnung bezahlen"
+    ]
+   ]
+  ],
+  [
+   "Berufe",
+   [
+    [
+     "b-bauhelm",
+     "Baustelle",
+     "bau, bauarbeiter, maurer"
+    ],
+    [
+     "b-kelle",
+     "Maurer",
+     "bau, mauer, putz"
+    ],
+    [
+     "b-saege",
+     "Schreiner",
+     "tischler, holz, zimmerer"
+    ],
+    [
+     "b-hobel",
+     "Tischlerei",
+     "schreiner, holz, werkstatt"
+    ],
+    [
+     "b-lack",
+     "Maler",
+     "streichen, lackierer, farbe"
+    ],
+    [
+     "b-zange",
+     "Elektriker",
+     "strom, elektro, kabel"
+    ],
+    [
+     "b-rohrzange",
+     "Installateur",
+     "sanitär, klempner, heizung"
+    ],
+    [
+     "b-schweissen",
+     "Schweißer",
+     "metall, schlosser"
+    ],
+    [
+     "b-amboss",
+     "Schmied",
+     "metall, schlosserei"
+    ],
+    [
+     "b-schraubenschluessel",
+     "Mechaniker",
+     "kfz, werkstatt, monteur"
+    ],
+    [
+     "b-dachziegel",
+     "Dachdecker",
+     "dach, zimmerer"
+    ],
+    [
+     "b-besen",
+     "Schornsteinfeger",
+     "kaminkehrer, kamin"
+    ],
+    [
+     "b-eimer",
+     "Reinigung",
+     "putzen, putzkraft, gebäudereinigung"
+    ],
+    [
+     "b-gaertner",
+     "Gärtner",
+     "garten, landschaftsbau"
+    ],
+    [
+     "b-traktor",
+     "Landwirt",
+     "bauer, hof, landwirtschaft"
+    ],
+    [
+     "b-heuballen",
+     "Hof",
+     "bauernhof, landwirtschaft, ernte"
+    ],
+    [
+     "b-milchkanne",
+     "Milchhof",
+     "landwirt, molkerei, milch"
+    ],
+    [
+     "b-axt",
+     "Forst",
+     "förster, wald, holzfäller"
+    ],
+    [
+     "b-kochmuetze",
+     "Koch",
+     "küche, gastronomie, köchin"
+    ],
+    [
+     "b-tablett",
+     "Service",
+     "kellner, bedienung, gastronomie"
+    ],
+    [
+     "b-shaker",
+     "Bar",
+     "barkeeper, cocktail, gastronomie"
+    ],
+    [
+     "b-nudelholz",
+     "Bäckerei",
+     "bäcker, konditor, backen"
+    ],
+    [
+     "b-torte",
+     "Konditorei",
+     "konditor, kuchen, backen"
+    ],
+    [
+     "b-hackbeil",
+     "Metzgerei",
+     "metzger, fleischer, fleisch"
+    ],
+    [
+     "b-aktentasche",
+     "Büro",
+     "angestellter, arbeit, firma"
+    ],
+    [
+     "b-schreibtisch",
+     "Schreibtisch",
+     "büro, homeoffice, arbeit"
+    ],
+    [
+     "b-ordner",
+     "Verwaltung",
+     "akten, büro, sachbearbeitung"
+    ],
+    [
+     "b-stempel",
+     "Behörde",
+     "beamter, amt, verwaltung"
+    ],
+    [
+     "b-krawatte",
+     "Geschäft",
+     "anzug, business, vertrieb"
+    ],
+    [
+     "b-handschlag",
+     "Vertrieb",
+     "verkauf, vertrag, kunden"
+    ],
+    [
+     "b-headset",
+     "Kundendienst",
+     "callcenter, support, hotline"
+    ],
+    [
+     "b-kasse",
+     "Verkauf",
+     "einzelhandel, laden, kassierer"
+    ],
+    [
+     "b-laden",
+     "Laden",
+     "geschäft, einzelhandel, selbstständig"
+    ],
+    [
+     "b-regal",
+     "Lager",
+     "logistik, lagerist, kommissionierer"
+    ],
+    [
+     "b-gabelstapler",
+     "Logistik",
+     "lager, stapler, staplerfahrer"
+    ],
+    [
+     "b-paketwagen",
+     "Lieferung",
+     "zusteller, kurier, bote"
+    ],
+    [
+     "b-posttasche",
+     "Post",
+     "briefträger, zusteller, brief"
+    ],
+    [
+     "b-lkw",
+     "Fernfahrer",
+     "lkw, trucker, spedition"
+    ],
+    [
+     "b-lenkrad",
+     "Fahrer",
+     "chauffeur, busfahrer, taxi"
+    ],
+    [
+     "b-spritze",
+     "Pflege",
+     "pfleger, krankenschwester, krankenhaus"
+    ],
+    [
+     "b-arztkittel",
+     "Ärztin",
+     "arzt, praxis, medizin"
+    ],
+    [
+     "b-rtw",
+     "Rettungsdienst",
+     "sanitäter, notarzt, notfall"
+    ],
+    [
+     "b-reagenzglas",
+     "Labor",
+     "laborant, chemie, forschung"
+    ],
+    [
+     "b-mikroskop",
+     "Forschung",
+     "wissenschaft, labor, biologie"
+    ],
+    [
+     "b-atom",
+     "Physik",
+     "wissenschaft, forschung"
+    ],
+    [
+     "b-moerser",
+     "Apotheker",
+     "pharmazie, apotheke"
+    ],
+    [
+     "b-zahntechnik",
+     "Zahntechnik",
+     "zahnarzt, labor"
+    ],
+    [
+     "b-feuerwehrhelm",
+     "Feuerwehr",
+     "feuerwehrmann, brand"
+    ],
+    [
+     "b-polizeimuetze",
+     "Polizei",
+     "polizist, streife"
+    ],
+    [
+     "b-tarnhelm",
+     "Bundeswehr",
+     "soldat, militär"
+    ],
+    [
+     "b-schluesselbund",
+     "Sicherheit",
+     "wachdienst, security, hausmeister"
+    ],
+    [
+     "b-richterhammer",
+     "Recht",
+     "anwalt, richter, jurist, kanzlei"
+    ],
+    [
+     "b-paragraf",
+     "Kanzlei",
+     "anwalt, gesetz, notar"
+    ],
+    [
+     "b-apfeltafel",
+     "Lehrer",
+     "schule, lehrerin, unterricht"
+    ],
+    [
+     "b-erzieher",
+     "Erzieher",
+     "kita, kindergarten, betreuung"
+    ],
+    [
+     "b-globus",
+     "Dozent",
+     "uni, geografie, unterricht"
+    ],
+    [
+     "b-kamera",
+     "Fotograf",
+     "foto, bilder, medien"
+    ],
+    [
+     "b-filmkamera",
+     "Film",
+     "kamera, regie, video"
+    ],
+    [
+     "b-mikrofon",
+     "Moderation",
+     "radio, sänger, podcast"
+    ],
+    [
+     "b-zeitung",
+     "Journalist",
+     "presse, redaktion, nachrichten"
+    ],
+    [
+     "b-schreibmaschine",
+     "Autor",
+     "schreiben, text, redaktion"
+    ],
+    [
+     "b-grafiktablett",
+     "Design",
+     "grafiker, gestalter, zeichnen"
+    ],
+    [
+     "b-zirkel",
+     "Architekt",
+     "planung, bauzeichner, ingenieur"
+    ],
+    [
+     "b-zahnrad",
+     "Ingenieur",
+     "technik, maschinenbau"
+    ],
+    [
+     "b-roboterarm",
+     "Industrie",
+     "fabrik, produktion, automation"
+    ],
+    [
+     "b-fabrik",
+     "Fabrik",
+     "produktion, werk, schicht"
+    ],
+    [
+     "b-code",
+     "Programmierer",
+     "entwickler, it, software"
+    ],
+    [
+     "b-server",
+     "Systemadmin",
+     "it, rechenzentrum, server"
+    ],
+    [
+     "b-naehmaschine",
+     "Schneider",
+     "nähen, mode, textil"
+    ],
+    [
+     "b-foehn",
+     "Friseurin",
+     "friseur, haare, salon"
+    ],
+    [
+     "b-flugkappe",
+     "Pilot",
+     "flugzeug, airline, crew"
+    ],
+    [
+     "b-anker",
+     "Seefahrt",
+     "kapitän, matrose, hafen"
+    ]
+   ]
+  ],
+  [
+   "Hobbys & Sport",
+   [
+    [
+     "h-gitarre",
+     "Gitarre",
+     "musik, instrument"
+    ],
+    [
+     "h-klavier",
+     "Klavier",
+     "musik, instrument, piano"
+    ],
+    [
+     "h-geige",
+     "Geige",
+     "musik, instrument, violine"
+    ],
+    [
+     "h-trommel",
+     "Schlagzeug",
+     "musik, instrument, drums"
+    ],
+    [
+     "h-trompete",
+     "Trompete",
+     "musik, instrument, blasmusik"
+    ],
+    [
+     "h-noten",
+     "Musikschule",
+     "noten, musik, chor"
+    ],
+    [
+     "h-platte",
+     "Schallplatten",
+     "musik, vinyl, plattenspieler"
+    ],
+    [
+     "h-staffelei",
+     "Malen",
+     "kunst, zeichnen, bild"
+    ],
+    [
+     "h-toepfern",
+     "Töpfern",
+     "keramik, ton, basteln"
+    ],
+    [
+     "h-wolle",
+     "Stricken",
+     "häkeln, handarbeit, wolle"
+    ],
+    [
+     "h-nadel",
+     "Nähen",
+     "handarbeit, garn, stoff"
+    ],
+    [
+     "h-bastel",
+     "Basteln",
+     "papier, schere, kleber"
+    ],
+    [
+     "h-puzzle",
+     "Puzzle",
+     "spielen, rätsel"
+    ],
+    [
+     "h-schach",
+     "Schach",
+     "brettspiel, spielen"
+    ],
+    [
+     "h-wuerfel",
+     "Brettspiele",
+     "würfel, spieleabend"
+    ],
+    [
+     "h-spielkarten",
+     "Kartenspiele",
+     "karten, poker, skat"
+    ],
+    [
+     "h-steine",
+     "Klemmbausteine",
+     "bausteine, bauen"
+    ],
+    [
+     "h-modellbahn",
+     "Modellbau",
+     "eisenbahn, basteln"
+    ],
+    [
+     "h-drohne",
+     "Drohne",
+     "fliegen, technik"
+    ],
+    [
+     "h-teleskop",
+     "Sterne",
+     "astronomie, weltall"
+    ],
+    [
+     "h-muenzalbum",
+     "Sammeln",
+     "briefmarken, münzen, sammlung"
+    ],
+    [
+     "h-angel",
+     "Angeln",
+     "fischen, see"
+    ],
+    [
+     "h-jagd",
+     "Jagd",
+     "jäger, wald, hochsitz"
+    ],
+    [
+     "h-pilze",
+     "Pilze sammeln",
+     "wald, natur"
+    ],
+    [
+     "h-camping",
+     "Camping",
+     "zelt, zelten, outdoor"
+    ],
+    [
+     "h-grill",
+     "Grillen",
+     "bbq, sommer"
+    ],
+    [
+     "h-wandern",
+     "Wandern",
+     "berge, natur, bergsteigen"
+    ],
+    [
+     "h-klettern",
+     "Klettern",
+     "bouldern, berge, seil"
+    ],
+    [
+     "h-karaoke",
+     "Karaoke",
+     "singen, party"
+    ],
+    [
+     "h-tanzen",
+     "Tanzen",
+     "tanzkurs, ballett"
+    ],
+    [
+     "h-theatermaske",
+     "Theater",
+     "bühne, kultur, oper"
+    ],
+    [
+     "h-museum",
+     "Museum",
+     "ausstellung, kunst, kultur"
+    ],
+    [
+     "h-ticket",
+     "Konzert",
+     "eintritt, veranstaltung, karten"
+    ],
+    [
+     "h-achterbahn",
+     "Freizeitpark",
+     "jahrmarkt, kirmes, ausflug"
+    ],
+    [
+     "h-lesen",
+     "Lesen",
+     "roman, buch, bücherei"
+    ],
+    [
+     "h-comic",
+     "Comics",
+     "manga, hefte"
+    ],
+    [
+     "s-fussball",
+     "Fußball",
+     "sport, verein, tor"
+    ],
+    [
+     "s-basketball",
+     "Basketball",
+     "sport, korb"
+    ],
+    [
+     "s-volleyball",
+     "Volleyball",
+     "sport, beach"
+    ],
+    [
+     "s-handball",
+     "Handball",
+     "sport, verein"
+    ],
+    [
+     "s-football",
+     "American Football",
+     "sport"
+    ],
+    [
+     "s-tennis",
+     "Tennis",
+     "sport, schläger"
+    ],
+    [
+     "s-tischtennis",
+     "Tischtennis",
+     "sport, pingpong"
+    ],
+    [
+     "s-badminton",
+     "Badminton",
+     "sport, federball"
+    ],
+    [
+     "s-golf",
+     "Golf",
+     "sport, golfplatz"
+    ],
+    [
+     "s-hockey",
+     "Eishockey",
+     "sport, eis"
+    ],
+    [
+     "s-baseball",
+     "Baseball",
+     "sport, schläger"
+    ],
+    [
+     "s-hantel",
+     "Fitnessstudio",
+     "sport, kraft, gym, training"
+    ],
+    [
+     "s-kettlebell",
+     "Krafttraining",
+     "sport, fitness, gym"
+    ],
+    [
+     "s-yoga",
+     "Yoga",
+     "sport, matte, entspannung"
+    ],
+    [
+     "s-laufen",
+     "Laufen",
+     "joggen, marathon, sport"
+    ],
+    [
+     "s-rennrad",
+     "Radsport",
+     "fahrrad, rennrad, tour"
+    ],
+    [
+     "s-bikehelm",
+     "Mountainbike",
+     "fahrrad, helm"
+    ],
+    [
+     "s-schwimmen",
+     "Schwimmen",
+     "hallenbad, freibad, sport"
+    ],
+    [
+     "s-schwimmring",
+     "Freibad",
+     "baden, schwimmbad, pool"
+    ],
+    [
+     "s-tauchen",
+     "Tauchen",
+     "schnorcheln, meer"
+    ],
+    [
+     "s-surfen",
+     "Surfen",
+     "wellen, meer, brett"
+    ],
+    [
+     "s-segeln",
+     "Segeln",
+     "boot, wasser, see"
+    ],
+    [
+     "s-kanu",
+     "Paddeln",
+     "kanu, kajak, wasser"
+    ],
+    [
+     "s-ski",
+     "Skifahren",
+     "winter, schnee, berge"
+    ],
+    [
+     "s-snowboard",
+     "Snowboard",
+     "winter, schnee"
+    ],
+    [
+     "s-schlitten",
+     "Rodeln",
+     "schlitten, winter, schnee"
+    ],
+    [
+     "s-schlittschuh",
+     "Eislaufen",
+     "schlittschuhe, winter"
+    ],
+    [
+     "s-boxen",
+     "Boxen",
+     "kampfsport, training"
+    ],
+    [
+     "s-kampfsport",
+     "Kampfsport",
+     "judo, karate, verein"
+    ],
+    [
+     "s-bogen",
+     "Bogenschießen",
+     "pfeil, ziel, sport"
+    ],
+    [
+     "s-reiten",
+     "Reiten",
+     "pferd, reitstunde, stall"
+    ],
+    [
+     "s-skateboard",
+     "Skaten",
+     "skateboard, inliner"
+    ],
+    [
+     "s-inliner",
+     "Inliner",
+     "rollschuhe, skaten"
+    ],
+    [
+     "s-bowling",
+     "Bowling",
+     "kegeln, kugel"
+    ],
+    [
+     "s-dart",
+     "Darts",
+     "pfeile, kneipe"
+    ],
+    [
+     "s-pokal",
+     "Verein",
+     "wettkampf, mitgliedsbeitrag, pokal"
+    ]
+   ]
+  ],
+  [
+   "Tiere",
+   [
+    [
+     "t-hund",
+     "Hund",
+     "haustier, welpe"
+    ],
+    [
+     "t-katze",
+     "Katze",
+     "haustier, kater"
+    ],
+    [
+     "t-kaetzchen",
+     "Kätzchen",
+     "katze, haustier"
+    ],
+    [
+     "t-hase",
+     "Kaninchen",
+     "hase, haustier"
+    ],
+    [
+     "t-hamster",
+     "Hamster",
+     "haustier, nager"
+    ],
+    [
+     "t-meerschwein",
+     "Meerschweinchen",
+     "haustier, nager"
+    ],
+    [
+     "t-vogel",
+     "Wellensittich",
+     "vogel, papagei, haustier"
+    ],
+    [
+     "t-papagei",
+     "Papagei",
+     "vogel, haustier"
+    ],
+    [
+     "t-fisch",
+     "Aquarium",
+     "fische, haustier"
+    ],
+    [
+     "t-schildkroete",
+     "Schildkröte",
+     "terrarium, haustier"
+    ],
+    [
+     "t-echse",
+     "Reptilien",
+     "echse, terrarium, gecko"
+    ],
+    [
+     "t-schlange",
+     "Schlange",
+     "terrarium, reptil"
+    ],
+    [
+     "t-pferd",
+     "Pferd",
+     "reiten, stall, pony"
+    ],
+    [
+     "t-pony",
+     "Pony",
+     "pferd, reiten"
+    ],
+    [
+     "t-esel",
+     "Esel",
+     "hof, tier"
+    ],
+    [
+     "t-kuh",
+     "Kuh",
+     "hof, rind, landwirt"
+    ],
+    [
+     "t-schwein",
+     "Schwein",
+     "hof, landwirt"
+    ],
+    [
+     "t-schaf",
+     "Schaf",
+     "hof, wolle"
+    ],
+    [
+     "t-ziege",
+     "Ziege",
+     "hof, tier"
+    ],
+    [
+     "t-huhn",
+     "Hühner",
+     "henne, eier, hof"
+    ],
+    [
+     "t-ente",
+     "Ente",
+     "teich, geflügel"
+    ],
+    [
+     "t-biene",
+     "Bienen",
+     "imker, honig"
+    ],
+    [
+     "t-schmetterling",
+     "Schmetterling",
+     "natur, insekt"
+    ],
+    [
+     "t-marienkaefer",
+     "Marienkäfer",
+     "natur, glück, insekt"
+    ],
+    [
+     "t-fuchs",
+     "Fuchs",
+     "wald, tier"
+    ],
+    [
+     "t-eule",
+     "Eule",
+     "wald, vogel"
+    ],
+    [
+     "t-igel",
+     "Igel",
+     "wald, garten"
+    ],
+    [
+     "t-reh",
+     "Reh",
+     "wald, wild"
+    ],
+    [
+     "t-baer",
+     "Bär",
+     "wald, tier"
+    ],
+    [
+     "t-elefant",
+     "Elefant",
+     "zoo, tier"
+    ],
+    [
+     "t-loewe",
+     "Löwe",
+     "zoo, tier"
+    ],
+    [
+     "t-affe",
+     "Affe",
+     "zoo, tier"
+    ],
+    [
+     "t-pinguin",
+     "Pinguin",
+     "zoo, tier"
+    ],
+    [
+     "t-delfin",
+     "Delfin",
+     "meer, tier"
+    ],
+    [
+     "t-wal",
+     "Wal",
+     "meer, tier"
+    ],
+    [
+     "t-drache",
+     "Drache",
+     "fantasie, sage"
+    ]
+   ]
+  ],
+  [
+   "Essen & Trinken",
+   [
+    [
+     "e-apfel",
+     "Obst",
+     "apfel, birne, früchte"
+    ],
+    [
+     "e-banane",
+     "Bananen",
+     "obst, früchte"
+    ],
+    [
+     "e-trauben",
+     "Trauben",
+     "obst, früchte"
+    ],
+    [
+     "e-erdbeere",
+     "Beeren",
+     "erdbeeren, obst"
+    ],
+    [
+     "e-orange",
+     "Zitrusfrüchte",
+     "orange, zitrone, obst"
+    ],
+    [
+     "e-melone",
+     "Melone",
+     "obst, sommer"
+    ],
+    [
+     "e-ananas",
+     "Ananas",
+     "obst, tropisch"
+    ],
+    [
+     "e-karotte",
+     "Gemüse",
+     "karotte, möhre, markt"
+    ],
+    [
+     "e-tomate",
+     "Tomaten",
+     "gemüse, salat"
+    ],
+    [
+     "e-salat",
+     "Salat",
+     "vegetarisch, gesund"
+    ],
+    [
+     "e-avocado",
+     "Vegan",
+     "avocado, vegetarisch, pflanzlich"
+    ],
+    [
+     "e-kartoffel",
+     "Kartoffeln",
+     "gemüse, markt"
+    ],
+    [
+     "e-mais",
+     "Mais",
+     "gemüse"
+    ],
+    [
+     "e-kaese",
+     "Käse",
+     "theke, milch"
+    ],
+    [
+     "e-milch",
+     "Milchprodukte",
+     "milch, joghurt, butter"
+    ],
+    [
+     "e-eier",
+     "Eier",
+     "frühstück, hof"
+    ],
+    [
+     "e-fleisch",
+     "Fleisch",
+     "metzger, steak"
+    ],
+    [
+     "e-wurst",
+     "Wurst",
+     "metzger, theke, wurst"
+    ],
+    [
+     "e-fisch",
+     "Fisch",
+     "theke, meer"
+    ],
+    [
+     "e-garnele",
+     "Meeresfrüchte",
+     "garnele, fisch"
+    ],
+    [
+     "e-croissant",
+     "Frühstück",
+     "croissant, brunch"
+    ],
+    [
+     "e-broetchen",
+     "Brötchen",
+     "semmel, bäcker"
+    ],
+    [
+     "e-sandwich",
+     "Sandwich",
+     "imbiss, pause"
+    ],
+    [
+     "e-burger",
+     "Burger",
+     "fastfood, imbiss"
+    ],
+    [
+     "e-pommes",
+     "Pommes",
+     "fastfood, imbiss"
+    ],
+    [
+     "e-hotdog",
+     "Imbiss",
+     "hotdog, bratwurst"
+    ],
+    [
+     "e-doener",
+     "Döner",
+     "imbiss, kebab"
+    ],
+    [
+     "e-taco",
+     "Mexikanisch",
+     "taco, restaurant"
+    ],
+    [
+     "e-sushi",
+     "Sushi",
+     "japanisch, restaurant"
+    ],
+    [
+     "e-nudelbox",
+     "Asiatisch",
+     "nudeln, imbiss, china"
+    ],
+    [
+     "e-spaghetti",
+     "Italienisch",
+     "nudeln, pasta, restaurant"
+    ],
+    [
+     "e-suppe",
+     "Suppe",
+     "eintopf, mittag"
+    ],
+    [
+     "e-mueslischale",
+     "Müsli",
+     "frühstück, haferflocken"
+    ],
+    [
+     "e-kuchen",
+     "Kuchen",
+     "torte, café"
+    ],
+    [
+     "e-geburtstagstorte",
+     "Torte",
+     "geburtstag, feier"
+    ],
+    [
+     "e-donut",
+     "Süßes",
+     "donut, naschen"
+    ],
+    [
+     "e-schokolade",
+     "Schokolade",
+     "süßigkeiten, naschen"
+    ],
+    [
+     "e-bonbon",
+     "Süßigkeiten",
+     "bonbons, naschen, kiosk"
+    ],
+    [
+     "e-keks",
+     "Kekse",
+     "gebäck, naschen"
+    ],
+    [
+     "e-eis",
+     "Eis",
+     "eisdiele, sommer"
+    ],
+    [
+     "e-popcorn",
+     "Popcorn",
+     "kino, snacks"
+    ],
+    [
+     "e-chips",
+     "Snacks",
+     "chips, knabbern"
+    ],
+    [
+     "e-tee",
+     "Tee",
+     "heißgetränk"
+    ],
+    [
+     "e-saft",
+     "Saft",
+     "getränk, smoothie"
+    ],
+    [
+     "e-limo",
+     "Limonade",
+     "softdrink, getränk, dose"
+    ],
+    [
+     "e-bier",
+     "Bier",
+     "kneipe, biergarten"
+    ],
+    [
+     "e-wein",
+     "Wein",
+     "weinhandel, restaurant"
+    ],
+    [
+     "e-cocktail",
+     "Cocktail",
+     "bar, feiern"
+    ]
+   ]
+  ],
+  [
+   "Fahrzeuge",
+   [
+    [
+     "f-kleinwagen",
+     "Zweitwagen",
+     "auto, kleinwagen"
+    ],
+    [
+     "f-suv",
+     "Familienauto",
+     "auto, suv"
+    ],
+    [
+     "f-cabrio",
+     "Cabrio",
+     "auto, sportwagen"
+    ],
+    [
+     "f-oldtimer",
+     "Oldtimer",
+     "auto, klassiker"
+    ],
+    [
+     "f-elektroauto",
+     "Elektroauto",
+     "auto, laden"
+    ],
+    [
+     "f-ladesaeule",
+     "Ladestrom",
+     "strom, elektroauto, wallbox"
+    ],
+    [
+     "f-pickup",
+     "Pick-up",
+     "auto, transporter"
+    ],
+    [
+     "f-lieferwagen",
+     "Transporter",
+     "lieferwagen, umzug"
+    ],
+    [
+     "f-wohnmobil",
+     "Wohnmobil",
+     "camper, reisen"
+    ],
+    [
+     "f-wohnwagen",
+     "Wohnwagen",
+     "camping, anhänger"
+    ],
+    [
+     "f-anhaenger",
+     "Anhänger",
+     "auto, transport"
+    ],
+    [
+     "f-motorrad",
+     "Motorrad",
+     "bike, maschine"
+    ],
+    [
+     "f-roller",
+     "Roller",
+     "motorroller, moped"
+    ],
+    [
+     "f-escooter",
+     "E-Scooter",
+     "tretroller, leihen"
+    ],
+    [
+     "f-ebike",
+     "E-Bike",
+     "fahrrad, pedelec"
+    ],
+    [
+     "f-lastenrad",
+     "Lastenrad",
+     "fahrrad, kinder"
+    ],
+    [
+     "f-fahrradschloss",
+     "Fahrradzubehör",
+     "schloss, licht, fahrrad"
+    ],
+    [
+     "f-autowaesche",
+     "Autowäsche",
+     "waschanlage, pflege"
+    ],
+    [
+     "f-motoroel",
+     "Ersatzteile",
+     "öl, teile, wartung"
+    ],
+    [
+     "f-batterie",
+     "Autobatterie",
+     "werkstatt, teile"
+    ],
+    [
+     "f-warndreieck",
+     "Pannenhilfe",
+     "automobilclub, abschleppen"
+    ],
+    [
+     "f-abschleppwagen",
+     "Abschleppdienst",
+     "panne, werkstatt"
+    ],
+    [
+     "f-hebebuehne",
+     "Inspektion",
+     "tüv, hauptuntersuchung, werkstatt"
+    ],
+    [
+     "f-kindersitz",
+     "Kindersitz",
+     "auto, kinder"
+    ],
+    [
+     "f-fahrschule",
+     "Fahrschule",
+     "führerschein, prüfung"
+    ],
+    [
+     "f-ampel",
+     "Verkehr",
+     "ampel, straße"
+    ],
+    [
+     "f-maut",
+     "Maut",
+     "vignette, autobahn, brücke"
+    ],
+    [
+     "f-garage",
+     "Garage",
+     "stellplatz, parken"
+    ],
+    [
+     "f-bus",
+     "Reisebus",
+     "bus, fahrt"
+    ],
+    [
+     "f-tram",
+     "Straßenbahn",
+     "tram, nahverkehr"
+    ],
+    [
+     "f-ubahn",
+     "U-Bahn",
+     "nahverkehr, metro"
+    ],
+    [
+     "f-schnellzug",
+     "Fernzug",
+     "bahn, ice, reise"
+    ],
+    [
+     "f-hubschrauber",
+     "Hubschrauber",
+     "fliegen, rundflug"
+    ],
+    [
+     "f-heissluftballon",
+     "Ballonfahrt",
+     "erlebnis, fliegen"
+    ],
+    [
+     "f-motorboot",
+     "Motorboot",
+     "boot, wasser"
+    ],
+    [
+     "f-faehre",
+     "Fähre",
+     "schiff, kreuzfahrt"
+    ]
+   ]
+  ],
+  [
+   "Haus & Garten",
+   [
+    [
+     "g-hochhaus",
+     "Wohnung",
+     "miete, mietshaus"
+    ],
+    [
+     "g-reihenhaus",
+     "Eigenheim",
+     "haus, familie"
+    ],
+    [
+     "g-huette",
+     "Ferienhaus",
+     "hütte, wochenende"
+    ],
+    [
+     "g-rohbau",
+     "Hausbau",
+     "bauen, neubau, bausparen"
+    ],
+    [
+     "g-umzug",
+     "Umzug",
+     "kisten, wohnung"
+    ],
+    [
+     "g-tuer",
+     "Haustür",
+     "eingang, schlüsseldienst"
+    ],
+    [
+     "g-fenster",
+     "Fenster",
+     "renovieren, haus"
+    ],
+    [
+     "g-heizung",
+     "Heizung",
+     "gas, wärme"
+    ],
+    [
+     "g-ofen",
+     "Kamin",
+     "holz, ofen, wärme"
+    ],
+    [
+     "g-gasflamme",
+     "Gas",
+     "heizen, energie"
+    ],
+    [
+     "g-wasserhahn",
+     "Wasser",
+     "abwasser, nebenkosten"
+    ],
+    [
+     "g-solar",
+     "Solaranlage",
+     "photovoltaik, strom"
+    ],
+    [
+     "g-windrad",
+     "Ökostrom",
+     "windkraft, energie"
+    ],
+    [
+     "g-steckdose",
+     "Stromzähler",
+     "strom, energie"
+    ],
+    [
+     "g-muelltonne",
+     "Müll",
+     "abfall, müllabfuhr"
+    ],
+    [
+     "g-recycling",
+     "Pfand",
+     "flaschen, recycling"
+    ],
+    [
+     "g-dusche",
+     "Bad",
+     "badezimmer, dusche"
+    ],
+    [
+     "g-toilettenpapier",
+     "Haushaltswaren",
+     "klopapier, drogerie"
+    ],
+    [
+     "g-spuelmittel",
+     "Putzmittel",
+     "reinigen, haushalt"
+    ],
+    [
+     "g-staubsauger",
+     "Staubsauger",
+     "haushalt, putzen"
+    ],
+    [
+     "g-buegeleisen",
+     "Wäsche",
+     "bügeln, waschen, reinigung"
+    ],
+    [
+     "g-kuehlschrank",
+     "Kühlschrank",
+     "küche, gerät"
+    ],
+    [
+     "g-herd",
+     "Küche",
+     "herd, kochen"
+    ],
+    [
+     "g-kochtopf",
+     "Geschirr",
+     "töpfe, küche"
+    ],
+    [
+     "g-mixer",
+     "Küchengeräte",
+     "mixer, backen"
+    ],
+    [
+     "g-kaffeemaschine",
+     "Kaffeemaschine",
+     "kaffee, küche"
+    ],
+    [
+     "g-lampe",
+     "Lampen",
+     "licht, einrichtung"
+    ],
+    [
+     "g-regal",
+     "Regal",
+     "möbel, einrichtung"
+    ],
+    [
+     "g-tisch",
+     "Esstisch",
+     "möbel, einrichtung"
+    ],
+    [
+     "g-schrank",
+     "Schrank",
+     "möbel, kleiderschrank"
+    ],
+    [
+     "g-teppich",
+     "Heimtextilien",
+     "teppich, vorhang, einrichtung"
+    ],
+    [
+     "g-kissen",
+     "Bettwäsche",
+     "decke, schlafen"
+    ],
+    [
+     "g-bild",
+     "Deko",
+     "einrichtung, bild, kerze"
+    ],
+    [
+     "g-pflanze",
+     "Zimmerpflanzen",
+     "blumen, grün"
+    ],
+    [
+     "g-blumen",
+     "Blumen",
+     "strauß, florist"
+    ],
+    [
+     "g-sonnenblume",
+     "Balkon",
+     "blumen, garten"
+    ],
+    [
+     "g-baum",
+     "Bäume",
+     "garten, natur"
+    ],
+    [
+     "g-gemuesebeet",
+     "Gemüsebeet",
+     "garten, anbau"
+    ],
+    [
+     "g-schubkarre",
+     "Gartenarbeit",
+     "garten, erde"
+    ],
+    [
+     "g-rasenmaeher",
+     "Rasenmäher",
+     "garten, gras"
+    ],
+    [
+     "g-heckenschere",
+     "Gartengeräte",
+     "hecke, garten"
+    ],
+    [
+     "g-schlauch",
+     "Bewässerung",
+     "schlauch, garten"
+    ],
+    [
+     "g-gartenhaus",
+     "Schrebergarten",
+     "laube, gartenhaus"
+    ],
+    [
+     "g-liegestuhl",
+     "Terrasse",
+     "garten, sommer"
+    ],
+    [
+     "g-pool",
+     "Pool",
+     "garten, schwimmen"
+    ],
+    [
+     "g-bohrmaschine",
+     "Heimwerken",
+     "bohren, werkzeug"
+    ],
+    [
+     "g-leiter",
+     "Renovieren",
+     "leiter, tapezieren"
+    ],
+    [
+     "g-rauchmelder",
+     "Alarmanlage",
+     "sicherheit, rauchmelder"
+    ]
+   ]
+  ],
+  [
+   "Technik",
+   [
+    [
+     "c-smartphone",
+     "Smartphone",
+     "handy, telefon"
+    ],
+    [
+     "c-tablet",
+     "Tablet",
+     "gerät, lesen"
+    ],
+    [
+     "c-laptop",
+     "Notebook",
+     "laptop, computer"
+    ],
+    [
+     "c-monitor",
+     "Monitor",
+     "bildschirm, computer"
+    ],
+    [
+     "c-tastatur",
+     "Computerzubehör",
+     "tastatur, maus"
+    ],
+    [
+     "c-drucker",
+     "Drucker",
+     "tinte, papier"
+    ],
+    [
+     "c-festplatte",
+     "Datenspeicher",
+     "festplatte, usb, backup"
+    ],
+    [
+     "c-chip",
+     "Computerteile",
+     "chip, prozessor, hardware"
+    ],
+    [
+     "c-cloud",
+     "Cloud",
+     "speicher, online, abo"
+    ],
+    [
+     "c-passwort",
+     "Passwortmanager",
+     "sicherheit, abo"
+    ],
+    [
+     "c-virenschutz",
+     "Virenschutz",
+     "sicherheit, software"
+    ],
+    [
+     "c-domain",
+     "Website",
+     "domain, hosting, internet"
+    ],
+    [
+     "c-email",
+     "E-Mail",
+     "post, nachricht"
+    ],
+    [
+     "c-chat",
+     "Messenger",
+     "nachricht, chat"
+    ],
+    [
+     "c-videoanruf",
+     "Videoanruf",
+     "konferenz, kamera"
+    ],
+    [
+     "c-ki",
+     "KI-Dienste",
+     "assistent, abo, chatbot"
+    ],
+    [
+     "c-smartwatch",
+     "Smartwatch",
+     "uhr, fitness"
+    ],
+    [
+     "c-ohrstecker",
+     "Ohrhörer",
+     "kopfhörer, musik"
+    ],
+    [
+     "c-lautsprecher",
+     "Lautsprecher",
+     "musik, box"
+    ],
+    [
+     "c-stereo",
+     "Hi-Fi",
+     "musik, anlage"
+    ],
+    [
+     "c-musikabo",
+     "Musik-Abo",
+     "streaming, musik"
+    ],
+    [
+     "c-hoerbuch",
+     "Hörbücher",
+     "podcast, abo, hören"
+    ],
+    [
+     "c-ereader",
+     "E-Books",
+     "lesen, ebook"
+    ],
+    [
+     "c-konsole",
+     "Spielkonsole",
+     "gaming, zocken"
+    ],
+    [
+     "c-handheld",
+     "Mobile Spiele",
+     "gaming, handheld"
+    ],
+    [
+     "c-vr",
+     "Virtuelle Realität",
+     "vr, brille, gaming"
+    ],
+    [
+     "c-arcade",
+     "Spielhalle",
+     "gaming, automat"
+    ],
+    [
+     "c-beamer",
+     "Heimkino",
+     "beamer, film"
+    ],
+    [
+     "c-fernbedienung",
+     "Pay-TV",
+     "fernsehen, abo"
+    ],
+    [
+     "c-satellit",
+     "Satellit",
+     "empfang, fernsehen"
+    ],
+    [
+     "c-festnetz",
+     "Festnetz",
+     "telefon, anschluss"
+    ],
+    [
+     "c-powerbank",
+     "Akkus",
+     "powerbank, laden"
+    ],
+    [
+     "c-gluehlampe",
+     "Smart Home",
+     "lampe, haus, steuerung"
+    ],
+    [
+     "c-saugroboter",
+     "Saugroboter",
+     "haushalt, roboter"
+    ],
+    [
+     "c-3ddrucker",
+     "3D-Druck",
+     "drucker, basteln"
+    ],
+    [
+     "c-loetkolben",
+     "Elektronik",
+     "löten, basteln"
+    ]
+   ]
+  ],
+  [
+   "Familie & Feste",
+   [
+    [
+     "p-familie",
+     "Familie",
+     "haushalt, eltern"
+    ],
+    [
+     "p-hochzeit",
+     "Hochzeit",
+     "heiraten, ringe"
+    ],
+    [
+     "p-brautstrauss",
+     "Brautstrauß",
+     "hochzeit, blumen"
+    ],
+    [
+     "p-geburtstag",
+     "Geburtstag",
+     "feier, party"
+    ],
+    [
+     "p-weihnachtsbaum",
+     "Weihnachten",
+     "advent, geschenke"
+    ],
+    [
+     "p-stiefel",
+     "Nikolaus",
+     "advent, süßes"
+    ],
+    [
+     "p-adventskranz",
+     "Advent",
+     "kerzen, weihnachten"
+    ],
+    [
+     "p-ostern",
+     "Ostern",
+     "eier, hase"
+    ],
+    [
+     "p-halloween",
+     "Halloween",
+     "kürbis, kostüm"
+    ],
+    [
+     "p-karneval",
+     "Fasching",
+     "karneval, kostüm"
+    ],
+    [
+     "p-feuerwerk",
+     "Silvester",
+     "feuerwerk, neujahr"
+    ],
+    [
+     "p-sekt",
+     "Jubiläum",
+     "sekt, anstoßen"
+    ],
+    [
+     "p-herz",
+     "Partnerschaft",
+     "liebe, valentinstag, date"
+    ],
+    [
+     "p-rose",
+     "Valentinstag",
+     "liebe, rose"
+    ],
+    [
+     "p-laterne",
+     "Laternenfest",
+     "martin, ramadan, licht"
+    ],
+    [
+     "p-kerze",
+     "Gedenken",
+     "kerze, trauer"
+    ],
+    [
+     "p-grab",
+     "Grabpflege",
+     "friedhof, trauer"
+    ],
+    [
+     "p-taufe",
+     "Taufe",
+     "baby, kirche"
+    ],
+    [
+     "p-kirche",
+     "Kirche",
+     "kirchensteuer, gemeinde"
+    ],
+    [
+     "p-moschee",
+     "Moschee",
+     "gemeinde, glaube"
+    ],
+    [
+     "p-synagoge",
+     "Synagoge",
+     "gemeinde, glaube"
+    ],
+    [
+     "p-tempel",
+     "Tempel",
+     "glaube, meditation"
+    ],
+    [
+     "p-schnuller",
+     "Baby",
+     "nachwuchs, geburt"
+    ],
+    [
+     "p-windeln",
+     "Windeln",
+     "baby, pflege"
+    ],
+    [
+     "p-babybett",
+     "Kinderzimmer",
+     "baby, bett"
+    ],
+    [
+     "p-schaukel",
+     "Spielplatz",
+     "kinder, schaukel"
+    ],
+    [
+     "p-schultuete",
+     "Einschulung",
+     "schule, kinder"
+    ],
+    [
+     "p-schulessen",
+     "Schulessen",
+     "kantine, mensa"
+    ],
+    [
+     "p-klassenfahrt",
+     "Klassenfahrt",
+     "schule, ausflug"
+    ],
+    [
+     "p-nachhilfe",
+     "Nachhilfe",
+     "schule, lernen"
+    ],
+    [
+     "p-puppe",
+     "Puppen",
+     "spielzeug, kinder"
+    ],
+    [
+     "p-spielzeugauto",
+     "Spielzeugautos",
+     "kinder, spielen"
+    ],
+    [
+     "p-babysitter",
+     "Babysitter",
+     "betreuung, kinder"
+    ],
+    [
+     "p-grosseltern",
+     "Großeltern",
+     "oma, opa, senioren"
+    ],
+    [
+     "p-pflegeheim",
+     "Altenpflege",
+     "senioren, pflegeheim"
+    ],
+    [
+     "p-unterhalt",
+     "Unterhalt",
+     "kinder, familie, zahlung"
+    ]
+   ]
+  ],
+  [
+   "Gesundheit & Pflege",
+   [
+    [
+     "m-krankenhaus",
+     "Krankenhaus",
+     "klinik, aufenthalt"
+    ],
+    [
+     "m-herzschlag",
+     "Vorsorge",
+     "herz, untersuchung"
+    ],
+    [
+     "m-blutdruck",
+     "Blutdruck",
+     "messen, praxis"
+    ],
+    [
+     "m-thermometer",
+     "Erkältung",
+     "fieber, krank"
+    ],
+    [
+     "m-rezept",
+     "Zuzahlung",
+     "rezept, apotheke"
+    ],
+    [
+     "m-vitamine",
+     "Vitamine",
+     "nahrungsergänzung, kapseln"
+    ],
+    [
+     "m-salbe",
+     "Salben",
+     "creme, haut"
+    ],
+    [
+     "m-impfung",
+     "Impfung",
+     "spritze, reise"
+    ],
+    [
+     "m-allergie",
+     "Allergie",
+     "heuschnupfen, spray"
+    ],
+    [
+     "m-diabetes",
+     "Diabetes",
+     "blutzucker, messen"
+    ],
+    [
+     "m-hoergeraet",
+     "Hörgerät",
+     "hören, akustiker"
+    ],
+    [
+     "m-kontaktlinsen",
+     "Kontaktlinsen",
+     "sehen, optiker"
+    ],
+    [
+     "m-gebiss",
+     "Zahnspange",
+     "zahn, kieferorthopäde"
+    ],
+    [
+     "m-zahnbuerste",
+     "Zahnpflege",
+     "zahnbürste, drogerie"
+    ],
+    [
+     "m-physio",
+     "Physiotherapie",
+     "massage, rücken"
+    ],
+    [
+     "m-psyche",
+     "Therapie",
+     "psychologie, beratung"
+    ],
+    [
+     "m-rollstuhl",
+     "Rollstuhl",
+     "hilfsmittel, reha"
+    ],
+    [
+     "m-sauna",
+     "Sauna",
+     "wellness, entspannung"
+    ],
+    [
+     "m-parfum",
+     "Parfüm",
+     "duft, drogerie"
+    ],
+    [
+     "m-nagellack",
+     "Nagelstudio",
+     "maniküre, nägel"
+    ],
+    [
+     "m-rasierer",
+     "Rasur",
+     "bart, barbier"
+    ],
+    [
+     "m-shampoo",
+     "Haarpflege",
+     "shampoo, drogerie"
+    ],
+    [
+     "m-sonnencreme",
+     "Sonnenschutz",
+     "sommer, haut"
+    ],
+    [
+     "m-tattoo",
+     "Tattoo",
+     "piercing, studio"
+    ]
+   ]
+  ],
+  [
+   "Reisen & Länder",
+   [
+    [
+     "r-reisepass",
+     "Ausweise",
+     "reisepass, visum"
+    ],
+    [
+     "r-landkarte",
+     "Rundreise",
+     "karte, route"
+    ],
+    [
+     "r-kompass",
+     "Abenteuer",
+     "kompass, outdoor"
+    ],
+    [
+     "r-hotel",
+     "Hotel",
+     "übernachtung, unterkunft"
+    ],
+    [
+     "r-zimmerkarte",
+     "Pension",
+     "zimmer, schlüssel"
+    ],
+    [
+     "r-hostel",
+     "Jugendherberge",
+     "hostel, übernachtung"
+    ],
+    [
+     "r-strandkorb",
+     "Nordsee",
+     "strandkorb, küste"
+    ],
+    [
+     "r-leuchtturm",
+     "Küste",
+     "leuchtturm, meer"
+    ],
+    [
+     "r-insel",
+     "Insel",
+     "palme, karibik"
+    ],
+    [
+     "r-berge",
+     "Berge",
+     "alpen, wandern"
+    ],
+    [
+     "r-seilbahn",
+     "Skigebiet",
+     "seilbahn, winter"
+    ],
+    [
+     "r-see",
+     "See",
+     "baden, natur"
+    ],
+    [
+     "r-wald",
+     "Wald",
+     "natur, ausflug"
+    ],
+    [
+     "r-wueste",
+     "Wüste",
+     "safari, afrika"
+    ],
+    [
+     "r-safari",
+     "Safari",
+     "afrika, tiere"
+    ],
+    [
+     "r-kreuzfahrt",
+     "Kreuzfahrt",
+     "schiff, meer"
+    ],
+    [
+     "r-souvenir",
+     "Souvenirs",
+     "andenken, urlaub"
+    ],
+    [
+     "r-postkarte",
+     "Postkarten",
+     "gruß, urlaub"
+    ],
+    [
+     "r-fernglas",
+     "Sightseeing",
+     "besichtigung, tour"
+    ],
+    [
+     "r-stadt",
+     "Städtereise",
+     "stadt, wochenende"
+    ],
+    [
+     "r-burg",
+     "Burg",
+     "schloss, ausflug"
+    ],
+    [
+     "r-paris",
+     "Frankreich",
+     "paris, eiffelturm"
+    ],
+    [
+     "r-london",
+     "Großbritannien",
+     "london, england"
+    ],
+    [
+     "r-pisa",
+     "Italien",
+     "pisa, toskana"
+    ],
+    [
+     "r-spanien",
+     "Spanien",
+     "mallorca, fächer"
+    ],
+    [
+     "r-griechenland",
+     "Griechenland",
+     "tempel, athen"
+    ],
+    [
+     "r-holland",
+     "Niederlande",
+     "holland, windmühle"
+    ],
+    [
+     "r-schweiz",
+     "Schweiz",
+     "alpen, kuhglocke"
+    ],
+    [
+     "r-oesterreich",
+     "Österreich",
+     "alpen, wien"
+    ],
+    [
+     "r-tuerkei",
+     "Türkei",
+     "istanbul, tee"
+    ],
+    [
+     "r-aegypten",
+     "Ägypten",
+     "pyramiden, afrika"
+    ],
+    [
+     "r-usa",
+     "USA",
+     "amerika, new york"
+    ],
+    [
+     "r-japan",
+     "Japan",
+     "tokio, asien"
+    ],
+    [
+     "r-indien",
+     "Indien",
+     "asien, taj mahal"
+    ],
+    [
+     "r-australien",
+     "Australien",
+     "känguru, sydney"
+    ],
+    [
+     "r-skandinavien",
+     "Skandinavien",
+     "norwegen, schweden"
+    ]
+   ]
+  ],
+  [
+   "Geld & Zeichen",
+   [
+    [
+     "z-muenzstapel",
+     "Münzen",
+     "geld, kleingeld"
+    ],
+    [
+     "z-goldbarren",
+     "Gold",
+     "edelmetall, anlage"
+    ],
+    [
+     "z-diamant",
+     "Wertsachen",
+     "diamant, schmuck"
+    ],
+    [
+     "z-schatz",
+     "Wunschliste",
+     "schatz, sparen, ziel"
+    ],
+    [
+     "z-geldautomat",
+     "Bargeld",
+     "geldautomat, abheben"
+    ],
+    [
+     "z-bank",
+     "Bank",
+     "filiale, konto"
+    ],
+    [
+     "z-karte",
+     "Prepaidkarte",
+     "karte, guthaben"
+    ],
+    [
+     "z-gutschein",
+     "Gutscheine",
+     "geschenkkarte, coupon"
+    ],
+    [
+     "z-rabatt",
+     "Rabatte",
+     "sparen, angebot"
+    ],
+    [
+     "z-rechnung",
+     "Rechnungen",
+     "zahlung, brief"
+    ],
+    [
+     "z-kalender",
+     "Monatlich",
+     "termin, abo, fällig"
+    ],
+    [
+     "z-abo",
+     "Abos",
+     "mitgliedschaft, monatlich"
+    ],
+    [
+     "z-wecker",
+     "Termine",
+     "uhr, zeit"
+    ],
+    [
+     "z-glocke",
+     "Erinnerung",
+     "glocke, hinweis"
+    ],
+    [
+     "z-diagramm",
+     "Dividenden",
+     "aktien, anlage"
+    ],
+    [
+     "z-rakete",
+     "Projekt",
+     "start, selbstständig, idee"
+    ],
+    [
+     "z-zielscheibe",
+     "Sparziel",
+     "ziel, plan"
+    ],
+    [
+     "z-idee",
+     "Ideen",
+     "einfall, plan"
+    ],
+    [
+     "z-stern",
+     "Favoriten",
+     "stern, wichtig"
+    ],
+    [
+     "z-krone",
+     "Luxus",
+     "krone, besonderes"
+    ],
+    [
+     "z-ritterhelm",
+     "Ritter",
+     "mittelalter, burg"
+    ],
+    [
+     "z-schwert",
+     "Mittelalter",
+     "schwert, schild"
+    ],
+    [
+     "z-kleeblatt",
+     "Glück",
+     "lotto, kleeblatt"
+    ],
+    [
+     "z-lotto",
+     "Lotto",
+     "glücksspiel, wetten"
+    ],
+    [
+     "z-regenbogen",
+     "Sonstiges",
+     "bunt, verschiedenes"
+    ],
+    [
+     "z-sonne",
+     "Sommer",
+     "sonne, wetter"
+    ],
+    [
+     "z-schneeflocke",
+     "Winter",
+     "schnee, kälte"
+    ],
+    [
+     "z-sparferkel",
+     "Notgroschen",
+     "rücklage, sparferkel, sparen"
+    ],
+    [
+     "z-blatt",
+     "Umwelt",
+     "natur, bio, nachhaltig"
+    ],
+    [
+     "z-erde",
+     "Klimaschutz",
+     "umwelt, spende"
+    ],
+    [
+     "z-hand",
+     "Hilfe",
+     "spende, ehrenamt"
+    ],
+    [
+     "z-megafon",
+     "Werbung",
+     "marketing, mitteilung"
+    ],
+    [
+     "z-partei",
+     "Mitgliedsbeiträge",
+     "partei, gewerkschaft, verein"
+    ],
+    [
+     "z-zigarette",
+     "Tabak",
+     "rauchen, zigaretten"
+    ],
+    [
+     "z-fragezeichen",
+     "Unklar",
+     "frage, prüfen"
+    ],
+    [
+     "z-kiste",
+     "Verschiedenes",
+     "sonstiges, kiste"
+    ]
+   ]
+  ],
+  [
+   "Krypto",
+   [
+    [
+     "y-bitcoin",
+     "Bitcoin",
+     "btc, krypto, münze"
+    ],
+    [
+     "y-ether",
+     "Ethereum",
+     "eth, ether, krypto, münze"
+    ],
+    [
+     "y-stablecoin",
+     "Stablecoin",
+     "dollar, euro, stabil, krypto"
+    ],
+    [
+     "y-altcoins",
+     "Altcoins",
+     "coins, krypto, münzen"
+    ],
+    [
+     "y-memecoin",
+     "Memecoin",
+     "hund, spaß, krypto"
+    ],
+    [
+     "y-token",
+     "Token",
+     "krypto, marke, punkte"
+    ],
+    [
+     "y-boerse",
+     "Kryptobörse",
+     "börse, handel, tausch"
+    ],
+    [
+     "y-hardware",
+     "Hardware-Wallet",
+     "wallet, stick, verwahrung"
+    ],
+    [
+     "y-wallet",
+     "Krypto-Wallet",
+     "geldbörse, guthaben"
+    ],
+    [
+     "y-app",
+     "Handy-Wallet",
+     "app, wallet, handy"
+    ],
+    [
+     "y-papier",
+     "Papier-Wallet",
+     "wallet, zettel, schlüssel"
+    ],
+    [
+     "y-backup",
+     "Wiederherstellung",
+     "seed, wörter, sicherung"
+    ],
+    [
+     "y-schluessel",
+     "Privater Schlüssel",
+     "key, zugang, wallet"
+    ],
+    [
+     "y-eis",
+     "Cold Storage",
+     "offline, verwahrung, eis"
+    ],
+    [
+     "y-verwahrung",
+     "Verwahrung",
+     "tresor, sicher, krypto"
+    ],
+    [
+     "y-mining",
+     "Mining",
+     "schürfen, abbauen, krypto"
+    ],
+    [
+     "y-miner",
+     "Mining-Rechner",
+     "asic, gerät, schürfen"
+    ],
+    [
+     "y-farm",
+     "Mining-Farm",
+     "server, anlage, schürfen"
+    ],
+    [
+     "y-grafikkarte",
+     "Grafikkarte",
+     "gpu, computer, mining"
+    ],
+    [
+     "y-strom",
+     "Mining-Strom",
+     "energie, kosten, stromkosten"
+    ],
+    [
+     "y-blockchain",
+     "Blockchain",
+     "kette, blöcke, krypto"
+    ],
+    [
+     "y-block",
+     "Block",
+     "würfel, belohnung, krypto"
+    ],
+    [
+     "y-node",
+     "Eigener Knoten",
+     "node, server, netzwerk"
+    ],
+    [
+     "y-netz",
+     "Netzwerk",
+     "knoten, verbindung, krypto"
+    ],
+    [
+     "y-blitz",
+     "Schnelle Zahlung",
+     "sofort, lightning, senden"
+    ],
+    [
+     "y-staking",
+     "Staking",
+     "belohnung, zinsen, krypto"
+    ],
+    [
+     "y-ernte",
+     "Krypto-Erträge",
+     "zinsen, belohnung, ertrag"
+    ],
+    [
+     "y-airdrop",
+     "Airdrop",
+     "geschenk, gratis, krypto"
+    ],
+    [
+     "y-nft",
+     "NFT",
+     "kunst, sammeln, digital"
+    ],
+    [
+     "y-pixel",
+     "Digitale Kunst",
+     "pixel, nft, bild"
+    ],
+    [
+     "y-land",
+     "Virtuelles Land",
+     "metaverse, spiel, welt"
+    ],
+    [
+     "y-spiel",
+     "Krypto-Spiele",
+     "gaming, spielen, token"
+    ],
+    [
+     "y-defi",
+     "DeFi",
+     "bank, dezentral, krypto"
+    ],
+    [
+     "y-pool",
+     "Liquidität",
+     "pool, einlage, krypto"
+    ],
+    [
+     "y-bruecke",
+     "Bridge",
+     "brücke, wechsel, netzwerk"
+    ],
+    [
+     "y-gebuehr",
+     "Netzwerkgebühr",
+     "gas, gebühr, kosten"
+    ],
+    [
+     "y-vertrag",
+     "Smart Contract",
+     "vertrag, automatisch, krypto"
+    ],
+    [
+     "y-mond",
+     "Kursanstieg",
+     "gewinn, mond, höhenflug"
+    ],
+    [
+     "y-bulle",
+     "Bullenmarkt",
+     "steigend, börse, gewinn"
+    ],
+    [
+     "y-baer",
+     "Bärenmarkt",
+     "fallend, börse, verlust"
+    ],
+    [
+     "y-halving",
+     "Halving",
+     "halbierung, bitcoin"
+    ],
+    [
+     "y-kerzen",
+     "Trading",
+     "kurse, handel, chart"
+    ],
+    [
+     "y-steuer",
+     "Krypto-Steuer",
+     "steuer, gewinn, erklärung"
+    ],
+    [
+     "y-karte",
+     "Krypto-Karte",
+     "kreditkarte, bezahlen"
+    ],
+    [
+     "y-automat",
+     "Krypto-Automat",
+     "atm, kaufen, automat"
+    ],
+    [
+     "y-zahlen",
+     "Mit Krypto zahlen",
+     "bezahlen, laden, kasse"
+    ],
+    [
+     "y-halten",
+     "Langfristig halten",
+     "hodl, anlage, krypto"
+    ],
+    [
+     "y-sparplan",
+     "Krypto-Sparplan",
+     "monatlich, kaufen, sparen"
+    ]
+   ]
+  ],
+  [
+   "Geldanlage",
+   [
+    [
+     "a-aktie",
+     "Einzelaktien",
+     "aktie, wertpapier, börse"
+    ],
+    [
+     "a-fonds",
+     "Fonds",
+     "anlage, korb, wertpapier"
+    ],
+    [
+     "a-anleihe",
+     "Anleihen",
+     "staatsanleihe, wertpapier"
+    ],
+    [
+     "a-tagesgeld",
+     "Tagesgeld",
+     "zinsen, konto, sparen"
+    ],
+    [
+     "a-festgeld",
+     "Festgeld",
+     "zinsen, laufzeit, konto"
+    ],
+    [
+     "a-zinsen",
+     "Zinsen",
+     "zins, ertrag"
+    ],
+    [
+     "a-silber",
+     "Silber",
+     "edelmetall, barren, anlage"
+    ],
+    [
+     "a-goldmuenze",
+     "Goldmünze",
+     "edelmetall, anlage, sammeln"
+    ],
+    [
+     "a-muenzalbum",
+     "Münzsammlung",
+     "sammeln, münzen, album"
+    ],
+    [
+     "a-gemaelde",
+     "Kunst",
+     "gemälde, bild, sammlung"
+    ],
+    [
+     "a-mietshaus",
+     "Vermietung",
+     "miete, wohnung, einnahmen"
+    ],
+    [
+     "a-immofonds",
+     "Immobilienfonds",
+     "immobilien, anlage, reit"
+    ],
+    [
+     "a-bausparen",
+     "Bausparen",
+     "haus, sparen, vertrag"
+    ],
+    [
+     "a-rente",
+     "Rente",
+     "ruhestand, vorsorge, alter"
+    ],
+    [
+     "a-betrieb",
+     "Betriebsrente",
+     "vorsorge, arbeit, firma"
+    ],
+    [
+     "a-kinderdepot",
+     "Sparen fürs Kind",
+     "kinderdepot, junior, vorsorge"
+    ],
+    [
+     "a-erbe",
+     "Erbschaft",
+     "erbe, nachlass, familie"
+    ],
+    [
+     "a-schenkung",
+     "Schenkung",
+     "geldgeschenk, familie"
+    ],
+    [
+     "a-crowd",
+     "Crowdfunding",
+     "gemeinschaft, projekt, beteiligung"
+    ],
+    [
+     "a-rohstoffe",
+     "Rohstoffe",
+     "öl, weizen, anlage"
+    ],
+    [
+     "a-windrad",
+     "Windkraft",
+     "grün, energie, beteiligung"
+    ],
+    [
+     "a-robo",
+     "Robo-Advisor",
+     "automatisch, anlage, berater"
+    ],
+    [
+     "a-schulden",
+     "Schulden abbauen",
+     "tilgung, kredit, raten"
+    ],
+    [
+     "a-waage",
+     "Umschichten",
+     "rebalancing, ausgleich, depot"
+    ]
+   ]
+  ],
+  [
+   "Versicherungen",
+   [
+    [
+     "v-vase",
+     "Privathaftpflicht",
+     "haftpflicht, schaden"
+    ],
+    [
+     "v-hund",
+     "Hundehaftpflicht",
+     "hund, haftpflicht, tier"
+    ],
+    [
+     "v-pferd",
+     "Pferdehaftpflicht",
+     "pferd, haftpflicht, tier"
+    ],
+    [
+     "v-auto",
+     "Kfz-Versicherung",
+     "auto, haftpflicht, kfz"
+    ],
+    [
+     "v-kasko",
+     "Vollkasko",
+     "auto, unfall, schaden"
+    ],
+    [
+     "v-motorrad",
+     "Motorradversicherung",
+     "motorrad, kfz"
+    ],
+    [
+     "v-rad",
+     "Fahrradversicherung",
+     "fahrrad, diebstahl"
+    ],
+    [
+     "v-handy",
+     "Handyversicherung",
+     "handy, display, schaden"
+    ],
+    [
+     "v-hausrat",
+     "Hausratversicherung",
+     "möbel, wohnung"
+    ],
+    [
+     "v-gebaeude",
+     "Wohngebäude",
+     "haus, gebäude, eigentum"
+    ],
+    [
+     "v-flut",
+     "Elementarschäden",
+     "hochwasser, sturm, haus"
+    ],
+    [
+     "v-glas",
+     "Glasversicherung",
+     "fenster, glas, schaden"
+    ],
+    [
+     "v-katze",
+     "Tierkrankenversicherung",
+     "katze, tierarzt, op"
+    ],
+    [
+     "v-storno",
+     "Reiserücktritt",
+     "reise, urlaub, storno"
+    ],
+    [
+     "v-ausland",
+     "Auslandskrankenschutz",
+     "reise, krank, ausland"
+    ],
+    [
+     "v-pflege",
+     "Pflegeversicherung",
+     "pflege, alter"
+    ],
+    [
+     "v-sterbegeld",
+     "Sterbegeld",
+     "vorsorge, bestattung"
+    ],
+    [
+     "v-familie",
+     "Risikoleben",
+     "familie, vorsorge, leben"
+    ],
+    [
+     "v-cyber",
+     "Cyberversicherung",
+     "computer, internet, betrug"
+    ],
+    [
+     "v-schluessel",
+     "Schlüsselversicherung",
+     "schlüssel, verlust"
+    ],
+    [
+     "v-bau",
+     "Bauherrenversicherung",
+     "hausbau, haftpflicht"
+    ],
+    [
+     "v-instrument",
+     "Instrumentenversicherung",
+     "musik, instrument"
+    ],
+    [
+     "v-schutzbrief",
+     "Schutzbrief",
+     "panne, auto, hilfe"
+    ],
+    [
+     "v-garantie",
+     "Garantie",
+     "verlängerung, gerät, reparatur"
+    ]
+   ]
+  ],
+  [
+   "Selbstständig",
+   [
+    [
+     "n-kasse",
+     "Kasse",
+     "laden, umsatz, einnahmen"
+    ],
+    [
+     "n-angebot",
+     "Angebote",
+     "kunden, auftrag"
+    ],
+    [
+     "n-handschlag",
+     "Aufträge",
+     "kunden, geschäft, vertrag"
+    ],
+    [
+     "n-visitenkarte",
+     "Visitenkarten",
+     "werbung, druck, kontakt"
+    ],
+    [
+     "n-coworking",
+     "Coworking",
+     "büro, arbeitsplatz, miete"
+    ],
+    [
+     "n-besprechung",
+     "Besprechung",
+     "meeting, team, termin"
+    ],
+    [
+     "n-messe",
+     "Messe",
+     "ausstellung, stand, event"
+    ],
+    [
+     "n-bewirtung",
+     "Bewirtung",
+     "geschäftsessen, kunden"
+    ],
+    [
+     "n-porto",
+     "Porto",
+     "brief, versand, post"
+    ],
+    [
+     "n-material",
+     "Büromaterial",
+     "büro, stifte, klebeband"
+    ],
+    [
+     "n-ordner",
+     "Buchhaltung",
+     "ordner, belege, ablage"
+    ],
+    [
+     "n-stempel",
+     "Stempel",
+     "büro, amt"
+    ],
+    [
+     "n-abakus",
+     "Steuerberater",
+     "steuer, abschluss, beratung"
+    ],
+    [
+     "n-ust",
+     "Umsatzsteuer",
+     "mehrwertsteuer, finanzamt"
+    ],
+    [
+     "n-firmenkonto",
+     "Geschäftskonto",
+     "firma, bank, konto"
+    ],
+    [
+     "n-gruendung",
+     "Gründung",
+     "start, firma, idee"
+    ],
+    [
+     "n-team",
+     "Mitarbeiter",
+     "personal, lohn, team"
+    ],
+    [
+     "n-homeoffice",
+     "Homeoffice",
+     "zuhause, arbeitszimmer"
+    ],
+    [
+     "n-onlineshop",
+     "Eigener Onlineshop",
+     "verkauf, internet, laden"
+    ],
+    [
+     "n-marktstand",
+     "Marktstand",
+     "markt, verkauf"
+    ],
+    [
+     "n-flohmarkt",
+     "Flohmarkt",
+     "gebraucht, verkaufen, trödel"
+    ],
+    [
+     "n-studio",
+     "Videos",
+     "kanal, kamera, inhalte"
+    ],
+    [
+     "n-podcast",
+     "Podcast",
+     "audio, aufnahme, mikrofon"
+    ],
+    [
+     "n-trinkgeld",
+     "Trinkgeld",
+     "service, einnahmen"
+    ]
+   ]
+  ],
+  [
+   "Ämter & Verträge",
+   [
+    [
+     "o-fuehrerschein",
+     "Führerschein",
+     "auto, ausweis, amt"
+    ],
+    [
+     "o-kennzeichen",
+     "Zulassung",
+     "kfz, kennzeichen, auto"
+    ],
+    [
+     "o-hammer",
+     "Gericht",
+     "recht, anwalt, urteil"
+    ],
+    [
+     "o-notar",
+     "Notar",
+     "beglaubigung, vertrag, urkunde"
+    ],
+    [
+     "o-grundbuch",
+     "Grundbuch",
+     "immobilie, eintrag, amt"
+    ],
+    [
+     "o-standesamt",
+     "Standesamt",
+     "hochzeit, urkunde, amt"
+    ],
+    [
+     "o-finanzamt",
+     "Finanzamt",
+     "steuer, behörde"
+    ],
+    [
+     "o-steuererklaerung",
+     "Steuererklärung",
+     "steuer, formular"
+    ],
+    [
+     "o-grundsteuer",
+     "Grundsteuer",
+     "haus, steuer"
+    ],
+    [
+     "o-hundesteuer",
+     "Hundesteuer",
+     "hund, steuer, marke"
+    ],
+    [
+     "o-kfzsteuer",
+     "Kfz-Steuer",
+     "auto, steuer"
+    ],
+    [
+     "o-bauantrag",
+     "Bauantrag",
+     "genehmigung, plan, haus"
+    ],
+    [
+     "o-visum",
+     "Visum",
+     "reise, einreise, pass"
+    ],
+    [
+     "o-zoll",
+     "Zoll",
+     "einfuhr, paket, gebühr"
+    ],
+    [
+     "o-einschreiben",
+     "Einschreiben",
+     "brief, post, zustellung"
+    ],
+    [
+     "o-wartenummer",
+     "Wartenummer",
+     "amt, warten, termin"
+    ],
+    [
+     "o-kurtaxe",
+     "Kurtaxe",
+     "urlaub, abgabe, gebühr"
+    ],
+    [
+     "o-elterngeld",
+     "Elterngeld",
+     "baby, familie, zuschuss"
+    ],
+    [
+     "o-wohngeld",
+     "Wohngeld",
+     "miete, zuschuss"
+    ],
+    [
+     "o-bafoeg",
+     "Bafög",
+     "studium, zuschuss, darlehen"
+    ],
+    [
+     "o-arbeitsamt",
+     "Arbeitslosengeld",
+     "jobcenter, arbeit, zuschuss"
+    ],
+    [
+     "o-gewerkschaft",
+     "Gewerkschaft",
+     "beitrag, arbeit, verein"
+    ],
+    [
+     "o-friedenstaube",
+     "Verein & Politik",
+     "ehrenamt, beitrag"
+    ],
+    [
+     "o-kuendigung",
+     "Kündigung",
+     "vertrag, ende"
+    ]
+   ]
+  ],
+  [
+   "Rund ums Wohnen",
+   [
+    [
+     "l-kaution",
+     "Kaution",
+     "miete, wohnung, bürgschaft"
+    ],
+    [
+     "l-nebenkosten",
+     "Nebenkosten",
+     "abrechnung, wasser, heizung"
+    ],
+    [
+     "l-hausmeister",
+     "Hausmeister",
+     "hausverwaltung, dienst"
+    ],
+    [
+     "l-keller",
+     "Keller",
+     "abstellraum, lager"
+    ],
+    [
+     "l-aufzug",
+     "Aufzug",
+     "haus, wartung"
+    ],
+    [
+     "l-wg",
+     "WG",
+     "mitbewohner, wohngemeinschaft"
+    ],
+    [
+     "l-schluesseldienst",
+     "Schlüsseldienst",
+     "notdienst, tür"
+    ],
+    [
+     "l-lager",
+     "Einlagern",
+     "lagerraum, möbel, box"
+    ],
+    [
+     "l-wasserfilter",
+     "Trinkwasser",
+     "filter, sprudel, wasser"
+    ],
+    [
+     "l-kerze",
+     "Kerzen",
+     "deko, duft"
+    ],
+    [
+     "l-ventilator",
+     "Ventilator",
+     "sommer, kühlen"
+    ],
+    [
+     "l-klima",
+     "Klimaanlage",
+     "kühlen, wärmepumpe"
+    ],
+    [
+     "l-teppich",
+     "Teppich",
+     "einrichtung, boden"
+    ],
+    [
+     "l-vorhang",
+     "Vorhänge",
+     "gardinen, fenster"
+    ],
+    [
+     "l-spiegel",
+     "Spiegel",
+     "bad, einrichtung"
+    ],
+    [
+     "l-wanduhr",
+     "Wanduhr",
+     "zeit, einrichtung"
+    ],
+    [
+     "l-einkaufsliste",
+     "Einkaufsliste",
+     "planen, notiz, haushalt"
+    ],
+    [
+     "l-tiefkuehl",
+     "Tiefkühlkost",
+     "gefroren, eis, vorrat"
+    ],
+    [
+     "l-wochenmarkt",
+     "Wochenmarkt",
+     "markt, gemüse, regional"
+    ],
+    [
+     "l-aenderung",
+     "Änderungsschneiderei",
+     "kleidung, nähen"
+    ],
+    [
+     "l-schuhmacher",
+     "Schuhmacher",
+     "schuhe, reparatur"
+    ],
+    [
+     "l-waschsalon",
+     "Waschsalon",
+     "wäsche, reinigung"
+    ],
+    [
+     "l-reinigung",
+     "Textilreinigung",
+     "anzug, bügeln"
+    ],
+    [
+     "l-werkzeugverleih",
+     "Werkzeug leihen",
+     "leihen, baumarkt"
+    ]
+   ]
+  ],
+  [
+   "Ausgehen & Erleben",
+   [
+    [
+     "u-disco",
+     "Disco",
+     "club, tanzen, party"
+    ],
+    [
+     "u-biergarten",
+     "Biergarten",
+     "bier, draußen, sommer"
+    ],
+    [
+     "u-weinprobe",
+     "Weinprobe",
+     "wein, verkostung"
+    ],
+    [
+     "u-kabarett",
+     "Kabarett",
+     "comedy, bühne, lachen"
+    ],
+    [
+     "u-oper",
+     "Oper",
+     "klassik, theater"
+    ],
+    [
+     "u-ballett",
+     "Ballett",
+     "tanz, bühne"
+    ],
+    [
+     "u-musical",
+     "Musical",
+     "theater, bühne, musik"
+    ],
+    [
+     "u-orchester",
+     "Orchester",
+     "klassik, konzert"
+    ],
+    [
+     "u-festival",
+     "Festival",
+     "open air, musik, zelt"
+    ],
+    [
+     "u-riesenrad",
+     "Volksfest",
+     "kirmes, jahrmarkt, rummel"
+    ],
+    [
+     "u-zirkus",
+     "Zirkus",
+     "zelt, artisten"
+    ],
+    [
+     "u-zoo",
+     "Tierpark",
+     "zoo, ausflug"
+    ],
+    [
+     "u-planetarium",
+     "Planetarium",
+     "weltraum, sterne"
+    ],
+    [
+     "u-escape",
+     "Escape Room",
+     "rätsel, gruppe"
+    ],
+    [
+     "u-kartbahn",
+     "Kartbahn",
+     "rennen, fahren"
+    ],
+    [
+     "u-minigolf",
+     "Minigolf",
+     "spiel, ausflug"
+    ],
+    [
+     "u-trampolin",
+     "Trampolinpark",
+     "springen, kinder"
+    ],
+    [
+     "u-kletterwald",
+     "Kletterwald",
+     "seil, abenteuer"
+    ],
+    [
+     "u-rutsche",
+     "Erlebnisbad",
+     "rutsche, wasserpark"
+    ],
+    [
+     "u-picknick",
+     "Picknick",
+     "draußen, ausflug"
+    ],
+    [
+     "u-stadion",
+     "Stadion",
+     "fußball, tickets, fan"
+    ],
+    [
+     "u-fanschal",
+     "Fanartikel",
+     "verein, trikot, schal"
+    ],
+    [
+     "u-billard",
+     "Billard",
+     "kneipe, spiel"
+    ],
+    [
+     "u-kicker",
+     "Tischkicker",
+     "kneipe, spiel"
+    ]
+   ]
+  ],
+  [
+   "Schule & Kurse",
+   [
+    [
+     "j-sprache",
+     "Sprachkurs",
+     "sprache, lernen"
+    ],
+    [
+     "j-kochkurs",
+     "Kochkurs",
+     "kochen, lernen"
+    ],
+    [
+     "j-ersthilfe",
+     "Erste Hilfe",
+     "kurs, notfall"
+    ],
+    [
+     "j-schwimmkurs",
+     "Schwimmkurs",
+     "kinder, schwimmen"
+    ],
+    [
+     "j-malkurs",
+     "Malkurs",
+     "kunst, malen"
+    ],
+    [
+     "j-fotokurs",
+     "Fotokurs",
+     "kamera, lernen"
+    ],
+    [
+     "j-zirkel",
+     "Mathe",
+     "geometrie, schule"
+    ],
+    [
+     "j-hefte",
+     "Schulhefte",
+     "schule, papier"
+    ],
+    [
+     "j-fueller",
+     "Schreibwaren",
+     "füller, schule"
+    ],
+    [
+     "j-farbkasten",
+     "Farbkasten",
+     "malen, schule, kunst"
+    ],
+    [
+     "j-sportbeutel",
+     "Schulsport",
+     "turnen, schule"
+    ],
+    [
+     "j-semester",
+     "Semesterbeitrag",
+     "uni, studium"
+    ],
+    [
+     "j-wohnheim",
+     "Wohnheim",
+     "studium, zimmer"
+    ],
+    [
+     "j-bibliothek",
+     "Bibliothek",
+     "bücher, ausleihe"
+    ],
+    [
+     "j-arbeit",
+     "Abschlussarbeit",
+     "druck, bindung, studium"
+    ],
+    [
+     "j-globus",
+     "Erdkunde",
+     "geografie, schule"
+    ],
+    [
+     "j-mikroskop",
+     "Biologie",
+     "schule, natur"
+    ],
+    [
+     "j-chemie",
+     "Chemie",
+     "schule, experiment"
+    ],
+    [
+     "j-vokabeln",
+     "Vokabeln",
+     "karten, lernen"
+    ],
+    [
+     "j-onlinekurs",
+     "Online-Kurs",
+     "video, lernen, internet"
+    ],
+    [
+     "j-chor",
+     "Chor",
+     "singen, musik"
+    ],
+    [
+     "j-pfadfinder",
+     "Pfadfinder",
+     "jugend, zeltlager"
+    ],
+    [
+     "j-ferienlager",
+     "Ferienlager",
+     "kinder, zelten"
+    ],
+    [
+     "j-abschluss",
+     "Abschlussfeier",
+     "abitur, zeugnis"
+    ]
+   ]
+  ],
+  [
+   "Weitere Länder",
+   [
+    [
+     "i-portugal",
+     "Portugal",
+     "urlaub, lissabon"
+    ],
+    [
+     "i-kroatien",
+     "Kroatien",
+     "urlaub, adria"
+    ],
+    [
+     "i-polen",
+     "Polen",
+     "urlaub, reise"
+    ],
+    [
+     "i-tschechien",
+     "Tschechien",
+     "prag, reise"
+    ],
+    [
+     "i-ungarn",
+     "Ungarn",
+     "budapest, reise"
+    ],
+    [
+     "i-daenemark",
+     "Dänemark",
+     "kopenhagen, reise"
+    ],
+    [
+     "i-norwegen",
+     "Norwegen",
+     "fjord, reise"
+    ],
+    [
+     "i-finnland",
+     "Finnland",
+     "lappland, reise"
+    ],
+    [
+     "i-island",
+     "Island",
+     "vulkan, reise"
+    ],
+    [
+     "i-irland",
+     "Irland",
+     "dublin, reise"
+    ],
+    [
+     "i-schottland",
+     "Schottland",
+     "highlands, reise"
+    ],
+    [
+     "i-belgien",
+     "Belgien",
+     "brüssel, reise"
+    ],
+    [
+     "i-china",
+     "China",
+     "peking, reise"
+    ],
+    [
+     "i-thailand",
+     "Thailand",
+     "bangkok, reise"
+    ],
+    [
+     "i-vietnam",
+     "Vietnam",
+     "hanoi, reise"
+    ],
+    [
+     "i-suedkorea",
+     "Südkorea",
+     "seoul, reise"
+    ],
+    [
+     "i-indonesien",
+     "Indonesien",
+     "bali, reise"
+    ],
+    [
+     "i-mexiko",
+     "Mexiko",
+     "urlaub, reise"
+    ],
+    [
+     "i-brasilien",
+     "Brasilien",
+     "rio, reise"
+    ],
+    [
+     "i-peru",
+     "Peru",
+     "anden, reise"
+    ],
+    [
+     "i-kanada",
+     "Kanada",
+     "reise, ahorn"
+    ],
+    [
+     "i-marokko",
+     "Marokko",
+     "marrakesch, reise"
+    ],
+    [
+     "i-neuseeland",
+     "Neuseeland",
+     "reise, kiwi"
+    ],
+    [
+     "i-emirate",
+     "Emirate",
+     "dubai, reise"
+    ]
+   ]
+  ]
+ ]
+}

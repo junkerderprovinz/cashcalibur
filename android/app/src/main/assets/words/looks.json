@@ -1,0 +1,1259 @@
+{
+ "marks": {
+  "app-finanzguru": {
+   "tile": "#0ffdd9",
+   "ink": "#161616",
+   "lit": true
+  },
+  "app-wallet": {
+   "tile": "#4cd292",
+   "ink": "#161616",
+   "lit": true
+  },
+  "app-ynab": {
+   "tile": "#3b5eda",
+   "ink": "#ffffff"
+  },
+  "app-moneymoney": {
+   "tile": "#184bb0",
+   "ink": "#ffffff"
+  },
+  "app-outbank": {
+   "tile": "#005aa0",
+   "ink": "#ffffff",
+   "lit": true
+  },
+  "app-monarch": {
+   "tile": "#ff692d",
+   "ink": "#ffffff"
+  },
+  "app-securo": {
+   "tile": "#6767e7",
+   "ink": "#ffffff"
+  },
+  "app-firefly": {
+   "tile": "#cd5029",
+   "ink": "#ffffff"
+  },
+  "app-finanzblick": {
+   "tile": "#fa7d19",
+   "ink": "#161616"
+  },
+  "app-lexware": {
+   "tile": "#ff4554",
+   "ink": "#161616"
+  },
+  "app-moneymanager": {
+   "tile": "#ee4233",
+   "ink": "#ffffff"
+  },
+  "app-monefy": {
+   "tile": "#6cbd8f",
+   "ink": "#161616"
+  },
+  "app-actual": {
+   "tile": "#6b46c1",
+   "ink": "#ffffff"
+  },
+  "app-quicken": {
+   "tile": "#eb0130",
+   "ink": "#ffffff"
+  },
+  "app-banking4": {
+   "tile": "#2e6399",
+   "ink": "#ffffff",
+   "lit": true
+  },
+  "app-gnucash": {
+   "tile": "#4e9a06",
+   "ink": "#161616",
+   "lit": true
+  },
+  "app-onemoney": {
+   "tile": "#f031b4",
+   "ink": "#161616",
+   "lit": true
+  },
+  "app-moneytracker": {
+   "tile": "#268960",
+   "ink": "#ffffff",
+   "lit": true
+  },
+  "app-sure": {
+   "tile": "#61a446",
+   "ink": "#161616"
+  },
+  "app-cashew": {
+   "tile": "#f5b759",
+   "ink": "#161616",
+   "lit": true
+  },
+  "app-ezbookkeeping": {
+   "tile": "#c67f4a",
+   "ink": "#161616",
+   "lit": true
+  },
+  "way-enable": {
+   "tile": "#111111",
+   "ink": "#ffffff"
+  },
+  "way-fints": {
+   "tile": "#111111",
+   "ink": "#ffffff",
+   "word": true
+  },
+  "way-simplefin": {
+   "tile": "#0088cc",
+   "ink": "#ffffff"
+  },
+  "way-lunchflow": {
+   "tile": "#fbca46",
+   "ink": "#161616"
+  },
+  "way-snaptrade": {
+   "tile": "#045856",
+   "ink": "#ffffff"
+  },
+  "way-akahu": {
+   "tile": "#111111",
+   "ink": "#ffffff"
+  },
+  "way-pluggy": {
+   "tile": "#ef294b",
+   "ink": "#ffffff",
+   "lit": true
+  },
+  "way-up": {
+   "tile": "#ff705c",
+   "ink": "#ffffff"
+  },
+  "way-monobank": {
+   "tile": "#23262e",
+   "ink": "#ffffff",
+   "word": true
+  },
+  "coin-ada": {
+   "tile": "#0133ad",
+   "ink": "#ffffff"
+  },
+  "coin-bnb": {
+   "tile": "#f0b90b",
+   "ink": "#161616"
+  },
+  "coin-btc": {
+   "tile": "#f7931a",
+   "ink": "#ffffff"
+  },
+  "coin-doge": {
+   "tile": "#c2a633",
+   "ink": "#ffffff"
+  },
+  "coin-dot": {
+   "tile": "#e6007a",
+   "ink": "#ffffff"
+  },
+  "coin-eth": {
+   "tile": "#627eea",
+   "ink": "#ffffff"
+  },
+  "coin-ltc": {
+   "tile": "#a6a9aa",
+   "ink": "#ffffff"
+  },
+  "coin-sol": {
+   "tile": "#9945ff",
+   "ink": "#ffffff"
+  },
+  "coin-sui": {
+   "tile": "#4da2ff",
+   "ink": "#ffffff"
+  },
+  "coin-usdc": {
+   "tile": "#2775ca",
+   "ink": "#ffffff"
+  },
+  "coin-usdt": {
+   "tile": "#50af95",
+   "ink": "#ffffff"
+  },
+  "coin-xrp": {
+   "tile": "#23292f",
+   "ink": "#ffffff"
+  },
+  "ki-vllm": {
+   "tile": "#30A2FF",
+   "ink": "#111111",
+   "lit": true
+  },
+  "ki-groq": {
+   "tile": "#F55036",
+   "ink": "#ffffff",
+   "lit": true
+  },
+  "ki-deepseek": {
+   "tile": "#4D6BFE",
+   "ink": "#ffffff",
+   "lit": true
+  },
+  "ki-cohere": {
+   "tile": "#39594D",
+   "ink": "#ffffff",
+   "lit": true
+  },
+  "ki-together": {
+   "tile": "#0F6FFF",
+   "ink": "#ffffff",
+   "lit": true
+  },
+  "ki-fireworks": {
+   "tile": "#5019C5",
+   "ink": "#ffffff",
+   "lit": true
+  },
+  "ki-huggingface": {
+   "tile": "#FFD21E",
+   "ink": "#111111",
+   "lit": true
+  },
+  "ki-azure": {
+   "tile": "#0078d4",
+   "ink": "#ffffff",
+   "lit": true
+  },
+  "ki-bedrock": {
+   "tile": "#232F3E",
+   "ink": "#ffffff",
+   "lit": true
+  },
+  "ki-nvidia": {
+   "tile": "#74B71B",
+   "ink": "#111111",
+   "lit": true
+  },
+  "ki-cerebras": {
+   "tile": "#F15A29",
+   "ink": "#ffffff",
+   "lit": true
+  },
+  "ki-zai": {
+   "tile": "#1F1F1F",
+   "ink": "#ffffff"
+  },
+  "ki-minimax": {
+   "tile": "#FE603C",
+   "ink": "#ffffff",
+   "lit": true
+  },
+  "ki-deepinfra": {
+   "tile": "#2A3275",
+   "ink": "#ffffff",
+   "lit": true
+  },
+  "ki-venice": {
+   "tile": "#E05A2D",
+   "ink": "#ffffff",
+   "lit": true
+  },
+  "ki-xinference": {
+   "tile": "#6D3FD1",
+   "ink": "#ffffff",
+   "lit": true
+  },
+  "ki-llamacpp": {
+   "tile": "#111111",
+   "ink": "#ffffff"
+  },
+  "ki-localai": {
+   "tile": "#3377a0",
+   "ink": "#ffffff"
+  },
+  "ki-gemini": {
+   "tile": "#3186ff",
+   "ink": "#ffffff",
+   "lit": true
+  },
+  "ki-mistral": {
+   "tile": "#fa500f",
+   "ink": "#ffffff",
+   "lit": true
+  },
+  "ki-openwebui": {
+   "tile": "#000000",
+   "ink": "#ffffff"
+  },
+  "ki-anythingllm": {
+   "tile": "#222627",
+   "ink": "#ffffff"
+  },
+  "ki-jan": {
+   "tile": "#ffca28",
+   "ink": "#161616",
+   "lit": true
+  },
+  "ki-msty": {
+   "tile": "#198fe1",
+   "ink": "#ffffff",
+   "lit": true
+  },
+  "ki-kimi": {
+   "tile": "#000000",
+   "ink": "#ffffff"
+  },
+  "ki-claude": {
+   "tile": "#d97757",
+   "ink": "#ffffff"
+  },
+  "ki-openai": {
+   "tile": "#000000",
+   "ink": "#ffffff"
+  },
+  "ki-lmstudio": {
+   "tile": "#000000",
+   "ink": "#ffffff"
+  },
+  "ki-ollama": {
+   "tile": "#ffffff",
+   "ink": "#000000"
+  },
+  "ki-openrouter": {
+   "tile": "#94a3b8",
+   "ink": "#0b0f16"
+  },
+  "ki-grok": {
+   "tile": "#000000",
+   "ink": "#ffffff"
+  },
+  "ki-perplexity": {
+   "tile": "#1fb8cd",
+   "ink": "#ffffff"
+  },
+  "ki-qwen": {
+   "tile": "#6950ef",
+   "ink": "#ffffff"
+  },
+  "exchange-binance": {
+   "tile": "#F0B90B",
+   "ink": "#161616"
+  },
+  "exchange-kraken": {
+   "tile": "#5841D8",
+   "ink": "#FFFFFF"
+  },
+  "exchange-bitfinex": {
+   "tile": "#03CA9B",
+   "ink": "#161616"
+  },
+  "exchange-bitget": {
+   "tile": "#00F0FF",
+   "ink": "#161616"
+  },
+  "exchange-bitpanda": {
+   "tile": "#0B5D45",
+   "ink": "#FFFFFF"
+  },
+  "exchange-bitstamp": {
+   "tile": "#17A05A",
+   "ink": "#FFFFFF"
+  },
+  "exchange-bitvavo": {
+   "tile": "#0051FF",
+   "ink": "#FFFFFF"
+  },
+  "exchange-btcde": {
+   "tile": "#F29100",
+   "ink": "#161616"
+  },
+  "exchange-bybit": {
+   "tile": "#F7A600",
+   "ink": "#161616",
+   "word": true
+  },
+  "exchange-crypto_com": {
+   "tile": "#25376C",
+   "ink": "#FFFFFF"
+  },
+  "exchange-gate": {
+   "tile": "#0068FF",
+   "ink": "#FFFFFF"
+  },
+  "exchange-gemini": {
+   "tile": "#00DCFA",
+   "ink": "#161616"
+  },
+  "exchange-htx": {
+   "tile": "#282E5B",
+   "ink": "#FFFFFF"
+  },
+  "exchange-kucoin": {
+   "tile": "#23AF91",
+   "ink": "#161616"
+  },
+  "exchange-okx": {
+   "tile": "#111111",
+   "ink": "#FFFFFF"
+  },
+  "exchange-poloniex": {
+   "tile": "#0B3A48",
+   "ink": "#FFFFFF"
+  },
+  "exchange-coinbase": {
+   "tile": "#0052FF",
+   "ink": "#FFFFFF"
+  },
+  "bank-raiffeisenMark": {
+   "tile": "#FFE800",
+   "ink": "#1C1B1A"
+  },
+  "bank-comdirectMark": {
+   "tile": "#33383D",
+   "ink": "#FFF500"
+  },
+  "bank-comdirectWord": {
+   "tile": "#33383D",
+   "ink": "#FFF500"
+  },
+  "bank-tradeMark": {
+   "tile": "#E9E8E4",
+   "ink": "#0C0C0C"
+  },
+  "bank-tradeWord": {
+   "tile": "#E9E8E4",
+   "ink": "#0C0C0C"
+  },
+  "bank-n26": {
+   "tile": "#36A18B",
+   "ink": "#FFFFFF"
+  },
+  "bank-revolut": {
+   "tile": "#191C1F",
+   "ink": "#FFFFFF"
+  },
+  "bank-bunq": {
+   "tile": "#1B1B1B",
+   "ink": "#FFFFFF"
+  },
+  "bank-sparkasse": {
+   "tile": "#EE0000",
+   "ink": "#FFFFFF"
+  },
+  "bank-volksbank": {
+   "tile": "#0A438A",
+   "ink": "#FFFFFF"
+  },
+  "bank-commerzbank": {
+   "tile": "#FFCC33",
+   "ink": "#161616"
+  },
+  "bank-deutschebank": {
+   "tile": "#0018A8",
+   "ink": "#FFFFFF"
+  },
+  "bank-postbank": {
+   "tile": "#FFCC01",
+   "ink": "#010166"
+  },
+  "bank-dkb": {
+   "tile": "#0F73C2",
+   "ink": "#FFFFFF"
+  },
+  "bank-ing": {
+   "tile": "#FF6200",
+   "ink": "#161616"
+  },
+  "bank-hypovereinsbank": {
+   "tile": "#E2001A",
+   "ink": "#FFFFFF"
+  },
+  "bank-santander": {
+   "tile": "#EC0000",
+   "ink": "#FFFFFF"
+  },
+  "bank-targobank": {
+   "tile": "#002C57",
+   "ink": "#FFFFFF"
+  },
+  "bank-norisbank": {
+   "tile": "#FD5000",
+   "ink": "#000120"
+  },
+  "bank-consorsbank": {
+   "tile": "#067DA1",
+   "ink": "#FFFFFF"
+  },
+  "bank-gls": {
+   "tile": "#00D75C",
+   "ink": "#001472"
+  },
+  "bank-sparda": {
+   "tile": "#0066B4",
+   "ink": "#FFFFFF"
+  },
+  "bank-psd": {
+   "tile": "#008055",
+   "ink": "#FFFFFF"
+  },
+  "bank-direkt1822": {
+   "tile": "#00386A",
+   "ink": "#FFFFFF"
+  },
+  "bank-tomorrow": {
+   "tile": "#FF8454",
+   "ink": "#161616"
+  },
+  "bank-c24": {
+   "tile": "#0949CF",
+   "ink": "#FFFFFF"
+  },
+  "bank-klarna": {
+   "tile": "#FFA8CD",
+   "ink": "#0B051D"
+  },
+  "bank-paypal": {
+   "tile": "#003087",
+   "ink": "#FFFFFF"
+  },
+  "bank-wise": {
+   "tile": "#9FE870",
+   "ink": "#163300"
+  },
+  "bank-barclays": {
+   "tile": "#00395D",
+   "ink": "#00AEEF"
+  },
+  "bank-scalable": {
+   "tile": "#101112",
+   "ink": "#28EBCF"
+  }
+ },
+ "banks": {
+  "Raiffeisenbank": {
+   "ground": "#FFE800",
+   "ink": "#1C1B1A",
+   "mark": "bank-raiffeisenMark"
+  },
+  "comdirect": {
+   "ground": "#33383D",
+   "ink": "#FFF500",
+   "text": "#FFFFFF",
+   "mark": "bank-comdirectMark",
+   "word": "bank-comdirectWord"
+  },
+  "Trade Republic": {
+   "ground": "#E9E8E4",
+   "ink": "#0C0C0C",
+   "mark": "bank-tradeMark",
+   "word": "bank-tradeWord"
+  },
+  "N26": {
+   "ground": "#36A18B",
+   "ink": "#FFFFFF",
+   "mark": "bank-n26"
+  },
+  "Revolut": {
+   "ground": "#191C1F",
+   "ink": "#FFFFFF",
+   "mark": "bank-revolut"
+  },
+  "bunq": {
+   "ground": "#1B1B1B",
+   "ink": "#FFFFFF",
+   "mark": "bank-bunq"
+  },
+  "Sparkasse": {
+   "ground": "#EE0000",
+   "ink": "#FFFFFF",
+   "mark": "bank-sparkasse"
+  },
+  "Volksbank": {
+   "ground": "#0A438A",
+   "ink": "#FFFFFF",
+   "mark": "bank-volksbank"
+  },
+  "Commerzbank": {
+   "ground": "#FFCC33",
+   "ink": "#161616",
+   "mark": "bank-commerzbank"
+  },
+  "Deutsche Bank": {
+   "ground": "#0018A8",
+   "ink": "#FFFFFF",
+   "mark": "bank-deutschebank"
+  },
+  "Postbank": {
+   "ground": "#FFCC01",
+   "ink": "#010166",
+   "mark": "bank-postbank"
+  },
+  "DKB": {
+   "ground": "#0F73C2",
+   "ink": "#FFFFFF",
+   "mark": "bank-dkb",
+   "word": "bank-dkb"
+  },
+  "ING": {
+   "ground": "#FF6200",
+   "ink": "#161616",
+   "mark": "bank-ing"
+  },
+  "HypoVereinsbank": {
+   "ground": "#E2001A",
+   "ink": "#FFFFFF",
+   "mark": "bank-hypovereinsbank"
+  },
+  "Santander": {
+   "ground": "#EC0000",
+   "ink": "#FFFFFF",
+   "mark": "bank-santander"
+  },
+  "TARGOBANK": {
+   "ground": "#002C57",
+   "ink": "#FFFFFF",
+   "mark": "bank-targobank"
+  },
+  "norisbank": {
+   "ground": "#FD5000",
+   "ink": "#000120",
+   "mark": "bank-norisbank"
+  },
+  "Consorsbank": {
+   "ground": "#067DA1",
+   "ink": "#FFFFFF",
+   "mark": "bank-consorsbank"
+  },
+  "GLS": {
+   "ground": "#00D75C",
+   "ink": "#001472",
+   "mark": "bank-gls"
+  },
+  "Sparda-Bank": {
+   "ground": "#0066B4",
+   "ink": "#FFFFFF",
+   "mark": "bank-sparda"
+  },
+  "PSD Bank": {
+   "ground": "#008055",
+   "ink": "#FFFFFF",
+   "mark": "bank-psd"
+  },
+  "1822direkt": {
+   "ground": "#00386A",
+   "ink": "#FFFFFF",
+   "mark": "bank-direkt1822"
+  },
+  "Tomorrow": {
+   "ground": "#FF8454",
+   "ink": "#161616",
+   "mark": "bank-tomorrow"
+  },
+  "C24 Bank": {
+   "ground": "#0949CF",
+   "ink": "#FFFFFF",
+   "mark": "bank-c24"
+  },
+  "Klarna": {
+   "ground": "#FFA8CD",
+   "ink": "#0B051D",
+   "mark": "bank-klarna"
+  },
+  "PayPal": {
+   "ground": "#003087",
+   "ink": "#FFFFFF",
+   "mark": "bank-paypal"
+  },
+  "Wise": {
+   "ground": "#9FE870",
+   "ink": "#163300",
+   "mark": "bank-wise"
+  },
+  "Barclays": {
+   "ground": "#00395D",
+   "ink": "#00AEEF",
+   "text": "#FFFFFF",
+   "mark": "bank-barclays"
+  },
+  "Scalable Capital": {
+   "ground": "#101112",
+   "ink": "#28EBCF",
+   "text": "#FFFFFF",
+   "mark": "bank-scalable"
+  },
+  "Binance": {
+   "ground": "#F0B90B",
+   "ink": "#161616",
+   "mark": "exchange-binance"
+  },
+  "Bitcoin.de": {
+   "ground": "#F29100",
+   "ink": "#161616",
+   "mark": "exchange-btcde"
+  },
+  "Bitfinex": {
+   "ground": "#03CA9B",
+   "ink": "#161616",
+   "mark": "exchange-bitfinex"
+  },
+  "Bitget": {
+   "ground": "#00F0FF",
+   "ink": "#161616",
+   "mark": "exchange-bitget"
+  },
+  "Bitpanda": {
+   "ground": "#0B5D45",
+   "ink": "#FFFFFF",
+   "mark": "exchange-bitpanda"
+  },
+  "Bitstamp": {
+   "ground": "#17A05A",
+   "ink": "#FFFFFF",
+   "mark": "exchange-bitstamp"
+  },
+  "Bitvavo": {
+   "ground": "#0051FF",
+   "ink": "#FFFFFF",
+   "mark": "exchange-bitvavo"
+  },
+  "Bybit": {
+   "ground": "#F7A600",
+   "ink": "#161616",
+   "mark": "exchange-bybit"
+  },
+  "Coinbase": {
+   "ground": "#0052FF",
+   "ink": "#FFFFFF",
+   "mark": "exchange-coinbase"
+  },
+  "Crypto.com": {
+   "ground": "#25376C",
+   "ink": "#FFFFFF",
+   "mark": "exchange-crypto_com"
+  },
+  "Gate": {
+   "ground": "#0068FF",
+   "ink": "#FFFFFF",
+   "mark": "exchange-gate"
+  },
+  "Gemini": {
+   "ground": "#00DCFA",
+   "ink": "#161616",
+   "mark": "exchange-gemini"
+  },
+  "HTX": {
+   "ground": "#282E5B",
+   "ink": "#FFFFFF",
+   "mark": "exchange-htx"
+  },
+  "Kraken": {
+   "ground": "#5841D8",
+   "ink": "#FFFFFF",
+   "mark": "exchange-kraken"
+  },
+  "KuCoin": {
+   "ground": "#23AF91",
+   "ink": "#161616",
+   "mark": "exchange-kucoin"
+  },
+  "OKX": {
+   "ground": "#111111",
+   "ink": "#FFFFFF",
+   "mark": "exchange-okx"
+  },
+  "Poloniex": {
+   "ground": "#0B3A48",
+   "ink": "#FFFFFF",
+   "mark": "exchange-poloniex"
+  },
+  "Bitcoin-Adresse": {
+   "ground": "#F7931A",
+   "ink": "#161616",
+   "mark": "coin-btc"
+  },
+  "Ethereum-Adresse": {
+   "ground": "#4358B8",
+   "ink": "#FFFFFF",
+   "mark": "coin-eth"
+  },
+  "Solana-Adresse": {
+   "ground": "#4B2A85",
+   "ink": "#FFFFFF",
+   "mark": "coin-sol"
+  },
+  "Litecoin-Adresse": {
+   "ground": "#345D9D",
+   "ink": "#FFFFFF",
+   "mark": "coin-ltc"
+  }
+ },
+ "names": [
+  [
+   "südtiroler",
+   ""
+  ],
+  [
+   "comdirect",
+   "comdirect"
+  ],
+  [
+   "1822direkt",
+   "1822direkt"
+  ],
+  [
+   "^postbank\\b",
+   "Postbank"
+  ],
+  [
+   "^commerzbank\\b",
+   "Commerzbank"
+  ],
+  [
+   "^deutsche bank\\b",
+   "Deutsche Bank"
+  ],
+  [
+   "^(deutsche kreditbank|dkb)\\b",
+   "DKB"
+  ],
+  [
+   "^ing\\b(?!\\.)",
+   "ING"
+  ],
+  [
+   "hypovereinsbank|^unicredit\\b",
+   "HypoVereinsbank"
+  ],
+  [
+   "(?<!bau)sparkassen?(?!\\p{L})",
+   "Sparkasse"
+  ],
+  [
+   "volksbank(en)?(?!\\p{L})|volks- |\\bvr[- ]?bank(verein)?(?!\\p{L})",
+   "Volksbank"
+  ],
+  [
+   "raiffeisen(bk|\\p{L}*(bank|banken|kasse))?(?!\\p{L})",
+   "Raiffeisenbank"
+  ],
+  [
+   "^(banco )?santander\\b",
+   "Santander"
+  ],
+  [
+   "^targobank\\b",
+   "TARGOBANK"
+  ],
+  [
+   "^norisbank\\b",
+   "norisbank"
+  ],
+  [
+   "consorsbank",
+   "Consorsbank"
+  ],
+  [
+   "^gls\\b",
+   "GLS"
+  ],
+  [
+   "^sparda-",
+   "Sparda-Bank"
+  ],
+  [
+   "^psd bank\\b",
+   "PSD Bank"
+  ],
+  [
+   "^tomorrow\\b",
+   "Tomorrow"
+  ],
+  [
+   "^c24\\b",
+   "C24 Bank"
+  ],
+  [
+   "^klarna\\b",
+   "Klarna"
+  ],
+  [
+   "^paypal\\b",
+   "PayPal"
+  ],
+  [
+   "^wise\\b",
+   "Wise"
+  ],
+  [
+   "^barclays\\b",
+   "Barclays"
+  ],
+  [
+   "^scalable\\b",
+   "Scalable Capital"
+  ],
+  [
+   "^trade republic\\b",
+   "Trade Republic"
+  ],
+  [
+   "^n26\\b",
+   "N26"
+  ],
+  [
+   "^revolut\\b",
+   "Revolut"
+  ],
+  [
+   "^bunq\\b",
+   "bunq"
+  ]
+ ],
+ "grounds": [
+  [
+   "#A31A2F",
+   "#FFFFFF",
+   "a-anleihe a-bausparen a-crowd b-atom b-fabrik b-laden b-lkw b-ordner b-rohrzange b-zahntechnik b-zange baukloetze bildung diplom e-apfel e-bonbon e-fleisch e-kuchen e-melone e-nudelbox e-popcorn e-salat e-sushi e-wein f-fahrschule f-garage f-hebebuehne f-heissluftballon f-pickup f-schnellzug f-tram feier freizeit g-buegeleisen g-gartenhaus g-herd g-hochhaus g-rasenmaeher g-reihenhaus gesundheit h-bastel h-muenzalbum h-nadel h-puzzle h-steine h-wuerfel handwerk haustier i-daenemark i-peru j-abschluss j-chor j-hefte karte-maestro karte-unionpay kosmetik l-wanduhr lernmaterial m-diabetes m-gebiss m-nagellack m-sonnencreme n-flohmarkt n-homeoffice n-kasse n-material n-ordner o-gewerkschaft o-grundsteuer o-kuendigung o-notar o-wartenummer o-zoll p-adventskranz p-feuerwerk p-geburtstag p-herz p-karneval p-kirche p-klassenfahrt p-schaukel p-spielzeugauto p-stiefel p-unterhalt r-holland r-hotel r-kreuzfahrt r-leuchtturm r-london r-skandinavien r-spanien r-stadt rettungsring s-hockey s-laufen s-schwimmring s-ski s-tennis s-tischtennis schuhe sessel spenden strafzettel t-kuh t-pinguin t-schmetterling t-schwein tanken teller tuete u-disco u-zirkus v-gebaeude v-schutzbrief wohnen y-airdrop y-pool z-hand z-kalender z-lotto z-megafon z-rabatt z-rakete z-regenbogen z-regenschirm z-ritterhelm z-sparferkel z-wecker"
+  ],
+  [
+   "#9C1854",
+   "#FFFFFF",
+   "b-roboterarm e-eier e-karotte h-tanzen h-ticket karte-klarna l-nebenkosten m-hoergeraet medizin o-wohngeld p-familie t-fisch u-ballett v-rad v-storno"
+  ],
+  [
+   "#882879",
+   "#FFFFFF",
+   "a-mietshaus a-waage b-erzieher b-nudelholz b-posttasche b-shaker b-tablett brot cafe e-ananas e-bier e-cocktail e-garnele e-orange e-saft f-motoroel g-bild g-lampe geschenke h-trompete i-china i-mexiko j-malkurs j-schwimmkurs l-einkaufsliste l-kerze l-lager l-spiegel m-allergie m-impfung m-vitamine o-einschreiben o-standesamt p-brautstrauss p-hochzeit p-kerze p-schultuete p-synagoge r-kompass r-tuerkei ratenkauf reisen s-pokal s-schwimmen sanduhr strand t-ente t-fuchs t-hase t-katze t-meerschwein u-orchester u-rutsche v-auto waage y-automat y-bitcoin y-boerse y-memecoin y-papier z-idee z-krone z-sonne z-stern"
+  ],
+  [
+   "#6B31A7",
+   "#FFFFFF",
+   "a-festgeld a-schulden a-zinsen b-bauhelm b-paketwagen b-reagenzglas b-saege b-torte c-beamer c-stereo e-banane e-broetchen e-burger e-croissant e-hotdog e-keks e-pommes e-sandwich e-spaghetti e-taco einkaufswagen f-lastenrad f-warndreieck g-rohbau g-sonnenblume g-umzug geldsack h-camping h-gitarre h-klettern h-trommel i-belgien i-brasilien j-ferienlager j-vokabeln l-wochenmarkt n-trinkgeld p-halloween p-ostern paket pizza r-australien restaurant s-basketball s-schlitten s-skateboard t-affe t-biene t-hamster t-hund t-igel t-loewe t-reh tierarzt u-picknick u-planetarium v-bau y-blitz y-halving y-mining y-strom z-glocke z-gutschein z-muenzstapel z-schwert"
+  ],
+  [
+   "#473DB3",
+   "#FFFFFF",
+   "a-fonds a-tagesgeld auto b-heuballen b-polizeimuetze b-rtw b-schraubenschluessel baby c-passwort e-avocado e-doener e-eis e-kaese e-mais f-abschleppwagen f-cabrio f-fahrradschloss g-blumen h-drohne h-museum i-emirate i-marokko i-polen i-portugal i-vietnam j-mikroskop kredit krypto l-schluesseldienst m-parfum muenzpflanze n-gruendung n-studio o-kfzsteuer p-laterne p-moschee p-sekt r-aegypten r-safari r-schweiz r-wueste r-zimmerkarte s-kanu s-tauchen s-volleyball schmuck strom t-eule t-vogel taxi u-festival u-musical u-weinprobe v-garantie v-schluessel y-app y-backup y-ernte y-hardware y-nft z-diagramm z-goldbarren z-kiste z-schatz"
+  ],
+  [
+   "#1649AE",
+   "#FFFFFF",
+   "a-muenzalbum a-robo b-grafiktablett b-mikroskop b-regal b-zahnrad bahn brille buch c-email c-hoerbuch c-ki c-videoanruf e-schokolade etf f-autowaesche f-faehre f-maut f-motorboot f-ubahn g-gasflamme g-liegestuhl g-tisch hauskredit j-fotokurs j-wohnheim kinderwagen kopfhoerer kruecken l-aufzug m-herzschlag m-kontaktlinsen m-rasierer n-abakus n-coworking n-handschlag n-messe n-podcast n-stempel n-team n-ust o-visum p-grosseltern parkuhr r-burg r-hostel r-strandkorb rathaus rechner s-badminton s-bogen s-football s-inliner s-segeln schere schild sim tafel u-fanschal u-stadion v-cyber v-familie v-hund v-sterbegeld versicherung waschmaschine y-altcoins y-bruecke y-ether y-schluessel y-sparplan y-steuer y-verwahrung y-zahlen z-bank z-zigarette"
+  ],
+  [
+   "#005285",
+   "#FFFFFF",
+   "a-immofonds b-eimer b-krawatte b-naehmaschine b-schreibtisch b-spritze baumarkt bett c-3ddrucker c-cloud c-domain c-laptop c-lautsprecher c-monitor c-smartphone c-tablet c-tastatur computer e-chips e-milch f-roller flugzeug futter g-fenster g-kissen g-leiter g-pool g-tuer g-wasserhahn h-angel h-comic h-karaoke j-globus j-onlinekurs j-semester j-sportbeutel j-sprache karte-diners karte-jcb kleidung l-tiefkuehl l-ventilator l-vorhang l-waschsalon leine m-krankenhaus m-physio m-zahnbuerste medien o-bauantrag o-elterngeld o-fuehrerschein p-nachhilfe p-schnuller p-schulessen r-souvenir reiseschutz router rucksack s-handball sparen t-delfin t-kaetzchen u-riesenrad v-flut v-handy v-pflege y-defi y-gebuehr y-netz z-abo z-rechnung z-schneeflocke zahnschutz"
+  ],
+  [
+   "#02576D",
+   "#FFFFFF",
+   "b-globus e-geburtstagstorte l-wasserfilter m-shampoo r-postkarte r-see schluessel sofa v-glas y-eis y-halten z-diamant"
+  ],
+  [
+   "#005957",
+   "#FFFFFF",
+   "b-schreibmaschine c-handheld depot e-limo e-mueslischale einkommen f-wohnwagen h-achterbahn lebensmittel m-thermometer massage pflege r-landkarte r-usa radio s-surfen s-yoga tausch y-token"
+  ],
+  [
+   "#005A40",
+   "#FFFFFF",
+   "c-chip c-musikabo c-virenschutz f-kleinwagen g-kuehlschrank i-finnland j-ersthilfe j-zirkel kassenkarte y-kerzen z-karte"
+  ],
+  [
+   "#005C21",
+   "#FFFFFF",
+   "a-aktie a-gemaelde a-schenkung a-windrad b-gaertner b-handschlag beleg c-chat dokumente e-tee e-trauben f-elektroauto f-ladesaeule g-baum g-heckenschere g-huette g-muelltonne g-pflanze g-spuelmittel g-windrad garten getraenke h-jagd h-lesen h-staffelei i-indonesien j-chemie j-pfadfinder l-hausmeister l-kaution m-salbe n-angebot n-besprechung n-marktstand o-grundbuch o-kurtaxe o-steuererklaerung p-weihnachtsbaum r-berge r-insel r-wald s-fussball s-golf scheine t-drache t-echse t-schlange u-biergarten u-kletterwald u-minigolf v-ausland v-hausrat v-pferd y-bulle y-stablecoin y-staking z-blatt z-erde z-kleeblatt z-zielscheibe"
+  ],
+  [
+   "#FFB3C1",
+   "#4A0716",
+   "b-feuerwehrhelm b-foehn boerse c-festnetz f-batterie f-hubschrauber f-kindersitz f-motorrad g-mixer g-staubsauger h-platte klappe l-teppich m-tattoo o-hundesteuer r-reisepass r-seilbahn s-boxen t-papagei u-kabarett u-kartbahn v-kasko y-pixel"
+  ],
+  [
+   "#FFAF8F",
+   "#47150A",
+   "b-dachziegel b-paragraf e-erdbeere e-tomate e-wurst h-grill holzzug i-kanada i-kroatien i-schottland i-suedkorea i-tschechien i-ungarn karte-mastercard p-rose p-tempel r-japan s-rennrad t-marienkaefer u-oper"
+  ],
+  [
+   "#FFC36B",
+   "#3F1E00",
+   "a-erbe a-rente b-aktentasche e-donut geldbeutel h-wandern i-neuseeland l-schuhmacher n-firmenkonto r-oesterreich s-reiten t-pferd y-wallet"
+  ],
+  [
+   "#FFD84D",
+   "#352400",
+   "a-betrieb a-kinderdepot b-axt b-hackbeil b-hobel b-kelle b-richterhammer b-tarnhelm e-kartoffel g-gemuesebeet g-regal h-geige h-pilze h-toepfern i-irland i-island j-bibliothek kinder l-keller l-werkzeugverleih l-wg m-sauna o-arbeitsamt o-hammer p-puppe r-paris s-baseball t-baer t-huhn t-schildkroete u-escape u-kicker u-zoo y-baer"
+  ],
+  [
+   "#8FE3B4",
+   "#00301A",
+   "b-apfeltafel b-traktor c-loetkolben f-escooter g-bohrmaschine g-schlauch g-schubkarre h-modellbahn i-norwegen u-billard unfall y-land"
+  ],
+  [
+   "#7FDDE0",
+   "#002F33",
+   "c-smartwatch fahrrad karte-kreditkarte"
+  ],
+  [
+   "#9CCBFF",
+   "#05264D",
+   "a-rohstoffe autoschluessel b-anker b-code b-flugkappe b-headset b-lack b-lenkrad b-schweissen b-server b-stempel b-zirkel brotdose c-arcade c-festplatte c-ohrstecker e-suppe f-bus f-ebike f-suv fernseher g-kochtopf g-recycling g-solar g-teppich h-noten h-teleskop h-theatermaske h-wolle i-thailand j-fueller jeans karte-amex karte-paypal karte-visa karten kinderkleidung l-aenderung m-blutdruck m-psyche m-rollstuhl n-onlineshop o-bafoeg p-babysitter p-pflegeheim r-fernglas s-bikehelm s-bowling s-hantel s-snowboard sport stethoskop t-wal u-trampolin unterwegs v-instrument v-motorrad v-vase y-block y-blockchain y-karte y-spiel z-fragezeichen z-geldautomat"
+  ],
+  [
+   "#CDB8FF",
+   "#2A1060",
+   "a-goldmuenze"
+  ],
+  [
+   "#404E60",
+   "#FFFFFF",
+   "a-silber b-arztkittel b-kasse b-kochmuetze b-mikrofon b-milchkanne b-moerser b-zeitung c-drucker c-ereader c-gluehlampe c-konsole c-satellit c-saugroboter card-blank e-fisch f-anhaenger f-lieferwagen f-wohnmobil g-dusche g-heizung g-rauchmelder g-schrank g-steckdose g-toilettenpapier h-schach h-spielkarten j-farbkasten j-kochkurs karte-discover karte-girocard karte-googlepay l-klima l-reinigung m-rezept n-bewirtung n-porto n-visitenkarte o-finanzamt o-friedenstaube o-kennzeichen p-babybett p-grab p-taufe p-windeln palette r-griechenland r-indien r-pisa s-kampfsport s-schlittschuh spiele t-elefant t-pony t-schaf t-ziege v-katze y-mond y-node y-vertrag z-partei zahnarzt"
+  ],
+  [
+   "#CBD5E1",
+   "#1B2735",
+   "b-amboss b-besen b-filmkamera b-gabelstapler b-kamera b-schluesselbund c-fernbedienung c-powerbank c-vr f-ampel f-oldtimer g-kaffeemaschine g-ofen h-klavier j-arbeit karte-applepay reifen s-dart s-kettlebell t-esel tresor y-farm y-grafikkarte y-miner"
+  ]
+ ],
+ "arts": [
+  [
+   "boerse",
+   "bargeld bar portemonnaie geldbörse brieftasche"
+  ],
+  [
+   "sparen",
+   "sparbuch sparen sparschwein sparkonto"
+  ],
+  [
+   "tresor",
+   "tresor safe rücklage notgroschen"
+  ],
+  [
+   "geldsack",
+   "erspartes geld"
+  ],
+  [
+   "scheine",
+   "scheine"
+  ],
+  [
+   "z-bank",
+   "girokonto konto bank"
+  ],
+  [
+   "p-familie",
+   "gemeinschaftskonto gemeinsam familie"
+  ],
+  [
+   "n-firmenkonto",
+   "geschäftskonto firma firmenkonto"
+  ],
+  [
+   "a-tagesgeld",
+   "tagesgeld"
+  ],
+  [
+   "a-festgeld",
+   "festgeld termingeld"
+  ],
+  [
+   "a-bausparen",
+   "bausparen bausparer bausparvertrag"
+  ],
+  [
+   "a-betrieb",
+   "vermögenswirksame betriebsrente"
+  ],
+  [
+   "a-rente",
+   "rente altersvorsorge riester"
+  ],
+  [
+   "v-familie",
+   "lebensversicherung"
+  ],
+  [
+   "l-kaution",
+   "kaution mietkaution"
+  ],
+  [
+   "n-handschlag",
+   "verliehen verliehenes"
+  ],
+  [
+   "z-gutschein",
+   "guthabenkarte"
+  ],
+  [
+   "z-kiste",
+   "sonstiges"
+  ],
+  [
+   "karten",
+   "karte karten"
+  ],
+  [
+   "karte-kreditkarte",
+   "kreditkarte karte prepaid"
+  ],
+  [
+   "karte-visa",
+   "visa kreditkarte debitkarte"
+  ],
+  [
+   "karte-mastercard",
+   "mastercard kreditkarte debitkarte"
+  ],
+  [
+   "karte-amex",
+   "american express amex kreditkarte"
+  ],
+  [
+   "karte-girocard",
+   "girocard ec-karte bankkarte ec"
+  ],
+  [
+   "karte-maestro",
+   "maestro bankkarte ec-karte"
+  ],
+  [
+   "karte-diners",
+   "diners club kreditkarte"
+  ],
+  [
+   "karte-discover",
+   "discover kreditkarte"
+  ],
+  [
+   "karte-jcb",
+   "jcb kreditkarte"
+  ],
+  [
+   "karte-unionpay",
+   "unionpay kreditkarte"
+  ],
+  [
+   "karte-paypal",
+   "paypal guthaben bezahlen"
+  ],
+  [
+   "karte-applepay",
+   "apple pay handy bezahlen"
+  ],
+  [
+   "karte-googlepay",
+   "google pay handy bezahlen"
+  ],
+  [
+   "karte-klarna",
+   "klarna raten rechnung bezahlen"
+  ],
+  [
+   "kassenkarte",
+   "kundenkarte"
+  ],
+  [
+   "geschenke",
+   "gutschein geschenk"
+  ],
+  [
+   "krypto",
+   "krypto bitcoin wallet"
+  ],
+  [
+   "depot",
+   "depot aktien fonds"
+  ],
+  [
+   "kinder",
+   "taschengeld kind kinder"
+  ],
+  [
+   "wohnen",
+   "haushaltskasse haushalt wohnung"
+  ],
+  [
+   "reisen",
+   "urlaub reise urlaubskasse"
+  ],
+  [
+   "feier",
+   "feier verein kasse"
+  ],
+  [
+   "auto",
+   "auto"
+  ],
+  [
+   "kredit",
+   "kredit darlehen schulden"
+  ]
+ ],
+ "exchanges": [
+  {
+   "id": "binance",
+   "name": "Binance"
+  },
+  {
+   "id": "btcde",
+   "name": "Bitcoin.de"
+  },
+  {
+   "id": "bitfinex",
+   "name": "Bitfinex"
+  },
+  {
+   "id": "bitget",
+   "name": "Bitget"
+  },
+  {
+   "id": "bitpanda",
+   "name": "Bitpanda"
+  },
+  {
+   "id": "bitstamp",
+   "name": "Bitstamp"
+  },
+  {
+   "id": "bitvavo",
+   "name": "Bitvavo"
+  },
+  {
+   "id": "bybit",
+   "name": "Bybit"
+  },
+  {
+   "id": "coinbase",
+   "name": "Coinbase"
+  },
+  {
+   "id": "crypto_com",
+   "name": "Crypto.com"
+  },
+  {
+   "id": "gate",
+   "name": "Gate"
+  },
+  {
+   "id": "gemini",
+   "name": "Gemini"
+  },
+  {
+   "id": "htx",
+   "name": "HTX"
+  },
+  {
+   "id": "kraken",
+   "name": "Kraken"
+  },
+  {
+   "id": "kucoin",
+   "name": "KuCoin"
+  },
+  {
+   "id": "okx",
+   "name": "OKX"
+  },
+  {
+   "id": "poloniex",
+   "name": "Poloniex"
+  }
+ ]
+}
