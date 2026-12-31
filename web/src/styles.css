@@ -787,6 +787,7 @@ section > .rows { padding-inline: 8px; }
 :root[data-labels-buttons="glyph"] .btn > svg { width: 20px; height: 20px; }
 .app .btn.main { background-image: var(--light-sheen); box-shadow: var(--elevation-accent); }
 .looks > :is(.rows, .glim-hue-choice) { margin-block: -2px; }
+.looks > .glim-scene-choice { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .glim-picker-preset { border-radius: var(--radius-pill); }
 :is(.looks > .glim-hue-choice, .tints) { column-gap: clamp(3px, (100% - 320px) / 9, 8px); }
 .palette > .icon { margin-inline-start: auto; }
