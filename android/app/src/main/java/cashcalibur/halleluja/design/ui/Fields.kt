@@ -1,5 +1,6 @@
 package cashcalibur.halleluja.design.ui
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -150,6 +151,7 @@ fun Field(
         Row(
             Modifier
                 .glimSurface(if (!focused) c.fieldRest else if (c.isLight) c.accentSoft else c.fieldFocus, glimOutline(c.shape.control), c.fieldSink)
+                .focusEdge(focused)
                 .heightIn(min = 48.dp)
                 .padding(start = 14.dp, end = if (typed.isPassword) 0.dp else 14.dp),
             horizontalArrangement = Arrangement.spacedBy(GlimMetrics.space5),
@@ -202,6 +204,9 @@ fun WriteRow(label: String, glyph: GlimGlyphData, hint: String, value: String, o
 }
 
 private val NO_AMOUNT = Regex("""[^\d.,-]""")
+@Composable
+private fun Modifier.focusEdge(focused: Boolean): Modifier = GlimTheme.colors.let { c -> if (focused) border(2.dp, c.accentInk, glimOutline(c.shape.control)) else this }
+
 private val INNER_MINUS = Regex("(?!^)-")
 
 /** Keeps what belongs to an amount. An overdrawn account starts with a minus. */
@@ -212,11 +217,13 @@ fun amountOnly(typed: String): String = euroInput(typed).replace("-", "")
 @Composable
 fun AmountInput(label: String, value: String, modifier: Modifier = Modifier, placeholder: String = plainAmount(0), focus: Boolean = false, clean: (String) -> String = ::amountOnly, spoken: String = "$label in ${currencyName()}", onDone: (() -> Unit)? = null, onChange: (String) -> Unit) {
     val c = GlimTheme.colors
+    val source = remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
     val asked = remember { FocusRequester() }
     if (focus) LaunchedEffect(Unit) { asked.requestFocus() }
     val style = glimType(40.sp, -0.03f, GlimType.strong, c.stoneText).copy(fontFeatureSettings = "tnum")
     Row(
-        modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, indication = null) { asked.requestFocus() }.padding(vertical = GlimMetrics.space4),
+        modifier.fillMaxWidth().focusEdge(focused).clickable(remember { MutableInteractionSource() }, indication = null) { asked.requestFocus() }.padding(vertical = GlimMetrics.space4),
         horizontalArrangement = Arrangement.spacedBy(GlimMetrics.space4, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -228,6 +235,7 @@ fun AmountInput(label: String, value: String, modifier: Modifier = Modifier, pla
             keyboardOptions = Typed.Amount.keys(last = true),
             keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
             singleLine = true,
+            interactionSource = source,
             cursorBrush = SolidColor(c.accentInk),
         ) { inner ->
             Box(Modifier.width(IntrinsicSize.Max)) {

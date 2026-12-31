@@ -24,6 +24,7 @@ import cashcalibur.halleluja.design.data.Phone
 import cashcalibur.halleluja.design.data.Question
 import cashcalibur.halleluja.design.data.Session
 import cashcalibur.halleluja.design.data.Stage
+import cashcalibur.halleluja.design.net.PictureCache
 import cashcalibur.halleluja.design.net.Refused
 import cashcalibur.halleluja.design.net.addressFrom
 import cashcalibur.halleluja.design.ui.accounts.ConfirmBank
@@ -63,7 +64,7 @@ fun Root(phone: Phone, onUnlock: () -> Unit) = key(phone.turn) {
 @Composable
 private fun AtServer(session: Session, onUnlock: () -> Unit) {
     val context = LocalContext.current.applicationContext
-    val pictures = remember { ImageLoader.Builder(context).components { add(OkHttpNetworkFetcherFactory(callFactory = { session.server.http })) }.build() }
+    val pictures = remember { ImageLoader.Builder(context).components { add(OkHttpNetworkFetcherFactory({ session.server.http }, { PictureCache })) }.build() }
     DisposableEffect(pictures) { onDispose(pictures::shutdown) }
     CompositionLocalProvider(LocalSession provides session, LocalPictures provides pictures) {
         Threshold(session.stage) {

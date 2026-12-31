@@ -124,7 +124,7 @@ private fun Chat() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 640.dp).fillMaxSize().padding(start = 12.dp, end = 12.dp, bottom = 12.dp), Arrangement.spacedBy(GlimMetrics.space5)) {
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, PaddingValues(GlimMetrics.space2), verticalArrangement = Arrangement.spacedBy(GlimMetrics.space6)) {
-                if (talk.isEmpty()) item { Blank(t("What would you like to know?"), picture = { KiSign() }) }
+                if (talk.isEmpty()) item { Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) { Blank(t("What would you like to know?"), picture = { KiSign() }) } }
                 items(talk) { TurnView(it) }
             }
             val ideas = questions().filter { idea -> talk.none { it.question == idea } && (ki.entry || asOrder(idea) != idea) }
