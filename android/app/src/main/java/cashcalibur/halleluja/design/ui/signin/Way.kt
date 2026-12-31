@@ -38,17 +38,13 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import cashcalibur.halleluja.design.R
-import cashcalibur.halleluja.design.logic.scene.isWide
 import cashcalibur.halleluja.design.ui.Logo
+import io.github.junkerderprovinz.glimstone.GlimBreeSerif
 import io.github.junkerderprovinz.glimstone.GlimMetrics
 import io.github.junkerderprovinz.glimstone.GlimTheme
 import io.github.junkerderprovinz.glimstone.GlimType
@@ -58,10 +54,10 @@ import io.github.junkerderprovinz.glimstone.glimType
 
 private const val NAME = "CashCalibur"
 
-/** The face of the name on the sign-in. */
-private val NAME_FACE = FontFamily(Font(R.font.bree_serif))
-
 private val SHAKE = CubicBezierEasing(0.36f, 0.07f, 0.19f, 0.97f)
+
+/** From this width on the form stands beside the picture, as GlimStone lays it. */
+private fun isWide(w: Float) = w >= 700f
 
 /** What every step of the sign-in stands on: free in front of the picture, or on a card. It shakes with every step up of [refusals]. */
 @Composable
@@ -84,7 +80,7 @@ private fun OnCard(content: @Composable ColumnScope.() -> Unit) =
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Logo(96.dp)
-            BasicText(NAME, Modifier.padding(bottom = 8.dp).semantics { heading() }, glimType(26.sp, 0f, GlimType.regular, c.stoneText).copy(fontFamily = NAME_FACE))
+            BasicText(NAME, Modifier.padding(bottom = 8.dp).semantics { heading() }, glimType(26.sp, 0f, GlimType.regular, c.stoneText).copy(fontFamily = GlimBreeSerif))
             content()
         }
     }
@@ -92,16 +88,12 @@ private fun OnCard(content: @Composable ColumnScope.() -> Unit) =
 @Composable
 private fun InPicture(staging: Staging, refusals: Int, content: @Composable ColumnScope.() -> Unit) = BoxWithConstraints(
     Modifier.fillMaxSize().drawWithContent {
-        staging.form.alpha = 1f
-        staging.form.translationY = 0f
         staging.form.record { this@drawWithContent.drawContent() }
         drawLayer(staging.form)
     },
 ) {
     val w = maxWidth
-    val h = maxHeight
     val wide = isWide(w.value)
-    val density = LocalDensity.current.density
     var page: LayoutCoordinates? by remember { mutableStateOf(null) }
     // The picture stands on the left in every language, so the form keeps to the right.
     val side = if (wide) Modifier.absolutePadding(right = w * 0.09f) else Modifier.padding(horizontal = GlimMetrics.space10)
@@ -116,7 +108,7 @@ private fun InPicture(staging: Staging, refusals: Int, content: @Composable Colu
                 .fillMaxWidth()
                 .onGloballyPositioned { form ->
                     val at = page?.localPositionOf(form, Offset.Zero) ?: return@onGloballyPositioned
-                    staging.place = FormPlace(w.value, h.value, at.x / density, at.y / density)
+                    staging.view.form(at.x, at.y)
                 },
             verticalArrangement = Arrangement.spacedBy(if (wide) GlimMetrics.space12 else GlimMetrics.space9),
         ) {
@@ -124,7 +116,7 @@ private fun InPicture(staging: Staging, refusals: Int, content: @Composable Colu
             BasicText(
                 NAME,
                 Modifier.fillMaxWidth().rise(0).semantics { heading() },
-                glimType(size, 0f, GlimType.regular, GlimTheme.colors.stoneText).copy(fontFamily = NAME_FACE, lineHeight = size, textAlign = if (wide) TextAlign.Left else TextAlign.Center),
+                glimType(size, 0f, GlimType.regular, GlimTheme.colors.stoneText).copy(fontFamily = GlimBreeSerif, lineHeight = size, textAlign = if (wide) TextAlign.Left else TextAlign.Center),
                 maxLines = 1,
                 autoSize = TextAutoSize.StepBased(20.sp, size, 1.sp),
             )
@@ -141,7 +133,8 @@ internal fun Modifier.control(): Modifier = if (LocalStaging.current == null) th
 @Composable
 internal fun Modifier.rise(place: Int): Modifier {
     val staging = LocalStaging.current ?: return this
-    val up = remember { Animatable(if (staging.reach == 0f) 1f else 0f) }
+    val still = GlimTheme.motion.signinReach == 0f
+    val up = remember { Animatable(if (still) 1f else 0f) }
     LaunchedEffect(Unit) { up.animateTo(1f, tween(700, place * 70 + if (staging.fresh) 350 else 0, RISE)) }
     return graphicsLayer {
         alpha = up.value

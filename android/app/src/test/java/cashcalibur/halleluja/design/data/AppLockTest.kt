@@ -1,5 +1,6 @@
 package cashcalibur.halleluja.design.data
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,5 +40,14 @@ class AppLockTest {
     fun `switching it on does not lock at once`() {
         enter(0, enabled = false)
         assertFalse(enter(1000))
+    }
+
+    @Test
+    fun `a stranger's finger is counted and opens nothing`() {
+        enter(0)
+        lock.refused()
+        lock.refused()
+        assertEquals(2, lock.refusals)
+        assertTrue(lock.locked)
     }
 }

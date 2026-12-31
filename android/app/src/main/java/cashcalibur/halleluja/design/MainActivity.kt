@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity() {
         }
         prompt.build().authenticate(signal, mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = phone.cover.unlocked()
+            override fun onAuthenticationFailed() = phone.cover.refused()
         })
     }
 }

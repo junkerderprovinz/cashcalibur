@@ -17,7 +17,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -41,6 +40,7 @@ import cashcalibur.halleluja.design.words.t
 import coil3.ImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import io.github.junkerderprovinz.glimstone.GlimGlyphs
+import io.github.junkerderprovinz.glimstone.GlimLockScreen
 import io.github.junkerderprovinz.glimstone.GlimNoticeTone
 import io.github.junkerderprovinz.glimstone.GlimTheme
 import io.github.junkerderprovinz.glimstone.GlimType
@@ -106,7 +106,7 @@ private fun Ready(session: Session, onUnlock: () -> Unit) {
             WindowHost(session.access.question, { session.access.question?.cancel() }) { AskPassword(it) }
         }
     }
-    if (locked) Cover(onUnlock)
+    Cover(onUnlock)
 }
 
 @Composable
@@ -167,33 +167,17 @@ private fun Untrusted(session: Session) {
 /** Covers the app until the phone has recognised its owner. */
 @Composable
 private fun Cover(onUnlock: () -> Unit) {
-    val phone = App.phone
-    val session = App.session
+    val cover = App.phone.cover
     val activity = LocalActivity.current
     val focus = LocalFocusManager.current
-    LaunchedEffect(Unit) {
-        focus.clearFocus()
-        onUnlock()
+    if (cover.locked) {
+        LaunchedEffect(Unit) {
+            focus.clearFocus()
+            onUnlock()
+        }
+        BackHandler { activity?.moveTaskToBack(true) }
     }
-    BackHandler { activity?.moveTaskToBack(true) }
-    // Takes every touch, so that none reaches the page below.
-    Box(Modifier.fillMaxSize().background(GlimTheme.colors.stoneGround).pointerInput(Unit) {}) {
-        Screen(
-            t("CashCalibur is locked."),
-            glyph = GlimGlyphs.tabSecurity,
-            foot = {
-                Btn(t("Unlock"), GlimGlyphs.check, main = true, wide = true, onClick = onUnlock)
-                Btn(t("Sign in with your password"), GlimGlyphs.key, wide = true) {
-                    phone.cover.unlocked()
-                    session.run {
-                        session.signOut()
-                        // Without a password on the server nothing else could open the cover again.
-                        if (session.stage == Stage.Ready) phone.lock = false
-                    }
-                }
-            },
-        )
-    }
+    GlimLockScreen(cover.locked, "CashCalibur", t("Unlock"), onUnlock, hint = t("CashCalibur is locked."), mark = rememberMark(), scene = App.look.scene, refusals = cover.refusals)
 }
 
 /** The question for the password before a sensitive change. */

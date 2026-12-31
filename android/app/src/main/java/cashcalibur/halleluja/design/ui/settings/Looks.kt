@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,8 +43,9 @@ import cashcalibur.halleluja.design.ui.SwitchRow
 import cashcalibur.halleluja.design.ui.colourOf
 import cashcalibur.halleluja.design.ui.copy
 import cashcalibur.halleluja.design.ui.nameOfColour
-import cashcalibur.halleluja.design.ui.signin.SceneChoice
+import cashcalibur.halleluja.design.ui.rememberMark
 import cashcalibur.halleluja.design.words.t
+import io.github.junkerderprovinz.glimstone.GlimFieldRow
 import io.github.junkerderprovinz.glimstone.GlimGlyphStyle
 import io.github.junkerderprovinz.glimstone.GlimGlyphs
 import io.github.junkerderprovinz.glimstone.GlimLabelMode
@@ -52,6 +54,7 @@ import io.github.junkerderprovinz.glimstone.GlimLight
 import io.github.junkerderprovinz.glimstone.GlimMetrics
 import io.github.junkerderprovinz.glimstone.GlimMotion
 import io.github.junkerderprovinz.glimstone.GlimShape
+import io.github.junkerderprovinz.glimstone.GlimSignInSceneChoice
 import io.github.junkerderprovinz.glimstone.GlimTheme
 import io.github.junkerderprovinz.glimstone.GlimToneStrength
 import io.github.junkerderprovinz.glimstone.glimOutline
@@ -85,8 +88,7 @@ internal fun Looks() {
             Tone(look, set)
             CardColours(look, found, set)
             Shapes(look, found, set)
-            Cap(t("Sign-in screen"))
-            SceneChoice()
+            GlimFieldRow(GlimTheme.words.signInScene.label, Modifier.padding(top = GlimMetrics.space4)) { GlimSignInSceneChoice(look.scene, { set(look.copy(scene = it)) }, rememberMark()) }
         }
     }
     Arrangements()

@@ -13,7 +13,6 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -51,7 +50,6 @@ import io.github.junkerderprovinz.glimstone.GlimConfirmButton
 import io.github.junkerderprovinz.glimstone.GlimGlyph
 import io.github.junkerderprovinz.glimstone.GlimGlyphData
 import io.github.junkerderprovinz.glimstone.GlimLabelMode
-import io.github.junkerderprovinz.glimstone.GlimMetrics
 import io.github.junkerderprovinz.glimstone.GlimMotion
 import io.github.junkerderprovinz.glimstone.GlimStoneTheme
 import io.github.junkerderprovinz.glimstone.GlimTheme
@@ -235,7 +233,7 @@ fun Btn(
     val room = if (wide) modifier.fillMaxWidth() else modifier
     val mode = App.look.labels
     if (ask != null) {
-        GlimConfirmButton(label, onClick, room.heightIn(min = GlimMetrics.btnHKey), glyph, question = ask, mode = mode, enabled = enabled, busy = busy)
+        GlimConfirmButton(label, onClick, room, glyph, question = ask, mode = mode, enabled = enabled, busy = busy, size = GlimButtonSize.Key)
     } else {
         GlimButton(label, onClick.takeIf { enabled }, room, glyph, if (main) GlimTone.Accent else GlimTone.Neutral, mode, busy, size = GlimButtonSize.Key)
     }

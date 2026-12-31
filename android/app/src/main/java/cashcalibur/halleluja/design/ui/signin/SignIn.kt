@@ -59,13 +59,13 @@ private class Attempt(private val staging: Staging?, private val run: (suspend (
     /** A key went into a field. */
     fun typed() {
         clear()
-        staging?.tell { play.strike() }
+        staging?.view?.strike()
     }
 
     private fun refuse(why: String) {
         wrong = why
         refusals++
-        staging?.tell { play.refuse() }
+        staging?.view?.refuse()
     }
 
     fun start(what: suspend () -> Unit) {

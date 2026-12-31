@@ -6,6 +6,7 @@ import io.github.junkerderprovinz.glimstone.GlimLayout
 import io.github.junkerderprovinz.glimstone.GlimLight
 import io.github.junkerderprovinz.glimstone.GlimMotion
 import io.github.junkerderprovinz.glimstone.GlimShape
+import io.github.junkerderprovinz.glimstone.GlimSignInScene
 import io.github.junkerderprovinz.glimstone.GlimToneStrength
 import kotlinx.serialization.Serializable
 
@@ -16,9 +17,6 @@ enum class Colours { Off, On, Reactive }
 
 /** How high the rows of a list stand, in dp. */
 enum class Density(val row: Int) { Compact(44), Normal(56), Airy(68) }
-
-/** What moves behind the sign-in. */
-enum class Scene { Grains, Paper, Glass, Plain }
 
 /** The look this phone has. An empty [tone] follows the accent. */
 @Serializable
@@ -39,7 +37,7 @@ data class Look(
     val density: Density = Density.Normal,
     val labels: GlimLabelMode = GlimLabelMode.TextGlyph,
     val motion: GlimMotion = GlimMotion.Wild,
-    val scene: Scene = Scene.Grains,
+    val scene: GlimSignInScene = GlimSignInScene.Default,
 ) {
     /** The colour the card at [index] takes, moved along the palette by [shift] places. */
     fun hue(index: Int, shift: Float = 0f): Int {
