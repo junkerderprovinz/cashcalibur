@@ -4,6 +4,7 @@ import cashcalibur.halleluja.design.EARNED
 import cashcalibur.halleluja.design.SALARY
 import cashcalibur.halleluja.design.account
 import cashcalibur.halleluja.design.booking
+import cashcalibur.halleluja.design.books
 import cashcalibur.halleluja.design.data.Category
 import cashcalibur.halleluja.design.data.Contract
 import cashcalibur.halleluja.design.data.Expected
@@ -83,6 +84,49 @@ class BooksTest {
     fun `the rule with the longest word decides`() {
         val books = Books(reply().copy(rules = listOf(Rule("1", "Markt", category = "Lebensmittel"), Rule("2", "Baumarkt", category = "Wohnen"))))
         assertEquals("2", books.ruleFor("Baumarkt Nord")?.id)
+    }
+
+    @Test
+    fun `of two words as long the first by the alphabet decides`() {
+        val rules = listOf(Rule("1", "Praxis", category = "Gesundheit"), Rule("2", "Müller", category = "Garten"))
+        val books = reply().copy(rules = rules, bookings = listOf(booking("1", "Praxis Müller"))).books()
+        assertEquals("2", books.ruleFor("Praxis Müller")?.id)
+        assertEquals(listOf(0, 1), listOf(books.ruleHits(listOf("Praxis"), "1").size, books.ruleHits(listOf("Müller"), "2").size))
+    }
+
+    @Test
+    fun `transfers and refunds of other shops do not move along with a booking`() {
+        val transfer = booking("3", "Mara Muster").copy(route = listOf("1", "2"))
+        val books = reply().copy(
+            accounts = listOf(account(), account("2", "Tagesgeld")),
+            bookings = listOf(
+                booking("1", "Mara Muster"), booking("2", "Mara Muster"), transfer, transfer.copy(id = "4", amount = 1000, account = "2"), booking("5", "Kiosk"),
+                booking("6", "Mara Muster", amount = 500).copy(refundOf = "5"), booking("7", "Mara Muster", amount = 500).copy(refundOf = "2"),
+            ),
+        ).books()
+        assertEquals(listOf(setOf("1", "2", "7"), setOf("3")), listOf("1", "3").map { id -> books.alike(books.booking(id)!!).map { it.id }.toSet() })
+    }
+
+    @Test
+    fun `the way of a transfer tells a hidden account from a deleted one`() {
+        val books = reply().copy(accounts = listOf(account())).books()
+        assertEquals(listOf("Girokonto > Anderes Konto", "Girokonto > Gelöschtes Konto"), listOf(null, "9").map { books.routeOf(booking("1", "Umbuchung").copy(route = listOf("1", it))) })
+    }
+
+    @Test
+    fun `a booking from long before anybody was born does not begin the record`() {
+        fun recorded(vararg days: String) = reply().copy(bookings = days.map { booking(it, "Markt", it) }).books().run { history to finished }
+        assertEquals(listOf("2026-10", "2026-11", "2026-12") to listOf("2026-10", "2026-11"), recorded("0001-01-01", "2026-10-02"))
+        assertEquals(listOf("2026-12") to emptyList<String>(), recorded("0001-01-01"))
+        assertEquals(listOf("2026-12"), recorded("2027-01-02").first)
+    }
+
+    @Test
+    fun `the picked month cuts the range while it lies in it`() {
+        val books = reply().copy(bookings = listOf(booking("1", "Markt", "2026-10-02"))).books()
+        val r = ownRange("2026-10-10", "2026-12-24")
+        assertEquals(listOf(monthRange("2026-11"), r, r), listOf("2026-11", "2026-09", null).map { books.shown(r, it) })
+        assertEquals(listOf(Filter(month = "2026-11"), Filter(range = r)), listOf(monthRange("2026-11"), r).map(::filterOf))
     }
 
     @Test

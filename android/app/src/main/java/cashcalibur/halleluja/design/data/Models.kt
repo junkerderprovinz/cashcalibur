@@ -428,7 +428,7 @@ data class Reply(
     val locked: Boolean = false,
 )
 
-private val NEWEST = compareByDescending<Booking> { it.day }.thenByDescending { it.id.toLongOrNull() ?: 0 }
+private val NEWEST = compareByDescending<Booking> { it.day }.thenByDescending { it.id.toLongOrNull() ?: 0L }
 
 /** This reply with the bookings of [old] it only told the changes of. */
 fun Reply.over(old: Reply?): Reply {

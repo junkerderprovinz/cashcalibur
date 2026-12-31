@@ -15,6 +15,7 @@ import cashcalibur.halleluja.design.words.bothNames
 import cashcalibur.halleluja.design.words.named
 import cashcalibur.halleluja.design.words.t
 import kotlin.math.roundToLong
+import kotlinx.serialization.Serializable
 
 /** What the filter calls bookings without a category, corrections, and those that lie right in a category. */
 const val NO_CATEGORY = "Ohne Kategorie"
@@ -40,6 +41,7 @@ data class Filter(
 /** Which bookings the list shows. The accounts in [off] are switched off, and archived ones only count with [archive]. */
 data class Listing(val filter: Filter = Filter.NONE, val find: String = "", val off: Set<String> = emptySet(), val archive: Boolean = false)
 
+@Serializable
 data class Place(val category: String?, val sub: String? = null)
 
 /** A category with what it comes to. Bookings without one count under null. */
@@ -76,6 +78,9 @@ private const val MANY = 100
 
 /** A stored booking can have a day from long before, and the months since then would run into thousands. */
 private const val EARLIEST = "1900"
+
+/** The kinds of account money is put aside on. */
+private val SAVING = setOf("sparen", "depot", CRYPTO)
 
 /** Everything the pages work out from what the server knows. It is made anew with every answer, so whatever it works out it only has to work out once. */
 class Books(val data: Reply) {
@@ -118,6 +123,9 @@ class Books(val data: Reply) {
         val at = history.indexOf(months.firstOrNull() ?: return null) - months.size
         return if (at < 0) null else Range(Reach.Own, "${history[at]}-01", lastOf(history[at + months.size - 1]))
     }
+
+    /** The days the pages add up: the picked month where it lies in the range, otherwise all of it. */
+    fun shown(r: Range, focus: String?): Range = if (focus != null && focus in monthsOf(r)) r.within(focus) else r
 
     fun booking(id: String?): Booking? = byId[id]
     fun inMonth(month: String): List<Booking> = byMonth[month].orEmpty()
@@ -256,6 +264,21 @@ class Books(val data: Reply) {
     /** What a full month usually costs in a category: the median, so one holiday does not count as normal. Nothing while no month is over. */
     fun usual(category: String?): Long? = middle(finished.map { spentOn(category, it) })
 
+    /** The accounts that hold what was put aside. A depot that buys is an everyday one, and its purchases are the savings. */
+    val savings: Set<String> by lazy {
+        val buying = data.bookings.filter { it.amount < 0 && kindOf(it.category) == Kind.Save }.map { it.account }.toSet()
+        data.accounts.filter { it.kind in SAVING && it.id !in buying }.map { it.id }.toSet()
+    }
+
+    /** Everything that went off, by the [feedKey] that ties a recurring booking together, the newest first. */
+    val payments: Map<String, List<Booking>> by lazy { data.bookings.filter { it.amount < 0 }.groupBy { it.feedKey } }
+
+    /** Money that goes aside every month in the same amount. */
+    val standing: List<Standing> by lazy { foundStanding() }
+
+    /** What shares have paid out, with whatever was taken back. */
+    val payouts: List<Booking> by lazy { data.bookings.filter { !it.position.isNullOrEmpty() } }
+
     fun account(id: String?): Account? = data.accounts.find { it.id == id }
     val active: List<Account> get() = data.accounts.filter { !it.archived }
     fun isMine(a: Account): Boolean = a.holder == data.person.id
@@ -364,6 +387,9 @@ class Books(val data: Reply) {
 }
 
 val Booking.place: Place get() = Place(category, sub)
+
+/** The filter that shows the bookings of these days. */
+fun filterOf(r: Range): Filter = if (r.month != null) Filter(month = r.month) else Filter(range = r)
 
 /** A correction has no name of its own. */
 fun nameOf(b: Booking): String = b.name.ifEmpty { t("Correction") }

@@ -8,7 +8,9 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.NumberFormat
 import java.time.DateTimeException
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Currency
@@ -92,6 +94,19 @@ fun relativeDay(iso: String): String = when (daysBetween(Now.today, iso)) {
     -1 -> t("Yesterday")
     1 -> t("Tomorrow")
     else -> longDay(iso)
+}
+
+/** A moment the way somebody would say it. */
+fun ago(moment: String, now: Long = System.currentTimeMillis()): String {
+    val at = Instant.parse(moment)
+    val minutes = ChronoUnit.MINUTES.between(at, Instant.ofEpochMilli(now)).toInt()
+    if (minutes < 2) return t("just now")
+    if (minutes < 60) return t("{n} minutes ago", "n" to minutes)
+    val here = at.atZone(ZoneId.systemDefault())
+    val day = here.toLocalDate().toString()
+    val time = here.format(DateTimeFormatter.ofPattern("HH:mm", locale))
+    val days = daysBetween(day, Now.today)
+    return if (days <= 0) t("today, {time}", "time" to time) else if (days == 1) t("yesterday, {time}", "time" to time) else t("on {day}", "day" to shortDay(day))
 }
 
 /** The size of a file as systems with units of a thousand show it. */
