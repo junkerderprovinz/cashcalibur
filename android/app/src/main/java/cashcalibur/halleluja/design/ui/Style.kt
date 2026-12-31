@@ -48,6 +48,7 @@ import io.github.junkerderprovinz.glimstone.GlimColors
 import io.github.junkerderprovinz.glimstone.GlimConfirmButton
 import io.github.junkerderprovinz.glimstone.GlimGlyph
 import io.github.junkerderprovinz.glimstone.GlimGlyphData
+import io.github.junkerderprovinz.glimstone.GlimLabelMode
 import io.github.junkerderprovinz.glimstone.GlimMotion
 import io.github.junkerderprovinz.glimstone.GlimStoneTheme
 import io.github.junkerderprovinz.glimstone.GlimTheme
@@ -236,6 +237,10 @@ fun Btn(
         GlimButton(label, onClick.takeIf { enabled }, room, glyph, if (main) GlimTone.Accent else GlimTone.Neutral, mode, busy, size = GlimButtonSize.Key)
     }
 }
+
+/** A button in the row of a connection or a way to sign in, where only the glyph has room. */
+@Composable
+fun GlyphBtn(label: String, glyph: GlimGlyphData, enabled: Boolean = true, onClick: () -> Unit) = GlimButton(label, onClick.takeIf { enabled }, glyph = glyph, mode = GlimLabelMode.Glyph)
 
 /** A button that is its glyph alone and reads its [label] out. A [boxed] one stands beside a field. */
 @Composable

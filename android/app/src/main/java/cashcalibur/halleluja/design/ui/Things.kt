@@ -1,11 +1,14 @@
 package cashcalibur.halleluja.design.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -17,6 +20,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cashcalibur.halleluja.design.data.Account
@@ -29,6 +35,7 @@ import cashcalibur.halleluja.design.logic.seers
 import cashcalibur.halleluja.design.words.t
 import coil3.compose.AsyncImage
 import io.github.junkerderprovinz.glimstone.GlimGlyphs
+import io.github.junkerderprovinz.glimstone.GlimMetrics
 import io.github.junkerderprovinz.glimstone.GlimTheme
 import io.github.junkerderprovinz.glimstone.GlimType
 import io.github.junkerderprovinz.glimstone.glimOutline
@@ -51,6 +58,21 @@ fun ThingRow(art: String?, name: String, value: String, sub: String? = null, und
 /** What a page or a window is about, large in its middle. */
 @Composable
 fun Portrait(art: String?, name: String = "") = Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Picture(art, Modifier.size(128.dp), name, letterSize = 48.sp) }
+
+/** A page that has nothing on it yet: a [picture], what could be there and a [button] to begin. */
+@Composable
+fun Blank(title: String, text: String? = null, picture: @Composable () -> Unit, button: @Composable () -> Unit = {}) = Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    Column(
+        Modifier.widthIn(max = 320.dp).padding(horizontal = GlimMetrics.space6, vertical = GlimMetrics.space10),
+        Arrangement.spacedBy(GlimMetrics.space7),
+        Alignment.CenterHorizontally,
+    ) {
+        picture()
+        BasicText(title, Modifier.semantics { heading() }, glimType(20.sp, GlimType.TRACKING_TITLE, GlimType.strong, GlimTheme.colors.stoneText).copy(lineHeight = 26.sp, textAlign = TextAlign.Center))
+        if (text != null) Said(text, align = TextAlign.Center)
+        button()
+    }
+}
 
 /** A person wherever one is shown, [big] where the window is about them. The initial stands in while there is no picture, or none that loads. A photo just [taken] shows before it is saved. */
 @Composable

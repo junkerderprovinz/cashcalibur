@@ -4,9 +4,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import cashcalibur.halleluja.design.logic.Books
 import cashcalibur.halleluja.design.logic.Listing
 import cashcalibur.halleluja.design.logic.Now
 import cashcalibur.halleluja.design.logic.Range
+import cashcalibur.halleluja.design.logic.Turn
 import cashcalibur.halleluja.design.logic.monthRange
 
 /** Which of the three heads of the overview is in view. */
@@ -82,6 +84,22 @@ class View {
     var focus: String? by mutableStateOf(null)
 
     val shownRange: Range get() = range ?: monthRange(Now.month)
+
+    /** What was asked and answered since the start of the app. */
+    var talk: List<Turn> by mutableStateOf(emptyList())
+
+    /** Lets the pages add up the days of [r], which a month picked in a longer time may be already. */
+    fun lookAt(r: Range, books: Books) {
+        val shown = books.shown(shownRange, focus)
+        if (r.from == shown.from && r.to == shown.to) return
+        range = r
+        focus = null
+    }
+
+    /** Follows a category whose page is open to its new name. */
+    fun renamed(was: String, now: String) {
+        stops = stops.map { if (it.spot == Spot(Page.Category, was)) it.copy(spot = Spot(Page.Category, now)) else it }
+    }
 
     /** Opens a page. A tab always starts from the overview, so the way back is short. */
     fun go(page: Page, id: String? = null) {

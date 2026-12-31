@@ -247,7 +247,10 @@ private fun Head(spot: Spot) {
     ) {
         if (nested) IconBtn(t("Back"), GlimGlyphs.back) { view.back() } else Logo(32.dp, Modifier.padding(end = 6.dp))
         if (spot.page == Page.Search) {
-            SearchField(t("Search|the page"), view.seek, Modifier.weight(1f), focus = true) { view.seek = it }
+            // Coming back to a word leaves the keyboard closed.
+            val focus = remember { view.seek.isEmpty() }
+            SearchField(t("Search everything"), view.seek, Modifier.weight(1f), t("What are you looking for?"), focus) { view.seek = it }
+            if (view.seek.isNotEmpty()) IconBtn(t("Clear the search"), GlimGlyphs.close, size = 16.dp) { view.seek = "" }
             return@Row
         }
         BasicText(

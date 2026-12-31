@@ -23,7 +23,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,6 +36,8 @@ import io.github.junkerderprovinz.glimstone.GlimGlyphData
 import io.github.junkerderprovinz.glimstone.GlimGlyphs
 import io.github.junkerderprovinz.glimstone.GlimLabelMode
 import io.github.junkerderprovinz.glimstone.GlimMetrics
+import io.github.junkerderprovinz.glimstone.GlimText
+import io.github.junkerderprovinz.glimstone.GlimTextStep
 import io.github.junkerderprovinz.glimstone.GlimTheme
 import io.github.junkerderprovinz.glimstone.GlimTone
 import io.github.junkerderprovinz.glimstone.GlimType
@@ -106,9 +107,11 @@ fun ConnectionRow(
     Row(modifier.fillMaxWidth().height(IntrinsicSize.Min).heightIn(min = 112.dp).clip(shape).glimSurface(c.stoneSurface2, shape)) {
         Box(Modifier.width(72.dp).fillMaxHeight().glimSurface(ground, glimOutline(0f)), contentAlignment = Alignment.Center) { mark() }
         Column(Modifier.weight(1f).padding(GlimMetrics.space6), Arrangement.spacedBy(GlimMetrics.space3, Alignment.CenterVertically)) {
-            BasicText(name, Modifier.semantics { heading() }, glimType(15.sp, GlimType.TRACKING_BODY, GlimType.strong, c.stoneText), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            GlimBadge(state, Modifier.align(Alignment.End), health.tone, GlimBadgeSize.Large)
-            Said(status, align = TextAlign.Start)
+            Row(horizontalArrangement = Arrangement.spacedBy(GlimMetrics.space4), verticalAlignment = Alignment.CenterVertically) {
+                BasicText(name, Modifier.weight(1f).semantics { heading() }, glimType(15.sp, GlimType.TRACKING_BODY, GlimType.strong, c.stoneText), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                GlimBadge(state, tone = health.tone, size = GlimBadgeSize.Large)
+            }
+            GlimText(status, step = GlimTextStep.Subline, color = c.stoneTextSub)
             Row(Modifier.align(Alignment.End), Arrangement.spacedBy(GlimMetrics.space3)) {
                 val tone = if (trial.busy || trial.good == null) GlimTone.Neutral else if (trial.good == true) GlimTone.Ok else GlimTone.Danger
                 val glyph = if (tone == GlimTone.Ok) GlimGlyphs.check else if (tone == GlimTone.Danger) GlimGlyphs.close else tryGlyph

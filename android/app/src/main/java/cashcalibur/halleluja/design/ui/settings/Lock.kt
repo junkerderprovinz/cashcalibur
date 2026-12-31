@@ -49,6 +49,7 @@ import cashcalibur.halleluja.design.ui.Btn
 import cashcalibur.halleluja.design.ui.Card
 import cashcalibur.halleluja.design.ui.Field
 import cashcalibur.halleluja.design.ui.Foot
+import cashcalibur.halleluja.design.ui.GlyphBtn
 import cashcalibur.halleluja.design.ui.Named
 import cashcalibur.halleluja.design.ui.SwitchRow
 import cashcalibur.halleluja.design.ui.Typed
@@ -106,9 +107,12 @@ internal fun Way(name: String, glyph: GlimGlyphData, status: String? = null, hin
             Row(horizontalArrangement = Arrangement.spacedBy(GlimMetrics.space4), verticalAlignment = Alignment.CenterVertically) {
                 Named(name, hint, Modifier.weight(1f).semantics { heading() }, weight = GlimType.strong)
                 if (badge != null) GlimBadge(badge, tone = tone)
+                if (status == null) end?.invoke()
             }
-            if (status != null) GlimText(status, step = GlimTextStep.Subline, color = c.stoneTextSub)
-            if (end != null) Row(Modifier.align(Alignment.End), Arrangement.spacedBy(GlimMetrics.space4), Alignment.CenterVertically) { end() }
+            if (status != null) {
+                GlimText(status, step = GlimTextStep.Subline, color = c.stoneTextSub)
+                if (end != null) Row(Modifier.align(Alignment.End), Arrangement.spacedBy(GlimMetrics.space4), Alignment.CenterVertically) { end() }
+            }
         }
     }
 }
@@ -131,10 +135,11 @@ private fun SignInCard(facts: LockFacts) {
                 Later(t("Set up two-factor"), GlimGlyphs.phone)
                 Later(t("Open with your fingerprint"), GlimGlyphs.fingerprint)
             } else {
-                FactorWay(facts.me)
+                if (facts.me.twoFactor) FactorWay(facts.me)
                 for (p in facts.passkeys) Way(p.name.ifEmpty { t("Passkey") }, GlimGlyphs.passkey, listOf(t("Added {when}", "when" to moment(p.added)), passkeyLine(p)).joinToString(" \u00b7 "))
                 ScreenLockWay()
                 if (facts.me.owner) AskSwitch(facts.me.askPassword)
+                if (!facts.me.twoFactor) FactorStart(Modifier.align(Alignment.End))
             }
         }
     }
@@ -154,9 +159,9 @@ private fun losing(passkeys: Int) = if (passkeys == 0) "" else " " + plural(pass
 private fun PasswordWay(facts: LockFacts, onEdit: () -> Unit) {
     val session = App.session
     val hint = t("It's hard to guess from {min} characters up. When you change it, all other devices are signed out.", "min" to facts.minPassword) + losing(facts.passkeys.size)
-    Way(t("Password"), GlimGlyphs.key, hint = hint, badge = t("Set")) {
-        if (facts.me.owner) Btn(t("Remove password"), GlimGlyphs.trash) { session.open(Sheet.PasswordOff) }
-        Btn(t("Change"), GlimGlyphs.pencil, onClick = onEdit)
+    Way(t("Password"), GlimGlyphs.key, hint = hint) {
+        if (facts.me.owner) GlyphBtn(t("Remove password"), GlimGlyphs.keyRevoke) { session.open(Sheet.PasswordOff) }
+        GlyphBtn(t("Change"), GlimGlyphs.pencil, onClick = onEdit)
     }
 }
 
@@ -212,18 +217,19 @@ private fun PasswordForm(facts: LockFacts, onDone: () -> Unit) {
 internal fun Wrong(text: String) = GlimText(text, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, GlimTextStep.Subline, color = GlimTheme.colors.statusFailText)
 
 @Composable
+private fun FactorStart(modifier: Modifier) {
+    val session = App.session
+    val busy = rememberBusy()
+    Btn(t("Set up two-factor"), GlimGlyphs.shieldOn, modifier, busy = busy.on) {
+        session.run { busy.run { session.attempt(::signInSentence) { session.access.startFactor() }?.let { session.open(Sheet.FactorOn(it)) } } }
+    }
+}
+
+@Composable
 private fun FactorWay(me: SignedIn) {
     val session = App.session
     val access = session.access
     val busy = rememberBusy()
-    if (!me.twoFactor) {
-        Way(t("Two-factor authentication"), GlimGlyphs.phone, t("After the password, CashCalibur also asks for a code from an app on your phone.")) {
-            Btn(t("Set up"), GlimGlyphs.add, busy = busy.on) {
-                session.run { busy.run { session.attempt(::signInSentence) { access.startFactor() }?.let { session.open(Sheet.FactorOn(it)) } } }
-            }
-        }
-        return
-    }
     // The owner finds the codes with the encryption, which has the same ones.
     val left = if (me.owner) null else "${t("Recovery codes")}: ${t("{count} left", "count" to me.recoveryLeft)}"
     Way(t("Two-factor authentication"), GlimGlyphs.phone, left, badge = t("On")) {
@@ -288,7 +294,7 @@ private fun SessionsCard(facts: LockFacts, place: Int) = Card(t("Sessions"), t("
     Column(verticalArrangement = Arrangement.spacedBy(GlimMetrics.space4)) {
         for (s in facts.sessions) {
             val done = t("The device is signed out.")
-            val out: @Composable () -> Unit = { Btn(t("Sign out"), GlimGlyphs.signOut, enabled = !busy.on) { end(done) { session.access.endSession(s.id) } } }
+            val out: @Composable () -> Unit = { GlyphBtn(t("Sign out"), GlimGlyphs.signOut, enabled = !busy.on) { end(done) { session.access.endSession(s.id) } } }
             Way(deviceOf(s.agent), if (isPhone(s.agent)) GlimGlyphs.phone else GlimGlyphs.laptop, sessionLine(s), badge = if (s.current) t("This device") else null, tone = GlimBadgeTone.Active, end = out.takeIf { !s.current })
         }
         if (facts.sessions.size > 1) {

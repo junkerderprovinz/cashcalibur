@@ -1,14 +1,12 @@
 package cashcalibur.halleluja.design.ui.people
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,6 +48,7 @@ import cashcalibur.halleluja.design.logic.transfers
 import cashcalibur.halleluja.design.logic.withWhom
 import cashcalibur.halleluja.design.ui.App
 import cashcalibur.halleluja.design.ui.ArtTile
+import cashcalibur.halleluja.design.ui.Blank
 import cashcalibur.halleluja.design.ui.Btn
 import cashcalibur.halleluja.design.ui.Card
 import cashcalibur.halleluja.design.ui.Face
@@ -99,14 +98,14 @@ fun PotPage() {
     val settled = pot?.settlements.orEmpty()
     Paged {
         if (months.isEmpty() && settled.isEmpty() && books.transfers.isEmpty()) {
-            Blank(HAND, t("What do you share?"), t("Open a transaction you paid for and tap “For everyone”. This page then shows who owes whom how much.")) {
+            Blank(t("What do you share?"), t("Open a transaction you paid for and tap “For everyone”. This page then shows who owes whom how much."), picture = { Portrait(HAND) }) {
                 Btn(t("Go to transactions"), GlimGlyphs.viewList, main = true) { session.view.go(Page.Bookings) }
             }
             return@Paged
         }
         val owed = books.owed
         if (owed == 0L) {
-            Blank("n-handschlag", t("All settled up"), if (books.transfers.isEmpty()) t("Nobody owes anyone anything right now.") else t("There's nothing open for you right now."))
+            Blank(t("All settled up"), if (books.transfers.isEmpty()) t("Nobody owes anyone anything right now.") else t("There's nothing open for you right now."), picture = { Portrait("n-handschlag") })
         } else {
             Hero(if (owed > 0) t("You're owed") else t("You owe"), money(abs(owed))) { Said(books.withWhom, align = TextAlign.Center) }
         }
@@ -122,21 +121,6 @@ fun PotPage() {
             }
         }
         if (settled.isNotEmpty()) Card(t("Settled"), place = 3) { Limited(settled, t("Show all")) { SettledRow(it) } }
-    }
-}
-
-/** A page that has nothing to show yet, with the way to begin. */
-@Composable
-internal fun Blank(art: String, title: String, text: String, button: @Composable () -> Unit = {}) = Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-    Column(
-        Modifier.widthIn(max = 320.dp).padding(horizontal = GlimMetrics.space6, vertical = GlimMetrics.space10),
-        Arrangement.spacedBy(GlimMetrics.space7),
-        Alignment.CenterHorizontally,
-    ) {
-        Portrait(art)
-        BasicText(title, Modifier.semantics { heading() }, glimType(20.sp, GlimType.TRACKING_TITLE, GlimType.strong, GlimTheme.colors.stoneText).copy(lineHeight = 26.sp, textAlign = TextAlign.Center))
-        Said(text, align = TextAlign.Center)
-        button()
     }
 }
 

@@ -400,13 +400,14 @@ fun <T> Seg(label: String, items: List<Pick<T>>, value: T, modifier: Modifier = 
 
 /** A setting that is on or off. The whole row turns it. */
 @Composable
-fun SwitchRow(label: String, checked: Boolean, sub: String? = null, hint: String? = null, enabled: Boolean = true, tile: (@Composable () -> Unit)? = null, onChange: (Boolean) -> Unit) =
+fun SwitchRow(label: String, checked: Boolean, sub: String? = null, hint: String? = null, enabled: Boolean = true, tile: (@Composable () -> Unit)? = null, value: String? = null, onChange: (Boolean) -> Unit) =
     RowFrame(Modifier.toggleable(checked, remember { MutableInteractionSource() }, indication = null, enabled, Role.Switch, onChange), Color.Transparent) {
         tile?.invoke()
         Column(Modifier.weight(1f)) {
             Named(label, hint)
             if (sub != null) GlimText(sub, step = GlimTextStep.Subline, color = GlimTheme.colors.stoneTextSub)
         }
+        if (value != null) Figure(value)
         GlimSwitch(label, checked, onChange.takeIf { enabled }, Modifier.clearAndSetSemantics {}, hideLabel = true)
     }
 

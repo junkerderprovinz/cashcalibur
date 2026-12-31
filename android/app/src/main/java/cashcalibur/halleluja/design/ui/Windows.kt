@@ -250,8 +250,10 @@ private const val AWAY = "away"
 fun Foot(modifier: Modifier = Modifier, buttons: @Composable () -> Unit) = Layout(buttons, modifier.fillMaxWidth()) { items, constraints ->
     val width = constraints.maxWidth
     val gap = GlimMetrics.space4.roundToPx()
-    val wide = items.map { it.maxIntrinsicWidth(Constraints.Infinity) }
-    if (wide.sum() + gap * max(0, items.size - 1) > width) {
+    val room = width - gap * max(0, items.size - 1)
+    // A button likes to be wider than its words, but gives that up to stay beside the others.
+    val wide = items.map { it.maxIntrinsicWidth(Constraints.Infinity) }.takeIf { it.sum() <= room } ?: items.map { it.minIntrinsicWidth(Constraints.Infinity) }
+    if (wide.sum() > room) {
         val placed = items.map { it.measure(Constraints.fixedWidth(width)) }
         return@Layout layout(width, placed.sumOf { it.height } + gap * (items.size - 1)) {
             var y = 0

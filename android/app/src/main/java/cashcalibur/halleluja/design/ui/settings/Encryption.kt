@@ -62,10 +62,10 @@ internal fun EncryptionCard(state: Encryption, place: Int) {
             Guard(guard.title, guard.line, guard.safe)
             if (state.sealed) {
                 val make = { makeCodes(session, busy) }
-                Row(horizontalArrangement = Arrangement.spacedBy(GlimMetrics.space6), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Named(t("Recovery codes"), t("Each code works once. Use one if you've forgotten your password, if the phone with your authenticator app is missing or if you want to open your data on another server."))
-                        GlimText(if (state.codes == 0) t("None yet") else t("Unused: {count}", "count" to state.codes), step = GlimTextStep.Subline, color = GlimTheme.colors.stoneTextSub)
+                Column(verticalArrangement = Arrangement.spacedBy(GlimMetrics.space5), horizontalAlignment = Alignment.End) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(GlimMetrics.space6), verticalAlignment = Alignment.CenterVertically) {
+                        Named(t("Recovery codes"), t("Each code works once. Use one if you've forgotten your password, if the phone with your authenticator app is missing or if you want to open your data on another server."), Modifier.weight(1f))
+                        GlimText(if (state.codes == 0) t("None yet") else t("Unused: {count}", "count" to state.codes), weight = GlimType.medium)
                     }
                     if (state.codes == 0) Btn(t("Create codes"), GlimGlyphs.add, busy = busy.on, onClick = make) else Btn(t("Make new ones"), GlimGlyphs.refresh, ask = t("Really overwrite?"), busy = busy.on, onClick = make)
                 }

@@ -6,7 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 
-class FindsTest {
+class TapsTest {
     @Test
     fun `five more presses on the chosen corner find the leaf`() {
         val taps = Taps(GlimShape.Square)
