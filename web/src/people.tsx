@@ -29,7 +29,7 @@ export const turned = (list: string[], id: string) => (list.includes(id) ? list.
 function Sees(props: { among: Account[]; value: string[]; person?: string; onTurn: (id: string) => void }) {
   return (
     <div class="rows">
-      <For each={props.among}>{(a) => <Switch label={named(a.name)} sub={(props.person && answerOf(props.person, [a])) ?? (a.archived ? t("Archived") : a.bank) ?? undefined} tile={<AccountTile a={a} />} checked={props.value.includes(a.id)} onChange={() => props.onTurn(a.id)} />}</For>
+      <For each={props.among}>{(a) => <Switch label={named(a.name)} sub={(props.person && answerOf(props.person, [a])) ?? (a.archived ? t("Archived") : a.bank && named(a.bank)) ?? undefined} tile={<AccountTile a={a} />} checked={props.value.includes(a.id)} onChange={() => props.onTurn(a.id)} />}</For>
     </div>
   );
 }

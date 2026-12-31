@@ -1,7 +1,7 @@
 /** The names CashCalibur brings along, as they are stored, in English. */
 export const NAMES: Record<string, string> = {
   // Categories and subcategories
-  "Wohnen": "Home", "Miete": "Rent", "Nebenkosten": "Service charges", "Strom & Heizung": "Electricity & heating", "Internet": "Internet", "Möbel & Haushalt": "Furniture & household",
+  "Wohnen": "Housing", "Miete": "Rent", "Nebenkosten": "Service charges", "Strom & Heizung": "Electricity & heating", "Internet": "Internet", "Möbel & Haushalt": "Furniture & household",
   "Haushaltsgeräte": "Appliances", "Reparaturen": "Repairs", "Baumarkt": "DIY store", "Garten": "Garden",
   "Lebensmittel": "Groceries", "Supermarkt": "Supermarket", "Bäcker": "Bakery", "Getränke": "Drinks", "Tabak": "Tobacco",
   "Gastronomie": "Eating out", "Restaurant": "Restaurant", "Café": "Café", "Lieferdienst": "Takeaway", "Mittagspause": "Lunch break", "Bar & Kneipe": "Bars & pubs",
@@ -42,7 +42,8 @@ export const NAMES: Record<string, string> = {
   "Gemeinschaftskonto": "Joint account", "Geschäftskonto": "Business account", "Kinderkonto": "Children's account", "Guthabenkarte": "Prepaid card",
   "Online-Konto wie PayPal": "Online account such as PayPal", "Tagesgeld": "Instant-access savings", "Festgeld": "Fixed-term deposit", "Sparkonto": "Savings account", "Sparbuch": "Passbook savings",
   "Bausparvertrag": "Home savings contract", "Vermögenswirksame Leistungen": "Employee savings scheme", "Lebensversicherung": "Life insurance", "Mietkaution": "Rental deposit",
-  "Verliehenes Geld": "Money lent",
+  "Verliehenes Geld": "Money lent", "Konto": "Account", "Börsenkonto": "Exchange account",
+  "Bitcoin-Adresse": "Bitcoin address", "Ethereum-Adresse": "Ethereum address", "Solana-Adresse": "Solana address", "Litecoin-Adresse": "Litecoin address",
 
   // Figures
   "Figur": "Character", "Frau": "Woman", "Mädchen": "Girl", "Ältere Frau": "Older woman", "Mann": "Man", "Junge": "Boy", "Älterer Mann": "Older man",

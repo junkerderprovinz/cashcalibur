@@ -41,7 +41,7 @@ const mine = () => transfers().filter((t) => isAbout(t, me()));
 export const inOrder = () => [...mine(), ...transfers().filter((t) => !isAbout(t, me()))];
 /** What the user gets, below zero for what they owe. */
 export const owes = () => total(mine().map((t) => ({ amount: t.to === me() ? t.amount : -t.amount })));
-export const standingLine = () => (owes() > 0 ? t("You are owed {sum}", { sum: money(owes()) }) : owes() < 0 ? t("You owe {sum}", { sum: money(-owes()) }) : t("All settled up"));
+export const standingLine = () => (owes() > 0 ? t("You're owed {sum}", { sum: money(owes()) }) : owes() < 0 ? t("You owe {sum}", { sum: money(-owes()) }) : t("All settled up"));
 export const withWhom = () => t(owes() > 0 ? "by {people}" : "to {people}", { people: joined(mine().map((x) => nameFor(x.from === me() ? x.to : x.from))) });
 
 const RECENT = 45;

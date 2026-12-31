@@ -59,7 +59,7 @@ const AFTER: Record<string, string> = { "1m": t("In 1 month"), "3m": t("In 3 mon
 export function Reminder(props: { c: Contract; onChange: (patch: Partial<Contract>) => void }) {
   const r = () => reminderOf(props.c);
   const sign = () => (r().by ? "-" : "+");
-  const when = () => (r().sent ? t("The reminder was due on {day}.", { day: farDay(r().day) }) : r().day <= today() ? t("The notification will reach your phone in a moment.") : t("You will get a notification on your phone on {day}.", { day: farDay(r().day) }));
+  const when = () => (r().sent ? t("The reminder was due on {day}.", { day: farDay(r().day) }) : r().day <= today() ? t("The notification will reach your phone in a moment.") : t("You'll get a notification on your phone on {day}.", { day: farDay(r().day) }));
   const last = () => (r().by ? t("You can cancel until {day}.", { day: farDay(r().by!) }) : wayOut(props.c)?.often ? t("You can cancel at any time.") : "");
   return (
     <div class="labelled remind">
@@ -110,7 +110,7 @@ export function NoticeWindow(props: { name: string }) {
   const leaves = () => (term() ? t("When it can end after that") : t("When it can end"));
   const said = () => {
     const way = wayOut(terms());
-    if (!way?.end || way.end === today()) return t("You can cancel at any time, there is no notice period.");
+    if (!way?.end || way.end === today()) return t("You can cancel at any time, there's no notice period.");
     if (way.often) return t("If you cancel today, the contract ends on {day}.", { day: farDay(way.end) });
     return t("You can cancel until {by}, and the contract then ends on {end}.", { by: farDay(way.by!), end: farDay(way.end) });
   };
@@ -161,7 +161,7 @@ function Letter(props: { c: Contract }) {
     if (by) return t("Your cancellation has to reach {name} by {by}. The contract then ends on {end}.", { name: props.c.name, by: farDay(by), end: farDay(end!) });
     if (!end && props.c.until) return endLine(props.c.until, "The contract ended in {month}.", "The contract ends in {month}.");
     if (!end) return t("The notice period isn't noted here. It's best to look in your contract.");
-    return end > today() ? t("You can cancel at any time. If you send it today, the contract ends around {day}.", { day: farDay(end) }) : t("You can cancel at any time, there is no notice period.");
+    return end > today() ? t("You can cancel at any time. If you send it today, the contract ends around {day}.", { day: farDay(end) }) : t("You can cancel at any time, there's no notice period.");
   };
   const [step, setStep] = createSignal<"letter" | "end">("letter");
   const { busy, run } = useBusy();

@@ -101,7 +101,7 @@ function GoalsCard() {
 function LoansCard() {
   const d = createMemo(() => debts(state.loans));
   return (
-    <Card title={t("Loans")} hint={t("What you still owe is not taken off your net worth.")} hueIndex={6}>
+    <Card title={t("Loans")} hint={t("What you still owe isn't taken off your net worth.")} hueIndex={6}>
       <Show when={state.loans.length} fallback={<EmptyState nested art="empty-protocol" title={t("Are you paying something off right now?")} action={<Action label={t("Add a loan")} glyph="IconAdd" onClick={() => open({ kind: "loan" })} />} />}>
         <Lead name={t("Loans")} value={d().left} to="kredite" sub={d().left > 0 ? t("still owed, debt-free in {month}", { month: farMonth(d().end) }) : t("all paid back")} />
         <div class="rows"><For each={state.loans.slice(0, 3)}>{(l) => <LoanRow l={l} />}</For></div>

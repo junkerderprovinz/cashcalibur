@@ -249,7 +249,7 @@ fn date(words: &[&str], i: usize, today: Date) -> Option<(usize, Day)> {
     Some((count, on(day, month, year, today)?))
 }
 
-/// The latest such day until today, or None if the numbers are none of a date.
+/// The latest such day until today, or None if the numbers make no date.
 fn on(day: i16, month: Option<i16>, year: Option<i16>, today: Date) -> Option<Day> {
     if !(1..=31).contains(&day) || month.is_some_and(|m| !(1..=12).contains(&m)) {
         return None;

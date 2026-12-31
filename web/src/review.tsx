@@ -52,7 +52,7 @@ export function slides(year: string): Slide[] {
     ...(months.length > 1 ? [{ id: "monate", art: "z-kalender", tint: 5, over: t("Your most expensive month was"), big: monthName(most.m), text: t("{most} went out. You were at your thriftiest in {month}, with {least}.", { most: euros(most.sum), month: monthName(least!.m), least: euros(least!.sum) }) }] : []),
     ...(trip?.sum > 0 ? [{ id: "reise", art: trip.p.art, tint: 4, over: t("This must have been lovely too"), big: trip.p.name, text: t("All in all, it cost {sum}.", { sum: euros(trip.sum) }) }] : []),
     { id: "sparen", art: "sparen", tint: 0, over: t("You set aside"), big: euros(saved), text: grown(year) },
-    { id: "neu", art: "p-sekt", tint: 2, over: t("Here's to a good"), big: String(Number(year) + 1), text: goal ? t(goal.joint ? "Together you are only {sum} away from {goal}." : "You are only {sum} away from {goal}.", { goal: goal.name, sum: euros(goal.target - inside(goal)) }) : t("Perhaps with a first savings goal?") },
+    { id: "neu", art: "p-sekt", tint: 2, over: t("Here's to a good"), big: String(Number(year) + 1), text: goal ? t(goal.joint ? "Together you're only {sum} away from {goal}." : "You're only {sum} away from {goal}.", { goal: goal.name, sum: euros(goal.target - inside(goal)) }) : t("Perhaps with a first savings goal?") },
   ];
 }
 

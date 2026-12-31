@@ -43,7 +43,7 @@ export function Loans() {
           <Show when={d().ahead.length}><Ahead left={d().left} ahead={d().ahead} at={at()} onPick={setAt} /></Show>
         </div>
         <div class="stack gap">
-          <Card title={t("Your loans")} hint={t("You can add a one-off payment to any loan. After that the monthly payment goes down, or you are done sooner.")} hueIndex={6}>
+          <Card title={t("Your loans")} hint={t("You can add a one-off payment to any loan. After that the monthly payment goes down, or you're done sooner.")} hueIndex={6}>
             <div class="rows"><For each={state.loans}>{(l) => <LoanRow l={l} />}</For></div>
           </Card>
         </div>
@@ -125,7 +125,7 @@ function LoanSteps(props: { old?: Accessor<Loan> }) {
       <Field label={t("{sum} a month", { sum: currencySign() })} hint={t("Monthly payment, in {sign}", { sign: currencySign() })} value={pay()} onChange={setPay} clean={amountOnly} number />
       <div class="rows"><Row name={t("First payment")} sub={farMonth(from())} tile={<Tile art="z-kalender" />} onClick={() => setStep("month")} /></div>
       <Show when={typed().endless}><p class="note warn" role="alert">{t("This payment doesn't even cover the interest. The loan would never be paid off.")}</p></Show>
-      <Show when={typed().long}><p class="note warn" role="alert">{t("With this payment you would be paying for more than 100 years.")}</p></Show>
+      <Show when={typed().long}><p class="note warn" role="alert">{t("With this payment you'd be paying for more than 100 years.")}</p></Show>
       <Show when={typed().now}>{(n) => <p class="note ok" role="status">{n().left > 0 ? t("You still owe {sum} today, and the last payment is due in {month}.", { sum: euros(n().left), month: farMonth(n().end) }) : t("This loan is already paid off.")}</p>}</Show>
     </div>
   );
@@ -226,7 +226,7 @@ function extraStep(loan: Accessor<Loan>, back: () => void): FrameParts {
     const then = loanNow(sent.loan);
     if (!(await attempt(putLoan(sent.loan)))) return;
     back();
-    say(!then.left ? t("That pays off {loan}.", { loan: sent.loan.name }) : mode() === "less" ? t("Your new monthly payment is {sum}.", { sum: money(then.pay) }) : t("You will be done in {month}.", { month: farMonth(then.end) }));
+    say(!then.left ? t("That pays off {loan}.", { loan: sent.loan.name }) : mode() === "less" ? t("Your new monthly payment is {sum}.", { sum: money(then.pay) }) : t("You'll be done in {month}.", { month: farMonth(then.end) }));
   });
   return {
     title: t("One-off payment"), back,

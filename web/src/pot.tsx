@@ -102,7 +102,7 @@ function portionParts({ before, sum, turn: first, said: heading, note, leave, sa
     return isEven(parts.map((p) => p.amount)) ? parts.map(({ person }) => ({ person })) : parts.filter((p) => p.amount > 0);
   };
   const alone = () => chosen().every((p) => isMe(p.person));
-  const said = () => (split().left < 0 ? t("That is {sum} too much.", { sum: money(-split().left) }) : alone() ? t("Switch on someone else, then you can split it.") : split().left > 0 ? t("{sum} is still missing.", { sum: money(split().left) }) : t("That adds up exactly."));
+  const said = () => (split().left < 0 ? t("That's {sum} too much.", { sum: money(-split().left) }) : alone() ? t("Switch on someone else, then you can split it.") : split().left > 0 ? t("{sum} is still missing.", { sum: money(split().left) }) : t("That adds up exactly."));
   const type = (id: string, field: HTMLInputElement) => {
     field.value = amountOnly(field.value);
     setTyped([...others(id), [id, field.value]]);
@@ -174,8 +174,8 @@ export function PotPage() {
     <Show when={months().size || settled().length || transfers().length} fallback={<div class="blank glim-hue"><Portrait art={ART} /><h2>{t("What do you share?")}</h2><p class="said">{t("Open a transaction you paid for and tap “For everyone”. This page then shows who owes whom how much.")}</p><Action label={t("Go to transactions")} glyph="IconViewList" main onClick={() => go("buchungen")} /></div>}>
       <div class="grid two">
         <div class="stack gap">
-          <Show when={owes()} fallback={<div class="blank glim-hue"><Portrait art="n-handschlag" /><h2>{t("All settled up")}</h2><p class="said">{transfers().length ? t("There is nothing open for you right now.") : t("Nobody owes anyone anything right now.")}</p></div>}>
-            <Hero label={owes() > 0 ? t("You are owed") : t("You owe")} value={Math.abs(owes())} format={money}><span class="hero-line">{withWhom()}</span></Hero>
+          <Show when={owes()} fallback={<div class="blank glim-hue"><Portrait art="n-handschlag" /><h2>{t("All settled up")}</h2><p class="said">{transfers().length ? t("There's nothing open for you right now.") : t("Nobody owes anyone anything right now.")}</p></div>}>
+            <Hero label={owes() > 0 ? t("You're owed") : t("You owe")} value={Math.abs(owes())} format={money}><span class="hero-line">{withWhom()}</span></Hero>
           </Show>
           <Show when={transfers().length}>
             <Card title={t("Who owes whom")} hint={t("Everything you have paid for each other is balanced out here. That way you need as few transfers as possible.")} hueIndex={4}>

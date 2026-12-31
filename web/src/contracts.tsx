@@ -128,7 +128,7 @@ function Body(props: { c: Contract }) {
   const why = () => {
     const f = found();
     if (!f) return t("After the second debit the app works out by itself how often it comes.");
-    return f[0] === (props.c.every ?? 1) ? t("Worked out from your debits. If it isn't right, you can change it here.") : t("Changed by you. Going by the debits it is {rhythm}.", { rhythm: inside(f[1]) });
+    return f[0] === (props.c.every ?? 1) ? t("Worked out from your debits. If it isn't right, you can change it here.") : t("Changed by you. Going by the debits it's {rhythm}.", { rhythm: inside(f[1]) });
   };
   /** Whoever begins in the middle of the rhythm has less than the whole debit ready the first time. */
   const reserveWhy = () => {

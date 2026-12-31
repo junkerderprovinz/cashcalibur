@@ -71,14 +71,14 @@ export function Goals() {
     say(t("{sum} a month is now planned for {goal}.", { goal: g.name, sum: euros(g.monthly + more) }));
   });
   return (
-    <Show when={state.goals.length} fallback={<div class="blank glim-hue"><Portrait art="z-zielscheibe" /><h2>{t("What are you saving for?")}</h2><p class="said">{t("Give your savings a goal. Then you can see how much is still missing and when you will get there.")}</p><Action label={t("Create your first savings goal")} glyph="IconAdd" main onClick={() => open({ kind: "goal" })} /></div>}>
+    <Show when={state.goals.length} fallback={<div class="blank glim-hue"><Portrait art="z-zielscheibe" /><h2>{t("What are you saving for?")}</h2><p class="said">{t("Give your savings a goal. Then you can see how much is still missing and when you'll get there.")}</p><Action label={t("Create your first savings goal")} glyph="IconAdd" main onClick={() => open({ kind: "goal" })} /></div>}>
       <div class="grid two">
         <div class="stack">
           <Hero label={t("Set aside for your goals")} value={saved()} format={money}>
             <span class="hero-line">{monthly() > 0 ? t("of {target}, with {sum} added every month", { target: euros(target()), sum: euros(monthly()) }) : t("of {sum}", { sum: euros(target()) })}</span>
             <Bar share={saved() / target()} />
           </Hero>
-          <For each={spare()}>{(x) => <p class="from center">{t("There is still {sum} without a goal in {account}.", { account: accountName(x.id), sum: euros(x.rest) })}</p>}</For>
+          <For each={spare()}>{(x) => <p class="from center">{t("There's still {sum} without a goal in {account}.", { account: accountName(x.id), sum: euros(x.rest) })}</p>}</For>
         </div>
         <div class="stack gap">
           <Card title={t("Your savings goals")} hint={t("Your money stays in the account. The app only remembers how much of it is meant for what.")} hueIndex={3}>
@@ -87,7 +87,7 @@ export function Goals() {
           <Show when={savingIdea()}>
             {(idea) => (
               <Card title={t("A suggestion from your AI")} hueIndex={4}>
-                <p class="said">{t("In a normal month you have about {over} left. With {more} more, you would reach {goal} as early as {month}.", { over: euros(idea().over), more: euros(idea().more), goal: idea().g.name, month: farMonth(idea().end) })}</p>
+                <p class="said">{t("In a normal month you have about {over} left. With {more} more, you'd reach {goal} as early as {month}.", { over: euros(idea().over), more: euros(idea().more), goal: idea().g.name, month: farMonth(idea().end) })}</p>
                 <div class="acts">
                   <Action label={t("No thanks")} glyph="IconClose" onClick={closeIdea} />
                   <Action label={t("Apply")} glyph="IconCheck" main disabled={busy()} onClick={() => follow(idea())} />
@@ -109,7 +109,7 @@ export function goalStep(s: Standing, done: () => void): FrameParts {
     at: "goal", back: done, foot: <Action label={t("Back")} glyph="IconBack" onClick={done} />,
     body: (
       <div class="stack">
-        <p class="said">{list().length ? t("Which savings goal should {name} count towards every month?", { name: s.name }) : t("There is no savings goal in {account} yet.", { account: accountName(s.lands) })}</p>
+        <p class="said">{list().length ? t("Which savings goal should {name} count towards every month?", { name: s.name }) : t("There's no savings goal in {account} yet.", { account: accountName(s.lands) })}</p>
         <div class="rows"><For each={list()}>{(g) => <Row class="thing" name={g.name} sub={line(g)} tile={<span class="tile art" aria-hidden="true"><Picture art={g.art} /></span>} onClick={() => open({ kind: "goal", id: g.id, feed: s.key })} />}</For></div>
         <Show when={!list().length}><Action label={t("Create a savings goal")} glyph="IconAdd" wide onClick={() => open({ kind: "goal" })} /></Show>
       </div>
@@ -252,7 +252,7 @@ function GoalSteps(props: { old?: Accessor<Goal>; feed?: string }) {
           <Seg label={t("Direction")} items={[["in", t("Put in")], ["out", t("Take out")]]} value={way()} onChange={setWay} />
           <AmountInput label={t("Amount")} focus value={sum()} onChange={setSum} />
           <Show when={way() === "in" && !old!().account}><AccountPick /></Show>
-          <Show when={most() !== Infinity}><p class={n() > most() ? "note warn" : "quiet center"} role={n() > most() ? "alert" : undefined}>{way() === "in" ? t("{sum} is still free in {account}", { account: accountName(lies()!), sum: money(most()) }) : t(old!().joint ? "You have {sum} in this goal" : "There is {sum} in this goal", { sum: money(most()) })}</p></Show>
+          <Show when={most() !== Infinity}><p class={n() > most() ? "note warn" : "quiet center"} role={n() > most() ? "alert" : undefined}>{way() === "in" ? t("{sum} is still free in {account}", { account: accountName(lies()!), sum: money(most()) }) : t(old!().joint ? "You have {sum} in this goal" : "There's {sum} in this goal", { sum: money(most()) })}</p></Show>
         </div>
       ),
     };

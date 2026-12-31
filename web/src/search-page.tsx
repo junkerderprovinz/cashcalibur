@@ -76,7 +76,7 @@ export function SearchPage() {
           <div class="rows"><For each={state.searched}>{(word) => <Row name={word} tile={<Tile glyph="IconSearch" />} onClick={() => set({ seek: word })} />}</For></div>
         </Show>
       </Show>
-      <Hits name={t("Accounts")} items={hits().accounts} row={(a) => <Row name={named(a.name)} sub={a.archived ? t("Archived") : (a.bank ?? t("Kept by hand"))} tile={<AccountTile a={a} />} value={money(worthOf(a))} onClick={then(() => go(`konto/${a.id}`))} />} />
+      <Hits name={t("Accounts")} items={hits().accounts} row={(a) => <Row name={named(a.name)} sub={a.archived ? t("Archived") : (a.bank ? named(a.bank) : t("Kept by hand"))} tile={<AccountTile a={a} />} value={money(worthOf(a))} onClick={then(() => go(`konto/${a.id}`))} />} />
       <Hits name={t("Contracts")} items={hits().contracts} row={(c) => <Row name={c.name} sub={named(c.sub ?? c.category ?? "") || undefined} tile={<CategoryTile name={c.category} sub={c.sub} />} value={money(c.amount)} onClick={then(() => open({ kind: "contract", id: c.name }))} />} />
       <Hits name={t("Loans")} items={hits().loans} row={(l) => <Row name={l.name} sub={t("{amount} a month", { amount: money(l.pay) })} tile={<Tile art={l.art} />} onClick={then(() => open({ kind: "loan", id: l.id }))} />} />
       <Hits name={t("Savings goals")} items={hits().goals} row={(g) => <Row name={g.name} sub={t("of {amount}", { amount: euros(g.target) })} tile={<Tile art={g.art} />} value={euros(inside(g))} onClick={then(() => open({ kind: "goal", id: g.id }))} />} />

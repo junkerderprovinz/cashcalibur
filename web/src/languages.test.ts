@@ -1,5 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
+import names from "../../server/src/names.rs?raw";
 import { AREAS, de } from "./languages/de.ts";
+import { NAMES } from "./languages/names.ts";
 
 const files = import.meta.glob<string>(["./*.ts", "./*.tsx", "!./*.test.ts"], { query: "?raw", import: "default", eager: true });
 const sources = Object.values(files).join("\n");
@@ -16,6 +18,12 @@ describe("the German wording", () => {
   test("belongs to a sentence the app says", () => {
     expect(Object.keys(de).filter((message) => !sources.includes(JSON.stringify(message)))).toEqual([]);
   });
+});
+
+test("the exports name the categories as the page does", () => {
+  const exported = [...names.matchAll(/\("([^"]+)", "([^"]+)"\)/g)].map(([, stored, english]) => [stored, english]);
+  expect(exported.length).toBeGreaterThan(100);
+  expect(exported.filter(([stored, english]) => NAMES[stored] !== english)).toEqual([]);
 });
 
 describe("a sentence", () => {

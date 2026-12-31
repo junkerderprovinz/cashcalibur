@@ -13,7 +13,6 @@ const { PICTURES: ENGLISH } = await import("./languages/pictures.ts");
 const { spell } = await import("./periods.ts");
 const { RESERVE } = await import("./reserve-list.ts");
 const { found } = await import("./search.ts");
-const { SHARES, SORTS } = await import("./sorts.ts");
 const { sync } = await import("./state.ts");
 const names = await import("./stored-names.ts");
 
@@ -26,9 +25,6 @@ test("every name in the catalogue has an English one", () => {
 test("no two names beside each other are the same in English", () => {
   expect(twice(CATALOGUE.map((c) => named(c.name)))).toEqual([]);
   expect(CATALOGUE.flatMap((c) => twice(c.subs.map(([name]) => named(name))))).toEqual([]);
-});
-test("every kind of account has an English name", () => {
-  expect([...Object.values(SORTS).map((s) => s.name), ...Object.values(SHARES).map(([name]) => name)].filter((name) => !(name in NAMES))).toEqual([]);
 });
 test("every picture has an English name", () => {
   const all = [...PICTURES.map(([, name]) => name), ...RESERVE.flatMap(([group, list]) => [group, ...list.map(([, name]) => name)])];

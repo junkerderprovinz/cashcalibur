@@ -424,7 +424,8 @@ async fn a_wish_is_held_against_the_money_that_is_left() {
 async fn the_assistant_speaks_the_language_of_the_page() {
     let (fake, c) = assisted().await;
     let account = c.account("Giro Lina").await["id"].clone();
-    c.act(json!({ "do": "addBooking", "account": account, "name": "Dach", "amount": -89_000, "day": "2026-12-03", "category": "Wohnen", "sub": "Miete" })).await;
+    c.act(json!({ "do": "addBooking", "account": account, "name": "Dach", "amount": -89_000, "day": "2026-12-03", "category": "Wohnen", "sub": "Miete" }))
+        .await;
     for (wanted, tongue, names) in [("de", "Write in German", ["Wohnen", "Miete"]), ("en-GB", "Write in English", ["Housing", "Rent"])] {
         for (path, body) in [("/ki/ask", json!({ "question": "Wie viel ging für Rent und Miete weg?" })), ("/ki/review", json!({}))] {
             fake.answer(OLLAMA, says(json!({ "text": "Ok.", "rows": [1] })));

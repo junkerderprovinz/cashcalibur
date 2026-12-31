@@ -313,12 +313,12 @@ function CircleHead() {
         </g></svg>
         <Index each={spots()}>{(p, i) => <button type="button" class="spot" aria-pressed={at() === p().id} aria-label={`${named(p().id)}, ${euros(p().sum)}`} style={{ "inset-inline-start": `${50 + (Math.sin(p().a) * 146 * 100) / 380}%`, top: `${50 - (Math.cos(p().a) * 142 * 100) / 340}%`, "--i": i }} onClick={() => pick(p().id)}><Picture art={p().art} letter={named(p().id)} /></button>}</Index>
         <button type="button" class="circle-mid" aria-label={here().id === FREE ? t("What the free amount is made of") : t("View {name}", { name: named(here().id) })} onClick={() => here().run()}>
-          <span class="hero-label">{isShort(here().sum) ? t("You are short by") : named(here().id)}</span>
+          <span class="hero-label">{isShort(here().sum) ? t("You're short by") : named(here().id)}</span>
           <span class="hero-figure glim-num"><Rolling value={Math.abs(here().sum)} format={euros} /></span>
           <span class="from">{here().line}</span>
         </button>
       </div>
-      <p class="hero-line center"><Show when={!isShort(f().left)}>{t(paid() ? "That is {sum} a day until payday." : "That is {sum} a day until the end of the month.", { sum: euros(f().perDay) })} </Show>{t("{sum} is still to be debited, and that is already taken off.", { sum: euros(f().owed) })}</p>
+      <p class="hero-line center"><Show when={!isShort(f().left)}>{t(paid() ? "That's {sum} a day until payday." : "That's {sum} a day until the end of the month.", { sum: euros(f().perDay) })} </Show>{t("{sum} is still to be debited, and that is already taken off.", { sum: euros(f().owed) })}</p>
       <p class="from center">{t("{tap} a part to see what is behind it.", { tap: tap() })}</p>
     </section>
   );
