@@ -8,9 +8,12 @@ import cashcalibur.halleluja.design.data.SealedShelf
 import kotlinx.coroutines.MainScope
 
 class CashCaliburApp : Application() {
+    val scope = MainScope()
+    private val keep by lazy { Preferences(this) }
+
     /** Lives here, so that turning the phone or its change to dark loses nothing. */
     val phone by lazy {
-        val keep = Preferences(this)
-        Phone(keep, SealedShelf(keep), MainScope(), { name -> assets.open("words/$name").bufferedReader().use { it.readText() } }, { Resources.getSystem().configuration.locales[0].language })
+        Phone(keep, SealedShelf(keep), scope, { name -> assets.open("words/$name").bufferedReader().use { it.readText() } }, { Resources.getSystem().configuration.locales[0].language })
     }
+    val widget by lazy { HomeWidget(this, phone, keep).also { it.follow(scope) } }
 }

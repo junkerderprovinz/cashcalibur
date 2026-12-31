@@ -24,7 +24,10 @@ private val FIGURES = Regex("""[\d.,]*\d""")
 private val locale get() = Words.language.locale
 private val german get() = Words.language == Language.German
 
-private fun mask(s: String) = (if (Now.hide) FIGURES.replaceFirst(s, "•••") else s).replace('-', MINUS)
+/** An amount with its figures covered. */
+fun covered(sum: String): String = FIGURES.replaceFirst(sum, "•••")
+
+private fun mask(s: String) = (if (Now.hide) covered(s) else s).replace('-', MINUS)
 
 private fun sum(n: BigDecimal, digits: Int, currency: String = Now.currency): String = NumberFormat.getCurrencyInstance(locale).run {
     this.currency = Currency.getInstance(currency)

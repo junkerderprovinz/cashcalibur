@@ -1,6 +1,7 @@
 package cashcalibur.halleluja.design
 
 import android.app.KeyguardManager
+import android.content.Intent
 import android.graphics.Color
 import android.hardware.biometrics.BiometricManager.Authenticators
 import android.hardware.biometrics.BiometricPrompt
@@ -14,6 +15,8 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
+import cashcalibur.halleluja.design.data.Page
+import cashcalibur.halleluja.design.data.Sheet
 import cashcalibur.halleluja.design.ui.Root
 import cashcalibur.halleluja.design.ui.isDark
 import cashcalibur.halleluja.design.words.t
@@ -37,6 +40,26 @@ class MainActivity : ComponentActivity() {
                 window.setFlags(if (phone.lock) secure else 0, secure)
             }
             Root(phone, ::unlock)
+        }
+        (application as CashCaliburApp).widget
+        if (savedInstanceState == null) follow(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        follow(intent)
+    }
+
+    /** Goes where the widget sent somebody. */
+    private fun follow(intent: Intent) {
+        val session = phone.session ?: return
+        when (intent.action) {
+            HomeWidget.SHOW -> session.view.go(Page.Overview)
+            HomeWidget.ADD -> {
+                session.view.go(Page.Bookings)
+                session.open(Sheet.Add())
+            }
+            HomeWidget.ADJUST -> session.open(Sheet.Widget)
         }
     }
 

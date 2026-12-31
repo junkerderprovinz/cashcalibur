@@ -275,6 +275,7 @@ class Session(val server: Server, private val keep: Keep, private val scope: Cor
         deafen()
         access.forget()
         toasts.hide()
+        keep[GLANCE] = null
         books = NOTHING
         view = View()
         stage = Stage.Loading

@@ -19,6 +19,9 @@ interface Keep {
     operator fun set(key: String, value: String?)
 }
 
+/** The figures the widget showed last, which go with the sign-in. */
+const val GLANCE = "glance"
+
 class Preferences(context: Context) : Keep {
     private val store = context.getSharedPreferences("cashcalibur", Context.MODE_PRIVATE)
     override fun get(key: String): String? = store.getString(key, null)
