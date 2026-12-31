@@ -93,6 +93,7 @@ class Phone(private val keep: Keep, private val shelf: Shelf, private val scope:
         if (keep["address"] != address.toString()) {
             shelf.write(null)
             keep[GLANCE] = null
+            keep[Consent.LEFT] = null
         }
         end()
         keep["address"] = address.toString()
@@ -116,7 +117,7 @@ class Phone(private val keep: Keep, private val shelf: Shelf, private val scope:
     fun part() {
         val server = session?.server ?: return
         end()
-        for (key in listOf("address", "pin", "leaving", GLANCE)) keep[key] = null
+        for (key in listOf("address", "pin", "leaving", GLANCE, Consent.LEFT)) keep[key] = null
         server.detach()
         scope.launch {
             try {

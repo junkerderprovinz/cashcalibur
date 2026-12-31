@@ -38,6 +38,8 @@ import okhttp3.Response
 import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
 import okhttp3.sse.EventSources
+import okio.ByteString
+import okio.ByteString.Companion.encodeUtf8
 
 /** Reads what the server says, also what a newer one says beside it. It leaves out what is null and writes everything else, since the server does not know which values the app takes for granted. */
 val WIRE = Json {
@@ -100,6 +102,9 @@ class Server(val address: HttpUrl, private val cookies: Cookies, pin: String?, p
     private var renewal: CompletableDeferred<Unit>? = null
 
     fun url(path: String): HttpUrl = checkNotNull(address.resolve("/$path")) { path }
+
+    /** The address of the server without a path, the way a browser names where a page is from. */
+    val origin: String get() = url("").toString().removeSuffix("/")
 
     /** Talks to the server and reads what it says. [body] goes out as JSON, together with the revision [since] that is known here. */
     suspend fun ask(method: String, path: String, body: JsonObject? = null, since: Long? = null): JsonElement {
@@ -240,21 +245,23 @@ private fun trusted(pin: String, session: SSLSession): Boolean =
 
 /** Gives every press of a button an id. The same press again, while nobody knows whether it went through, keeps its id, so the server counts it once. */
 class Presses(private val now: () -> Long = System::currentTimeMillis) {
-    private var what = ""
+    /** A digest of what was sent, since that can be a PIN. */
+    private var what: ByteString? = null
     private var id = ""
     private var at = 0L
 
     @Synchronized
     fun of(said: String): String {
-        if (said != what || now() - at >= RETRY_MS) id = ByteArray(16).also(RANDOM::nextBytes).joinToString("") { "%02x".format(it) }
-        what = said
+        val digest = said.encodeUtf8().sha256()
+        if (digest != what || now() - at >= RETRY_MS) id = ByteArray(16).also(RANDOM::nextBytes).joinToString("") { "%02x".format(it) }
+        what = digest
         at = now()
         return id
     }
 
     @Synchronized
     fun answered(press: String?) {
-        if (press == id) what = ""
+        if (press == id) what = null
     }
 
     private companion object {
