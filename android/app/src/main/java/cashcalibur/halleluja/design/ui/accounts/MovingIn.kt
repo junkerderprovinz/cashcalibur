@@ -98,7 +98,6 @@ internal class MovingIn(private val session: Session, private val busy: Busy) {
     }
 
     fun take() {
-        val app = checkNotNull(from).title
         val accounts = haul?.accounts.orEmpty()
         session.run {
             busy.run {
@@ -106,7 +105,7 @@ internal class MovingIn(private val session: Session, private val busy: Busy) {
                     session.changed { send { path, form, mark -> session.server.upload("POST", "move-in?$path&since=${session.since}", form, mark) } }
                 } ?: return@run
                 session.close()
-                session.say(arrived(WIRE.decodeFromJsonElement<Moved>(said).added, accounts, app))
+                session.say(arrived(WIRE.decodeFromJsonElement<Moved>(said).added, accounts))
             }
         }
     }

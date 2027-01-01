@@ -65,11 +65,11 @@ fun Books.hints(haul: Haul): String = buildList {
 }.joinToString(" ")
 
 /** An account can arrive with nothing but the balance it began with. */
-fun arrived(bookings: Int, accounts: List<Arriving>, app: String): String {
+fun arrived(bookings: Int, accounts: List<Arriving>): String {
     val opened = accounts.count { it.account == null }
     return when {
-        bookings > 0 -> plural(bookings, "1 transaction from {app} is here now.", "{n} transactions from {app} are here now.", "app" to app)
-        opened > 0 -> plural(opened, "1 account from {app} is here now.", "{n} accounts from {app} are here now.", "app" to app)
+        bookings > 0 -> plural(bookings, "1 transaction is here now.", "{n} transactions are here now.")
+        opened > 0 -> plural(opened, "1 account is here now.", "{n} accounts are here now.")
         else -> t("Everything was already here.")
     }
 }

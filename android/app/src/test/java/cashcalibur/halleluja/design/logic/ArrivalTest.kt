@@ -38,10 +38,10 @@ class ArrivalTest {
     @Test
     fun `names new accounts where no booking came with them`() {
         val (here, new) = Arriving("Giro", "1", 1) to Arriving("Sparbuch", null, 1)
-        assertEquals("2 Buchungen aus YNAB sind jetzt hier.", arrived(2, listOf(here, new), "YNAB"))
-        assertEquals("1 Buchung aus YNAB ist jetzt hier.", arrived(1, listOf(here), "YNAB"))
-        assertEquals("1 Konto aus YNAB ist jetzt hier.", arrived(0, listOf(here, new), "YNAB"))
-        assertEquals("Es war schon alles da.", arrived(0, listOf(here), "YNAB"))
+        assertEquals("2 Buchungen sind jetzt hier.", arrived(2, listOf(here, new)))
+        assertEquals("1 Buchung ist jetzt hier.", arrived(1, listOf(here)))
+        assertEquals("1 Konto ist jetzt hier.", arrived(0, listOf(here, new)))
+        assertEquals("Es war schon alles da.", arrived(0, listOf(here)))
     }
 
     @Test

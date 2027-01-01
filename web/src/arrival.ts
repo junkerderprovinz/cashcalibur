@@ -40,10 +40,10 @@ export function hints({ accounts, undated, trades }: { accounts: Arriving[]; und
 }
 
 /** An account can arrive with nothing but the balance it began with. */
-export function arrived(bookings: number, accounts: Arriving[], app: string): string {
+export function arrived(bookings: number, accounts: Arriving[]): string {
   const n = bookings || accounts.filter((a) => !a.account).length;
   if (!n) return t("Everything was already here.");
   return bookings
-    ? plural(n, "1 transaction from {app} is here now.", "{n} transactions from {app} are here now.", { app })
-    : plural(n, "1 account from {app} is here now.", "{n} accounts from {app} are here now.", { app });
+    ? plural(n, "1 transaction is here now.", "{n} transactions are here now.")
+    : plural(n, "1 account is here now.", "{n} accounts are here now.");
 }

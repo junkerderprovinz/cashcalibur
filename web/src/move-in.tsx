@@ -88,7 +88,7 @@ export function MoveInWindow() {
     const done = await attempt(send<{ added: number }>(`move-in?from=${from()}`, form({ places: places() })));
     if (!done) return;
     close();
-    say(arrived(done.added, found()!.accounts, app().name));
+    say(arrived(done.added, found()!.accounts));
   });
 
   const chooseFile = (): FrameParts => ({

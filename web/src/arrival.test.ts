@@ -25,10 +25,10 @@ test("counts the trades that stay behind", () => {
 
 test("names new accounts where no booking came with them", () => {
   const [here, fresh] = [{ name: "Giro", account: "a", count: 1 }, { name: "Sparbuch", account: null, count: 1 }];
-  expect(arrived(2, [here, fresh], "YNAB")).toBe("2 Buchungen aus YNAB sind jetzt hier.");
-  expect(arrived(1, [here], "YNAB")).toBe("1 Buchung aus YNAB ist jetzt hier.");
-  expect(arrived(0, [here, fresh], "YNAB")).toBe("1 Konto aus YNAB ist jetzt hier.");
-  expect(arrived(0, [here], "YNAB")).toBe("Es war schon alles da.");
+  expect(arrived(2, [here, fresh])).toBe("2 Buchungen sind jetzt hier.");
+  expect(arrived(1, [here])).toBe("1 Buchung ist jetzt hier.");
+  expect(arrived(0, [here, fresh])).toBe("1 Konto ist jetzt hier.");
+  expect(arrived(0, [here])).toBe("Es war schon alles da.");
 });
 
 const account = (id: string, more: Partial<Account>): Account => ({ id, holder: "1", name: id, bank: null, connected: false, balance: 0, kind: "bar", ...more });
