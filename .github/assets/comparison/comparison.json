@@ -1,0 +1,443 @@
+{
+  "repo": "junkerderprovinz/cashcalibur",
+  "alt": "CashCalibur compared with Firefly III, Actual Budget, Sure, Securo, YNAB and Finanzguru on 24 points. CashCalibur has 21 of them. Sure comes closest with 17, then Securo with 14. The same table follows as text.",
+  "note": "Checked in December 2026 against each project's documentation, source code or website. If something has changed, please open an issue.",
+  "legend": {
+    "yes": "yes",
+    "partly": "with a catch, see the note",
+    "no": "no",
+    "unknown": "undocumented"
+  },
+  "programs": [
+    {
+      "name": "CashCalibur",
+      "self": true
+    },
+    {
+      "name": "Firefly III",
+      "url": "https://www.firefly-iii.org/"
+    },
+    {
+      "name": "Actual",
+      "title": "Actual Budget",
+      "url": "https://actualbudget.org/"
+    },
+    {
+      "name": "Sure",
+      "url": "https://github.com/we-promise/sure"
+    },
+    {
+      "name": "Securo",
+      "url": "https://github.com/securo-finance/securo"
+    },
+    {
+      "name": "YNAB",
+      "url": "https://www.ynab.com/"
+    },
+    {
+      "name": "Finanzguru",
+      "url": "https://finanzguru.de/"
+    }
+  ],
+  "rows": [
+    {
+      "section": "Your data and who gets in"
+    },
+    {
+      "label": "Runs on your own server",
+      "values": [
+        "yes",
+        "yes",
+        "yes",
+        "yes",
+        "yes",
+        "no",
+        "no"
+      ]
+    },
+    {
+      "label": "Open source",
+      "values": [
+        "yes",
+        "yes",
+        "yes",
+        "yes",
+        "yes",
+        "no",
+        "no"
+      ]
+    },
+    {
+      "label": "Free, with no paid tier",
+      "values": [
+        "yes",
+        "yes",
+        "yes",
+        "yes",
+        "yes",
+        "no",
+        {
+          "mark": "partly",
+          "note": "Budgets, export and more than three months of history need Plus."
+        }
+      ]
+    },
+    {
+      "label": "Database encrypted at rest",
+      "values": [
+        {
+          "mark": "yes",
+          "note": "The key lies beside it until you set a password."
+        },
+        "no",
+        {
+          "mark": "partly",
+          "note": "Optional end-to-end encryption covers the synced copy, not the data on your devices."
+        },
+        {
+          "mark": "partly",
+          "note": "Access tokens, keys and some personal fields, not the transactions."
+        },
+        {
+          "mark": "partly",
+          "note": "Only stored secrets such as AI keys and bank credentials."
+        },
+        "yes",
+        "yes"
+      ]
+    },
+    {
+      "label": "Two-factor sign-in",
+      "values": [
+        "yes",
+        "yes",
+        {
+          "mark": "partly",
+          "note": "Only through an OpenID provider."
+        },
+        "yes",
+        "yes",
+        "yes",
+        {
+          "mark": "partly",
+          "note": "The app is locked with a PIN, face or fingerprint."
+        }
+      ]
+    },
+    {
+      "label": "Passkeys",
+      "values": [
+        "yes",
+        "no",
+        {
+          "mark": "partly",
+          "note": "Only through an OpenID provider."
+        },
+        "yes",
+        "yes",
+        "no",
+        "unknown"
+      ]
+    },
+    {
+      "label": "Several people, each with a sign-in",
+      "values": [
+        "yes",
+        "yes",
+        {
+          "mark": "partly",
+          "note": "Needs an OpenID provider."
+        },
+        "yes",
+        "yes",
+        "yes",
+        "yes"
+      ]
+    },
+    {
+      "label": "Share single accounts",
+      "values": [
+        "yes",
+        "no",
+        "no",
+        "yes",
+        "no",
+        "no",
+        "no"
+      ]
+    },
+    {
+      "section": "Getting your money in"
+    },
+    {
+      "label": "Fetches from European banks",
+      "values": [
+        "yes",
+        "yes",
+        "yes",
+        "yes",
+        "yes",
+        {
+          "mark": "partly",
+          "note": "Select banks only."
+        },
+        "yes"
+      ]
+    },
+    {
+      "label": "FinTS for German banks",
+      "values": [
+        {
+          "mark": "yes",
+          "note": "Needs your own FinTS product number."
+        },
+        "no",
+        "no",
+        "no",
+        "no",
+        "no",
+        "yes"
+      ]
+    },
+    {
+      "label": "Crypto exchanges and wallets",
+      "values": [
+        "yes",
+        "no",
+        {
+          "mark": "partly",
+          "note": "Only through community tools."
+        },
+        "yes",
+        "no",
+        "no",
+        {
+          "mark": "partly",
+          "note": "Some exchanges, such as Bitpanda."
+        }
+      ]
+    },
+    {
+      "label": "CAMT, MT940 and OFX files",
+      "values": [
+        "yes",
+        {
+          "mark": "partly",
+          "note": "CAMT.053 only."
+        },
+        {
+          "mark": "partly",
+          "note": "CAMT and OFX, no MT940."
+        },
+        "no",
+        {
+          "mark": "partly",
+          "note": "CAMT and OFX, no MT940."
+        },
+        {
+          "mark": "partly",
+          "note": "OFX only."
+        },
+        "unknown"
+      ]
+    },
+    {
+      "label": "Receipts on transactions",
+      "values": [
+        "yes",
+        "yes",
+        "no",
+        "yes",
+        "yes",
+        {
+          "mark": "partly",
+          "note": "Photos, no PDF."
+        },
+        "no"
+      ]
+    },
+    {
+      "section": "Planning"
+    },
+    {
+      "label": "Finds contracts by itself",
+      "values": [
+        "yes",
+        "no",
+        {
+          "mark": "partly",
+          "note": "Searches when you ask it to."
+        },
+        "yes",
+        "yes",
+        "unknown",
+        "yes"
+      ]
+    },
+    {
+      "label": "Reminder before a notice period ends",
+      "values": [
+        "yes",
+        {
+          "mark": "partly",
+          "note": "Warns about an end or extension date you enter."
+        },
+        "no",
+        "no",
+        "no",
+        "unknown",
+        "yes"
+      ]
+    },
+    {
+      "label": "Money left until payday",
+      "values": [
+        "yes",
+        {
+          "mark": "partly",
+          "note": "Left to spend from your budgets, per period."
+        },
+        "no",
+        "yes",
+        {
+          "mark": "partly",
+          "note": "Forecasts the balance, not tied to payday."
+        },
+        "no",
+        "yes"
+      ]
+    },
+    {
+      "label": "Savings goals",
+      "values": [
+        "yes",
+        "yes",
+        {
+          "mark": "partly",
+          "note": "Through budget templates, an experimental feature."
+        },
+        "yes",
+        "yes",
+        "yes",
+        "unknown"
+      ]
+    },
+    {
+      "label": "Loans",
+      "values": [
+        "yes",
+        "yes",
+        {
+          "mark": "partly",
+          "note": "An off-budget account, no repayment plan."
+        },
+        "yes",
+        "yes",
+        "yes",
+        {
+          "mark": "partly",
+          "note": "Remaining debt of a contract."
+        }
+      ]
+    },
+    {
+      "label": "Envelope budgeting",
+      "values": [
+        "no",
+        "yes",
+        "yes",
+        {
+          "mark": "partly",
+          "note": "Category budgets with rollover."
+        },
+        "no",
+        "yes",
+        "unknown"
+      ]
+    },
+    {
+      "label": "Tax folder with receipts",
+      "values": [
+        "yes",
+        "no",
+        "no",
+        "no",
+        {
+          "mark": "partly",
+          "note": "CSV export for an accountant, without receipts."
+        },
+        {
+          "mark": "partly",
+          "note": "CSV export for an accountant, without receipts."
+        },
+        "no"
+      ]
+    },
+    {
+      "section": "Extras and maturity"
+    },
+    {
+      "label": "Assistant on your own model",
+      "values": [
+        "yes",
+        "no",
+        "no",
+        "yes",
+        "yes",
+        "no",
+        "no"
+      ]
+    },
+    {
+      "label": "API for other programs",
+      "values": [
+        "no",
+        "yes",
+        "yes",
+        "yes",
+        "yes",
+        "yes",
+        "unknown"
+      ]
+    },
+    {
+      "label": "Native phone app",
+      "values": [
+        {
+          "mark": "partly",
+          "note": "Android only so far. On an iPhone you can put the page on your home screen."
+        },
+        {
+          "mark": "partly",
+          "note": "Third-party apps only."
+        },
+        {
+          "mark": "partly",
+          "note": "iOS beta and community apps."
+        },
+        {
+          "mark": "partly",
+          "note": "Basic app, APK from GitHub or TestFlight."
+        },
+        {
+          "mark": "partly",
+          "note": "Android only so far."
+        },
+        "yes",
+        "yes"
+      ]
+    },
+    {
+      "label": "Published releases",
+      "values": [
+        "yes",
+        "yes",
+        "yes",
+        "yes",
+        "yes",
+        "yes",
+        "yes"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+# Built from the Unraid template in junkerderprovinz/unraid-apps by
+# .github/gen-compose.py. Change the template there, not this file.
+#
+# Folders are created next to this file on the first start. Point the ones
+# that hold your own files (downloads, storage and the like) at real folders
+# first, and fill in every value marked "required".
+
+services:
+  cashcalibur:
+    image: junkerderprovinz/cashcalibur:latest
+    container_name: cashcalibur
+    restart: unless-stopped
+    hostname: cashcalibur
+    ports:
+      - "4480:4480"
+    volumes:
+      - "./appdata:/config"
+    environment:
+      TZ: Europe/Berlin
+    labels:
+      homepage.href: ""
+      homepage.group: Finance
+      homepage.name: CashCalibur
+      homepage.icon: "https://raw.githubusercontent.com/junkerderprovinz/unraid-apps/main/cashcalibur/icon.png"
+      homepage.description: "Self-hosted finance tracker with bank sync"
+      glance.name: CashCalibur
+      glance.icon: "https://raw.githubusercontent.com/junkerderprovinz/unraid-apps/main/cashcalibur/icon.png"
+      glance.description: "Self-hosted finance tracker with bank sync"

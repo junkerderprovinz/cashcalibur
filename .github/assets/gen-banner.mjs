@@ -1,0 +1,107 @@
+/**
+ * Generates the 1600x500 banners:
+ *
+ *   cashcalibur-banner.svg/.png       light, logo, name and claim  (README)
+ *   cashcalibur-banner-dark.svg/.png  dark, logo, name and claim   (README, GitHub dark)
+ *   cashcalibur-banner-logo.svg/.png  light, logo only             (support thread)
+ *
+ * Both themes embed icon.svg, whose stone greys and gold read on either background.
+ * CashCalibur has no wordmark font of its own, so the name is set in Bree Serif Regular and the claim in
+ * Bree Light, the house typeface. Text becomes SVG paths, so the SVG renders the same everywhere without
+ * the fonts.
+ *
+ * Bree Light is licensed, and neither font is committed, so HOUSE_FONTS (default
+ * %LOCALAPPDATA%\halleluja-fonts) must hold them as TTF.
+ *
+ * Deps (global): opentype.js, @resvg/resvg-js.
+ * Run: node .github/assets/gen-banner.mjs
+ */
+import { readFileSync, writeFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { tmpdir } from "node:os";
+import { createRequire } from "node:module";
+import { execSync } from "node:child_process";
+
+const require = createRequire(import.meta.url);
+const groot = execSync("npm root -g").toString().trim();
+const opentype = require(`${groot}/opentype.js`);
+const { Resvg } = require(`${groot}/@resvg/resvg-js`);
+
+const __dir = dirname(fileURLToPath(import.meta.url));
+
+const NAME = "CashCalibur";
+const CLAIM = "Worthy of every penny.";
+const LOGO = "icon.svg";
+const W = 1600, H = 500;
+const LH = 400, LW = 400;
+// Sizes and gaps shared by the banners of all repos.
+const claimSize = 44, gap = 70, lineGap = 8, margin = 60;
+
+const THEMES = [
+  { suffix: "", bg: "#ffffff", name: "#1f2328", claim: "#5a5d5e" },
+  { suffix: "-dark", bg: "#0d1117", name: "#e6edf3", claim: "#9aa4ad" },
+];
+
+const fonts = process.env.HOUSE_FONTS ?? join(process.env.LOCALAPPDATA ?? tmpdir(), "halleluja-fonts");
+const nameFont = opentype.parse(readFileSync(join(fonts, "bree-serif-regular.ttf")).buffer);
+const claimFont = opentype.parse(readFileSync(join(fonts, "bree-light.ttf")).buffer);
+
+// The shared name size is 132; a name too long for the row beside the logo is set smaller rather than run off.
+const room = W - 2 * margin - LW - gap;
+const nameSize = Math.min(132, Math.floor((132 * room) / nameFont.getAdvanceWidth(NAME, 132)));
+const textW = Math.max(nameFont.getAdvanceWidth(NAME, nameSize), claimFont.getAdvanceWidth(CLAIM, claimSize));
+
+// The logo is narrower than its box, so the group is centred on the drawn width and not on LW.
+const vb = readFileSync(join(__dir, LOGO), "utf8").match(/viewBox="([^"]+)"/)[1].split(/[\s,]+/).map(Number);
+const drawnW = (LH * vb[2]) / vb[3];
+const startX = Math.round((W - (drawnW + gap + textW)) / 2);
+const LX = startX - (LW - drawnW) / 2, LY = (H - LH) / 2;
+const textX = startX + drawnW + gap;
+
+const nameAsc = nameFont.ascender * (nameSize / nameFont.unitsPerEm);
+const nameDesc = -nameFont.descender * (nameSize / nameFont.unitsPerEm);
+const claimAsc = claimFont.ascender * (claimSize / claimFont.unitsPerEm);
+const blockH = nameAsc + nameDesc + lineGap + claimAsc;
+const nameBaseline = H / 2 - blockH / 2 + nameAsc;
+const claimBaseline = nameBaseline + nameDesc + lineGap + claimAsc;
+
+// Written from the commands, as opentype.js 2.0's own toPathData puts a NaN into some curves. The text is
+// set at the origin and moved with a transform, because large coordinates make some glyphs come out as NaN too.
+const pathData = (path) => path.commands.map((c) => (c.type === "Z" ? "Z"
+  : c.type + [c.x1, c.y1, c.x2, c.y2, c.x, c.y].filter((v) => v !== undefined).map((v) => v.toFixed(2)).join(" "))).join("");
+const namePath = pathData(nameFont.getPath(NAME, 0, 0, nameSize));
+const claimPath = pathData(claimFont.getPath(CLAIM, 0, 0, claimSize));
+if (/NaN/.test(namePath + claimPath)) throw new Error("a glyph came out as NaN");
+
+function embedLogo(x, y, w, h) {
+  const raw = readFileSync(join(__dir, LOGO), "utf8").replace(/<\?xml[^>]*\?>\s*/, "");
+  return raw.replace(
+    /<svg\b[^>]*>/,
+    `<svg x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w}" height="${h}" viewBox="${vb.join(" ")}" xmlns="http://www.w3.org/2000/svg">`,
+  );
+}
+
+function emit(name, svg, bg) {
+  writeFileSync(join(__dir, `${name}.svg`), svg);
+  const png = new Resvg(svg, { background: bg, fitTo: { mode: "width", value: W } }).render().asPng();
+  writeFileSync(join(__dir, `${name}.png`), png);
+  console.log(`wrote ${name}.svg and .png`);
+}
+
+for (const t of THEMES) {
+  emit(`cashcalibur-banner${t.suffix}`, `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${NAME}">
+  <rect width="${W}" height="${H}" fill="${t.bg}"/>
+  ${embedLogo(LX, LY, LW, LH)}
+  <path transform="translate(${textX.toFixed(2)} ${nameBaseline.toFixed(2)})" d="${namePath}" fill="${t.name}"/>
+  <path transform="translate(${textX.toFixed(2)} ${claimBaseline.toFixed(2)})" d="${claimPath}" fill="${t.claim}"/>
+</svg>
+`, t.bg);
+}
+
+// The support thread takes a banner without text, on the forum's light surface.
+emit("cashcalibur-banner-logo", `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${NAME}">
+  <rect width="${W}" height="${H}" fill="${THEMES[0].bg}"/>
+  ${embedLogo((W - LW) / 2, (H - LH) / 2, LW, LH)}
+</svg>
+`, THEMES[0].bg);

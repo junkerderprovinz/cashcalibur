@@ -1,0 +1,232 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="1116" viewBox="0 0 830 1116" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+  <defs><g id="yes"><path d="M-6.5 0.5l4.2 4.2 8.8-9" fill="none" stroke="#1a7f37" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g><g id="partly"><path d="M0-7.4L7.8 6.2H-7.8Z" fill="#bf8700" stroke="#bf8700" stroke-width="2.2" stroke-linejoin="round"/><rect x="-1.1" y="-3.2" width="2.2" height="5.2" rx="1.1" fill="#ffffff"/><circle cy="4.1" r="1.25" fill="#ffffff"/></g><g id="no"><path d="M-5.2-5.2L5.2 5.2M5.2-5.2L-5.2 5.2" stroke="#cf222e" stroke-width="2.6" stroke-linecap="round"/></g><g id="unknown"><circle r="7.6" fill="none" stroke="#59636e" stroke-width="1.6"/><path d="M-2.5-2.2a2.6 2.6 0 1 1 3.6 2.4c-.8.35-1.1.85-1.1 1.6v.3" fill="none" stroke="#59636e" stroke-width="1.7" stroke-linecap="round"/><circle cy="4" r="1.1" fill="#59636e"/></g><g id="yes-on"><path d="M-6.5 0.5l4.2 4.2 8.8-9" fill="none" stroke="#1a7f37" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g><g id="partly-on"><path d="M0-7.4L7.8 6.2H-7.8Z" fill="#bf8700" stroke="#bf8700" stroke-width="2.2" stroke-linejoin="round"/><rect x="-1.1" y="-3.2" width="2.2" height="5.2" rx="1.1" fill="#fff599"/><circle cy="4.1" r="1.25" fill="#fff599"/></g><g id="no-on"><path d="M-5.2-5.2L5.2 5.2M5.2-5.2L-5.2 5.2" stroke="#cf222e" stroke-width="2.6" stroke-linecap="round"/></g><g id="unknown-on"><circle r="7.6" fill="none" stroke="#59636e" stroke-width="1.6"/><path d="M-2.5-2.2a2.6 2.6 0 1 1 3.6 2.4c-.8.35-1.1.85-1.1 1.6v.3" fill="none" stroke="#59636e" stroke-width="1.7" stroke-linecap="round"/><circle cy="4" r="1.1" fill="#59636e"/></g></defs>
+  <rect x="0" y="138" width="799.15" height="34" rx="6" fill="#f6f8fa"/>
+  <rect x="0" y="206" width="799.15" height="34" rx="6" fill="#f6f8fa"/>
+  <rect x="0" y="274" width="799.15" height="34" rx="6" fill="#f6f8fa"/>
+  <rect x="0" y="342" width="799.15" height="34" rx="6" fill="#f6f8fa"/>
+  <rect x="0" y="450" width="799.15" height="34" rx="6" fill="#f6f8fa"/>
+  <rect x="0" y="518" width="799.15" height="34" rx="6" fill="#f6f8fa"/>
+  <rect x="0" y="586" width="799.15" height="34" rx="6" fill="#f6f8fa"/>
+  <rect x="0" y="660" width="799.15" height="34" rx="6" fill="#f6f8fa"/>
+  <rect x="0" y="728" width="799.15" height="34" rx="6" fill="#f6f8fa"/>
+  <rect x="0" y="796" width="799.15" height="34" rx="6" fill="#f6f8fa"/>
+  <rect x="0" y="864" width="799.15" height="34" rx="6" fill="#f6f8fa"/>
+  <rect x="0" y="938" width="799.15" height="34" rx="6" fill="#f6f8fa"/>
+  <rect x="0" y="1006" width="799.15" height="34" rx="6" fill="#f6f8fa"/>
+  <clipPath id="pillar-lit"><polygon points="-682.8,-473.59 1428.39,-473.59 -682.8,1637.59"/></clipPath>
+  <rect x="347" y="89" width="59.59" height="996" rx="14" fill="#cfd6de"/>
+  <rect x="343" y="84" width="59.59" height="996" rx="14" fill="#f6ec99"/>
+  <rect x="343" y="84" width="59.59" height="996" rx="14" fill="#fff599" clip-path="url(#pillar-lit)"/>
+  <text transform="translate(374.8 78) rotate(-45)" font-size="14" font-weight="600" fill="#1f2328">CashCalibur</text>
+  <text transform="translate(440.39 78) rotate(-45)" font-size="14" fill="#1f2328">Firefly III</text>
+  <text transform="translate(505.98 78) rotate(-45)" font-size="14" fill="#1f2328">Actual Budget</text>
+  <text transform="translate(571.57 78) rotate(-45)" font-size="14" fill="#1f2328">Sure</text>
+  <text transform="translate(637.17 78) rotate(-45)" font-size="14" fill="#1f2328">Securo</text>
+  <text transform="translate(702.76 78) rotate(-45)" font-size="14" fill="#1f2328">YNAB</text>
+  <text transform="translate(768.35 78) rotate(-45)" font-size="14" fill="#1f2328">Finanzguru</text>
+  <rect x="0" y="92" width="799.15" height="2" rx="1" fill="#1f2328"/>
+  <text transform="translate(10 126)" font-size="15" font-weight="600" fill="#1f2328">Your data and who gets in</text>
+  <text transform="translate(10 159.4)" font-size="15" fill="#1f2328">Runs on your own server</text>
+  <use href="#yes-on" x="372.8" y="155"/>
+  <use href="#yes" x="438.39" y="155"/>
+  <use href="#yes" x="503.98" y="155"/>
+  <use href="#yes" x="569.57" y="155"/>
+  <use href="#yes" x="635.17" y="155"/>
+  <use href="#no" x="700.76" y="155"/>
+  <use href="#no" x="766.35" y="155"/>
+  <text transform="translate(10 193.4)" font-size="15" fill="#1f2328">Open source</text>
+  <use href="#yes-on" x="372.8" y="189"/>
+  <use href="#yes" x="438.39" y="189"/>
+  <use href="#yes" x="503.98" y="189"/>
+  <use href="#yes" x="569.57" y="189"/>
+  <use href="#yes" x="635.17" y="189"/>
+  <use href="#no" x="700.76" y="189"/>
+  <use href="#no" x="766.35" y="189"/>
+  <text transform="translate(10 227.4)" font-size="15" fill="#1f2328">Free, with no paid tier</text>
+  <use href="#yes-on" x="372.8" y="223"/>
+  <use href="#yes" x="438.39" y="223"/>
+  <use href="#yes" x="503.98" y="223"/>
+  <use href="#yes" x="569.57" y="223"/>
+  <use href="#yes" x="635.17" y="223"/>
+  <use href="#no" x="700.76" y="223"/>
+  <use href="#partly" x="766.35" y="223"/>
+  <text transform="translate(10 261.4)" font-size="15" fill="#1f2328">Database encrypted at rest</text>
+  <use href="#yes-on" x="372.8" y="257"/>
+  <use href="#no" x="438.39" y="257"/>
+  <use href="#partly" x="503.98" y="257"/>
+  <use href="#partly" x="569.57" y="257"/>
+  <use href="#partly" x="635.17" y="257"/>
+  <use href="#yes" x="700.76" y="257"/>
+  <use href="#yes" x="766.35" y="257"/>
+  <text transform="translate(10 295.4)" font-size="15" fill="#1f2328">Two-factor sign-in</text>
+  <use href="#yes-on" x="372.8" y="291"/>
+  <use href="#yes" x="438.39" y="291"/>
+  <use href="#partly" x="503.98" y="291"/>
+  <use href="#yes" x="569.57" y="291"/>
+  <use href="#yes" x="635.17" y="291"/>
+  <use href="#yes" x="700.76" y="291"/>
+  <use href="#partly" x="766.35" y="291"/>
+  <text transform="translate(10 329.4)" font-size="15" fill="#1f2328">Passkeys</text>
+  <use href="#yes-on" x="372.8" y="325"/>
+  <use href="#no" x="438.39" y="325"/>
+  <use href="#partly" x="503.98" y="325"/>
+  <use href="#yes" x="569.57" y="325"/>
+  <use href="#yes" x="635.17" y="325"/>
+  <use href="#no" x="700.76" y="325"/>
+  <use href="#unknown" x="766.35" y="325"/>
+  <text transform="translate(10 363.4)" font-size="15" fill="#1f2328">Several people, each with a sign-in</text>
+  <use href="#yes-on" x="372.8" y="359"/>
+  <use href="#yes" x="438.39" y="359"/>
+  <use href="#partly" x="503.98" y="359"/>
+  <use href="#yes" x="569.57" y="359"/>
+  <use href="#yes" x="635.17" y="359"/>
+  <use href="#yes" x="700.76" y="359"/>
+  <use href="#yes" x="766.35" y="359"/>
+  <text transform="translate(10 397.4)" font-size="15" fill="#1f2328">Share single accounts</text>
+  <use href="#yes-on" x="372.8" y="393"/>
+  <use href="#no" x="438.39" y="393"/>
+  <use href="#no" x="503.98" y="393"/>
+  <use href="#yes" x="569.57" y="393"/>
+  <use href="#no" x="635.17" y="393"/>
+  <use href="#no" x="700.76" y="393"/>
+  <use href="#no" x="766.35" y="393"/>
+  <text transform="translate(10 438)" font-size="15" font-weight="600" fill="#1f2328">Getting your money in</text>
+  <text transform="translate(10 471.4)" font-size="15" fill="#1f2328">Fetches from European banks</text>
+  <use href="#yes-on" x="372.8" y="467"/>
+  <use href="#yes" x="438.39" y="467"/>
+  <use href="#yes" x="503.98" y="467"/>
+  <use href="#yes" x="569.57" y="467"/>
+  <use href="#yes" x="635.17" y="467"/>
+  <use href="#partly" x="700.76" y="467"/>
+  <use href="#yes" x="766.35" y="467"/>
+  <text transform="translate(10 505.4)" font-size="15" fill="#1f2328">FinTS for German banks</text>
+  <use href="#yes-on" x="372.8" y="501"/>
+  <use href="#no" x="438.39" y="501"/>
+  <use href="#no" x="503.98" y="501"/>
+  <use href="#no" x="569.57" y="501"/>
+  <use href="#no" x="635.17" y="501"/>
+  <use href="#no" x="700.76" y="501"/>
+  <use href="#yes" x="766.35" y="501"/>
+  <text transform="translate(10 539.4)" font-size="15" fill="#1f2328">Crypto exchanges and wallets</text>
+  <use href="#yes-on" x="372.8" y="535"/>
+  <use href="#no" x="438.39" y="535"/>
+  <use href="#partly" x="503.98" y="535"/>
+  <use href="#yes" x="569.57" y="535"/>
+  <use href="#no" x="635.17" y="535"/>
+  <use href="#no" x="700.76" y="535"/>
+  <use href="#partly" x="766.35" y="535"/>
+  <text transform="translate(10 573.4)" font-size="15" fill="#1f2328">CAMT, MT940 and OFX files</text>
+  <use href="#yes-on" x="372.8" y="569"/>
+  <use href="#partly" x="438.39" y="569"/>
+  <use href="#partly" x="503.98" y="569"/>
+  <use href="#no" x="569.57" y="569"/>
+  <use href="#partly" x="635.17" y="569"/>
+  <use href="#partly" x="700.76" y="569"/>
+  <use href="#unknown" x="766.35" y="569"/>
+  <text transform="translate(10 607.4)" font-size="15" fill="#1f2328">Receipts on transactions</text>
+  <use href="#yes-on" x="372.8" y="603"/>
+  <use href="#yes" x="438.39" y="603"/>
+  <use href="#no" x="503.98" y="603"/>
+  <use href="#yes" x="569.57" y="603"/>
+  <use href="#yes" x="635.17" y="603"/>
+  <use href="#partly" x="700.76" y="603"/>
+  <use href="#no" x="766.35" y="603"/>
+  <text transform="translate(10 648)" font-size="15" font-weight="600" fill="#1f2328">Planning</text>
+  <text transform="translate(10 681.4)" font-size="15" fill="#1f2328">Finds contracts by itself</text>
+  <use href="#yes-on" x="372.8" y="677"/>
+  <use href="#no" x="438.39" y="677"/>
+  <use href="#partly" x="503.98" y="677"/>
+  <use href="#yes" x="569.57" y="677"/>
+  <use href="#yes" x="635.17" y="677"/>
+  <use href="#unknown" x="700.76" y="677"/>
+  <use href="#yes" x="766.35" y="677"/>
+  <text transform="translate(10 715.4)" font-size="15" fill="#1f2328">Reminder before a notice period ends</text>
+  <use href="#yes-on" x="372.8" y="711"/>
+  <use href="#partly" x="438.39" y="711"/>
+  <use href="#no" x="503.98" y="711"/>
+  <use href="#no" x="569.57" y="711"/>
+  <use href="#no" x="635.17" y="711"/>
+  <use href="#unknown" x="700.76" y="711"/>
+  <use href="#yes" x="766.35" y="711"/>
+  <text transform="translate(10 749.4)" font-size="15" fill="#1f2328">Money left until payday</text>
+  <use href="#yes-on" x="372.8" y="745"/>
+  <use href="#partly" x="438.39" y="745"/>
+  <use href="#no" x="503.98" y="745"/>
+  <use href="#yes" x="569.57" y="745"/>
+  <use href="#partly" x="635.17" y="745"/>
+  <use href="#no" x="700.76" y="745"/>
+  <use href="#yes" x="766.35" y="745"/>
+  <text transform="translate(10 783.4)" font-size="15" fill="#1f2328">Savings goals</text>
+  <use href="#yes-on" x="372.8" y="779"/>
+  <use href="#yes" x="438.39" y="779"/>
+  <use href="#partly" x="503.98" y="779"/>
+  <use href="#yes" x="569.57" y="779"/>
+  <use href="#yes" x="635.17" y="779"/>
+  <use href="#yes" x="700.76" y="779"/>
+  <use href="#unknown" x="766.35" y="779"/>
+  <text transform="translate(10 817.4)" font-size="15" fill="#1f2328">Loans</text>
+  <use href="#yes-on" x="372.8" y="813"/>
+  <use href="#yes" x="438.39" y="813"/>
+  <use href="#partly" x="503.98" y="813"/>
+  <use href="#yes" x="569.57" y="813"/>
+  <use href="#yes" x="635.17" y="813"/>
+  <use href="#yes" x="700.76" y="813"/>
+  <use href="#partly" x="766.35" y="813"/>
+  <text transform="translate(10 851.4)" font-size="15" fill="#1f2328">Envelope budgeting</text>
+  <use href="#no-on" x="372.8" y="847"/>
+  <use href="#yes" x="438.39" y="847"/>
+  <use href="#yes" x="503.98" y="847"/>
+  <use href="#partly" x="569.57" y="847"/>
+  <use href="#no" x="635.17" y="847"/>
+  <use href="#yes" x="700.76" y="847"/>
+  <use href="#unknown" x="766.35" y="847"/>
+  <text transform="translate(10 885.4)" font-size="15" fill="#1f2328">Tax folder with receipts</text>
+  <use href="#yes-on" x="372.8" y="881"/>
+  <use href="#no" x="438.39" y="881"/>
+  <use href="#no" x="503.98" y="881"/>
+  <use href="#no" x="569.57" y="881"/>
+  <use href="#partly" x="635.17" y="881"/>
+  <use href="#partly" x="700.76" y="881"/>
+  <use href="#no" x="766.35" y="881"/>
+  <text transform="translate(10 926)" font-size="15" font-weight="600" fill="#1f2328">Extras and maturity</text>
+  <text transform="translate(10 959.4)" font-size="15" fill="#1f2328">Assistant on your own model</text>
+  <use href="#yes-on" x="372.8" y="955"/>
+  <use href="#no" x="438.39" y="955"/>
+  <use href="#no" x="503.98" y="955"/>
+  <use href="#yes" x="569.57" y="955"/>
+  <use href="#yes" x="635.17" y="955"/>
+  <use href="#no" x="700.76" y="955"/>
+  <use href="#no" x="766.35" y="955"/>
+  <text transform="translate(10 993.4)" font-size="15" fill="#1f2328">API for other programs</text>
+  <use href="#no-on" x="372.8" y="989"/>
+  <use href="#yes" x="438.39" y="989"/>
+  <use href="#yes" x="503.98" y="989"/>
+  <use href="#yes" x="569.57" y="989"/>
+  <use href="#yes" x="635.17" y="989"/>
+  <use href="#yes" x="700.76" y="989"/>
+  <use href="#unknown" x="766.35" y="989"/>
+  <text transform="translate(10 1027.4)" font-size="15" fill="#1f2328">Native phone app</text>
+  <use href="#partly-on" x="372.8" y="1023"/>
+  <use href="#partly" x="438.39" y="1023"/>
+  <use href="#partly" x="503.98" y="1023"/>
+  <use href="#partly" x="569.57" y="1023"/>
+  <use href="#partly" x="635.17" y="1023"/>
+  <use href="#yes" x="700.76" y="1023"/>
+  <use href="#yes" x="766.35" y="1023"/>
+  <text transform="translate(10 1061.4)" font-size="15" fill="#1f2328">Published releases</text>
+  <use href="#yes-on" x="372.8" y="1057"/>
+  <use href="#yes" x="438.39" y="1057"/>
+  <use href="#yes" x="503.98" y="1057"/>
+  <use href="#yes" x="569.57" y="1057"/>
+  <use href="#yes" x="635.17" y="1057"/>
+  <use href="#yes" x="700.76" y="1057"/>
+  <use href="#yes" x="766.35" y="1057"/>
+  <use href="#yes" transform="translate(18 1103) scale(0.85)"/>
+  <text transform="translate(32 1108)" font-size="14" fill="#1f2328">yes</text>
+  <use href="#no" transform="translate(86.61 1103) scale(0.85)"/>
+  <text transform="translate(100.61 1108)" font-size="14" fill="#1f2328">no</text>
+  <use href="#unknown" transform="translate(150.42 1103) scale(0.85)"/>
+  <text transform="translate(164.42 1108)" font-size="14" fill="#1f2328">undocumented</text>
+  <use href="#partly" transform="translate(301.41 1103) scale(0.85)"/>
+  <text transform="translate(315.41 1108)" font-size="14" fill="#1f2328">with a catch, see the note</text>
+</svg>
