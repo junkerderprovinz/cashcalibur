@@ -12,10 +12,11 @@ import cashcalibur.halleluja.design.ui.contracts.LoansPage
 import cashcalibur.halleluja.design.ui.insights.AskPage
 import cashcalibur.halleluja.design.ui.insights.CategoryPage
 import cashcalibur.halleluja.design.ui.insights.InsightsPage
+import cashcalibur.halleluja.design.ui.insights.MonthReview
 import cashcalibur.halleluja.design.ui.insights.ProjectPage
 import cashcalibur.halleluja.design.ui.insights.ProjectsPage
 import cashcalibur.halleluja.design.ui.insights.SearchPage
-import cashcalibur.halleluja.design.ui.insights.YearPage
+import cashcalibur.halleluja.design.ui.insights.YearReview
 import cashcalibur.halleluja.design.ui.overview.OverviewPage
 import cashcalibur.halleluja.design.ui.people.PotPage
 import cashcalibur.halleluja.design.ui.settings.SettingsPage
@@ -36,7 +37,7 @@ fun PageFor(spot: Spot) {
         Page.Pot -> PotPage()
         Page.Settings -> SettingsPage(id)
         Page.Collections -> if (id == null) ProjectsPage() else ProjectPage(id)
-        Page.YearReview -> YearPage()
+        Page.Review -> if (id == null) YearReview() else MonthReview(id)
         Page.Category -> CategoryPage(id!!)
         Page.Search -> SearchPage()
     }

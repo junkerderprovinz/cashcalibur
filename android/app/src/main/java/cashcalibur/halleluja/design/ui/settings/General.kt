@@ -69,7 +69,7 @@ private fun kinds(data: Reply) = listOfNotNull(
     Triple("price", t("When a contract gets more expensive"), "z-diagramm"),
     Triple("access", t("Before bank access expires"), "z-bank"),
     if (data.pot != null) Triple("pot", t("When someone pays for everyone"), "z-hand") else null,
-    if (data.ki.on) Triple("review", t("Monthly review by the AI"), "c-ki") else null,
+    Triple("review", t("When the review of a month is ready"), "z-kalender"),
 )
 
 @Composable

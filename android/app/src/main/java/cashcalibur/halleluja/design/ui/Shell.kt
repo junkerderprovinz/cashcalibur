@@ -70,6 +70,7 @@ import cashcalibur.halleluja.design.data.Spot
 import cashcalibur.halleluja.design.data.Way
 import cashcalibur.halleluja.design.logic.Listing
 import cashcalibur.halleluja.design.logic.Now
+import cashcalibur.halleluja.design.logic.monthName
 import cashcalibur.halleluja.design.ui.settings.settingName
 import cashcalibur.halleluja.design.words.named
 import cashcalibur.halleluja.design.words.t
@@ -156,7 +157,7 @@ private fun titleOf(spot: Spot, session: Session): String {
         Page.Pot -> t("Shared pot")
         Page.Settings -> spot.id?.let(::settingName) ?: t("Settings")
         Page.Collections -> books.data.projects.find { it.id == spot.id }?.name ?: t("Collections")
-        Page.YearReview -> t("Your year {year}", "year" to Now.year)
+        Page.Review -> spot.id?.let { t("Your {month}", "month" to monthName(it)) } ?: t("Your year {year}", "year" to Now.year)
         Page.Category -> named(spot.id.orEmpty())
         Page.Search -> t("Search|the page")
         else -> tabName(spot.page)
@@ -175,7 +176,7 @@ private fun plusOf(spot: Spot): Pair<String, Sheet>? = when (spot.page) {
 }
 
 /** Whether a page takes the whole screen under its head. */
-private val Page.isFull get() = this == Page.Questions || this == Page.YearReview
+private val Page.isFull get() = this == Page.Questions || this == Page.Review
 
 /** The app with its head, the page in view, the bar at its foot and whatever window is open. */
 @OptIn(ExperimentalLayoutApi::class)

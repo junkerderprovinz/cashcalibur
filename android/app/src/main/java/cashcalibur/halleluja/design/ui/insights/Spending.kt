@@ -21,14 +21,17 @@ import cashcalibur.halleluja.design.logic.Range
 import cashcalibur.halleluja.design.logic.Usual
 import cashcalibur.halleluja.design.logic.WHOLE
 import cashcalibur.halleluja.design.logic.byCategory
+import cashcalibur.halleluja.design.logic.coverOf
 import cashcalibur.halleluja.design.logic.earned
 import cashcalibur.halleluja.design.logic.euros
 import cashcalibur.halleluja.design.logic.filterOf
 import cashcalibur.halleluja.design.logic.label
 import cashcalibur.halleluja.design.logic.longDay
 import cashcalibur.halleluja.design.logic.money
+import cashcalibur.halleluja.design.logic.monthName
 import cashcalibur.halleluja.design.logic.newestProjects
 import cashcalibur.halleluja.design.logic.place
+import cashcalibur.halleluja.design.logic.reviewFor
 import cashcalibur.halleluja.design.logic.shortDay
 import cashcalibur.halleluja.design.logic.spentAll
 import cashcalibur.halleluja.design.logic.spentLine
@@ -103,7 +106,12 @@ internal fun SpendCards() {
         }
     }
     Card(t("Review"), place = 4) {
-        ListRow(t("Your year {year}", "year" to Now.year), sub = t("A review to swipe through"), tile = { ArtTile("p-feuerwerk") }) { session.view.go(Page.YearReview) }
+        Rows {
+            books.reviewFor(shown.month)?.let { month ->
+                ListRow(t("Your {month}", "month" to monthName(month)), sub = t("What stood out, and what is coming up"), tile = { ArtTile(coverOf(month)) }) { session.view.go(Page.Review, month) }
+            }
+            ListRow(t("Your year {year}", "year" to Now.year), sub = t("A review to swipe through"), tile = { ArtTile("p-feuerwerk") }) { session.view.go(Page.Review) }
+        }
     }
 }
 

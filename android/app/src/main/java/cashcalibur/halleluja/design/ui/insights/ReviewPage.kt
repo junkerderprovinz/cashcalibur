@@ -37,17 +37,20 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cashcalibur.halleluja.design.data.Page
+import cashcalibur.halleluja.design.data.Sheet
+import cashcalibur.halleluja.design.logic.Measure
 import cashcalibur.halleluja.design.logic.Now
-import cashcalibur.halleluja.design.logic.Part
 import cashcalibur.halleluja.design.logic.Slide
 import cashcalibur.halleluja.design.logic.euros
+import cashcalibur.halleluja.design.logic.monthName
+import cashcalibur.halleluja.design.logic.monthSlides
 import cashcalibur.halleluja.design.logic.ownFigure
-import cashcalibur.halleluja.design.logic.slides
-import cashcalibur.halleluja.design.logic.tint
+import cashcalibur.halleluja.design.logic.yearSlides
 import cashcalibur.halleluja.design.ui.App
 import cashcalibur.halleluja.design.ui.Bar
 import cashcalibur.halleluja.design.ui.Btn
 import cashcalibur.halleluja.design.ui.Figure
+import cashcalibur.halleluja.design.ui.Glyphs
 import cashcalibur.halleluja.design.ui.Picture
 import cashcalibur.halleluja.design.ui.Said
 import cashcalibur.halleluja.design.ui.Tinted
@@ -56,8 +59,6 @@ import cashcalibur.halleluja.design.ui.pace
 import cashcalibur.halleluja.design.ui.paced
 import cashcalibur.halleluja.design.ui.tap
 import cashcalibur.halleluja.design.ui.tintOf
-import cashcalibur.halleluja.design.words.named
-import cashcalibur.halleluja.design.words.parts
 import cashcalibur.halleluja.design.words.t
 import io.github.junkerderprovinz.glimstone.GlimGlyphs
 import io.github.junkerderprovinz.glimstone.GlimMetrics
@@ -70,13 +71,23 @@ import io.github.junkerderprovinz.glimstone.glimSurface
 import io.github.junkerderprovinz.glimstone.glimType
 import kotlinx.coroutines.launch
 
-/** The year as pictures to swipe through, one thought on each. */
 @Composable
-fun YearPage() {
-    val session = App.session
+fun YearReview() {
     val books = App.books
+    Review(t("Your year {year}", "year" to Now.year), remember(books) { books.yearSlides(Now.year) })
+}
+
+@Composable
+fun MonthReview(month: String) {
+    val books = App.books
+    Review(t("Your {month}", "month" to monthName(month)), remember(books, month) { books.monthSlides(month) })
+}
+
+/** Pictures to swipe through, one thought on each. */
+@Composable
+private fun Review(label: String, slides: List<Slide>) {
+    val session = App.session
     val scope = rememberCoroutineScope()
-    val slides = remember(books) { books.slides(Now.year) }
     val pager = rememberPagerState { slides.size }
     val still = GlimTheme.motion.pace.pageMs == 0
     val at = pager.currentPage
@@ -84,7 +95,6 @@ fun YearPage() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 544.dp).fillMaxSize()) {
             Steps(slides.size, at) { turn(it) }
-            val label = t("Your year {year}", "year" to Now.year)
             HorizontalPager(pager, Modifier.weight(1f).semantics { contentDescription = label }, key = { slides[it].id }) { i -> SlideView(slides[i], isFirst = i == 0, isShown = i == at) }
             Row(Modifier.padding(GlimMetrics.space4), Arrangement.spacedBy(GlimMetrics.space4)) {
                 val isLast = at == slides.lastIndex
@@ -143,19 +153,22 @@ private fun SlideView(s: Slide, isFirst: Boolean, isShown: Boolean) = Tinted(tin
         BasicText(s.big, Modifier.semantics { heading() }, glimType(size, -0.03f, FontWeight.Bold, c.stoneText).copy(lineHeight = size * 1.1f, textAlign = TextAlign.Center))
         Said(s.text, Modifier.widthIn(max = 384.dp).padding(top = GlimMetrics.space3), TextAlign.Center)
         if (s.bars.isNotEmpty()) SlideBars(s.bars)
+        s.explains?.let { month ->
+            val session = App.session
+            Btn(t("Explain this"), Glyphs.ki, Modifier.padding(top = GlimMetrics.space4)) { session.open(Sheet.KiMonth(month)) }
+        }
     }
 }
 
-/** What came after the first of the [parts], measured by it. */
 @Composable
-private fun SlideBars(parts: List<Part>) = Column(Modifier.padding(top = GlimMetrics.space8).widthIn(max = 320.dp).fillMaxWidth(), Arrangement.spacedBy(GlimMetrics.space6)) {
-    for (part in parts.drop(1)) {
+private fun SlideBars(bars: List<Measure>) = Column(Modifier.padding(top = GlimMetrics.space8).widthIn(max = 320.dp).fillMaxWidth(), Arrangement.spacedBy(GlimMetrics.space6)) {
+    for (bar in bars) {
         Column(Modifier.semantics(mergeDescendants = true) {}, Arrangement.spacedBy(GlimMetrics.space2)) {
             Row(horizontalArrangement = Arrangement.spacedBy(GlimMetrics.space6)) {
-                GlimText(named(part.name!!), Modifier.weight(1f))
-                Figure(euros(part.sum), weight = GlimType.strong)
+                GlimText(bar.name, Modifier.weight(1f))
+                Figure(euros(bar.sum), weight = GlimType.strong)
             }
-            Bar(part.sum.toDouble() / parts[0].sum, tint = App.books.category(part.name)?.let { tintOf(it.hue) })
+            Bar(bar.share, tint = bar.tint?.let { tintOf(it) })
         }
     }
 }

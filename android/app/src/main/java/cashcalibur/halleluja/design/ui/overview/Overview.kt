@@ -70,7 +70,7 @@ private fun HomeCard(card: String) = when (card) {
     "kasse" -> PotCard()
     "ziele" -> GoalsCard()
     "kredite" -> LoansCard()
-    "jahr" -> YearCard()
+    "jahr" -> ReviewCard()
     "monat" -> MonthCard()
     "wofuer" -> SpendingCard()
     "zuletzt" -> LatestCard()

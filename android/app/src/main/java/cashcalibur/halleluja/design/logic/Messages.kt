@@ -48,8 +48,6 @@ val Message.spot: Spot
         "access" -> Spot(Page.Accounts)
         "guarantee" -> Spot(Page.Bookings)
         "pot" -> Spot(Page.Pot)
+        "review" -> Spot(Page.Review, maybe("month"))
         else -> Spot(Page.Overview)
     }
-
-/** The month a review looks back on. */
-val Message.month: String? get() = if (code == "review") maybe("month") else null

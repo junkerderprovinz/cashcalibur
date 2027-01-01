@@ -18,9 +18,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.compose.ui.graphics.toArgb
 import cashcalibur.halleluja.design.data.Phone
-import cashcalibur.halleluja.design.data.Sheet
 import cashcalibur.halleluja.design.logic.Message
-import cashcalibur.halleluja.design.logic.month
 import cashcalibur.halleluja.design.logic.said
 import cashcalibur.halleluja.design.logic.spot
 import cashcalibur.halleluja.design.net.WIRE
@@ -115,15 +113,12 @@ class MessageJob : JobService() {
     }
 }
 
-/** Leads from a message to what it is about. No other app can open it, since a review sends figures to the assistant. */
+/** Leads from a message to what it is about. */
 class MessageDoor : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val message = WIRE.decodeFromString<Message>(intent.getStringExtra(Messages.MESSAGE)!!)
-        (application as CashCaliburApp).phone.session?.let { session ->
-            session.view.go(message.spot.page, message.spot.id)
-            message.month?.let { session.open(Sheet.KiMonth(it)) }
-        }
+        (application as CashCaliburApp).phone.session?.view?.go(message.spot.page, message.spot.id)
         startActivity(Intent(this, MainActivity::class.java))
         finish()
     }

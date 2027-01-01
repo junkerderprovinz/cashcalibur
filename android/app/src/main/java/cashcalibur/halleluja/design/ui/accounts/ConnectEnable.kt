@@ -1,8 +1,19 @@
 package cashcalibur.halleluja.design.ui.accounts
 
 import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -10,10 +21,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import cashcalibur.halleluja.design.data.Session
 import cashcalibur.halleluja.design.logic.BankLimit
 import cashcalibur.halleluja.design.logic.Listed
+import cashcalibur.halleluja.design.logic.applicationIn
 import cashcalibur.halleluja.design.logic.fileOnly
 import cashcalibur.halleluja.design.logic.findBanks
 import cashcalibur.halleluja.design.net.WIRE
@@ -29,6 +47,7 @@ import cashcalibur.halleluja.design.ui.ListRow
 import cashcalibur.halleluja.design.ui.Note
 import cashcalibur.halleluja.design.ui.Nothing
 import cashcalibur.halleluja.design.ui.Picked
+import cashcalibur.halleluja.design.ui.Rows
 import cashcalibur.halleluja.design.ui.Said
 import cashcalibur.halleluja.design.ui.SearchField
 import cashcalibur.halleluja.design.ui.Typed
@@ -40,9 +59,14 @@ import cashcalibur.halleluja.design.ui.rememberFilePick
 import cashcalibur.halleluja.design.words.Words
 import cashcalibur.halleluja.design.words.sentence
 import cashcalibur.halleluja.design.words.t
+import io.github.junkerderprovinz.glimstone.GlimGlyph
 import io.github.junkerderprovinz.glimstone.GlimGlyphs
+import io.github.junkerderprovinz.glimstone.GlimMetrics
 import io.github.junkerderprovinz.glimstone.GlimNoticeTone
 import io.github.junkerderprovinz.glimstone.GlimText
+import io.github.junkerderprovinz.glimstone.GlimTextStep
+import io.github.junkerderprovinz.glimstone.GlimTheme
+import io.github.junkerderprovinz.glimstone.GlimType
 import java.util.Locale
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -128,13 +152,46 @@ internal fun ByEnable(way: Way, byFile: (String) -> Unit, frame: Frame) {
     }
 }
 
+private const val APPLICATIONS = "https://enablebanking.com/cp/applications"
+
 @Composable
-private fun ReturnAddress() {
+private fun ToEnable() {
     val session = App.session
     val context = LocalContext.current
-    val address = "${session.server.origin}/api/enable/return"
-    SelectionContainer { GlimText(address) }
-    Btn(t("Copy address"), GlimGlyphs.copy, wide = true) { context.copy(session, address, t("The address is copied.")) }
+    Btn(t("Open Enable Banking"), GlimGlyphs.externalLink, wide = true) { context.browse(session, APPLICATIONS) }
+}
+
+/** Something to enter at Enable Banking, which a tap copies. */
+@Composable
+private fun Copied(name: String, text: String) {
+    val session = App.session
+    val context = LocalContext.current
+    ListRow(name, sub = text, end = { GlimGlyph(GlimGlyphs.copy, size = 18.dp, color = GlimTheme.colors.stoneTextSub) }) { context.copy(session, text, t("{what} is copied.", "what" to name)) }
+}
+
+@Composable
+private fun ReturnAddress() = Copied(t("Redirect URL"), "${App.session.server.origin}/api/enable/return")
+
+@Composable
+private fun Step(n: Int, title: String, text: String, content: @Composable ColumnScope.() -> Unit) = Row(Modifier.padding(top = GlimMetrics.space3), Arrangement.spacedBy(GlimMetrics.space6)) {
+    val c = GlimTheme.colors
+    Box(Modifier.size(28.dp).background(c.accent, CircleShape).clearAndSetSemantics {}, Alignment.Center) { GlimText("$n", step = GlimTextStep.Subline, weight = GlimType.strong, color = c.accentContrast) }
+    Column(Modifier.weight(1f), Arrangement.spacedBy(GlimMetrics.space4)) {
+        Box(Modifier.heightIn(min = 28.dp), Alignment.CenterStart) { GlimText(title, Modifier.semantics { heading() }, weight = GlimType.strong) }
+        Remark(text)
+        content()
+    }
+}
+
+/** Asks for the ID that a renamed file does not tell, and brings the field into view. */
+@Composable
+private fun ApplicationField(app: String, onChange: (String) -> Unit) {
+    val place = remember { BringIntoViewRequester() }
+    LaunchedEffect(Unit) { place.bringIntoView() }
+    Column(Modifier.bringIntoViewRequester(place), Arrangement.spacedBy(GlimMetrics.space4)) {
+        Remark(t("The name of this file doesn't say which application it belongs to. You find the ID next to the application."))
+        Field(t("Application ID"), app, onChange, glyph = GlimGlyphs.key, typed = Typed.Code)
+    }
 }
 
 /** The key is read from its file as it goes out and is not kept. */
@@ -144,7 +201,10 @@ private fun SetUp(back: () -> Unit, done: suspend (EnableAccess) -> Unit, frame:
     var app by remember { mutableStateOf("") }
     var key: Picked? by remember { mutableStateOf(null) }
     val busy = rememberBusy()
-    val choose = rememberFilePick("*/*") { key = it }
+    val choose = rememberFilePick("*/*") {
+        key = it
+        app = applicationIn(it.name).orEmpty()
+    }
     fun go(file: Picked) = session.run {
         busy.run {
             val text = file.text()
@@ -164,11 +224,23 @@ private fun SetUp(back: () -> Unit, done: suspend (EnableAccess) -> Unit, frame:
             back = back,
             foot = { ForwardFoot(back, t("Continue"), GlimGlyphs.forward, app.isNotBlank() && file != null, busy.on) { file?.let(::go) } },
         ) {
-            Said(t("You only do this once, and then it covers banks all over Europe. You get both in your account at Enable Banking."))
-            Field(t("Application ID"), app, { app = it }, glyph = GlimGlyphs.key, typed = Typed.Code)
-            Btn(file?.name ?: t("Choose the key file"), if (file == null) GlimGlyphs.upload else GlimGlyphs.check, wide = true, onClick = choose)
-            Remark(t("Enter this there as the redirect URL:"))
-            ReturnAddress()
+            Said(t("You only do this once, and then it covers banks all over Europe."))
+            Step(1, t("Sign in there"), t("Your email address is enough. Enable Banking sends you a link, so there's no password to think up.")) { ToEnable() }
+            Step(2, t("Register an application"), t("Pick Production and let the browser generate the key. The form also asks for the details below. Tap one to copy it, then paste it there.")) {
+                Rows {
+                    Copied(t("Name|of the application"), "CashCalibur")
+                    ReturnAddress()
+                    Copied(t("Privacy and terms"), "${session.server.origin}/")
+                }
+            }
+            Step(3, t("Hand over the key file"), t("Your browser saved it when you registered. It's in your downloads and ends in .pem.")) {
+                if (file == null) {
+                    Btn(t("Choose the key file"), GlimGlyphs.upload, wide = true, onClick = choose)
+                } else {
+                    ListRow(t("Key file"), sub = file.name, end = { GlimGlyph(GlimGlyphs.check, size = 18.dp, color = GlimTheme.colors.stoneTextSub) }, onClick = choose)
+                    if (applicationIn(file.name) == null) ApplicationField(app) { app = it }
+                }
+            }
         },
     )
 }
@@ -176,7 +248,10 @@ private fun SetUp(back: () -> Unit, done: suspend (EnableAccess) -> Unit, frame:
 @Composable
 private fun StillMissing(missing: EnableStep.Left, back: () -> Unit, again: () -> Unit, frame: Frame) = frame(
     FrameParts(t("Almost done"), back = back, foot = { ForwardFoot(back, t("Continue"), GlimGlyphs.forward, onForward = again) }) {
-        if (missing.accounts) Note(t("Link your own accounts to the application at Enable Banking. Until then there is nothing to read."), tone = GlimNoticeTone.Warn)
+        if (missing.accounts) {
+            Said(t("Enable Banking doesn't know your accounts yet. On their page, press “Activate by linking accounts” next to your application and sign in at your bank. Do that once for each bank."))
+            ToEnable()
+        }
         if (missing.address) {
             Note(t("The redirect URL is still missing at Enable Banking. Without it you won't find your way back here from the bank."), tone = GlimNoticeTone.Warn)
             ReturnAddress()

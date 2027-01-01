@@ -32,7 +32,7 @@ enum class Page(val home: Page? = null) {
     Pot(Overview),
     Settings(Overview),
     Collections(Insights),
-    YearReview(Insights),
+    Review(Insights),
     Category(Insights),
     Search,
     ;

@@ -24,6 +24,7 @@ import cashcalibur.halleluja.design.data.Sheet
 import cashcalibur.halleluja.design.data.toCategory
 import cashcalibur.halleluja.design.logic.Now
 import cashcalibur.halleluja.design.logic.bestDepot
+import cashcalibur.halleluja.design.logic.coverOf
 import cashcalibur.halleluja.design.logic.daysBetween
 import cashcalibur.halleluja.design.logic.deadlines
 import cashcalibur.halleluja.design.logic.debts
@@ -34,6 +35,7 @@ import cashcalibur.halleluja.design.logic.inside
 import cashcalibur.halleluja.design.logic.monthName
 import cashcalibur.halleluja.design.logic.monthRange
 import cashcalibur.halleluja.design.logic.monthSoFar
+import cashcalibur.halleluja.design.logic.monthToShow
 import cashcalibur.halleluja.design.logic.nextPayout
 import cashcalibur.halleluja.design.logic.ownTarget
 import cashcalibur.halleluja.design.logic.paidOut
@@ -69,16 +71,24 @@ import io.github.junkerderprovinz.glimstone.GlimTheme
 import io.github.junkerderprovinz.glimstone.GlimType
 
 @Composable
-internal fun YearCard() = Card(t("Your year"), place = 6) {
+internal fun ReviewCard() = Card(t("Review"), place = 6) {
+    val month = App.books.monthToShow
+    Look(coverOf(month), t("Your {month}", "month" to monthName(month)), t("What stood out, and what is coming up"), month)
+    Look("p-feuerwerk", t("Your year {year}", "year" to Now.year), t("What cost a lot, where you often went and what was left"))
+}
+
+/** Leads to the review of a [month], or of the year without one. */
+@Composable
+private fun Look(art: String, name: String, sub: String, month: String? = null) {
     val session = App.session
     val c = GlimTheme.colors
     Row(
-        Modifier.fillMaxWidth().tap { session.view.go(Page.YearReview) },
+        Modifier.fillMaxWidth().tap { session.view.go(Page.Review, month) },
         Arrangement.spacedBy(GlimMetrics.space6),
         Alignment.CenterVertically,
     ) {
         Box(Modifier.size(88.dp)) {
-            Picture("p-feuerwerk", Modifier.hovering(ms = 5200).size(88.dp))
+            Picture(art, Modifier.hovering(ms = 5200).size(88.dp))
             if (GlimTheme.motion.pace.float.value > 0) {
                 Burst(0, 0f, Modifier.offset((-4).dp, (-6).dp))
                 Burst(2, 0.31f, Modifier.align(Alignment.TopEnd).offset(6.dp, 4.dp))
@@ -86,8 +96,8 @@ internal fun YearCard() = Card(t("Your year"), place = 6) {
             }
         }
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            GlimText(t("Your year {year}", "year" to Now.year), weight = GlimType.strong)
-            GlimText(t("What cost a lot, where you often went and what was left"), step = GlimTextStep.Subline, color = c.stoneTextSub)
+            GlimText(name, weight = GlimType.strong)
+            GlimText(sub, step = GlimTextStep.Subline, color = c.stoneTextSub)
         }
         GlimGlyph(GlimGlyphs.forward, size = 14.dp, color = c.stoneTextMuted)
     }

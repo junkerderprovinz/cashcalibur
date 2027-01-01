@@ -48,7 +48,7 @@ private fun nameOf(card: String) = when (card) {
     "kommt" -> t("Coming up until payday")
     "ziele" -> t("Savings goals")
     "kredite" -> t("Loans")
-    "jahr" -> t("Your year")
+    "jahr" -> t("Review")
     "monat" -> t("This month")
     "wofuer" -> t("Monthly spending")
     "zuletzt" -> t("Latest transactions")

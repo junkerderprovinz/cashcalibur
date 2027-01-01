@@ -53,6 +53,6 @@ class MessagesTest {
         assertEquals(Spot(Page.Category, "Lebensmittel"), message("limit", """{"category":"Lebensmittel"}""").spot)
         assertEquals(Spot(Page.Contracts), message("remind", """{"contract":"Gym"}""").spot)
         assertEquals(Spot(Page.Pot), message("pot", "{}").spot)
-        assertEquals(Spot(Page.Overview), message("review", """{"month":"2026-11"}""").spot)
+        assertEquals(Spot(Page.Review, "2026-11"), message("review", """{"month":"2026-11"}""").spot)
     }
 }
