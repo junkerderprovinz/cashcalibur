@@ -370,12 +370,11 @@ async fn the_look_back_comes_with_the_new_month_for_who_wants_it() {
     fake.answer("POST /send/phone", json!({}));
     let client = Client::with(&fake).begun().await;
     let phone = Browser::on(&client, "phone").await;
-    silence(&client, "review").await;
     client.import("Giro", &["01.12.2026;Kino;-5,00"]).await;
     let new_year = datetime(2027, 1, 1, 9, 0, 0, 0);
     clockwork::tell(&client.app, new_year).await.unwrap();
     assert!(phone.asked(&fake).is_empty());
-    client.act(json!({ "do": "ki", "patch": { "on": true } })).await;
+    silence(&client, "review").await;
     clockwork::tell(&client.app, new_year).await.unwrap();
     assert_eq!(phone.got(&fake)[0]["values"], json!({ "month": "2026-12" }));
 }

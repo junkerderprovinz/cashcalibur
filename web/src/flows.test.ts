@@ -15,7 +15,7 @@ const state = await import("./state.ts");
 const store = await import("./store.ts");
 const flows = await import("./flows.ts");
 const charts = await import("./charts.tsx");
-const review = await import("./review.tsx");
+const review = await import("./slides.ts");
 const periods = await import("./periods.ts");
 afterEach(() => { state.set({ range: null, focus: null }); state.forget(); });
 
@@ -107,7 +107,7 @@ describe("a divided debit", () => {
   });
   test("makes nobody a regular", async () => {
     await fill([...rent("2026-12", 1), ...rent("2026-11", 3)], { contracts: [{ name: "Lindenhof" }] });
-    expect(review.slides("2026").some((s) => s.id === "laden")).toBe(false);
+    expect(review.yearSlides("2026").some((s) => s.id === "laden")).toBe(false);
   });
 });
 
@@ -167,7 +167,7 @@ describe("the way to a category", () => {
 });
 
 describe("the review of the year", () => {
-  const saved = () => text(review.slides(state.state.today.slice(0, 4)).find((s) => s.id === "sparen")!.big);
+  const saved = () => text(review.yearSlides(state.state.today.slice(0, 4)).find((s) => s.id === "sparen")!.big);
   test("counts what was put aside in the running month, but nothing that is only expected", async () => {
     await fill([["2026-11-07", "Sparplan", -10000, "Rücklage"], ["2026-12-10", "Tagesgeld", -20000, "Umbuchung"], ["2026-12-10", "Girokonto", 20000, "Umbuchung", { account: "2" }]], { upcoming: [["2026-12-28", "Sparplan", -10000, "Rücklage"]] });
     expect(saved()).toBe("300 €");

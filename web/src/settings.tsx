@@ -144,7 +144,7 @@ function General() {
           <Switch label={t("When a contract gets more expensive")} art="z-diagramm" checked={state.notify.price} onChange={put("price")} />
           <Switch label={t("Before bank access expires")} art="z-bank" checked={state.notify.access} onChange={put("access")} />
           <Show when={state.pot}><Switch label={t("When someone pays for everyone")} art="z-hand" checked={!!state.notify.pot} onChange={put("pot")} /></Show>
-          <Show when={state.ki.on}><Switch label={t("Monthly review by the AI")} art="c-ki" checked={state.notify.review} onChange={put("review")} /></Show>
+          <Switch label={t("When the review of a month is ready")} art="z-kalender" checked={state.notify.review} onChange={put("review")} />
         </div>
       </Card>
       <Backups hueIndex={5} />

@@ -24,9 +24,6 @@ export async function hearNews() {
   await signUp().catch(() => say(t("This device couldn't be signed up for notifications.")));
 }
 
-/** Whether the message about the review of this month was tapped. The service worker leaves a note of it, which counts once, since an address alone can come from any website. */
-export const wasTapped = async (month: string) => "caches" in window && (await caches.open("tapped")).delete(`/${month}`);
-
 /** Messages arrive while no page is open, so the service worker finds here which language to write them in, and the names that are stored in German. */
 export const tellLanguage = async () => { if ("caches" in window) await (await caches.open("language")).put("/", Response.json({ language, names: NAMES })); };
 

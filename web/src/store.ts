@@ -279,6 +279,10 @@ export function spanFilter(span: Span): Pick<Filter, "month" | "range"> {
 }
 
 export const spending = (list: Booking[]) => list.filter((b) => !b.aside && !kindOf(b.category));
+export const spentOf = (list: Booking[]) => -total(spending(list)) || 0;
+/** What a collection holds, and what it has cost. */
+export const bookingsOf = (project: string) => state.bookings.filter((b) => b.project === project);
+export const costOf = (project: string) => spentOf(bookingsOf(project));
 /** Money back lowers what was spent. Income counts up, and moves count although they are no spending. */
 export const spentIn = (category: string | null, r: Range, sub?: string | null) => {
   const kind = kindOf(category);

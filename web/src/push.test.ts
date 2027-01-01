@@ -3,7 +3,7 @@ import { shelf } from "./fake-state.ts";
 
 vi.stubGlobal("localStorage", shelf());
 vi.stubGlobal("window", globalThis);
-const { keepHearing, tellLanguage, wasTapped } = await import("./push.ts");
+const { keepHearing, tellLanguage } = await import("./push.ts");
 
 const key = (...bytes: number[]) => btoa(String.fromCharCode(...bytes));
 let done: string[];
@@ -27,19 +27,6 @@ test.each([
   browser(known);
   keepHearing();
   await vi.waitFor(() => expect(done).toEqual(steps));
-});
-
-test("a review opens by itself once for each message that was tapped", async () => {
-  const notes = new Set(["/2026-12"]);
-  const caches = { open: async () => ({ delete: async (key: string) => notes.delete(key) }) };
-  vi.stubGlobal("window", { caches });
-  vi.stubGlobal("caches", caches);
-  expect([await wasTapped("2026-11"), await wasTapped("2026-12"), await wasTapped("2026-12")]).toEqual([false, true, false]);
-});
-
-test("a browser that keeps nothing for the page has had no message tapped", async () => {
-  vi.stubGlobal("window", {});
-  expect(await wasTapped("2026-12")).toBe(false);
 });
 
 test("the service worker learns the language of the page", async () => {

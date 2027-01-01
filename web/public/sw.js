@@ -97,7 +97,7 @@ const NEWS = {
 /** The page each message leads to. */
 const PAGES = {
   low: () => "uebersicht", limit: (v) => `auswertung/${encodeURIComponent(v.category)}`, price: () => "vertraege", access: () => "vermoegen",
-  remind: () => "vertraege", guarantee: () => "buchungen", pot: () => "kasse", review: (v) => `uebersicht/${v.month}`,
+  remind: () => "vertraege", guarantee: () => "buchungen", pot: () => "kasse", review: (v) => `rueckblick/${v.month}`,
 };
 
 self.addEventListener("push", (event) => event.waitUntil(notify(event.data.json())));
@@ -113,9 +113,6 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 async function show(link) {
-  const [, month] = link.match(/^\/#\/uebersicht\/(.+)/) ?? [];
-  // The page asks the AI for a review right away, so it has to know that a message was tapped and no website has sent the user here.
-  if (month) await caches.open("tapped").then((notes) => notes.put(`/${month}`, new Response())).catch(() => undefined);
   const [open] = await self.clients.matchAll({ type: "window" });
   if (!open) return self.clients.openWindow(link);
   await open.navigate(link);

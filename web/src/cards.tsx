@@ -6,7 +6,7 @@ import { CARDS, MORE_CARDS, state, type CardId } from "./state.ts";
 import { close, prefer } from "./store.ts";
 import { Action, SheetFrame, useWidth } from "./ui.tsx";
 
-export const CARD_NAMES: Record<CardId, string> = { vermoegen: t("My net worth"), ki: t("Your AI"), grenzen: t("Spending limits"), offen: t("Waiting for you"), kommt: t("Coming up until payday"), ziele: t("Savings goals"), kredite: t("Loans"), jahr: t("Your year"), monat: t("This month"), wofuer: t("Monthly spending"), zuletzt: t("Latest transactions"), kasse: t("Shared pot"), fristen: t("Cancellation deadlines"), projekte: t("Collections"), dividenden: t("Dividends") };
+export const CARD_NAMES: Record<CardId, string> = { vermoegen: t("My net worth"), ki: t("Your AI"), grenzen: t("Spending limits"), offen: t("Waiting for you"), kommt: t("Coming up until payday"), ziele: t("Savings goals"), kredite: t("Loans"), jahr: t("Review"), monat: t("This month"), wofuer: t("Monthly spending"), zuletzt: t("Latest transactions"), kasse: t("Shared pot"), fristen: t("Cancellation deadlines"), projekte: t("Collections"), dividenden: t("Dividends") };
 const GLYPHS: Record<CardId, string> = { vermoegen: "IconWallet", ki: "IconKi", grenzen: "IconPie", offen: "IconNotifications", kommt: "IconCalendar", ziele: "IconStar", kredite: "IconHourglass", jahr: "IconWhatsNew", monat: "IconTrend", wofuer: "IconPie", zuletzt: "IconViewList", kasse: "IconAccounts", fristen: "IconClock", projekte: "IconFolder", dividenden: "IconCoins" };
 
 /** Lets the children of a column change places. `shown` are the ones on the page, since a card can be switched off or have nothing to say. */

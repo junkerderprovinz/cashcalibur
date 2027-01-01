@@ -736,7 +736,12 @@ section > .rows { padding-inline: 8px; }
 .options [aria-checked="true"] i { border: 6px solid currentColor; }
 .options [aria-checked="true"] .sb { color: inherit; }
 .letter-text { padding: 16px; border-radius: var(--radius-control); background: var(--stone-surface2); line-height: 1.375rem; white-space: pre-line; overflow-wrap: anywhere; user-select: text; }
-.link { overflow-wrap: anywhere; user-select: text; }
+.guide { display: grid; gap: 22px; margin: 6px 0 0; padding: 0; list-style: none; }
+.guide-step { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; }
+.guide-n { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--accent-contrast); font-size: 0.875rem; font-weight: 600; }
+.guide-step > .stack { gap: 8px; }
+.guide-step h3 { margin: 0; font-size: 1rem; font-weight: 600; line-height: 28px; }
+.copied .sb { overflow-wrap: anywhere; white-space: normal; }
 .figure { display: grid; margin-bottom: 14px; }
 .figure b { font-size: 1.75rem; line-height: 2.25rem; font-weight: 600; letter-spacing: -0.02em; }
 .months.bars { margin-bottom: 10px; }
@@ -768,11 +773,13 @@ section > .rows { padding-inline: 8px; }
 .slide-bars { display: grid; gap: 12px; width: 100%; max-width: 20rem; margin-top: 16px; }
 .slide-bars > span { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; text-align: start; }
 .slide-bars .bar { grid-column: 1 / -1; }
+.slide-more { margin-top: 16px; }
 .slide-art { transform: scale(0.86); opacity: 0.4; transition: transform 480ms cubic-bezier(0.16, 1, 0.3, 1), opacity 320ms; }
 [data-on] > .slide-art { transform: none; opacity: 1; }
 .review-foot { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px; }
 .review-foot .btn { min-height: var(--btn-h-transport); }
 .app .yearcard { display: flex; align-items: center; gap: 14px; width: 100%; text-align: start; }
+.yearcard + .yearcard { margin-top: 12px; }
 .yearcard-art { flex: none; width: 88px; height: 88px; }
 .yearcard-art img { width: 100%; height: 100%; object-fit: contain; }
 .yearcard .tx { flex: 1; min-width: 0; display: grid; gap: 2px; }

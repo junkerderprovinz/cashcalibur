@@ -1,17 +1,18 @@
 import { For, Show, createEffect, createMemo, untrack } from "solid-js";
 import { Card, EmptyState } from "@glimstone/solid";
-import { today } from "./calendar.ts";
+import { thisMonth, today } from "./calendar.ts";
 import { categoryPage } from "./categories.tsx";
 import { CourseCards, CourseTop, FlowCards, FlowTop, toCategory } from "./charts.tsx";
 import { INCOME, type Booking, type Category, type Tint } from "./data.ts";
 import { flowOf, spentAll } from "./flows.ts";
-import { euros, longDay, money, relativeDay, shortDay } from "./format.ts";
+import { euros, longDay, money, monthName, relativeDay, shortDay } from "./format.ts";
 import { named, t } from "./i18n.ts";
 import { DayLine, MonthLine, PeriodSelect, monthSteps, useDay } from "./monthline.tsx";
-import { isLong, monthCount, monthOf, running, when, type Range } from "./periods.ts";
+import { isLong, monthCount, monthOf, monthRange, running, when, type Range } from "./periods.ts";
 import { ProjectRow } from "./projects.tsx";
+import { coverOf, monthToShow } from "./slides.ts";
 import { WHOLE, state } from "./state.ts";
-import { backParts, bookingsIn, filterOf, held, kindOf, open, openComing, payday, range, showBookings, shownRange, spending, spentIn, spentParts, usual } from "./store.ts";
+import { backParts, bookedIn, bookingsIn, filterOf, held, kindOf, open, openComing, payday, range, showBookings, shownRange, spending, spentIn, spentParts, usual } from "./store.ts";
 import { Swipes, type SwipePage } from "./swipe.tsx";
 import { Action, Bar, BookingRow, CategoryTile, Hero, Limited, Picture, Row, Tile, go, nav } from "./ui.tsx";
 
@@ -52,6 +53,11 @@ function SpendCards() {
   const list = createMemo(() => [...spent(), ...backParts(shown()).map((p) => ({ ...p, often: 0 }))]);
   const most = createMemo(() => Math.max(...spent().map((c) => Math.max(c.sum, c.often))));
   const under = (c: { sum: number; often: number }) => (c.sum < 0 ? undefined : isLong(shown()) ? t("{amount} a month", { amount: euros(c.sum / monthCount(shown())) }) : c.often > 0 && c.sum - c.often >= 10 ? t("{amount} more than usual", { amount: euros(c.sum - c.often) }) : undefined);
+  const looked = () => {
+    const chosen = month();
+    const id = chosen && chosen !== thisMonth() ? chosen : monthToShow();
+    return bookedIn(monthRange(id)).length ? id : undefined;
+  };
   const income = createMemo(() => state.categories.filter((c) => c.kind === "in").flatMap((c) => [...c.subs.map((s) => s.name), null].map((sub) => ({ name: c.name, sub: sub ?? undefined, sum: spentIn(c.name, shown(), sub) }))).filter((x) => x.sum > 0).sort((a, b) => b.sum - a.sum));
   const coming = () => {
     if (!running(shown())) return [];
@@ -91,6 +97,7 @@ function SpendCards() {
       </Card>
       <Card title={t("Review")} hueIndex={4}>
         <div class="rows">
+          <Show when={looked()}>{(m) => <Row name={t("Your {month}", { month: monthName(m()) })} sub={t("What stood out, and what is coming up")} tile={<Tile art={coverOf(m())} />} onClick={() => go(`rueckblick/${m()}`)} />}</Show>
           <Row name={t("Your year {year}", { year: today().slice(0, 4) })} sub={t("A review to swipe through")} tile={<Tile art="p-feuerwerk" />} onClick={() => go("rueckblick")} />
         </div>
       </Card>
