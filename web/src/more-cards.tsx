@@ -14,7 +14,7 @@ import { bestDepot, nextPayout, paid } from "./payouts.ts";
 import { monthRange, type Range } from "./periods.ts";
 import { PotCard } from "./pot.tsx";
 import { ProjectRow } from "./projects.tsx";
-import { coverOf, monthToShow } from "./slides.ts";
+import { coverOf, monthToShow, yearToShow } from "./slides.ts";
 import { state, type CardId } from "./state.ts";
 import { lastDebit, open, setRange, showBookings, spentParts } from "./store.ts";
 import { Action, Bar, BookingRow, CategoryTile, PicRing, Picture, Rolling, Row, go } from "./ui.tsx";
@@ -40,7 +40,7 @@ const Look = (props: { art: string; name: string; sub: string; to: string }) => 
 export const ReviewCard = () => (
   <Card title={t("Review")} hueIndex={6}>
     <Look art={coverOf(monthToShow())} name={t("Your {month}", { month: monthName(monthToShow()) })} sub={t("What stood out, and what is coming up")} to={`rueckblick/${monthToShow()}`} />
-    <Look art="p-feuerwerk" name={t("Your year {year}", { year: thisMonth().slice(0, 4) })} sub={t("What cost a lot, where you often went and what was left")} to="rueckblick" />
+    <Look art="p-feuerwerk" name={t("Your year {year}", { year: yearToShow() })} sub={t("What cost a lot, where you often went and what was left")} to="rueckblick" />
   </Card>
 );
 

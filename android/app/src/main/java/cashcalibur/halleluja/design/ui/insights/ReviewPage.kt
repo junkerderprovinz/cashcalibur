@@ -39,13 +39,13 @@ import androidx.compose.ui.unit.sp
 import cashcalibur.halleluja.design.data.Page
 import cashcalibur.halleluja.design.data.Sheet
 import cashcalibur.halleluja.design.logic.Measure
-import cashcalibur.halleluja.design.logic.Now
 import cashcalibur.halleluja.design.logic.Slide
 import cashcalibur.halleluja.design.logic.euros
 import cashcalibur.halleluja.design.logic.monthName
 import cashcalibur.halleluja.design.logic.monthSlides
 import cashcalibur.halleluja.design.logic.ownFigure
 import cashcalibur.halleluja.design.logic.yearSlides
+import cashcalibur.halleluja.design.logic.yearToShow
 import cashcalibur.halleluja.design.ui.App
 import cashcalibur.halleluja.design.ui.Bar
 import cashcalibur.halleluja.design.ui.Btn
@@ -74,7 +74,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun YearReview() {
     val books = App.books
-    Review(t("Your year {year}", "year" to Now.year), remember(books) { books.yearSlides(Now.year) })
+    Review(t("Your year {year}", "year" to books.yearToShow), remember(books) { books.yearSlides(books.yearToShow) })
 }
 
 @Composable

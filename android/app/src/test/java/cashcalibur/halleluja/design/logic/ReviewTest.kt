@@ -217,6 +217,30 @@ class MonthInReviewTest {
     }
 
     @Test
+    fun `January looks back at the year before`() {
+        fun shown(today: String) = settle(today).let { kept(line("2026-11-02", "Markt", -4_000)).yearToShow }
+        assertEquals("2026", shown("2027-01-31"))
+        assertEquals("2027", shown("2027-02-01"))
+    }
+
+    @Test
+    fun `the very first year has none before it`() {
+        settle("2027-01-10")
+        assertEquals("2027", kept(line("2027-01-05", "Markt", -4_000)).yearToShow)
+    }
+
+    @Test
+    fun `a year that is over ends with its December`() {
+        settle("2027-01-10")
+        val slides = kept(line("2026-01-02", "Markt", -24_000, "Lebensmittel"), line("2026-12-02", "Gehalt", 120_000, INCOME), line("2027-01-05", "Werkstatt", -90_000, "Auto")) {
+            copy(worth = listOf(Worth("2025-12", 50_000), Worth("2026-12", 80_000), Worth("2027-01", 100_000)))
+        }.yearSlides("2026").associateBy { it.id }
+        assertEquals(listOf("You spent", "€240", "You took in €1,200. On average, €20 went out each month."), slides.getValue("aus").said())
+        assertEquals("Your net worth grew by €300.", slides.getValue("sparen").text)
+        assertEquals("2027", slides.getValue("neu").big)
+    }
+
+    @Test
     fun `the insights offer the month they show, or the one to look at now, if anything was booked`() {
         val books = kept(line("2026-10-02", "Markt", -4_000), line("2026-12-02", "Markt", -4_000))
         assertEquals("2026-10", books.reviewFor("2026-10"))

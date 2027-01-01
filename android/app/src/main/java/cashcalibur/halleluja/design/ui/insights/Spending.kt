@@ -14,7 +14,6 @@ import cashcalibur.halleluja.design.data.Sheet
 import cashcalibur.halleluja.design.data.showBookings
 import cashcalibur.halleluja.design.data.toCategory
 import cashcalibur.halleluja.design.logic.NO_CATEGORY
-import cashcalibur.halleluja.design.logic.Now
 import cashcalibur.halleluja.design.logic.Part
 import cashcalibur.halleluja.design.logic.Place
 import cashcalibur.halleluja.design.logic.Range
@@ -38,6 +37,7 @@ import cashcalibur.halleluja.design.logic.spentLine
 import cashcalibur.halleluja.design.logic.stillComing
 import cashcalibur.halleluja.design.logic.whenOf
 import cashcalibur.halleluja.design.logic.windowOf
+import cashcalibur.halleluja.design.logic.yearToShow
 import cashcalibur.halleluja.design.ui.App
 import cashcalibur.halleluja.design.ui.ArtTile
 import cashcalibur.halleluja.design.ui.Bar
@@ -110,7 +110,7 @@ internal fun SpendCards() {
             books.reviewFor(shown.month)?.let { month ->
                 ListRow(t("Your {month}", "month" to monthName(month)), sub = t("What stood out, and what is coming up"), tile = { ArtTile(coverOf(month)) }) { session.view.go(Page.Review, month) }
             }
-            ListRow(t("Your year {year}", "year" to Now.year), sub = t("A review to swipe through"), tile = { ArtTile("p-feuerwerk") }) { session.view.go(Page.Review) }
+            ListRow(t("Your year {year}", "year" to books.yearToShow), sub = t("A review to swipe through"), tile = { ArtTile("p-feuerwerk") }) { session.view.go(Page.Review) }
         }
     }
 }

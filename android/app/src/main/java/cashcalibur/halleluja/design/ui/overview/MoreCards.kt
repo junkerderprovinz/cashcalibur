@@ -40,6 +40,7 @@ import cashcalibur.halleluja.design.logic.nextPayout
 import cashcalibur.halleluja.design.logic.ownTarget
 import cashcalibur.halleluja.design.logic.paidOut
 import cashcalibur.halleluja.design.logic.relativeDay
+import cashcalibur.halleluja.design.logic.yearToShow
 import cashcalibur.halleluja.design.ui.App
 import cashcalibur.halleluja.design.ui.Aside
 import cashcalibur.halleluja.design.ui.Bar
@@ -74,7 +75,7 @@ import io.github.junkerderprovinz.glimstone.GlimType
 internal fun ReviewCard() = Card(t("Review"), place = 6) {
     val month = App.books.monthToShow
     Look(coverOf(month), t("Your {month}", "month" to monthName(month)), t("What stood out, and what is coming up"), month)
-    Look("p-feuerwerk", t("Your year {year}", "year" to Now.year), t("What cost a lot, where you often went and what was left"))
+    Look("p-feuerwerk", t("Your year {year}", "year" to App.books.yearToShow), t("What cost a lot, where you often went and what was left"))
 }
 
 /** Leads to the review of a [month], or of the year without one. */

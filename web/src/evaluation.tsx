@@ -10,7 +10,7 @@ import { named, t } from "./i18n.ts";
 import { DayLine, MonthLine, PeriodSelect, monthSteps, useDay } from "./monthline.tsx";
 import { isLong, monthCount, monthOf, monthRange, running, when, type Range } from "./periods.ts";
 import { ProjectRow } from "./projects.tsx";
-import { coverOf, monthToShow } from "./slides.ts";
+import { coverOf, monthToShow, yearToShow } from "./slides.ts";
 import { WHOLE, state } from "./state.ts";
 import { backParts, bookedIn, bookingsIn, filterOf, held, kindOf, open, openComing, payday, range, showBookings, shownRange, spending, spentIn, spentParts, usual } from "./store.ts";
 import { Swipes, type SwipePage } from "./swipe.tsx";
@@ -98,7 +98,7 @@ function SpendCards() {
       <Card title={t("Review")} hueIndex={4}>
         <div class="rows">
           <Show when={looked()}>{(m) => <Row name={t("Your {month}", { month: monthName(m()) })} sub={t("What stood out, and what is coming up")} tile={<Tile art={coverOf(m())} />} onClick={() => go(`rueckblick/${m()}`)} />}</Show>
-          <Row name={t("Your year {year}", { year: today().slice(0, 4) })} sub={t("A review to swipe through")} tile={<Tile art="p-feuerwerk" />} onClick={() => go("rueckblick")} />
+          <Row name={t("Your year {year}", { year: yearToShow() })} sub={t("A review to swipe through")} tile={<Tile art="p-feuerwerk" />} onClick={() => go("rueckblick")} />
         </div>
       </Card>
     </>

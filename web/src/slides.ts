@@ -17,19 +17,23 @@ export interface Slide { id: string; art: string; tint: Tint; over: string; big:
 const gathered = (list: Booking[]) => plural(list.length, "1 transaction has come together. Here is what became of it.", "{n} transactions have come together. Here is what became of them.");
 
 const wealth = () => active().reduce((s, a) => s + worthOf(a), 0);
+const isOver = (year: string) => year < thisMonth().slice(0, 4);
+const worthIn = (month: string) => state.worth.find((w) => w.month === month)?.value;
+const moved = (more: number) => t(more < 0 ? "Your net worth shrank by {sum}." : "Your net worth grew by {sum}.", { sum: euros(Math.abs(more)) });
 /** How much the wealth has moved since the year began, or since its first known month. */
 function grown(year: string) {
   const start = state.worth.findLast((w) => w.month < year) ?? state.worth.find((w) => w.month.startsWith(year));
   if (!start) return t("This is where your record begins.");
+  const end = isOver(year) ? worthIn(`${year}-12`) : undefined;
+  if (end !== undefined) return moved(end - start.value);
   const more = wealth() - start.value;
   return t(more < 0 ? "Your net worth has shrunk by {sum} since {month}." : "Your net worth has grown by {sum} since {month}.", { month: start.month < year ? t("January") : monthName(start.month), sum: euros(Math.abs(more)) });
 }
 /** The same for a single month. */
 function grownIn(month: string) {
-  const valueOf = (m: string) => state.worth.find((w) => w.month === m)?.value;
-  const [start, end] = [valueOf(monthAfter(month, -1)), month === thisMonth() ? wealth() : valueOf(month)];
+  const [start, end] = [worthIn(monthAfter(month, -1)), month === thisMonth() ? wealth() : worthIn(month)];
   if (start === undefined || end === undefined) return t("This is where your record begins.");
-  return t(end < start ? "Your net worth shrank by {sum}." : "Your net worth grew by {sum}.", { sum: euros(Math.abs(end - start)) });
+  return moved(end - start);
 }
 
 function mostly(r: Range): Slide[] {
@@ -44,9 +48,16 @@ function haunt(spent: Booking[]): Slide[] {
   return shop?.[1].length > 1 ? [{ id: "laden", art: "einkaufswagen", tint: 3, over: t("Your regular haunt was"), big: shop[0], text: t("You went there {n} times and left {sum} behind.", { n: shop[1].length, sum: euros(-total(shop[1])) }) }] : [];
 }
 
+/** A new year has little to tell in January, so the one before is shown. */
+export function yearToShow() {
+  const [year, month] = thisMonth().split("-");
+  const last = String(Number(year) - 1);
+  return month === "01" && state.bookings.some((b) => b.day.startsWith(last)) ? last : year;
+}
+
 export function yearSlides(year: string): Slide[] {
   const first = state.bookings.at(-1)?.day ?? today();
-  const all: Range = { kind: "own", from: first > `${year}-01-01` ? first : `${year}-01-01`, to: today() };
+  const all: Range = { kind: "own", from: first > `${year}-01-01` ? first : `${year}-01-01`, to: isOver(year) ? `${year}-12-31` : today() };
   const list = bookingsIn(all);
   const spent = spending(list);
   const out = -total(spent);

@@ -4,7 +4,7 @@ import { answer, booking } from "./fake-state.ts";
 
 vi.stubGlobal("localStorage", { getItem: (key: string) => (key.endsWith("language") ? "en" : null), setItem: () => {} });
 const { sync } = await import("./state.ts");
-const { monthSlides, monthToShow, yearSlides } = await import("./slides.ts");
+const { monthSlides, monthToShow, yearSlides, yearToShow } = await import("./slides.ts");
 
 const category = (name: string, hue: number, more = {}) => ({ name, art: null, hue, subs: [], limit: null, words: "", ...more });
 const contract = (name: string, amount: number, next: string, more = {}) => ({ id: name, name, amount, day: Number(next.slice(8)), next, account: "1", category: null, from: "2026-01", notice: "", remind: false, ...more });
@@ -113,4 +113,29 @@ test("the year ends with a look at the next one", async () => {
   const list = yearSlides("2026");
   expect(list[0]).toMatchObject({ id: "auf", big: "2026" });
   expect(list.at(-1)).toMatchObject({ id: "neu", big: "2027" });
+});
+
+test("January looks back at the year before", async () => {
+  const before = [booked("2026-11-02", "Markt", -4000)];
+  await fill({ today: "2027-01-31", bookings: before });
+  expect(yearToShow()).toBe("2026");
+  await fill({ today: "2027-02-01", bookings: before });
+  expect(yearToShow()).toBe("2027");
+});
+
+test("the very first year has none before it", async () => {
+  await fill({ today: "2027-01-10", bookings: [booked("2027-01-05", "Markt", -4000)] });
+  expect(yearToShow()).toBe("2027");
+});
+
+test("a year that is over ends with its December", async () => {
+  await fill({
+    today: "2027-01-10",
+    worth: [{ month: "2025-12", value: 50000 }, { month: "2026-12", value: 80000 }, { month: "2027-01", value: 100000 }],
+    bookings: [booked("2026-01-02", "Markt", -24000, "Lebensmittel"), booked("2026-12-02", "Gehalt", 120000, "Einkommen"), booked("2027-01-05", "Werkstatt", -90000, "Auto")],
+  });
+  const of = (id: string) => yearSlides("2026").find((s) => s.id === id);
+  expect(of("aus")).toMatchObject({ big: "€240", text: "You took in €1,200. On average, €20 went out each month." });
+  expect(of("sparen")).toMatchObject({ text: "Your net worth grew by €300." });
+  expect(of("neu")).toMatchObject({ big: "2027" });
 });

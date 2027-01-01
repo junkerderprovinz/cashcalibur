@@ -10,7 +10,7 @@ import "./former-name.ts";
 import { AccountPage, Worth } from "./account-pages.tsx";
 import { Ask } from "./ask.tsx";
 import { Bookings } from "./bookings.tsx";
-import { history as recorded, thisMonth } from "./calendar.ts";
+import { history as recorded } from "./calendar.ts";
 import { Contracts } from "./contracts.tsx";
 import { Analysis, CategoryPage } from "./evaluation.tsx";
 import { monthName } from "./format.ts";
@@ -33,6 +33,7 @@ import { SearchHead, SearchPage } from "./search-page.tsx";
 import { Settings, settingName } from "./settings.tsx";
 import { followShakes } from "./shake.ts";
 import { Sheets } from "./sheets.tsx";
+import { yearToShow } from "./slides.ts";
 import { Start } from "./start.tsx";
 import { followTabs, listen, set, signOut, state, sync, type Sheet } from "./state.ts";
 import { listed, open, say } from "./store.ts";
@@ -51,7 +52,7 @@ const tabAt = (id: string) => NAV.findIndex((n) => n[0] === id);
 const HOME_OF: Record<string, string> = { konto: "vermoegen", ziele: "uebersicht", kredite: "uebersicht", projekte: "auswertung", rueckblick: "auswertung", geldfluss: "auswertung", verlauf: "auswertung", fragen: "uebersicht", kasse: "uebersicht", einstellungen: "uebersicht" };
 const parse = () => (location.hash.replace(/^#\/?/, "") || "uebersicht").split("/").map(decodeURIComponent);
 /** Pages that lie one step below a tab, with their names. */
-const BELOW: Record<string, () => string> = { ziele: () => t("Savings goals"), kredite: () => t("Loans"), projekte: () => t("Collections"), rueckblick: () => t("Your year {year}", { year: thisMonth().slice(0, 4) }), fragen: () => t("Questions"), kasse: () => t("Shared pot"), suche: () => t("Search|the page"), einstellungen: () => t("Settings") };
+const BELOW: Record<string, () => string> = { ziele: () => t("Savings goals"), kredite: () => t("Loans"), projekte: () => t("Collections"), rueckblick: () => t("Your year {year}", { year: yearToShow() }), fragen: () => t("Questions"), kasse: () => t("Shared pot"), suche: () => t("Search|the page"), einstellungen: () => t("Settings") };
 const PLUS: Record<string, { label: string; sheet: Sheet }> = {
   buchungen: { label: t("Add a transaction"), sheet: { kind: "add" } },
   uebersicht: { label: t("Add a transaction"), sheet: { kind: "add" } },

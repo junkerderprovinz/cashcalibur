@@ -1,5 +1,4 @@
 import { For, Index, Show, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
-import { thisMonth } from "./calendar.ts";
 import { drag } from "./drag.ts";
 import { euros, monthName } from "./format.ts";
 import { Glad } from "./glad.tsx";
@@ -7,12 +6,12 @@ import { Glyph } from "./glyph.tsx";
 import { t } from "./i18n.ts";
 import { still } from "./motion.ts";
 import { ownFigure } from "./persons.ts";
-import { monthSlides, yearSlides, type Slide } from "./slides.ts";
+import { monthSlides, yearSlides, yearToShow, type Slide } from "./slides.ts";
 import { open } from "./store.ts";
 import { Action, Bar, Picture, go, hue } from "./ui.tsx";
 
 export function YearReview() {
-  const year = untrack(thisMonth).slice(0, 4);
+  const year = untrack(yearToShow);
   return <Review label={t("Your year {year}", { year })} slides={() => yearSlides(year)} />;
 }
 export const MonthReview = (props: { month: string }) => <Review label={t("Your {month}", { month: monthName(props.month) })} slides={() => monthSlides(props.month)} />;

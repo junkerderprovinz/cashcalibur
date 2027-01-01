@@ -21,9 +21,17 @@ private fun hue(n: Int) = JsonPrimitive(n)
 private fun gathered(list: List<Booking>) =
     plural(list.size, "1 transaction has come together. Here is what became of it.", "{n} transactions have come together. Here is what became of them.")
 
+private fun Books.worthIn(month: String) = data.worth.find { it.month == month }?.value
+
+private fun moved(more: Long): String {
+    val sum = "sum" to euros(abs(more))
+    return if (more < 0) t("Your net worth shrank by {sum}.", sum) else t("Your net worth grew by {sum}.", sum)
+}
+
 /** How much the wealth has moved since the year began, or since its first known month. */
 private fun Books.grown(year: String): String {
     val start = data.worth.lastOrNull { it.month < year } ?: data.worth.find { it.month.startsWith(year) } ?: return t("This is where your record begins.")
+    if (year < data.today.take(4)) worthIn("$year-12")?.let { return moved(it - start.value) }
     val more = worth - start.value
     val month = "month" to if (start.month < year) t("January") else monthName(start.month)
     val sum = "sum" to euros(abs(more))
@@ -32,12 +40,10 @@ private fun Books.grown(year: String): String {
 
 /** The same for a single month. */
 private fun Books.grownIn(month: String): String {
-    fun valueOf(m: String) = data.worth.find { it.month == m }?.value
-    val start = valueOf(monthAfter(month, -1))
-    val end = if (month == data.today.take(7)) worth else valueOf(month)
+    val start = worthIn(monthAfter(month, -1))
+    val end = if (month == data.today.take(7)) worth else worthIn(month)
     if (start == null || end == null) return t("This is where your record begins.")
-    val sum = "sum" to euros(abs(end - start))
-    return if (end < start) t("Your net worth shrank by {sum}.", sum) else t("Your net worth grew by {sum}.", sum)
+    return moved(end - start)
 }
 
 private fun Books.mostly(r: Range): Slide? {
@@ -56,9 +62,17 @@ private fun Books.haunt(spent: List<Booking>): Slide? {
     return Slide("laden", "einkaufswagen", hue(3), t("Your regular haunt was"), shop, t("You went there {n} times and left {sum} behind.", "n" to visits.size, "sum" to euros(-total(visits))))
 }
 
-/** What the year up to today comes to, one thought after the other. */
+/** A new year has little to tell in January, so the one before is shown. */
+val Books.yearToShow: String
+    get() {
+        val (year, month) = data.today.split("-")
+        val last = (year.toInt() - 1).toString()
+        return if (month == "01" && data.bookings.any { it.day.startsWith(last) }) last else year
+    }
+
+/** What a year comes to, the running one up to today, one thought after the other. */
 fun Books.yearSlides(year: String): List<Slide> {
-    val all = Range(Reach.Own, maxOf(data.bookings.lastOrNull()?.day ?: data.today, "$year-01-01"), data.today)
+    val all = Range(Reach.Own, maxOf(data.bookings.lastOrNull()?.day ?: data.today, "$year-01-01"), minOf(data.today, "$year-12-31"))
     val list = bookingsIn(all)
     val spent = spending(list)
     val months = history.filter { it.startsWith(year) && it < data.today.take(7) && !isPartial(it) }.map { it to -total(spending(inMonth(it))) }.sortedByDescending { it.second }

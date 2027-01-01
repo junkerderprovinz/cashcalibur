@@ -69,8 +69,8 @@ import cashcalibur.halleluja.design.data.Sheet
 import cashcalibur.halleluja.design.data.Spot
 import cashcalibur.halleluja.design.data.Way
 import cashcalibur.halleluja.design.logic.Listing
-import cashcalibur.halleluja.design.logic.Now
 import cashcalibur.halleluja.design.logic.monthName
+import cashcalibur.halleluja.design.logic.yearToShow
 import cashcalibur.halleluja.design.ui.settings.settingName
 import cashcalibur.halleluja.design.words.named
 import cashcalibur.halleluja.design.words.t
@@ -157,7 +157,7 @@ private fun titleOf(spot: Spot, session: Session): String {
         Page.Pot -> t("Shared pot")
         Page.Settings -> spot.id?.let(::settingName) ?: t("Settings")
         Page.Collections -> books.data.projects.find { it.id == spot.id }?.name ?: t("Collections")
-        Page.Review -> spot.id?.let { t("Your {month}", "month" to monthName(it)) } ?: t("Your year {year}", "year" to Now.year)
+        Page.Review -> spot.id?.let { t("Your {month}", "month" to monthName(it)) } ?: t("Your year {year}", "year" to books.yearToShow)
         Page.Category -> named(spot.id.orEmpty())
         Page.Search -> t("Search|the page")
         else -> tabName(spot.page)
