@@ -1409,7 +1409,7 @@
  "Create a ZIP file under “Exports” in the settings of Sure, then choose it here.": "Erstell in den Einstellungen von Sure unter „Exporte“ eine ZIP-Datei und wähl sie dann hier aus.",
  "Export your data in ezBookkeeping as a CSV file, then choose it here.": "Exportier deine Daten in ezBookkeeping als CSV-Datei und wähl sie dann hier aus.",
  "Save your transactions in {app} as a CSV file, then choose it here.": "Speicher deine Buchungen in {app} als CSV-Datei und wähl sie dann hier aus.",
- "The spreadsheet from Excel or as a CSV file needs at least a date, a name and an amount. Anything else is welcome, but not needed.": "Die Tabelle aus Excel oder als CSV-Datei braucht mindestens Datum, Name und Betrag. Alles andere ist willkommen, aber nicht nötig.",
+ "The spreadsheet from Excel, LibreOffice or a CSV file needs at least a date, a name and an amount. Anything else is welcome, but not needed.": "Die Tabelle aus Excel, LibreOffice oder einer CSV-Datei braucht mindestens Datum, Name und Betrag. Alles andere ist willkommen, aber nicht nötig.",
  "Before anything is added, you'll see what goes where. Anything already here won't be added twice.": "Bevor etwas übernommen wird, siehst du, was wohin kommt. Was schon da ist, kommt nicht doppelt.",
  "Where are you moving from?": "Woher ziehst du um?",
  "Does this look right?": "Passt das so?",

@@ -1,4 +1,4 @@
-//! A table out of an Excel or a CSV file, whose columns are asked for by name.
+//! A table out of an Excel, a LibreOffice or a CSV file, whose columns are asked for by name.
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -9,7 +9,7 @@ use jiff::civil::Date;
 use serde::Serialize;
 use zip::ZipArchive;
 
-use super::xls;
+use super::{ods, xls};
 use crate::error::{Error, Result};
 use crate::import::dates::Written;
 use crate::import::room::{self, MOST_CELLS, MOST_DECODED, Room, Table, too_large};
@@ -224,9 +224,9 @@ fn amount(text: &str, marks: &str) -> Option<i64> {
 
 /// The first sheet of a workbook, or a text cut in each way there is.
 pub fn tables(bytes: &[u8]) -> Result<Vec<Table>> {
-    // Both kinds of Excel files are containers with a fixed beginning.
+    // Excel and LibreOffice files are containers with a fixed beginning.
     if bytes.starts_with(b"PK\x03\x04") {
-        return sheets(bytes, 1);
+        return if ods::is_one(bytes) { Ok(vec![ods::first_sheet(bytes)?]) } else { sheets(bytes, 1) };
     }
     if bytes.starts_with(xls::BEGINNING) {
         return Ok(vec![xls::first_sheet(bytes)?.rows().map(|row| row.iter().map(text).collect()).collect()]);
@@ -292,7 +292,7 @@ pub fn must_fit(bytes: &[u8]) -> Result {
     Ok(())
 }
 
-fn text(cell: &Data) -> String {
+pub fn text(cell: &Data) -> String {
     match cell {
         // With a comma, so that it says nothing about the dots in cells that
         // hold their amount as text.

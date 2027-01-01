@@ -6,6 +6,7 @@ mod cashew;
 mod database;
 mod gnucash;
 mod json;
+mod ods;
 mod qif;
 mod sheet;
 mod supa;

@@ -381,6 +381,60 @@ async fn a_table_of_absurd_size_is_turned_down() {
     assert_eq!(refused(&client, "tabelle", &book.save_to_buffer().unwrap()).await, "file_too_large");
 }
 
+/// A table as LibreOffice packs it.
+fn ods(rows: &str) -> Vec<u8> {
+    let content = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:spreadsheet><table:table table:name="Tabelle1"><table:table-column table:number-columns-repeated="4"/>{rows}</table:table><table:table table:name="Tabelle2"><table:table-row><table:table-cell office:value-type="string"><text:p>Nichts</text:p></table:table-cell></table:table-row></table:table></office:spreadsheet></office:body></office:document-content>"#
+    );
+    zipped(&[("mimetype", b"application/vnd.oasis.opendocument.spreadsheet"), ("content.xml", content.as_bytes())])
+}
+
+fn ods_row(cells: &[&str]) -> String {
+    let cells = cells.iter().map(|c| format!(r#"<table:table-cell office:value-type="string"><text:p>{c}</text:p></table:table-cell>"#));
+    format!("<table:table-row>{}</table:table-row>", cells.collect::<String>())
+}
+
+#[tokio::test]
+async fn a_table_from_libreoffice_brings_its_first_sheet() {
+    let file = ods(&[
+        &ods_row(&["Haushalt"]),
+        r#"<table:table-row table:number-rows-repeated="2"><table:table-cell table:number-columns-repeated="5"/></table:table-row>"#,
+        &ods_row(&["Datum", "Name", "Kategorie", "Notiz", "Betrag"]),
+        r#"<table:table-row><table:table-cell office:value-type="date" office:date-value="2026-12-01"><office:annotation><text:p>Am Abend</text:p></office:annotation><text:p>01.12.26</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Kaffee &amp;<text:s text:c="2"/><text:span>Kuchen</text:span></text:p></table:table-cell><table:table-cell table:number-columns-repeated="2"/><table:table-cell office:value-type="currency" office:currency="EUR" office:value="-4.5"><text:p>-4,50 €</text:p></table:table-cell><table:table-cell table:number-columns-repeated="16379"/></table:table-row>"#,
+        r#"<table:table-row table:number-rows-repeated="2"><table:table-cell office:value-type="date" office:date-value="2026-12-02T08:30:00"><text:p>02.12.26</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Bus</text:p></table:table-cell><table:table-cell/><table:covered-table-cell/><table:table-cell office:value-type="float" office:value="-3"><text:p>-3</text:p></table:table-cell></table:table-row>"#,
+        r#"<table:table-row table:number-rows-repeated="1048569"><table:table-cell table:number-columns-repeated="16384"/></table:table-row>"#,
+    ]
+    .concat());
+    let client = Client::new().await;
+    take(&client, "tabelle", json!({}), &file).await;
+    assert_eq!(lines(&client).await, ["2026-12-02 Bus -300", "2026-12-02 Bus -300", "2026-12-01 Kaffee & Kuchen -450"]);
+}
+
+#[tokio::test]
+async fn a_table_from_libreoffice_that_repeats_itself_without_end_is_turned_down() {
+    let client = Client::new().await;
+    let cell = |times: &str, text: &str| format!(r#"<table:table-cell {times} office:value-type="string"><text:p>{text}</text:p></table:table-cell>"#);
+    let far = r#"table:number-columns-repeated="4000000000""#;
+    let long = "a".repeat(1 << 20);
+    for rows in [
+        format!("<table:table-row>{}</table:table-row>", cell(far, "Datum")),
+        format!("<table:table-row><table:table-cell {far}/>{}</table:table-row>", cell("", "Datum")),
+        format!(r#"<table:table-row table:number-rows-repeated="4000000000">{}</table:table-row>"#, cell("", "Datum")),
+        format!(r#"<table:table-row table:number-rows-repeated="4000000000"><table:table-cell/></table:table-row>{}"#, ods_row(&["Datum"])),
+        format!("<table:table-row>{}</table:table-row>", cell(r#"table:number-columns-repeated="1000""#, &long)),
+        format!(r#"<table:table-row table:number-rows-repeated="1000">{}</table:table-row>"#, cell("", &long)),
+    ] {
+        assert_eq!(refused(&client, "tabelle", &ods(&rows)).await, "file_too_large");
+    }
+}
+
+#[tokio::test]
+async fn a_text_from_libreoffice_is_no_table() {
+    let file = zipped(&[("content.xml", b"<office:document-content><office:body><office:text/></office:body></office:document-content>")]);
+    assert_eq!(refused(&Client::new().await, "tabelle", &file).await, "file_unknown");
+}
+
 #[tokio::test]
 async fn hundreds_of_accounts_at_once_are_turned_down() {
     let (head, _) = WALLET.split_once('\n').unwrap();

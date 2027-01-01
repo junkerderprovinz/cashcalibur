@@ -76,7 +76,7 @@ export function MoveInWindow() {
     }
   });
   const choose = async () => {
-    const picked = await pickFile(ANY_FILE.has(from()!) ? "" : ".csv,.tsv,.txt,.xlsx,.xls,.zip,.qif");
+    const picked = await pickFile(ANY_FILE.has(from()!) ? "" : ".csv,.tsv,.txt,.xlsx,.xls,.ods,.zip,.qif");
     if (!picked) return;
     setFile(picked);
     setColumns();
@@ -96,7 +96,7 @@ export function MoveInWindow() {
     hint: t("Before anything is added, you'll see what goes where. Anything already here won't be added twice."),
     body: (
       <div class="stack">
-        <p class="said">{from() === "tabelle" ? t("The spreadsheet from Excel or as a CSV file needs at least a date, a name and an amount. Anything else is welcome, but not needed.") : SAVE[from()!] ?? t("Save your transactions in {app} as a CSV file, then choose it here.", { app: app().name })}</p>
+        <p class="said">{from() === "tabelle" ? t("The spreadsheet from Excel, LibreOffice or a CSV file needs at least a date, a name and an amount. Anything else is welcome, but not needed.") : SAVE[from()!] ?? t("Save your transactions in {app} as a CSV file, then choose it here.", { app: app().name })}</p>
         <Action label={t("Choose a file")} glyph="IconUpload" main wide disabled={busy()} onClick={() => void choose()} />
       </div>
     ),

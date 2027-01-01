@@ -44,7 +44,7 @@ internal enum class OldApp(val id: String, private val known: String?) {
             Cashew -> t("Save a file with “Export data file” in the settings of Cashew, then choose it here.")
             Sure -> t("Create a ZIP file under “Exports” in the settings of Sure, then choose it here.")
             EzBookkeeping -> t("Export your data in ezBookkeeping as a CSV file, then choose it here.")
-            Spreadsheet -> t("The spreadsheet from Excel or as a CSV file needs at least a date, a name and an amount. Anything else is welcome, but not needed.")
+            Spreadsheet -> t("The spreadsheet from Excel, LibreOffice or a CSV file needs at least a date, a name and an amount. Anything else is welcome, but not needed.")
             else -> t("Save your transactions in {app} as a CSV file, then choose it here.", "app" to title)
         }
 }
