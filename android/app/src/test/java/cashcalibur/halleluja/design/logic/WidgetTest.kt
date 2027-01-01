@@ -7,11 +7,13 @@ import cashcalibur.halleluja.design.booking
 import cashcalibur.halleluja.design.books
 import cashcalibur.halleluja.design.data.Period
 import cashcalibur.halleluja.design.data.WidgetPrefs
+import cashcalibur.halleluja.design.net.WIRE
 import cashcalibur.halleluja.design.plain
 import cashcalibur.halleluja.design.reply
 import cashcalibur.halleluja.design.settle
 import cashcalibur.halleluja.design.speak
 import cashcalibur.halleluja.design.words.Language
+import kotlinx.serialization.encodeToString
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
@@ -48,6 +50,30 @@ class WidgetTest {
     @Test
     fun `a shortfall is named and shown without a sign`() {
         assertEquals(listOf("Until 28 December you're short by", "€20.00"), shown(WidgetPrefs(), -2_000).take(2))
+    }
+
+    private fun labels(prefs: WidgetPrefs, width: Int, balance: Long = 50_000) =
+        known.copy(accounts = known.accounts.map { if (it.id == "1") it.copy(balance = balance) else it }).books().glance(prefs).fitted(width).run { listOf(label, spentLabel, earnedLabel) }
+
+    @Test
+    fun `the labels get shorter with the widget`() {
+        assertEquals(listOf("Left to spend until 28 December", "Spending in December", "Income in December"), labels(WidgetPrefs(), 360))
+        assertEquals(listOf("Left to spend until 28 December", "Spending", "Income"), labels(WidgetPrefs(), 266))
+        assertEquals(listOf("Left to spend", "Spending", "Income"), labels(WidgetPrefs(), 172))
+        assertEquals("Short by", labels(WidgetPrefs(), 172, -2_000).first())
+        assertEquals("Urlaub", labels(WidgetPrefs(shows = "2"), 172).first())
+        assertEquals("Everything", labels(WidgetPrefs(shows = "all"), 172).first())
+    }
+
+    @Test
+    fun `it comes back as it was written down`() {
+        val glance = known.books().glance(WidgetPrefs())
+        assertEquals(glance, glanceOf(WIRE.encodeToString(glance)))
+    }
+
+    @Test
+    fun `figures another version wrote down count as none`() {
+        assertEquals(null, glanceOf("""{"label":"Left to spend","value":"€5"}"""))
     }
 
     @Test

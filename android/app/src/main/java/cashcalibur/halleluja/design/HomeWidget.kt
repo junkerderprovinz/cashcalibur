@@ -24,7 +24,9 @@ import cashcalibur.halleluja.design.data.Theme
 import cashcalibur.halleluja.design.data.isHex
 import cashcalibur.halleluja.design.logic.Glance
 import cashcalibur.halleluja.design.logic.Now
+import cashcalibur.halleluja.design.logic.fitted
 import cashcalibur.halleluja.design.logic.glance
+import cashcalibur.halleluja.design.logic.glanceOf
 import cashcalibur.halleluja.design.net.WIRE
 import cashcalibur.halleluja.design.ui.colourOf
 import cashcalibur.halleluja.design.words.t
@@ -71,21 +73,23 @@ class HomeWidget(private val context: Context, private val phone: Phone, private
     }
 
     fun draw() {
-        val shown = keep[GLANCE]?.let { WIRE.decodeFromString<Glance>(it) }
+        val shown = keep[GLANCE]?.let(::glanceOf)
         for (id in onScreen) manager.updateAppWidget(id, views(shown, manager.getAppWidgetOptions(id)))
     }
 
     private fun views(shown: Glance?, room: Bundle) = RemoteViews(context.packageName, R.layout.widget).apply {
+        val width = room.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+        val fitted = shown?.fitted(width)
         val away = phone.session == null || phone.session?.stage == Stage.Locked
         val label = shown?.label ?: context.getString(R.string.app_name)
         val value = shown?.value ?: if (away) t("Sign in") else ""
-        setTextViewText(R.id.label, label)
+        setTextViewText(R.id.label, fitted?.label ?: label)
         setTextViewText(R.id.value, value)
-        setTextViewText(R.id.spent_label, shown?.spentLabel)
+        setTextViewText(R.id.spent_label, fitted?.spentLabel)
         setTextViewText(R.id.spent, shown?.spent)
-        setTextViewText(R.id.earned_label, shown?.earnedLabel)
+        setTextViewText(R.id.earned_label, fitted?.earnedLabel)
         setTextViewText(R.id.earned, shown?.earned)
-        val roomy = room.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT) >= ROOMY_HEIGHT && room.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) >= ROOMY_WIDTH
+        val roomy = room.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT) >= ROOMY_HEIGHT && width >= ROOMY_WIDTH
         setViewVisibility(R.id.pair, if (shown != null && roomy) View.VISIBLE else View.GONE)
         setViewVisibility(R.id.add, if (shown != null) View.VISIBLE else View.GONE)
         setContentDescription(android.R.id.background, "$label, $value. ${t("Open the app")}")
