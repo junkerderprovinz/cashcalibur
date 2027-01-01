@@ -60,6 +60,7 @@ import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
@@ -132,7 +133,8 @@ fun <T : Any> WindowHost(open: T?, onClose: () -> Unit, held: Boolean = false, w
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Box(
             Modifier.fillMaxSize().alpha(1f - slide.down.value).background(GlimTheme.colors.glimScrim)
-                .clickable(remember { MutableInteractionSource() }, indication = null, enabled = open != null && !held, onClick = onClose),
+                .clickable(remember { MutableInteractionSource() }, indication = null, enabled = open != null && !held, onClick = onClose)
+                .semantics { contentDescription = t("Close") },
         )
         key(now) { CompositionLocalProvider(LocalSlide provides slide) { Hued(0) { window(now) } } }
     }
