@@ -290,6 +290,7 @@ fn ollama(model: &str, question: &Question) -> Value {
     json!({
         "model": model,
         "stream": false,
+        "think": false,
         "messages": [{ "role": "system", "content": with_shape(question) }, message],
         "format": question.shape,
         "options": { "num_ctx": ROOM, "temperature": 0 },

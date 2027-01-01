@@ -63,6 +63,8 @@ async fn ollama_gets_the_shape_and_room_for_the_question() {
     assert_eq!((&asked["model"], &asked["stream"]), (&json!("qwen3:14b"), &json!(false)));
     assert_eq!(asked["format"]["type"], "object");
     assert!(asked["options"]["num_ctx"].as_i64().unwrap() > 4096);
+    // A model that thinks first takes minutes for what it otherwise answers in seconds.
+    assert_eq!(asked["think"], json!(false));
 }
 
 #[tokio::test]
