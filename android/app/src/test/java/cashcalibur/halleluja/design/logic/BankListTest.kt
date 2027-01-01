@@ -26,4 +26,18 @@ class BankListTest {
         assertEquals(emptyList<String>(), names("scal"))
         assertEquals(listOf(BankLimit.ScalableCapital), fileOnly("scal"))
     }
+
+    private val many = List(300) { bank("Raiffeisenbank $it", "DE") }
+
+    @Test
+    fun `every bank is listed, however many there are`() = assertEquals("Zypernbank", findBanks(many + bank("Zypernbank", "CY"), "", "DE").last().name)
+
+    @Test
+    fun `a bank with exactly the name that was typed comes first from any country`() = assertEquals("AT", findBanks(many + bank("Raiffeisen", "AT"), "raiffeisen ", "DE").first().country)
+
+    @Test
+    fun `a picked country leaves only its banks`() = assertEquals(listOf("Volksbank Wien"), findBanks(list, "", "DE", "AT").map { it.name })
+
+    @Test
+    fun `the countries stand in the order of their names`() = assertEquals(listOf("AT" to "Austria", "FR" to "France", "DE" to "Germany"), countriesIn(list))
 }

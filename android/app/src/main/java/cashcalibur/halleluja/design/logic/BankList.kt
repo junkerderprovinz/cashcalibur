@@ -3,6 +3,7 @@ package cashcalibur.halleluja.design.logic
 import cashcalibur.halleluja.design.words.Words
 import cashcalibur.halleluja.design.words.t
 import java.text.Collator
+import java.util.Locale
 import kotlinx.serialization.Serializable
 
 /** A bank as Enable Banking lists it. [connected] is the name of the bank here that is connected to it. */
@@ -38,14 +39,16 @@ private fun fits(name: String, find: String) = find.lowercase().split(GAP).all {
 /** The banks that can only be read from a file, as far as the search means them. */
 fun fileOnly(find: String): List<BankLimit> = BankLimit.entries.filter { it.byFile && fits(it.bank, find) }
 
-/** More than anybody scrolls through. Whoever does not find their bank types on. */
-private const val SHOWN = 40
-
-/** Those of the [home] country come first, then whatever begins with what was typed. */
-fun findBanks(list: List<Listed>, find: String, home: String): List<Listed> {
+/** The bank whose name was typed comes first, then those of the [home] country, then whatever begins with what was typed. */
+fun findBanks(list: List<Listed>, find: String, home: String, country: String? = null): List<Listed> {
     val start = find.trim().lowercase()
     val byName = Collator.getInstance(Words.language.locale)
-    return list.filter { fits(it.name, find) && BankLimit.of(it.name)?.byFile != true }
-        .sortedWith(compareBy<Listed>({ it.country != home }, { !it.name.lowercase().startsWith(start) }).thenComparing({ it.name }, byName))
-        .take(SHOWN)
+    return list.filter { (country == null || it.country == country) && fits(it.name, find) && BankLimit.of(it.name)?.byFile != true }
+        .sortedWith(compareBy<Listed>({ it.name.lowercase() != start }, { it.country != home }, { !it.name.lowercase().startsWith(start) }).thenComparing({ it.name }, byName))
 }
+
+fun countryName(code: String): String = Locale("", code).getDisplayCountry(Words.language.locale)
+
+/** The countries of the banks, each with its name. */
+fun countriesIn(list: List<Listed>): List<Pair<String, String>> =
+    list.map { it.country }.distinct().map { it to countryName(it) }.sortedWith(compareBy(Collator.getInstance(Words.language.locale)) { it.second })

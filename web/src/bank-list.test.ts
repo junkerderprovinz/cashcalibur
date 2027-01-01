@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { fileOnly, findBanks, type Listed } from "./bank-list.ts";
+import { countriesIn, fileOnly, findBanks, type Listed } from "./bank-list.ts";
 
 const bank = (name: string, country: string): Listed => ({ name, country, personal: true, business: false, connected: null });
 const LIST = [bank("Banque du Port", "FR"), bank("Volksbank Beispielland", "DE"), bank("Volksbank Wien", "AT"), bank("Hafenbank", "DE"), bank("Scalable Capital", "DE")];
@@ -12,3 +12,9 @@ test("a bank without a way in is only offered as a file", () => {
   expect(names("scal")).toEqual([]);
   expect(fileOnly("scal")).toEqual(["Scalable Capital"]);
 });
+
+const MANY = Array.from({ length: 300 }, (_, i) => bank(`Raiffeisenbank ${i}`, "DE"));
+test("every bank is listed, however many there are", () => expect(findBanks([...MANY, bank("Zypernbank", "CY")], "", "DE").at(-1)!.name).toBe("Zypernbank"));
+test("a bank with exactly the name that was typed comes first from any country", () => expect(findBanks([...MANY, bank("Raiffeisen", "AT")], "raiffeisen ", "DE")[0].country).toBe("AT"));
+test("a picked country leaves only its banks", () => expect(findBanks(LIST, "", "DE", "AT").map((b) => b.name)).toEqual(["Volksbank Wien"]));
+test("the countries stand in the order of their names", () => expect(countriesIn(LIST)).toEqual([{ code: "DE", name: "Deutschland" }, { code: "FR", name: "Frankreich" }, { code: "AT", name: "Österreich" }]));

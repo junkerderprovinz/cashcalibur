@@ -321,7 +321,9 @@ section > .rows { padding-inline: 8px; }
 }
 @container foot (max-width: 350px) { .app :is(.sheet-foot, .acts):has(> .btn:nth-child(3)) > .btn { padding-inline: 6px; font-size: 0.8125rem; } }
 @media (max-width: 390px) { .sheet-foot { padding-inline: 12px; } .app .sheet-foot > .btn { padding-inline: 8px; gap: 6px; } }
-.banklist { height: 21rem; align-content: start; overflow-y: auto; scrollbar-width: none; margin-inline: -8px; padding-inline: 8px; }
+.sheet-body > .stack:has(> .banklist) { display: flex; flex-direction: column; height: 100%; }
+.stack:has(> .banklist) > :not(.banklist) { flex: none; }
+.stack > .banklist { flex: 1 0 12rem; height: 0; align-content: start; overflow-y: auto; scrollbar-width: none; margin-inline: -8px; padding-inline: 8px; }
 .app:not([data-w="phone"]) .layer { align-items: center; }
 .app:not([data-w="phone"]) .sheet { width: 460px; max-height: 86%; border-radius: var(--radius-card); }
 .app:not([data-w="phone"]) .sheet.steady { height: min(86%, 42rem); }

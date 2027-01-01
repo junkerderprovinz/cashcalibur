@@ -1,12 +1,13 @@
-import { For, Show, createSignal, onMount, type Accessor, type JSX } from "solid-js";
-import { BANK_LIMITS, fileOnly, findBanks, type Listed } from "./bank-list.ts";
+import { Select } from "@glimstone/solid/Select";
+import { For, Show, createEffect, createMemo, createSignal, on, onMount, type Accessor, type JSX } from "solid-js";
+import { BANK_LIMITS, countriesIn, countryName, fileOnly, findBanks, type Listed } from "./bank-list.ts";
 import { BankTile } from "./bank-tile.tsx";
 import { useBusy } from "./busy.ts";
 import { leaving } from "./came-back.ts";
 import { Field } from "./fields.tsx";
 import { toClipboard } from "./files.ts";
 import { Glyph } from "./glyph.tsx";
-import { language, t } from "./i18n.ts";
+import { t } from "./i18n.ts";
 import { applicationIn } from "./key-file.ts";
 import { pickFile } from "./pick-file.ts";
 import { sentence } from "./refusals.ts";
@@ -19,7 +20,8 @@ import { ask, type Refused } from "./wire.ts";
 
 const RETURN = `${location.origin}/api/enable/return`;
 const HOME = new Intl.Locale(navigator.language).region ?? "DE";
-const countries = new Intl.DisplayNames(language, { type: "region" });
+/** How many rows are drawn at a time. Europe has thousands of banks. */
+const DRAWN = 60;
 
 /** Hands over to the bank, which sends the browser back once the user has decided. */
 const leaveFor = async (what: { bank: string; country: string; business: boolean } | { renew: string }) => {
@@ -127,9 +129,15 @@ export function byEnable(way: Way, byStatement: (bank: string) => void) {
   });
   const list = (): FrameParts => {
     const [find, setFind] = createSignal(lookedFor(way));
-    const hits = () => findBanks(banks() ?? [], find(), HOME);
+    const [country, setCountry] = createSignal("");
+    const [drawn, setDrawn] = createSignal(DRAWN);
+    let box: HTMLDivElement | undefined;
+    const hits = createMemo(() => findBanks(banks() ?? [], find(), HOME, country()));
+    createEffect(on(hits, () => { setDrawn(DRAWN); if (box) box.scrollTop = 0; }, { defer: true }));
+    const draw = (e: Event & { currentTarget: HTMLElement }) => { const { scrollTop, clientHeight, scrollHeight } = e.currentTarget; if (scrollHeight - scrollTop < 3 * clientHeight) setDrawn((n) => Math.min(n + DRAWN, hits().length)); };
+    const countries = () => [{ value: "", label: t("All countries") }, ...countriesIn(banks()!).map((c) => ({ value: c.code, label: c.name }))];
     const nothing = () => !hits().length && !fileOnly(find()).length;
-    const sub = (b: Listed) => (b.connected && b.connected !== way.bank ? t("already connected") : (BANK_LIMITS[b.name]?.short ?? (b.country === HOME ? undefined : countries.of(b.country))));
+    const sub = (b: Listed) => (b.connected && b.connected !== way.bank ? t("already connected") : (BANK_LIMITS[b.name]?.short ?? (b.country === (country() || HOME) ? undefined : countryName(b.country))));
     return {
       title: t("Which bank?"), back: way.back,
       body: (
@@ -137,8 +145,9 @@ export function byEnable(way: Way, byStatement: (bank: string) => void) {
           <SearchField label={t("Search for a bank")} hint={t("Name of your bank")} value={find()} onChange={setFind} />
           <Show when={!trouble()} fallback={<><p class="nothing">{sentence(trouble()!)}</p><Action label={t("Try again")} glyph="IconRetry" wide onClick={() => void load()} /><Show when={state.person.owner}><Action label={t("Enter the access details again")} glyph="IconKey" wide onClick={() => setAt("setup")} /></Show></>}>
             <Show when={banks()} fallback={<Typing />}>
-              <div class="rows banklist">
-                <For each={hits()}>{(b) => <Row name={b.name} sub={sub(b)} tile={<BankTile bank={b.name} />} onClick={() => setAt(b)} />}</For>
+              <Select label={t("Country")} hideLabel width="fill" options={countries()} value={country()} onChange={setCountry} />
+              <div ref={box} class="rows banklist" onScroll={draw}>
+                <For each={hits().slice(0, drawn())}>{(b) => <Row name={b.name} sub={sub(b)} tile={<BankTile bank={b.name} />} onClick={() => setAt(b)} />}</For>
                 <For each={fileOnly(find())}>{(name) => <Row name={name} sub={BANK_LIMITS[name].short} tile={<BankTile bank={name} />} onClick={() => byStatement(name)} />}</For>
                 <Show when={nothing()}><p class="nothing">{t("I can't find this bank. Try a part of its name.")}</p></Show>
               </div>

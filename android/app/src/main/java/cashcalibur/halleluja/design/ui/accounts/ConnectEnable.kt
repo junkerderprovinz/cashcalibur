@@ -32,6 +32,8 @@ import cashcalibur.halleluja.design.data.Session
 import cashcalibur.halleluja.design.logic.BankLimit
 import cashcalibur.halleluja.design.logic.Listed
 import cashcalibur.halleluja.design.logic.applicationIn
+import cashcalibur.halleluja.design.logic.countriesIn
+import cashcalibur.halleluja.design.logic.countryName
 import cashcalibur.halleluja.design.logic.fileOnly
 import cashcalibur.halleluja.design.logic.findBanks
 import cashcalibur.halleluja.design.net.WIRE
@@ -46,17 +48,18 @@ import cashcalibur.halleluja.design.ui.FrameParts
 import cashcalibur.halleluja.design.ui.ListRow
 import cashcalibur.halleluja.design.ui.Note
 import cashcalibur.halleluja.design.ui.Nothing
+import cashcalibur.halleluja.design.ui.Option
 import cashcalibur.halleluja.design.ui.Picked
 import cashcalibur.halleluja.design.ui.Rows
 import cashcalibur.halleluja.design.ui.Said
 import cashcalibur.halleluja.design.ui.SearchField
+import cashcalibur.halleluja.design.ui.Select
 import cashcalibur.halleluja.design.ui.Typed
 import cashcalibur.halleluja.design.ui.Typing
 import cashcalibur.halleluja.design.ui.browse
 import cashcalibur.halleluja.design.ui.copy
 import cashcalibur.halleluja.design.ui.rememberBusy
 import cashcalibur.halleluja.design.ui.rememberFilePick
-import cashcalibur.halleluja.design.words.Words
 import cashcalibur.halleluja.design.words.sentence
 import cashcalibur.halleluja.design.words.t
 import io.github.junkerderprovinz.glimstone.GlimGlyph
@@ -265,14 +268,16 @@ private val home: String get() = Locale.getDefault().country.ifEmpty { "DE" }
 private fun BankChoice(way: Way, banks: List<Listed>?, trouble: String?, again: () -> Unit, setUp: () -> Unit, byFile: (String) -> Unit, frame: Frame, onPick: (Listed) -> Unit) {
     val owner = App.books.data.person.owner
     var find by rememberSaveable { mutableStateOf(way.lookedFor) }
-    val hits = remember(banks, find) { findBanks(banks.orEmpty(), find, home) }
+    var country: String? by rememberSaveable { mutableStateOf(null) }
+    val hits = remember(banks, find, country) { findBanks(banks.orEmpty(), find, home, country) }
+    val countries = remember(banks) { listOf(Option<String?>(null, t("All countries"))) + countriesIn(banks.orEmpty()).map { (code, name) -> Option<String?>(code, name) } }
     val files = fileOnly(find)
     frame(
         FrameParts(
             t("Which bank?"),
             back = way.back,
             list = if (trouble != null || banks == null) null else ({
-                items(hits) { bank -> ListRow(bank.name, sub = about(bank, way.bank), tile = { BankTile(bank.name) }) { onPick(bank) } }
+                items(hits) { bank -> ListRow(bank.name, sub = about(bank, way.bank, country ?: home), tile = { BankTile(bank.name) }) { onPick(bank) } }
                 items(files) { FileRow(it, byFile) }
                 if (hits.isEmpty() && files.isEmpty()) item { Nothing(t("I can't find this bank. Try a part of its name.")) }
             }),
@@ -284,14 +289,16 @@ private fun BankChoice(way: Way, banks: List<Listed>?, trouble: String?, again: 
                 if (owner) Btn(t("Enter the access details again"), GlimGlyphs.key, wide = true, onClick = setUp)
             } else if (banks == null) {
                 Typing()
+            } else {
+                Select(t("Country"), countries, country) { country = it }
             }
         },
     )
 }
 
-private fun about(bank: Listed, renewed: String?): String? = when {
+private fun about(bank: Listed, renewed: String?, here: String): String? = when {
     bank.connected != null && bank.connected != renewed -> t("already connected")
-    else -> BankLimit.of(bank.name)?.short ?: if (bank.country == home) null else Locale("", bank.country).getDisplayCountry(Words.language.locale)
+    else -> BankLimit.of(bank.name)?.short ?: if (bank.country == here) null else countryName(bank.country)
 }
 
 /** A bank of which only a file can be read. */
