@@ -11,10 +11,11 @@ import { AccountPage, Worth } from "./account-pages.tsx";
 import { Ask } from "./ask.tsx";
 import { Bookings } from "./bookings.tsx";
 import { history as recorded } from "./calendar.ts";
+import { arrival } from "./came-back.ts";
 import { Contracts } from "./contracts.tsx";
 import { Analysis, CategoryPage } from "./evaluation.tsx";
 import { monthName } from "./format.ts";
-import { Arrived, Curtain, Invitation, Moved, Offline, Reauth, Renewing, SignInOrCode, Stranger } from "./gate.tsx";
+import { Arrived, Curtain, HandedOver, Invitation, Moved, Offline, Reauth, Renewing, SignInOrCode, Stranger } from "./gate.tsx";
 import { Glyph } from "./glyph.tsx";
 import { Goals } from "./goals.tsx";
 import { shrink } from "./grow.ts";
@@ -248,6 +249,7 @@ function Root() {
   return (
     <div class="bare">
       <Switch>
+        <Match when={arrival() === "done"}><HandedOver /></Match>
         <Match when={code()}>{(c) => <Invitation code={c()} />}</Match>
         <Match when={state.stage === "ready"}><Curtain><Arrived><App width={width()} /></Arrived><Reauth /></Curtain></Match>
         <Match when={state.stage === "locked"}><SignInOrCode /></Match>

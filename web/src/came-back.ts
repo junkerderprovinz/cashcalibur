@@ -1,4 +1,4 @@
-import { batch, createSignal } from "solid-js";
+import { batch, createEffect, createRoot, createSignal, onCleanup } from "solid-js";
 import { others } from "./persons.ts";
 import { state, sync, type Landed } from "./state.ts";
 import { byHand, fresh } from "./whose.ts";
@@ -14,25 +14,35 @@ const [waiting, setWaiting] = createSignal(localStorage.getItem(LEFT) !== null);
 const [cameBack, setCameBack] = createSignal<{ bank?: string; known?: string | null; trouble?: string }>({ trouble: query.get("trouble") ?? undefined });
 const clean = () => history.replaceState(null, "", location.pathname + location.hash);
 if (cameBack().trouble) clean();
-export { cameBack, code };
+/** Whether the bank is open in a window of its own, which tells this page how it went. */
+const [apart, setApart] = createSignal(false);
+/** Whether that window has stayed silent, as one does that opened in another browser. */
+const [silent, setSilent] = createSignal(false);
+const SILENCE = 5000;
+createRoot(() => createEffect(() => {
+  if (!apart() || state.consent === undefined) return;
+  const timer = setTimeout(() => setSilent(true), SILENCE);
+  onCleanup(() => { clearTimeout(timer); setSilent(false); });
+}));
+export { apart, cameBack, code };
 
-export function leaving() {
+export function leaving(inWindow = false) {
   localStorage.setItem(LEFT, "true");
-  setWaiting(true);
+  batch(() => { setWaiting(true); setApart(inWindow); });
 }
 /** Lets go of a consent, whether it was used or not. */
 export function drop() {
   if (code()) clean();
   localStorage.removeItem(LEFT);
-  batch(() => { setCode(null); setWaiting(false); });
+  batch(() => { setCode(null); setWaiting(false); setApart(false); });
 }
 
-/** What stands in front of the app: the code for another browser, the question whether to connect, that nothing waits here for whoever is signed in, or the field for the code. */
-type Arrival = "show" | "confirm" | "nothing" | "enter" | undefined;
+/** What stands in front of the app: the code for another browser, the question whether to connect, that it connects by itself, that nothing waits here for whoever is signed in, the field for the code, or that another page has taken over. */
+type Arrival = "show" | "confirm" | "connecting" | "nothing" | "enter" | "done" | undefined;
 const now = (): Arrival => {
   const arrived = state.consent !== undefined;
   if (code()) return state.stage === "locked" ? "show" : state.stage !== "ready" ? undefined : arrived ? "confirm" : "nothing";
-  return state.stage === "ready" && waiting() && arrived ? "enter" : undefined;
+  return state.stage === "ready" && waiting() && arrived && (!apart() || silent()) ? "enter" : undefined;
 };
 const [held, setHeld] = createSignal<Arrival>();
 export const arrival = () => held() ?? now();
@@ -40,9 +50,9 @@ export const arrival = () => held() ?? now();
 /** What leaves the consent as it is, so that another try can work. */
 const AGAIN = ["confirmation_wrong", "offline", "signed_out"];
 /** Has the server take the consent. Resolves to the reason where somebody can try once more. */
-export async function confirmBank(typed: string) {
+export async function confirmBank(typed: string, meanwhile = now()) {
   // The news that the consent is gone can be here before the answer.
-  setHeld(now());
+  setHeld(meanwhile);
   try {
     const { bank, known } = await ask<{ bank: string; known: string | null }>("POST", "enable/confirm", { code: typed });
     await sync();
@@ -55,6 +65,26 @@ export async function confirmBank(typed: string) {
     setHeld(undefined);
   }
 }
+
+/** What the bank's window and the page that opened it say to each other. The bank may have cut every other tie between them. */
+type Said = { arrived?: string; trouble?: string; taken?: string };
+const line = new BroadcastChannel("cashcalibur-bank");
+const brought = code() ?? cameBack().trouble;
+line.onmessage = async ({ data: { arrived, trouble, taken } }: MessageEvent<Said>) => {
+  if (taken) {
+    if (taken !== brought) return;
+    setHeld("done");
+    close();
+  } else if (apart() && state.stage === "ready") {
+    line.postMessage({ taken: arrived ?? trouble } satisfies Said);
+    if (!arrived) { batch(() => { setCameBack({ trouble }); drop(); }); return; }
+    await sync();
+    if (state.consent === undefined) { drop(); return; }
+    setCode(arrived);
+    await confirmBank(arrived, "connecting");
+  }
+};
+if (brought) line.postMessage({ arrived: code() ?? undefined, trouble: cameBack().trouble } satisfies Said);
 
 /** The bank that was just allowed, if it is here. */
 export const allowed = () => state.banks.find((b) => b.name === cameBack().bank)?.name;

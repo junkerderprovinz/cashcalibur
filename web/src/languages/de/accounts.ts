@@ -174,6 +174,8 @@ export const accounts = {
 
   "Next you sign in at your bank and allow reading. The app can't transfer any money.": "Du meldest dich gleich bei deiner Bank an und erlaubst das Lesen. Überweisen kann die App nicht.",
   "To the bank": "Zur Bank",
+  "Open it again": "Nochmal öffnen",
+  "Your bank is open in a window of its own. Once you're done there, it closes and your accounts show up here.": "Deine Bank ist in einem eigenen Fenster offen. Wenn du dort fertig bist, geht es zu und deine Konten erscheinen hier.",
   "Set up Enable Banking": "Enable Banking einrichten",
   "You only do this once, and then it covers banks all over Europe.": "Das machst du nur einmal, danach reicht es für Banken in ganz Europa.",
   "Open Enable Banking": "Enable Banking öffnen",

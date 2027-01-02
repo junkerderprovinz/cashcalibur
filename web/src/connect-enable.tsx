@@ -3,7 +3,7 @@ import { For, Show, createEffect, createMemo, createSignal, on, onMount, type Ac
 import { BANK_LIMITS, countriesIn, countryName, fileOnly, findBanks, type Listed } from "./bank-list.ts";
 import { BankTile } from "./bank-tile.tsx";
 import { useBusy } from "./busy.ts";
-import { leaving } from "./came-back.ts";
+import { apart, leaving } from "./came-back.ts";
 import { Field } from "./fields.tsx";
 import { toClipboard } from "./files.ts";
 import { Glyph } from "./glyph.tsx";
@@ -23,29 +23,50 @@ const HOME = new Intl.Locale(navigator.language).region ?? "DE";
 /** How many rows are drawn at a time. Europe has thousands of banks. */
 const DRAWN = 60;
 
-/** Hands over to the bank, which sends the browser back once the user has decided. */
-const leaveFor = async (what: { bank: string; country: string; business: boolean } | { renew: string }) => {
-  const way = await attempt(ask<{ url: string }>("POST", "enable/start", { ...what, address: location.origin }));
-  if (way) {
-    leaving();
-    location.href = way.url;
+let opened: Window | null = null;
+/** A small window over the middle of this one, which a phone shows as a tab. It has to open right in the click, or the browser holds it back. */
+function bankWindow() {
+  opened?.close();
+  const width = 560, height = Math.min(820, screen.availHeight);
+  opened = window.open("", "", `popup,width=${width},height=${height},left=${Math.round(screenX + (outerWidth - width) / 2)},top=${Math.round(screenY + (outerHeight - height) / 2)}`);
+  if (opened) {
+    // The bank gets no hold on this page.
+    opened.opener = null;
+    opened.document.title = t("To the bank");
+    opened.document.documentElement.style.background = getComputedStyle(document.body).backgroundColor;
   }
-  return !!way;
-};
-function toBank(name: string, back: () => void, what: Parameters<typeof leaveFor>[0]): FrameParts {
+  return opened;
+}
+/** Hands over to the bank, which sends the browser back once the user has decided. */
+async function leaveFor(what: { bank: string; country: string; business: boolean } | { renew: string }) {
+  const own = bankWindow();
+  const way = await attempt(ask<{ url: string }>("POST", "enable/start", { ...what, address: location.origin }));
+  if (!way) {
+    own?.close();
+    return false;
+  }
+  leaving(!!own);
+  (own ?? window).location.href = way.url;
+  return true;
+}
+function toBank(name: string, back: () => void, what: Parameters<typeof leaveFor>[0]): Accessor<FrameParts> {
   const { busy, run } = useBusy();
   const [gone, setGone] = createSignal(false);
+  const there = () => gone() && apart();
   const go = () => run(async () => setGone(await leaveFor(what)));
-  return {
+  return () => ({
     title: name, back,
-    body: <div class="stack"><p class="said">{t("Next you sign in at your bank and allow reading. The app can't transfer any money.")}</p><Show when={BANK_LIMITS[name]?.text}>{(text) => <p class="note">{text()}</p>}</Show><Show when={"bank" in what}><HandHint /></Show></div>,
-    foot: forwardFoot(back, t("To the bank"), "IconExternalLink", () => void go(), () => busy() || gone()),
-  };
+    body: (
+      <Show when={there()} fallback={<div class="stack"><p class="said">{t("Next you sign in at your bank and allow reading. The app can't transfer any money.")}</p><Show when={BANK_LIMITS[name]?.text}>{(text) => <p class="note">{text()}</p>}</Show><Show when={"bank" in what}><HandHint /></Show></div>}>
+        <div class="stack"><p class="said" role="status">{t("Your bank is open in a window of its own. Once you're done there, it closes and your accounts show up here.")}</p></div>
+      </Show>
+    ),
+    foot: <Show when={there()} fallback={forwardFoot(back, t("To the bank"), "IconExternalLink", () => void go(), busy)}>{forwardFoot(back, t("Open it again"), "IconExternalLink", () => void go(), busy)}</Show>,
+  });
 }
 /** Allows the access to a bank again that is here already. */
 export function renewEnable(way: Way, bank: string): Accessor<FrameParts> {
-  const parts = toBank(bank, way.back, { renew: bank });
-  return () => parts;
+  return toBank(bank, way.back, { renew: bank });
 }
 
 const APPLICATIONS = "https://enablebanking.com/cp/applications";
@@ -158,8 +179,8 @@ export function byEnable(way: Way, byStatement: (bank: string) => void) {
     };
   };
   return walk(at, (now) => {
-    const parts = now === "wait" ? { title: "Enable Banking", back: way.back, body: <Typing /> } : now === "setup" ? (state.person.owner ? setUp() : ownersPart("Enable Banking", way.back, t("Access to Enable Banking is still missing here. It's best to ask whoever set up CashCalibur. After that you can connect your bank."))) : now === "left" ? whatIsLeft() : now === "banks" ? list()
-      : toBank(now.name, toBanks, { bank: now.name, country: now.country, business: !now.personal });
+    if (typeof now === "object") return toBank(now.name, toBanks, { bank: now.name, country: now.country, business: !now.personal });
+    const parts = now === "wait" ? { title: "Enable Banking", back: way.back, body: <Typing /> } : now === "setup" ? (state.person.owner ? setUp() : ownersPart("Enable Banking", way.back, t("Access to Enable Banking is still missing here. It's best to ask whoever set up CashCalibur. After that you can connect your bank."))) : now === "left" ? whatIsLeft() : list();
     return () => parts;
   });
 }

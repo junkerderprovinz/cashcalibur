@@ -1,6 +1,6 @@
 import { shake, signInCardHandlers, signInCodeShape, signInReauthError, type SignInAnswer, type SignInApi, type SignInRemoved } from "@glimstone/core";
 import { Button, FieldRow, PasswordField, SignInCard, SignInReauthWindow, TextField, Window } from "@glimstone/solid";
-import { For, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
+import { For, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount, untrack, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 import { CARD, REAUTH, REFUSED, SHORT, USED_LINK, WITH_CODE, afterReset } from "./access-words.ts";
 import { accept, asksCode, invitee, offerCodes, question, signIn, typeCode, typedCode, unlock } from "./access.ts";
@@ -15,7 +15,7 @@ import { look } from "./look.ts";
 import { sentence } from "./refusals.ts";
 import { AGAIN, enter, setOnDevice, signOut, state, sync } from "./state.ts";
 import { say } from "./store.ts";
-import { Action, go } from "./ui.tsx";
+import { Action, Typing, go } from "./ui.tsx";
 
 /** Set while somebody is here because of an invitation that counts no more. */
 const [usedLink, setUsedLink] = createSignal(false);
@@ -118,17 +118,20 @@ const Code = (props: { onSignIn: () => void }) => (
     </>
   }><Action label={t("Sign in here in the browser")} glyph="IconKey" wide onClick={props.onSignIn} /></Start>
 );
+/** The bank that waits, which the server forgets as soon as it connects it. */
+const bankHere = () => untrack(() => state.consent) || t("your bank");
+const Connecting = () => <Start glyph="IconLink" title={t("Connecting {bank}", { bank: bankHere() })} said={t("Just a moment, your accounts are on their way.")} body={<Typing />}>{null}</Start>;
 /** Stands in front of the app until somebody back from their bank has said whether to connect it. */
 function Confirm() {
   const [typed, setTyped] = createSignal("");
   const [wrong, setWrong] = createSignal<string>();
   const { busy, run } = useBusy();
   const enters = () => arrival() === "enter";
-  const bank = () => state.consent || t("your bank");
+  const bank = bankHere();
   const go = () => run(async () => { setWrong(await confirmBank(code() ?? typed())); });
   return (
     <Start
-      glyph="IconLink" title={t("Connect {bank}?", { bank: bank() })}
+      glyph="IconLink" title={t("Connect {bank}?", { bank })}
       said={enters() ? t("A page opened after you agreed at your bank. Enter the code from that page here. If there's none, tap Connect over there.") : t("Everything worked at your bank. Tap Connect to bring your accounts here.")}
       body={<>
         <Show when={enters()}><Field label={t("Code")} value={typed()} clean={(v) => v.replace(/\D/g, "").slice(0, 6)} number focus onChange={(v) => { setTyped(v); setWrong(); }} /></Show>
@@ -141,9 +144,12 @@ function Confirm() {
 export const Arrived = (props: { children: JSX.Element }) => (
   <Switch fallback={props.children}>
     <Match when={arrival() === "confirm" || arrival() === "enter"}><Confirm /></Match>
+    <Match when={arrival() === "connecting"}><Connecting /></Match>
     <Match when={arrival() === "nothing"}><Start glyph="IconLink" title={t("No bank is waiting for you here")} said={t("Nothing is connected. Either the time ran out or someone else started connecting.")}><Action label={t("Go to the app")} glyph="IconForward" main wide onClick={drop} /></Start></Match>
   </Switch>
 );
+/** What is left of the bank's window where the browser doesn't let it close itself. */
+export const HandedOver = () => <Start glyph="IconCheck" title={t("All done here")} said={t("You can close this window. CashCalibur carries on in the other one.")}>{null}</Start>;
 export function SignInOrCode() {
   const [here, setHere] = createSignal(false);
   return <Show when={arrival() === "show" && !here()} fallback={<SignIn />}><Code onSignIn={() => setHere(true)} /></Show>;

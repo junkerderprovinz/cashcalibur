@@ -1,4 +1,4 @@
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import type { Account, Bank, Person } from "./data.ts";
 import { shelf } from "./fake-state.ts";
 import { Refused } from "./wire.ts";
@@ -11,6 +11,9 @@ vi.mock("./state.ts", () => ({ state: shared, sync: server.sync }));
 vi.mock("./wire.ts", async (real) => ({ ...(await real<object>()), ask: server.ask }));
 const replaceState = vi.fn();
 vi.stubGlobal("history", { replaceState });
+
+const close = vi.fn();
+vi.stubGlobal("close", close);
 
 /** The page as it opens under this address. */
 async function at(search: string) {
@@ -93,4 +96,57 @@ test("a consent that has run out ends with the reason", async () => {
   server.ask.mockRejectedValueOnce(new Refused("authorization_failed"));
   expect(await page.confirmBank("123456")).toBeUndefined();
   expect([page.arrival(), page.cameBack().trouble]).toEqual([undefined, "authorization_failed"]);
+});
+
+/** A page whose bank is open in a window of its own. */
+async function withWindow() {
+  const page = await at("");
+  page.leaving(true);
+  onTestFinished(page.drop);
+  return page;
+}
+test("the bank's window hands over to the page that opened it and closes", async () => {
+  const page = await withWindow();
+  server.ask.mockResolvedValueOnce({ bank: "Hafenbank", known: "2" });
+  const back = await at("?arrived=654321");
+  await vi.waitFor(() => expect(page.allowed()).toBe("Hafenbank"));
+  expect(server.ask.mock.calls).toEqual([["POST", "enable/confirm", { code: "654321" }]]);
+  await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect([back.arrival(), page.arrival()]).toEqual(["done", undefined]);
+});
+test("the page asks once more where connecting by itself failed", async () => {
+  const page = await withWindow();
+  server.ask.mockRejectedValueOnce(new Refused("offline"));
+  await at("?arrived=123456");
+  await vi.waitFor(() => expect(server.ask).toHaveBeenCalled());
+  await vi.waitFor(() => expect([page.arrival(), page.code()]).toEqual(["confirm", "123456"]));
+});
+test("the page that opened the window hears why the bank said no", async () => {
+  const page = await withWindow();
+  const back = await at("?trouble=authorization_declined");
+  await vi.waitFor(() => expect(page.cameBack().trouble).toBe("authorization_declined"));
+  await vi.waitFor(() => expect(back.arrival()).toBe("done"));
+  expect([page.arrival(), page.apart()]).toEqual([undefined, false]);
+});
+test("a consent that was used elsewhere meanwhile asks nothing", async () => {
+  const page = await withWindow();
+  shared.consent = undefined;
+  await at("?arrived=123456");
+  await vi.waitFor(() => expect(page.apart()).toBe(false));
+  expect([page.arrival(), server.ask.mock.calls.length]).toEqual([undefined, 0]);
+});
+test("a page that is locked leaves the code to the window", async () => {
+  await withWindow();
+  shared.stage = "locked";
+  const back = await at("?arrived=123456");
+  await new Promise((done) => setTimeout(done, 50));
+  expect([back.arrival(), close.mock.calls.length]).toEqual(["show", 0]);
+});
+test("the code is asked for when the window stays silent", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const page = await withWindow();
+  expect(page.arrival()).toBeUndefined();
+  vi.advanceTimersByTime(6000);
+  expect(page.arrival()).toBe("enter");
 });
