@@ -32,7 +32,6 @@ import cashcalibur.halleluja.design.ui.BackBtn
 import cashcalibur.halleluja.design.ui.Blank
 import cashcalibur.halleluja.design.ui.Btn
 import cashcalibur.halleluja.design.ui.Card
-import cashcalibur.halleluja.design.ui.Foot
 import cashcalibur.halleluja.design.ui.FrameParts
 import cashcalibur.halleluja.design.ui.Hero
 import cashcalibur.halleluja.design.ui.HeroBar
@@ -44,6 +43,7 @@ import cashcalibur.halleluja.design.ui.Said
 import cashcalibur.halleluja.design.ui.ThingRow
 import cashcalibur.halleluja.design.ui.rememberBusy
 import cashcalibur.halleluja.design.words.t
+import io.github.junkerderprovinz.glimstone.GlimButtonRow
 import io.github.junkerderprovinz.glimstone.GlimGlyphs
 import io.github.junkerderprovinz.glimstone.GlimMetrics
 import kotlinx.serialization.json.JsonObject
@@ -110,7 +110,7 @@ private fun Idea(idea: SavingIdea) {
                 "month" to farMonth(idea.end),
             ),
         )
-        Foot(Modifier.padding(top = GlimMetrics.space6)) {
+        GlimButtonRow(Modifier.padding(top = GlimMetrics.space8)) {
             Btn(t("No thanks"), GlimGlyphs.close) { session.run { session.closeIdea() } }
             Btn(t("Apply"), GlimGlyphs.check, main = true, enabled = !busy.on) { follow() }
         }

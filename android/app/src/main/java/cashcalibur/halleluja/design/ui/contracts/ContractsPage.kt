@@ -20,7 +20,6 @@ import cashcalibur.halleluja.design.ui.App
 import cashcalibur.halleluja.design.ui.Btn
 import cashcalibur.halleluja.design.ui.Card
 import cashcalibur.halleluja.design.ui.CategoryTile
-import cashcalibur.halleluja.design.ui.Foot
 import cashcalibur.halleluja.design.ui.Hero
 import cashcalibur.halleluja.design.ui.ListRow
 import cashcalibur.halleluja.design.ui.Paged
@@ -28,6 +27,7 @@ import cashcalibur.halleluja.design.ui.Rows
 import cashcalibur.halleluja.design.ui.Said
 import cashcalibur.halleluja.design.ui.rememberBusy
 import cashcalibur.halleluja.design.words.t
+import io.github.junkerderprovinz.glimstone.GlimButtonRow
 import io.github.junkerderprovinz.glimstone.GlimEmptyState
 import io.github.junkerderprovinz.glimstone.GlimGlyphs
 import io.github.junkerderprovinz.glimstone.GlimMetrics
@@ -72,7 +72,7 @@ private fun Spotted(c: Contract) {
     }
     Card(t("Newly spotted"), place = 2) {
         ListRow(name, sub = spottedLine(c), value = money(c.amount), tile = { PlaceTile(c) })
-        Foot(Modifier.padding(top = GlimMetrics.space6)) {
+        GlimButtonRow(Modifier.padding(top = GlimMetrics.space8)) {
             Btn(t("Not a contract"), GlimGlyphs.close, enabled = !busy.on) { decide(false) }
             Btn(t("It's a contract"), GlimGlyphs.check, main = true, enabled = !busy.on) { decide(true) }
         }

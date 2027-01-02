@@ -49,7 +49,6 @@ import cashcalibur.halleluja.design.ui.App
 import cashcalibur.halleluja.design.ui.Btn
 import cashcalibur.halleluja.design.ui.Card
 import cashcalibur.halleluja.design.ui.Field
-import cashcalibur.halleluja.design.ui.Foot
 import cashcalibur.halleluja.design.ui.GlyphBtn
 import cashcalibur.halleluja.design.ui.Named
 import cashcalibur.halleluja.design.ui.SwitchRow
@@ -62,6 +61,7 @@ import cashcalibur.halleluja.design.words.signInSentence
 import cashcalibur.halleluja.design.words.t
 import io.github.junkerderprovinz.glimstone.GlimBadge
 import io.github.junkerderprovinz.glimstone.GlimBadgeTone
+import io.github.junkerderprovinz.glimstone.GlimButtonRow
 import io.github.junkerderprovinz.glimstone.GlimEmptyState
 import io.github.junkerderprovinz.glimstone.GlimGlyph
 import io.github.junkerderprovinz.glimstone.GlimGlyphData
@@ -210,7 +210,7 @@ private fun PasswordForm(facts: LockFacts, onDone: () -> Unit) {
         if (next.length in 1 until facts.minPassword) GlimText(t("Under {min} characters. That works, but a longer password is harder to guess.", "min" to facts.minPassword), step = GlimTextStep.Subline, color = GlimTheme.colors.stoneTextSub)
         Field(t("Confirm password"), again, { again = it }, typed = Typed.NewPassword, onDone = { if (ready && !busy.on) save() })
         if (again.isNotEmpty() && !next.startsWith(again)) Wrong(t("The passwords do not match"))
-        Foot {
+        GlimButtonRow(Modifier.padding(top = GlimMetrics.space4)) {
             Btn(t("Cancel"), GlimGlyphs.close, onClick = onDone)
             Btn(t("Save password"), GlimGlyphs.save, main = true, enabled = ready, busy = busy.on, onClick = save)
         }

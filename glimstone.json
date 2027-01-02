@@ -3,7 +3,7 @@
     {
       "name": "web",
       "mode": "npm",
-      "version": "5.5.3",
+      "version": "5.5.4",
       "package": "web/package.json"
     }
   ]

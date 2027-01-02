@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,7 +31,6 @@ import cashcalibur.halleluja.design.net.WIRE
 import cashcalibur.halleluja.design.ui.App
 import cashcalibur.halleluja.design.ui.Btn
 import cashcalibur.halleluja.design.ui.Card
-import cashcalibur.halleluja.design.ui.Foot
 import cashcalibur.halleluja.design.ui.IconBtn
 import cashcalibur.halleluja.design.ui.ListRow
 import cashcalibur.halleluja.design.ui.Named
@@ -41,6 +41,7 @@ import cashcalibur.halleluja.design.ui.mail
 import cashcalibur.halleluja.design.ui.rememberBusy
 import cashcalibur.halleluja.design.ui.rememberSave
 import cashcalibur.halleluja.design.words.t
+import io.github.junkerderprovinz.glimstone.GlimButtonRow
 import io.github.junkerderprovinz.glimstone.GlimCoffeeMark
 import io.github.junkerderprovinz.glimstone.GlimGlyphs
 import io.github.junkerderprovinz.glimstone.GlimMetrics
@@ -97,8 +98,8 @@ private fun VersionCard(known: ServerVersion?, onKnown: (ServerVersion) -> Unit)
             t("Update automatically"), false,
             hint = t("Once a day CashCalibur looks for a new version and downloads it in the background. It starts the next time you open it, so running work notices nothing.") + " " + t("CashCalibur can't replace itself inside a container."), enabled = false,
         ) {}
-        Foot {
-            if (state == Freshness.Behind) Btn(t("How to update"), GlimGlyphs.link, main = true) { context.browse(session, "$REPO#update") }
+        GlimButtonRow(Modifier.padding(top = GlimMetrics.space2)) {
+            Btn(t("What's new"), GlimGlyphs.whatsNew) { session.open(Sheet.News) }
             Btn(t("Check for updates"), GlimGlyphs.refresh, busy = busy.on) {
                 session.run {
                     busy.run {
@@ -108,7 +109,7 @@ private fun VersionCard(known: ServerVersion?, onKnown: (ServerVersion) -> Unit)
                     }
                 }
             }
-            Btn(t("What's new"), GlimGlyphs.whatsNew) { session.open(Sheet.News) }
+            if (state == Freshness.Behind) Btn(t("How to update"), GlimGlyphs.link, main = true) { context.browse(session, "$REPO#update") }
         }
     }
 }

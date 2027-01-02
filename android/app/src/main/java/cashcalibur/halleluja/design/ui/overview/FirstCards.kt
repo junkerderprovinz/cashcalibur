@@ -5,8 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -54,6 +52,7 @@ import cashcalibur.halleluja.design.ui.flushEnd
 import cashcalibur.halleluja.design.ui.tap
 import cashcalibur.halleluja.design.words.named
 import cashcalibur.halleluja.design.words.t
+import io.github.junkerderprovinz.glimstone.GlimButtonRow
 import io.github.junkerderprovinz.glimstone.GlimGlyphs
 import io.github.junkerderprovinz.glimstone.GlimMetrics
 import io.github.junkerderprovinz.glimstone.GlimPictures
@@ -87,7 +86,6 @@ internal fun WorthCard() = Card(t("My net worth"), place = 0) {
     ) { for (a in books.active) AccountPocket(a) }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun KiCard() = Card(t("Your AI"), place = 4) {
     val session = App.session
@@ -105,11 +103,7 @@ internal fun KiCard() = Card(t("Your AI"), place = 4) {
             }
         }
     }
-    FlowRow(
-        Modifier.fillMaxWidth().padding(top = GlimMetrics.space6),
-        Arrangement.spacedBy(GlimMetrics.space4, Alignment.End),
-        Arrangement.spacedBy(GlimMetrics.space4),
-    ) {
+    GlimButtonRow(Modifier.padding(top = GlimMetrics.space8)) {
         if (ki.review) Btn(t("Tell me more"), Glyphs.pie) { session.open(Sheet.KiMonth(Now.month)) }
         if (ki.ask) Btn(t("Ask something"), Glyphs.ki) { session.view.go(Page.Questions) }
     }

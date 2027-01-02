@@ -183,18 +183,22 @@ export function Limited<T>(props: { items: T[]; all: string; render: (t: T) => J
 
 export function Action(props: { label: string; glyph: string; onClick: () => void; main?: boolean; wide?: boolean; ask?: string; disabled?: boolean; class?: string }) {
   const [asking, setAsking] = createSignal(false);
+  let button!: HTMLButtonElement;
   createEffect(() => {
     if (!asking()) return;
     const t = setTimeout(() => setAsking(false), 4000);
     onCleanup(() => clearTimeout(t));
   });
   const press = () => {
-    if (props.ask && !asking()) return void setAsking(true);
+    if (props.ask && !asking()) {
+      button.style.setProperty("--rest", `${button.offsetWidth}px`);
+      return void setAsking(true);
+    }
     setAsking(false);
     props.onClick();
   };
   return (
-    <button type="button" disabled={props.disabled} title={look().labels === "glyph" ? props.label : undefined} class={`btn${props.main ? " main" : ""}${props.main && props.wide ? " glim-hue" : ""}${props.wide ? " wide" : ""}${asking() ? " asking" : ""} ${props.class ?? ""}`} onClick={press}>
+    <button ref={button} type="button" disabled={props.disabled} title={look().labels === "glyph" ? props.label : undefined} class={`btn${props.main ? " main" : ""}${props.main && props.wide ? " glim-hue" : ""}${props.wide ? " wide" : ""}${asking() ? " asking" : ""} ${props.class ?? ""}`} onClick={press}>
       <Glyph name={props.glyph} size={16} /><span class="lb">{asking() ? props.ask : props.label}</span>
     </button>
   );

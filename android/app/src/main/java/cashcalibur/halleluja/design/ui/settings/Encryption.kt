@@ -38,6 +38,7 @@ import cashcalibur.halleluja.design.ui.rememberBusy
 import cashcalibur.halleluja.design.ui.rememberSave
 import cashcalibur.halleluja.design.words.signInSentence
 import cashcalibur.halleluja.design.words.t
+import io.github.junkerderprovinz.glimstone.GlimButtonRow
 import io.github.junkerderprovinz.glimstone.GlimGlyph
 import io.github.junkerderprovinz.glimstone.GlimGlyphs
 import io.github.junkerderprovinz.glimstone.GlimMetrics
@@ -62,12 +63,14 @@ internal fun EncryptionCard(state: Encryption, place: Int) {
             Guard(guard.title, guard.line, guard.safe)
             if (state.sealed) {
                 val make = { makeCodes(session, busy) }
-                Column(verticalArrangement = Arrangement.spacedBy(GlimMetrics.space5), horizontalAlignment = Alignment.End) {
+                Column(verticalArrangement = Arrangement.spacedBy(GlimMetrics.space5)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(GlimMetrics.space6), verticalAlignment = Alignment.CenterVertically) {
                         Named(t("Recovery codes"), t("Each code works once. Use one if you've forgotten your password, if the phone with your authenticator app is missing or if you want to open your data on another server."), Modifier.weight(1f))
                         GlimText(if (state.codes == 0) t("None yet") else t("Unused: {count}", "count" to state.codes), weight = GlimType.medium)
                     }
-                    if (state.codes == 0) Btn(t("Create codes"), GlimGlyphs.add, busy = busy.on, onClick = make) else Btn(t("Make new ones"), GlimGlyphs.refresh, ask = t("Really overwrite?"), busy = busy.on, onClick = make)
+                    GlimButtonRow(Modifier.padding(top = GlimMetrics.space3)) {
+                        if (state.codes == 0) Btn(t("Create codes"), GlimGlyphs.add, busy = busy.on, onClick = make) else Btn(t("Make new ones"), GlimGlyphs.refresh, ask = t("Really overwrite?"), busy = busy.on, onClick = make)
+                    }
                 }
             }
         }

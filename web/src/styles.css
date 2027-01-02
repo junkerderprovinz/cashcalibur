@@ -312,16 +312,22 @@ section > .rows { padding-inline: 8px; }
 .app .away { margin-inline-end: auto; }
 /* While a button asks its longer question, its neighbours step back to their glyphs, so the line stays one line. */
 @container foot (max-width: 430px) {
-  .app :is(.sheet-foot, .acts):has(> .btn:nth-child(3)) > .btn { padding-inline: 10px; gap: 6px; }
-  :is(.sheet-foot, .acts):has(> .btn:nth-child(3)):has(> .asking) > .btn:not(.asking, .main) > .lb { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  :is(.sheet-foot, .acts):has(> .btn:nth-child(3)):has(> .asking) > .btn:not(.asking, .main) > svg { display: block; }
+  .app:not([data-w="phone"]) :is(.sheet-foot, .acts):has(> .btn:nth-child(3)) > .btn { padding-inline: 10px; gap: 6px; }
+  .app:not([data-w="phone"]) :is(.sheet-foot, .acts):has(> .btn:nth-child(3)):has(> .asking) > .btn:not(.asking, .main) > .lb { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .app:not([data-w="phone"]) :is(.sheet-foot, .acts):has(> .btn:nth-child(3)):has(> .asking) > .btn:not(.asking, .main) > svg { display: block; }
 }
 @container foot (max-width: 300px) {
-  :is(.sheet-foot, .acts):has(> .asking) > .btn:not(.asking, .main) > .lb { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  :is(.sheet-foot, .acts):has(> .asking) > .btn:not(.asking, .main) > svg { display: block; }
+  .app:not([data-w="phone"]) :is(.sheet-foot, .acts):has(> .asking) > .btn:not(.asking, .main) > .lb { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .app:not([data-w="phone"]) :is(.sheet-foot, .acts):has(> .asking) > .btn:not(.asking, .main) > svg { display: block; }
 }
-@container foot (max-width: 350px) { .app :is(.sheet-foot, .acts):has(> .btn:nth-child(3)) > .btn { padding-inline: 6px; font-size: 0.8125rem; } }
-@media (max-width: 390px) { .sheet-foot { padding-inline: 12px; } .app .sheet-foot > .btn { padding-inline: 8px; gap: 6px; } }
+@container foot (max-width: 350px) { .app:not([data-w="phone"]) :is(.sheet-foot, .acts):has(> .btn:nth-child(3)) > .btn { padding-inline: 6px; font-size: 0.8125rem; } }
+/* On a phone the buttons fill their row. A basis of a third lets two share a line and never three, and the last of an odd number, the main one, takes a whole one. */
+.app[data-w="phone"] :is(.sheet-foot, .acts, .start-foot) { display: flex; flex-wrap: wrap; }
+.app[data-w="phone"] .acts { margin-top: 16px; }
+:root:not([data-labels-buttons="glyph"]) .app[data-w="phone"] :is(.sheet-foot, .acts, .start-foot) > .btn { flex: 1 1 34%; min-width: fit-content; margin: 0; white-space: normal; text-wrap: balance; }
+:root:not([data-labels-buttons="glyph"]) .app[data-w="phone"] :is(.sheet-foot, .acts, .start-foot) > :is(.wide, :last-child:nth-child(odd)) { flex-basis: 100%; }
+/* The question wraps in the place of its button, which must not move under the finger. */
+:root:not([data-labels-buttons="glyph"]) .app[data-w="phone"] :is(.sheet-foot, .acts) > .btn.asking { flex: 0 0 var(--rest); min-width: 0; padding-inline: 8px; }
 .sheet-body > .stack:has(> .banklist) { display: flex; flex-direction: column; height: 100%; }
 .stack:has(> .banklist) > :not(.banklist) { flex: none; }
 .stack > .banklist { flex: 1 0 12rem; height: 0; align-content: start; overflow-y: auto; scrollbar-width: none; margin-inline: -8px; padding-inline: 8px; }

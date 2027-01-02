@@ -37,6 +37,7 @@ import cashcalibur.halleluja.design.ui.accounts.allowed
 import cashcalibur.halleluja.design.ui.accounts.landing
 import cashcalibur.halleluja.design.words.named
 import cashcalibur.halleluja.design.words.t
+import io.github.junkerderprovinz.glimstone.GlimButtonRow
 import io.github.junkerderprovinz.glimstone.GlimGlyphs
 import io.github.junkerderprovinz.glimstone.GlimMetrics
 import io.github.junkerderprovinz.glimstone.GlimText
@@ -82,7 +83,7 @@ fun StartPage() {
         }) { parts ->
             val back = parts.back ?: { step = Ask.Hello }
             BackHandler(onBack = back)
-            key(parts.at) { Screen(parts.title, parts.hint, foot = { Foot { parts.foot?.invoke() ?: BackBtn(back) } }, list = parts.list, body = parts.body) }
+            key(parts.at) { Screen(parts.title, parts.hint, foot = { GlimButtonRow { parts.foot?.invoke() ?: BackBtn(back) } }, list = parts.list, body = parts.body) }
         }
 
         Ask.Found -> Screen(t("Here's what I found"), foot = { Btn(t("That's right"), GlimGlyphs.check, main = true, wide = true) { step = Ask.Life } }) {

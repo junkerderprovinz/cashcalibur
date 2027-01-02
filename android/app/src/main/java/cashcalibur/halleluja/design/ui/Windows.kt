@@ -41,7 +41,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,18 +54,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
@@ -74,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import cashcalibur.halleluja.design.words.t
+import io.github.junkerderprovinz.glimstone.GlimButtonRow
 import io.github.junkerderprovinz.glimstone.GlimGlyphData
 import io.github.junkerderprovinz.glimstone.GlimGlyphs
 import io.github.junkerderprovinz.glimstone.GlimMetrics
@@ -83,7 +78,6 @@ import io.github.junkerderprovinz.glimstone.LocalGlimColors
 import io.github.junkerderprovinz.glimstone.glimSurface
 import io.github.junkerderprovinz.glimstone.glimType
 import io.github.junkerderprovinz.glimstone.isLight
-import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -208,7 +202,7 @@ fun SheetFrame(
                 }
                 if (list != null) LazyColumn(room.then(pull).fillMaxWidth(), contentPadding = sides, verticalArrangement = Arrangement.spacedBy(GlimMetrics.space1), content = list)
             }
-            if (!roomy) Foot(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp)) { if (foot == null) Shut() else foot() }
+            if (!roomy) GlimButtonRow(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp)) { if (foot == null) Shut() else foot() }
         }
     }
 }
@@ -253,57 +247,10 @@ private class PullDown(private val slide: Slide) : NestedScrollConnection {
     }
 }
 
-private const val AWAY = "away"
-
-/** How small a button in a [Foot] may get before the words in it are hard to read. */
-private const val LEAST = 0.86f
-
-/**
- * The buttons of a window at its end, with [Drop] at the start. They get a little smaller where that lets them
- * stay side by side, and stand one above the other where it does not.
- */
-@Composable
-fun Foot(modifier: Modifier = Modifier, buttons: @Composable () -> Unit) {
-    val full = LocalDensity.current
-    var by by remember { mutableFloatStateOf(1f) }
-    val fitted: @Composable () -> Unit = { CompositionLocalProvider(LocalDensity provides Density(full.density * by, full.fontScale), buttons) }
-    // The first set is only measured. It never asks its question, so the size of the second stays the same while that does.
-    Layout(listOf(buttons, fitted), modifier.fillMaxWidth()) { (plain, items), constraints ->
-        val width = constraints.maxWidth
-        val gap = GlimMetrics.space4.roundToPx()
-        val tall = GlimMetrics.btnHKey.roundToPx()
-        val room = width - gap * max(0, items.size - 1)
-        val part = room.toFloat() / max(1, plain.sumOf { it.minIntrinsicWidth(Constraints.Infinity) })
-        by = if (part >= 1 || part < LEAST) 1f else floor(part * 50) / 50
-        val least = items.map { it.minIntrinsicWidth(Constraints.Infinity) }
-        // A button likes to be wider than its words, but gives that up to stay beside the others.
-        val wide = items.map { it.maxIntrinsicWidth(Constraints.Infinity) }.takeIf { it.sum() <= room } ?: least
-        if (wide.sum() > room) {
-            val placed = items.map { it.measure(Constraints(width, width, tall)) }
-            return@Layout layout(width, placed.sumOf { it.height } + gap * (items.size - 1)) {
-                var y = 0
-                for (button in placed.asReversed()) {
-                    button.placeRelative(0, y)
-                    y += button.height + gap
-                }
-            }
-        }
-        val placed = items.mapIndexed { i, it -> it.measure(Constraints(wide[i], wide[i], tall)) }
-        layout(width, placed.maxOfOrNull { it.height } ?: 0) {
-            var x = width
-            for (i in items.indices.reversed()) {
-                x -= placed[i].width
-                placed[i].placeRelative(if (items[i].layoutId == AWAY) 0 else x, 0)
-                x -= gap
-            }
-        }
-    }
-}
-
 /** The way to get rid of what a window shows, or to take it back. */
 @Composable
 fun Drop(label: String = t("Delete"), ask: String? = null, enabled: Boolean = true, glyph: GlimGlyphData = GlimGlyphs.trash, onClick: () -> Unit) =
-    Btn(label, glyph, Modifier.layoutId(AWAY), ask = ask, enabled = enabled, onClick = onClick)
+    Btn(label, glyph, ask = ask, enabled = enabled, onClick = onClick)
 
 @Composable
 fun Shut() = App.session.let { session -> Btn(t("Close"), GlimGlyphs.close) { session.close() } }
