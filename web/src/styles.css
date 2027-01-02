@@ -202,6 +202,7 @@ p, h1, h2, h3, dl, dd { margin: 0; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .search + .chips { margin-top: 10px; }
+.suggests { margin-top: 12px; }
 .chip { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; border-radius: var(--radius-pill); font-weight: 500; }
 .app .chip { padding: 0 14px; background: var(--stone-surface2); }
 .view .chip { background: var(--stone-surface3); }
@@ -795,10 +796,12 @@ section > .rows { padding-inline: 8px; }
 :root[data-labels-buttons="glyph"] .btn:not(.asking) > .lb { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 :root[data-labels-buttons="glyph"] .btn > svg { width: 20px; height: 20px; }
 .app .btn.main { background-image: var(--light-sheen); box-shadow: var(--elevation-accent); }
-.looks > :is(.rows, .glim-hue-choice) { margin-block: -2px; }
-.looks > .glim-scene-choice { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.looks > .rows { margin-block: -2px; }
+.looks .row .nm { font-weight: 400; }
+.app[data-w="phone"] .looks { row-gap: 16px; }
+.app[data-w="phone"] .looks .glim-hue-choice { width: 100%; justify-content: flex-end; }
 .glim-picker-preset { border-radius: var(--radius-pill); }
-:is(.looks > .glim-hue-choice, .tints) { column-gap: clamp(3px, (100% - 320px) / 9, 8px); }
+:is(.looks .glim-hue-choice, .tints) { column-gap: clamp(3px, (100% - 320px) / 9, 8px); }
 .palette > .icon { margin-inline-start: auto; }
 
 .app .period > .btn { background: var(--stone-surface); box-shadow: var(--elevation-raised); min-height: 48px; }

@@ -409,11 +409,11 @@ class Pick<T>(val value: T, val name: String, val glyph: GlimGlyphData? = null)
 
 /** A strip of a few choices that lie side by side. */
 @Composable
-fun <T> Seg(label: String, items: List<Pick<T>>, value: T, modifier: Modifier = Modifier, onChange: (T) -> Unit) = GlimSelector(
+fun <T> Seg(label: String, items: List<Pick<T>>, value: T, modifier: Modifier = Modifier.fillMaxWidth(), onChange: (T) -> Unit) = GlimSelector(
     items.mapIndexed { i, item -> GlimSelectorItem(i.toString(), item.name, item.glyph) },
     items.indexOfFirst { it.value == value }.toString(),
     { onChange(items[it.toInt()].value) },
-    modifier.fillMaxWidth(),
+    modifier,
     label,
 )
 

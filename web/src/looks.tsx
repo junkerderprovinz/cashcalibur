@@ -1,5 +1,5 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
-import { AccentChoice, Card, ColorPicker, FieldRow, SignInSceneChoice, ToneChoice } from "@glimstone/solid";
+import { AccentChoice, Card, ColorPicker, FieldRow, FieldRowGroup, SignInSceneChoice, ToneChoice } from "@glimstone/solid";
 import { RAINBOW, discoTap, leafTap, stoneTap, stormTap } from "@glimstone/core";
 import { Glyph } from "./glyph.tsx";
 import { COMPONENTS, t } from "./i18n.ts";
@@ -33,29 +33,30 @@ export function Looks() {
   const reveal = (what: keyof typeof taps, patch: Partial<Look>) => { setFound({ ...found(), [what]: true }); setLook(patch); };
   const hidden = (what: keyof typeof taps, choice: Choice): Choice[] => (found()[what] ? [choice] : []);
   const row = <K extends keyof Look>(name: string, key: K, items: () => Choice[], after?: (id: string, before: string) => void) => (
-    <>
-      <h3 class="cap">{name}</h3>
+    <FieldRow label={name}>
       <Seg label={name} items={items()} value={String(look()[key])} onChange={(id) => { const before = String(look()[key]); setLook({ [key]: id } as Partial<Look>); after?.(id, before); }} />
-    </>
+    </FieldRow>
   );
   const mark = createMemo(() => signInMark(look().accent));
   return (
     <div class="stack gap">
       <Card title={t("Appearance")} hueIndex={3}>
-        <div class="stack looks">
+        <FieldRowGroup class="looks">
           {row(t("Brightness"), "theme", () => [["system", t("System"), "IconThemeSystem"], ["light", t("Light"), "IconSun"], ["dark", t("Dark"), "IconMoon"]])}
           <div class="rows"><Switch label="OLED" hint={t("Makes the background of the dark design completely black.")} checked={look().oled} onChange={(oled) => setLook({ oled })} /></div>
           <div class="rows"><Switch label={t("Hide amounts")} hint={t("On a phone you can also shake the device to do this.")} checked={state.hide} onChange={(hide) => { setOnDevice({ hide }); void askForMotion(); }} /></div>
-          <h3 class="cap">{t("Base tone")}</h3>
-          <ToneChoice label={t("Base tone")} text={{ ...COMPONENTS.hueChoice, ...COMPONENTS.toneChoice, picker: COMPONENTS.colorPicker }} value={look().tone} onChange={(tone) => setLook({ tone })} />
-          <Seg label={t("Strength of the base tone")} items={[["neutral", t("Neutral"), "IconToneNeutral"], ["soft", t("Subtle"), "IconToneSoft"], ["strong", t("Strong"), "IconToneStrong"]]} value={look().strength} onChange={(strength) => setLook({ strength: strength as Look["strength"] })} />
+          <FieldRow label={t("Base tone")}>
+            <ToneChoice label={t("Base tone")} text={{ ...COMPONENTS.hueChoice, ...COMPONENTS.toneChoice, picker: COMPONENTS.colorPicker }} value={look().tone} onChange={(tone) => setLook({ tone })} />
+          </FieldRow>
+          <FieldRow label={t("Strength of the base tone")}>
+            <Seg label={t("Strength of the base tone")} items={[["neutral", t("Neutral"), "IconToneNeutral"], ["soft", t("Subtle"), "IconToneSoft"], ["strong", t("Strong"), "IconToneStrong"]]} value={look().strength} onChange={(strength) => setLook({ strength: strength as Look["strength"] })} />
+          </FieldRow>
           {row(t("Colours"), "colours", () => [["off", t("One"), "IconColourOne"], ["on", t("Colourful"), "IconColourMany"], ["reactive", t("On touch"), "IconLabelReactive"]], (id) => { if (discoTap(taps.disco, id === "on", { now: performance.now() })) reveal("disco", { disco: true }); })}
           <Show
             when={look().colours === "off"}
             fallback={(
               <>
-                <h3 class="cap">{t("Colour palette")}</h3>
-                <Palette value={look().palette} onChange={(palette) => setLook({ palette })} />
+                <FieldRow label={t("Colour palette")}><Palette value={look().palette} onChange={(palette) => setLook({ palette })} /></FieldRow>
                 <div class="rows">
                   <Switch label={t("Colour rotation")} hint={t("Every start begins with a different colour.")} checked={look().rotate} onChange={(rotate) => setLook({ rotate })} />
                   <Show when={found().disco}><Switch label={t("Disco")} checked={look().disco} onChange={(disco) => setLook({ disco })} /></Show>
@@ -63,8 +64,9 @@ export function Looks() {
               </>
             )}
           >
-            <h3 class="cap">{t("Accent colour")}</h3>
-            <AccentChoice label={t("Accent colour")} text={COMPONENTS.accentChoice} value={look().accent} onChange={(accent) => setLook({ accent })} />
+            <FieldRow label={t("Accent colour")}>
+              <AccentChoice label={t("Accent colour")} text={COMPONENTS.accentChoice} value={look().accent} onChange={(accent) => setLook({ accent })} />
+            </FieldRow>
           </Show>
           {row(t("Corners"), "shape", () => [["round", t("Round"), "IconCornerRound"], ["soft", t("Soft"), "IconCornerSoft"], ["square", t("Square"), "IconCornerSquare"], ...hidden("leaf", ["leaf", t("Leaf"), "IconCornerLeaf"])], (id, before) => { if (leafTap(taps.leaf, id, before)) reveal("leaf", { shape: "leaf" }); })}
           {row(t("Lighting"), "light", () => [["off", t("Off"), "IconLightOff"], ["edge", t("Edge"), "IconLightEdge"], ["glow", t("Glow"), "IconLightGlow"], ...hidden("stone", ["stone", t("Stone"), "IconLightStone"])], (id, before) => { if (stoneTap(taps.stone, id, before)) reveal("stone", { light: "stone" }); })}
@@ -76,7 +78,7 @@ export function Looks() {
           <FieldRow label={COMPONENTS.signInScene.label}>
             <SignInSceneChoice text={COMPONENTS.signInScene} mark={mark()} value={look().signIn} onChange={(signIn) => setLook({ signIn })} />
           </FieldRow>
-        </div>
+        </FieldRowGroup>
       </Card>
       <Card title={t("Arrangement")} hueIndex={4}>
         <div class="rows">

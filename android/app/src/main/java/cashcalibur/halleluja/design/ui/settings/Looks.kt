@@ -27,7 +27,6 @@ import cashcalibur.halleluja.design.logic.Taps
 import cashcalibur.halleluja.design.net.jsonOf
 import cashcalibur.halleluja.design.ui.App
 import cashcalibur.halleluja.design.ui.ArtTile
-import cashcalibur.halleluja.design.ui.Cap
 import cashcalibur.halleluja.design.ui.Card
 import cashcalibur.halleluja.design.ui.Disc
 import cashcalibur.halleluja.design.ui.DiscRow
@@ -55,6 +54,7 @@ import io.github.junkerderprovinz.glimstone.GlimMetrics
 import io.github.junkerderprovinz.glimstone.GlimMotion
 import io.github.junkerderprovinz.glimstone.GlimShape
 import io.github.junkerderprovinz.glimstone.GlimSignInSceneChoice
+import io.github.junkerderprovinz.glimstone.GlimText
 import io.github.junkerderprovinz.glimstone.GlimTheme
 import io.github.junkerderprovinz.glimstone.GlimToneStrength
 import io.github.junkerderprovinz.glimstone.glimOutline
@@ -95,14 +95,12 @@ internal fun Looks() {
 }
 
 @Composable
-private fun <T> Group(name: String, items: List<Pick<T>>, value: T, onChange: (T) -> Unit) {
-    Cap(name)
-    Seg(name, items, value, onChange = onChange)
-}
+private fun <T> Group(name: String, items: List<Pick<T>>, value: T, onChange: (T) -> Unit) =
+    GlimFieldRow(name) { Seg(name, items, value, Modifier, onChange) }
 
 @Composable
 private fun Tone(look: Look, set: (Look) -> Unit) {
-    Cap(t("Base tone"))
+    GlimText(t("Base tone"))
     DiscRow(t("Base tone")) {
         Disc(t("Like the accent"), look.tone.isEmpty(), SolidColor(colourOf(look.accent)), { set(look.copy(tone = "")) }) {
             Box(Modifier.fillMaxSize(0.55f).glimSurface(GlimTheme.colors.stoneSurface, glimOutline(GlimTheme.colors.shape.pill)))
@@ -110,7 +108,7 @@ private fun Tone(look: Look, set: (Look) -> Unit) {
         for (hex in ACCENTS) Disc(nameOfColour(hex), look.tone == hex, SolidColor(colourOf(hex)), { set(look.copy(tone = hex)) })
         OwnDisc(look.tone, ACCENTS, Look.GOLD) { set(look.copy(tone = it)) }
     }
-    Seg(
+    Group(
         t("Strength of the base tone"),
         listOf(Pick(GlimToneStrength.Neutral, t("Neutral"), GlimGlyphs.toneNeutral), Pick(GlimToneStrength.Soft, t("Subtle"), GlimGlyphs.toneSoft), Pick(GlimToneStrength.Strong, t("Strong"), GlimGlyphs.toneStrong)),
         look.strength,
@@ -129,14 +127,14 @@ private fun CardColours(look: Look, found: Found, set: (Look) -> Unit) {
         set(look.copy(colours = it, disco = look.disco || disco))
     }
     if (look.colours == Colours.Off) {
-        Cap(t("Accent colour"))
+        GlimText(t("Accent colour"))
         DiscRow(t("Accent colour")) {
             for (hex in ACCENTS) Disc(nameOfColour(hex), look.accent == hex, SolidColor(colourOf(hex)), { set(look.copy(accent = hex)) })
             OwnDisc(look.accent, ACCENTS, Look.GOLD) { set(look.copy(accent = it)) }
         }
         return
     }
-    Cap(t("Colour palette"))
+    GlimText(t("Colour palette"))
     Row(horizontalArrangement = Arrangement.spacedBy(GlimMetrics.space2), verticalAlignment = Alignment.CenterVertically) {
         DiscRow(t("Colour palette"), Modifier.weight(1f)) {
             look.palette.forEachIndexed { i, hex ->
