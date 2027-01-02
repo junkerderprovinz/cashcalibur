@@ -12,7 +12,7 @@ import { named, t } from "./i18n.ts";
 import { usePane } from "./pane.ts";
 import { nameOf } from "./periods.ts";
 import { set, state, type Filter } from "./state.ts";
-import { active, bookingOf, kindOf, listed, nameOfBooking, open, spending } from "./store.ts";
+import { active, bookingOf, kindOf, listed, nameOfBooking, open, spending, suggested } from "./store.ts";
 import { Action, BookingRow, Tile, useWidth, type FrameParts } from "./ui.tsx";
 
 const PAGE = 40;
@@ -68,6 +68,7 @@ export function Bookings() {
           <button type="button" class="icon boxed" aria-label={t("Filter")} title={t("Filter")} onClick={() => open({ kind: "filter" })}><Glyph name="IconFilter" size={18} /></button>
         </div>
         <Show when={chips().length}><div class="chips"><For each={chips()}>{([key, name]) => <button type="button" class="chip" aria-label={t("Remove the filter {name}", { name })} onClick={() => set({ filter: { ...state.filter, [key]: undefined, ...(key === "category" && { sub: undefined }) } })}>{name}<Glyph name="IconClose" size={12} /></button>}</For></div></Show>
+        <Show when={state.filter.category === "Ohne Kategorie" && suggested().length}><div class="suggests"><Action label={t("Show suggestions from your AI")} glyph="IconKi" main wide onClick={() => open({ kind: "suggested" })} /></div></Show>
         <For each={[...days().keys()]}>
           {(day) => (
             <section>

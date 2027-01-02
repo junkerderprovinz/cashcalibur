@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import cashcalibur.halleluja.design.data.Sheet
 import cashcalibur.halleluja.design.logic.Filter
 import cashcalibur.halleluja.design.logic.Listing
+import cashcalibur.halleluja.design.logic.NO_CATEGORY
 import cashcalibur.halleluja.design.logic.choice
 import cashcalibur.halleluja.design.logic.marks
 import cashcalibur.halleluja.design.logic.monthName
@@ -42,9 +43,11 @@ import cashcalibur.halleluja.design.logic.turned
 import cashcalibur.halleluja.design.ui.App
 import cashcalibur.halleluja.design.ui.ArtTile
 import cashcalibur.halleluja.design.ui.BookingRow
+import cashcalibur.halleluja.design.ui.Btn
 import cashcalibur.halleluja.design.ui.CARD_GAP
 import cashcalibur.halleluja.design.ui.DropChip
 import cashcalibur.halleluja.design.ui.Figure
+import cashcalibur.halleluja.design.ui.Glyphs
 import cashcalibur.halleluja.design.ui.IconBtn
 import cashcalibur.halleluja.design.ui.Nothing
 import cashcalibur.halleluja.design.ui.PagedList
@@ -78,6 +81,9 @@ fun BookingsPage() {
     PagedList {
         item("accounts") { Strip(list) }
         item("search") { Finder(list) }
+        if (list.filter.category == NO_CATEGORY && books.suggested.isNotEmpty()) {
+            item("suggestions") { Btn(t("Show suggestions from your AI"), Glyphs.ki, main = true, wide = true) { session.open(Sheet.Suggestions) } }
+        }
         var month = ""
         for ((day, bookings) in days) {
             val opens = day.take(7) != month && list.find.isBlank()

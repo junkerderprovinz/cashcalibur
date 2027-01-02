@@ -1,4 +1,4 @@
-import { Show, createMemo, createSignal, onCleanup, untrack, type Accessor, type JSX } from "solid-js";
+import { For, Show, createMemo, createSignal, onCleanup, untrack, type Accessor, type JSX } from "solid-js";
 import { Select } from "@glimstone/solid/Select";
 import { dropAsk, dropSaid, sortedSaid } from "./booking-words.ts";
 import { useBusy } from "./busy.ts";
@@ -21,7 +21,7 @@ import { useReceipt } from "./receipt.tsx";
 import { isShort, outlook, paid } from "./shortfall.ts";
 import { fedBy, standingOf } from "./standing.ts";
 import { WHOLE, act, set, state, type Filter, type Place } from "./state.ts";
-import { active, alikeOf, attempt, bookingOf, close, closeWithout, dayOf, free, ideaOf, noteOf, open, patchBooking, payday, sayDone, sortBooking, spanFilter, spanOf, tell } from "./store.ts";
+import { active, alikeOf, attempt, bookingOf, close, closeWithout, dayOf, free, ideaOf, noteOf, open, patchBooking, payday, sayDone, sortBooking, spanFilter, spanOf, suggested, tell, type Suggested } from "./store.ts";
 import { byCategory, countsForTax } from "./tax.ts";
 import { Action, CategoryTile, Drop, Facts, Picture, Row, SheetFrame, Shut, Switch, Tile, accountName, steps, type FrameParts } from "./ui.tsx";
 import { RangeWheels } from "./wheels.tsx";
@@ -268,6 +268,33 @@ export function FilterSheet() {
           <Show when={taxed()}>{chip(t("For your tax return"), () => !!state.filter.tax, () => put({ tax: !state.filter.tax }))}</Show>
         </div>
       </Show>
+    </SheetFrame>
+  );
+}
+
+/** Everything the assistant would sort. Nothing moves before the yes. */
+export function SuggestedSheet() {
+  const { busy, run } = useBusy();
+  const [off, setOff] = createSignal<string[]>([]);
+  const all = createMemo(suggested);
+  const keyOf = (s: Suggested) => JSON.stringify([s.name, s.place]);
+  const ids = createMemo(() => all().filter((s) => !off().includes(keyOf(s))).flatMap((s) => s.ids));
+  const take = () => run(async () => {
+    const sorted = await attempt(act<number>({ do: "takeIdeas", ids: ids() }));
+    if (sorted === undefined) return;
+    close();
+    sayDone(plural(sorted, "1 transaction now has a category.", "{n} transactions now have a category."));
+  });
+  return (
+    <SheetFrame steady title={t("Suggestions from your AI")} foot={<><Action label={t("Not now")} glyph="IconClose" onClick={close} /><Action label={plural(ids().length, "Use {n}", "Use {n}")} glyph="IconCheck" main disabled={!ids().length || busy()} onClick={() => void take()} /></>}>
+      <div class="stack">
+        <p class="said">{t("Switch off what doesn't fit. Later transactions of the same name are then categorised without being asked.")}</p>
+        <div class="rows">
+          <For each={all()}>
+            {(s) => <Switch label={s.name} sub={`${named(s.place.sub ?? s.place.category)}, ${count(s.ids.length)}`} tile={<CategoryTile name={s.place.category} sub={s.place.sub} />} checked={!off().includes(keyOf(s))} onChange={(on) => setOff(on ? off().filter((k) => k !== keyOf(s)) : [...off(), keyOf(s)])} />}
+          </For>
+        </div>
+      </div>
     </SheetFrame>
   );
 }

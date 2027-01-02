@@ -8,7 +8,7 @@ const { categoryWord, dayWord, dropAsk, dropSaid, editing, sortedSaid } = await 
 const { today } = await import("./calendar.ts");
 const { nextDayOf } = await import("./periods.ts");
 const { forget, state, sync } = await import("./state.ts");
-const { alikeOf, bookingOf, holds, routeOf, ruleFor, ruleHits, sortBooking } = await import("./store.ts");
+const { alikeOf, bookingOf, holds, routeOf, ruleFor, ruleHits, sortBooking, suggested } = await import("./store.ts");
 const { standing } = await import("./standing.ts");
 afterEach(forget);
 
@@ -111,4 +111,17 @@ test("money that goes to a hidden account every month feeds no goal", async () =
   const every = (from: number, name: string, to: string | null) => months.map((m, i) => ({ ...booking(String(from + i), name), day: `${m}-03`, route: ["1", to] }));
   await fill({ accounts, bookings: [...every(1, "Sparen", "2"), ...every(4, "Haushalt", null)] });
   expect(standing().map((s) => [s.name, s.lands])).toEqual([["Sparen", "2"]]);
+});
+
+test("suggestions are gathered by name and category, the most common first", async () => {
+  const cinema = { category: "Freizeit", sub: "Kino" };
+  const loose = (id: string, name: string, idea?: { category: string; sub?: string }) => ({ ...booking(id, name), category: null, idea });
+  const bookings = [
+    loose("1", "Lindenhof", { category: "Wohnen" }), loose("2", "Basar", cinema), loose("3", "Basar", cinema), loose("4", "Basar", { category: "Freizeit" }),
+    loose("5", "Kiosk"), { ...booking("6", "Basar"), category: "Wohnen", idea: cinema },
+  ];
+  await fill({ bookings, ki: { on: true, sort: true } });
+  expect(suggested().map((s) => [s.name, s.place, s.ids.toSorted()])).toEqual([["Basar", cinema, ["2", "3"]], ["Basar", { category: "Freizeit", sub: undefined }, ["4"]], ["Lindenhof", { category: "Wohnen", sub: undefined }, ["1"]]]);
+  await fill({ bookings, ki: { on: true, sort: false } });
+  expect(suggested()).toEqual([]);
 });

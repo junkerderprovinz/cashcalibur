@@ -233,6 +233,20 @@ export function noteOf(b: Booking): { text: string; ki: boolean } {
 }
 /** The category the assistant suggests for a booking without one. */
 export const ideaOf = (b: Booking) => (state.ki.on && state.ki.sort && !b.category && !b.fix ? b.idea : undefined);
+export interface Suggested { name: string; place: Place; ids: string[] }
+/** What the assistant suggests for all bookings without a category, the most common first. */
+export function suggested(): Suggested[] {
+  const groups = new Map<string, Suggested>();
+  for (const b of state.bookings) {
+    const idea = ideaOf(b);
+    if (!idea) continue;
+    const key = JSON.stringify([b.name, idea.category, idea.sub]);
+    const group = groups.get(key);
+    if (group) group.ids.push(b.id);
+    else groups.set(key, { name: b.name, place: { category: idea.category, sub: idea.sub }, ids: [b.id] });
+  }
+  return [...groups.values()].sort((a, b) => b.ids.length - a.ids.length || a.name.localeCompare(b.name));
+}
 /** The way of a transfer, such as "Girokonto > Tagesgeld". */
 export function routeOf(b: Booking) {
   const name = (id: string | null) => (id === null ? t("Another account") : named(state.accounts.find((a) => a.id === id)?.name ?? "") || t("Deleted account"));

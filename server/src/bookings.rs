@@ -440,6 +440,35 @@ pub fn sort_many(db: &Connection, ids: &[Id], place: &Place) -> Result<usize> {
     left_in(db, ids, category)
 }
 
+/// Puts bookings without a category where the assistant suggests, and returns
+/// how many went. A name teaches a rule once all its bookings are in one place.
+pub fn take_ideas(db: &Connection, ids: &[Id]) -> Result<usize> {
+    let mut taken = vec![];
+    for id in ids {
+        must_see(db, *id)?;
+        let sql = "UPDATE booking SET category_id = idea_id
+                   WHERE id = ? AND category_id IS NULL AND idea_id IS NOT NULL AND route_from IS NULL AND NOT fix RETURNING contract_id, category_id";
+        let went: Option<(Option<i64>, i64)> = db.query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        let Some((contract, category)) = went else { continue };
+        taken.push(id);
+        if let Some(contract) = contract
+            && contracts::is_open(db, contract)?
+            && pot::must_not_be_split(db, contract).is_ok()
+        {
+            db.execute("UPDATE contract SET category_id = ? WHERE id = ? AND category_id IS NULL", [category, contract])?;
+        }
+    }
+    follow_purchases(db)?;
+    let mut read = db.prepare(
+        "SELECT name, min(category_id) FROM temp.seen_booking
+         WHERE name <> '' AND name IN (SELECT name FROM booking WHERE id IN (SELECT value FROM json_each(?))) AND route_from IS NULL AND NOT fix
+         GROUP BY name HAVING count(*) = count(category_id) AND min(category_id) = max(category_id) AND count(contract_id) = 0 AND NOT max(nameless)",
+    )?;
+    let rules = read.query_map([serde_json::to_string(&taken)?], |r| Ok((vec![r.get(0)?], r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    learn(db, &rules, "ki")?;
+    Ok(taken.len())
+}
+
 /// How many of the bookings stay in the category they were put into, which a
 /// refund only does together with its purchase.
 fn left_in(db: &Connection, ids: &[Id], category: i64) -> Result<usize> {

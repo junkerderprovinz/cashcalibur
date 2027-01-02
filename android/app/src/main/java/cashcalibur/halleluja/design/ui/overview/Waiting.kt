@@ -34,6 +34,7 @@ import cashcalibur.halleluja.design.ui.Rows
 import cashcalibur.halleluja.design.ui.Tile
 import cashcalibur.halleluja.design.ui.bookings.CrossingAsk
 import cashcalibur.halleluja.design.words.named
+import cashcalibur.halleluja.design.words.plural
 import cashcalibur.halleluja.design.words.t
 import io.github.junkerderprovinz.glimstone.GlimGlyphs
 import kotlinx.serialization.json.encodeToJsonElement
@@ -73,7 +74,9 @@ private fun Unsorted() {
     val books = App.books
     val loose = books.unsorted
     if (loose.size > FEW) {
-        ListRow(t("{n} transactions without a category", "n" to loose.size), tile = { CategoryTile(null) }) { session.showAll(Filter(category = NO_CATEGORY)) }
+        ListRow(plural(loose.size, "{n} transactions without a category", "{n} transactions without a category"), tile = { CategoryTile(null) }) { session.showAll(Filter(category = NO_CATEGORY)) }
+        val ideas = books.suggested.sumOf { it.ids.size }
+        if (ideas > 0) ListRow(plural(ideas, "1 suggestion from your AI", "{n} suggestions from your AI"), sub = t("Would you like to use them?"), tile = { ArtTile("c-ki") }) { session.open(Sheet.Suggestions) }
         return
     }
     for (b in loose) {

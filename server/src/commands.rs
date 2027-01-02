@@ -114,6 +114,9 @@ enum Command {
     SortIn {
         hits: Vec<categories::Hit>,
     },
+    TakeIdeas {
+        ids: Vec<Id>,
+    },
     Split {
         id: Id,
         parts: Vec<bookings::Part>,
@@ -295,7 +298,15 @@ impl Command {
     fn slips(&self) -> bool {
         use Command::*;
         match self {
-            PatchBooking(_) | EditBooking(_) | DeleteBooking { .. } | Sort { .. } | SortMany { .. } | SortIn { .. } | Split { .. } | Join { .. } => true,
+            PatchBooking(_)
+            | EditBooking(_)
+            | DeleteBooking { .. }
+            | Sort { .. }
+            | SortMany { .. }
+            | SortIn { .. }
+            | TakeIdeas { .. }
+            | Split { .. }
+            | Join { .. } => true,
             LinkRefund { .. } | UnlinkRefund { .. } | DeleteCategory { .. } | PutRule { .. } | DeleteRule { .. } | DeleteContract { .. } => true,
             TakeCandidate { .. }
             | DeclineCandidate { .. }
@@ -372,6 +383,7 @@ fn apply(app: &App, db: &Connection, who: &Who, command: Command) -> Result<Valu
         Command::DeleteBooking { id } => nothing(bookings::remove(db, id)?),
         Command::Sort { id, place, always } => nothing(bookings::sort(db, id, &place, always)?),
         Command::SortMany { ids, place } => json!(bookings::sort_many(db, &ids, &place)?),
+        Command::TakeIdeas { ids } => json!(bookings::take_ideas(db, &ids)?),
         Command::SortIn { hits } => nothing(categories::sort_in(db, &hits)?),
         Command::Split { id, parts } => nothing(bookings::split(db, id, &parts)?),
         Command::Join { id } => nothing(bookings::join(db, id)?),

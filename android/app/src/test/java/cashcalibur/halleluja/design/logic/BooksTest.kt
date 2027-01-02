@@ -8,6 +8,8 @@ import cashcalibur.halleluja.design.books
 import cashcalibur.halleluja.design.data.Category
 import cashcalibur.halleluja.design.data.Contract
 import cashcalibur.halleluja.design.data.Expected
+import cashcalibur.halleluja.design.data.Idea
+import cashcalibur.halleluja.design.data.Ki
 import cashcalibur.halleluja.design.data.Prefs
 import cashcalibur.halleluja.design.data.Rule
 import cashcalibur.halleluja.design.data.over
@@ -154,5 +156,21 @@ class BooksTest {
         val cards = reply().copy(prefs = Prefs(cards = listOf("ziele", "neu"))).over(null).prefs.cards
         assertEquals("ziele", cards.first())
         assertEquals(Prefs.CARDS.sorted(), cards.sorted())
+    }
+
+    @Test
+    fun `suggestions are gathered by name and category, the most common first`() {
+        fun loose(id: String, name: String, idea: Idea?) = booking(id, name).copy(category = null, sub = null, idea = idea)
+        val cinema = Idea("Freizeit", "Kino")
+        val bookings = listOf(
+            loose("1", "Lindenhof", Idea("Wohnen")), loose("2", "Basar", cinema), loose("3", "Basar", cinema), loose("4", "Basar", Idea("Freizeit")),
+            loose("5", "Kiosk", null), booking("6", "Basar").copy(category = "Wohnen", idea = cinema),
+        )
+        val base = reply().copy(bookings = bookings)
+        assertEquals(
+            listOf(Suggested("Basar", Place("Freizeit", "Kino"), listOf("2", "3")), Suggested("Basar", Place("Freizeit"), listOf("4")), Suggested("Lindenhof", Place("Wohnen"), listOf("1"))),
+            Books(base.copy(ki = Ki(on = true))).suggested,
+        )
+        assertEquals(emptyList<Suggested>(), Books(base.copy(ki = Ki(on = true, sort = false))).suggested)
     }
 }

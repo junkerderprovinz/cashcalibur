@@ -104,13 +104,17 @@ const loose = () => state.bookings.filter((b) => !b.category && !b.fix);
 
 function TodoCard() {
   const single = createMemo(() => (loose().length > FEW ? [] : loose()));
+  const ideas = createMemo(() => loose().filter(ideaOf).length);
   return (
     <Card title={t("Waiting for you")} hueIndex={2}>
       <div class="rows">
         <Show when={state.offers.length <= FEW} fallback={<Row name={t("{n} accounts shared with you", { n: state.offers.length })} sub={t("Would you like to see them?")} tile={<Tile glyph="IconAccounts" />} onClick={() => open({ kind: "offer", id: state.offers[0].account })} />}>
           <For each={state.offers}>{(o) => <Row name={o.name} sub={t("Would you like to see this account?")} tile={<Tile glyph="IconAccounts" />} onClick={() => open({ kind: "offer", id: o.account })} />}</For>
         </Show>
-        <Show when={loose().length > FEW}><Row name={t("{n} transactions without a category", { n: loose().length })} tile={<CategoryTile name={null} />} onClick={() => showBookings({ category: "Ohne Kategorie" })} /></Show>
+        <Show when={loose().length > FEW}>
+          <Row name={plural(loose().length, "{n} transactions without a category", "{n} transactions without a category")} tile={<CategoryTile name={null} />} onClick={() => showBookings({ category: "Ohne Kategorie" })} />
+          <Show when={ideas()}><Row name={plural(ideas(), "1 suggestion from your AI", "{n} suggestions from your AI")} sub={t("Would you like to use them?")} tile={<Tile art="c-ki" />} onClick={() => open({ kind: "suggested" })} /></Show>
+        </Show>
         <For each={single()}>
           {(b) => (
             <Show when={ideaOf(b)} fallback={<BookingRow b={b} />}>

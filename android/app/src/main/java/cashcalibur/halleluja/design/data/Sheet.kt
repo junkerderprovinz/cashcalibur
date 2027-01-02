@@ -22,6 +22,7 @@ sealed interface Sheet {
     data class KiMonth(val month: String) : Sheet
     data object Filter : Sheet
     data object Bulk : Sheet
+    data object Suggestions : Sheet
     data object Widget : Sheet
     data object Range : Sheet
     data object Cards : Sheet

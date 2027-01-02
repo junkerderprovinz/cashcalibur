@@ -44,6 +44,9 @@ data class Listing(val filter: Filter = Filter.NONE, val find: String = "", val 
 @Serializable
 data class Place(val category: String?, val sub: String? = null)
 
+/** What the assistant suggests for the bookings [ids] of a [name]. */
+data class Suggested(val name: String, val place: Place, val ids: List<String>)
+
 /** A category with what it comes to. Bookings without one count under null. */
 data class Part(val name: String?, val sum: Long)
 
@@ -167,6 +170,15 @@ class Books(val data: Reply) {
 
     /** The category the assistant suggests for a booking without one. */
     fun ideaOf(b: Booking) = if (data.ki.on && data.ki.sort && b.category == null && !b.fix) b.idea else null
+
+    /** What the assistant suggests for all bookings without a category, the most common first. */
+    val suggested: List<Suggested> by lazy {
+        data.bookings
+            .mapNotNull { b -> ideaOf(b)?.let { Triple(b.name, Place(it.category, it.sub), b.id) } }
+            .groupBy({ it.first to it.second }, { it.third })
+            .map { (key, ids) -> Suggested(key.first, key.second, ids) }
+            .sortedWith(compareBy({ -it.ids.size }, { it.name.lowercase() }))
+    }
 
     /** The way of a transfer, such as "Current account > Savings". */
     fun routeOf(b: Booking): String? = b.route?.joinToString(" > ") { id ->

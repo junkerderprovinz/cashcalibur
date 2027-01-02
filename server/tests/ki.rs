@@ -270,6 +270,47 @@ async fn bookings_a_deleted_category_leaves_behind_get_a_new_idea() {
     assert_eq!(state["bookings"][0]["category"], Value::Null);
 }
 
+/// Gives every booking of these names and amounts an idea, a category each.
+fn suggest(c: &Client, ideas: &[(&str, i64, &str)]) {
+    for (name, amount, category) in ideas {
+        let sql = "UPDATE booking SET idea_id = (SELECT id FROM category WHERE name = ?3) WHERE name = ?1 AND amount = ?2";
+        assert_eq!(c.app.db().execute(sql, rusqlite::params![name, amount, category]).unwrap(), 1);
+    }
+}
+
+#[tokio::test]
+async fn ideas_are_taken_together_and_sort_what_comes_later() {
+    let (_fake, c) = assisted().await;
+    c.import("Giro Lina", &["18.12.2026;Zirkus Bellini;-39,90", "19.12.2026;Zirkus Bellini;-12,00", "20.12.2026;Lindenhof;-890,00", "21.12.2026;Unklar;-5,00"])
+        .await;
+    suggest(&c, &[("Zirkus Bellini", -3990, "Freizeit"), ("Zirkus Bellini", -1200, "Freizeit"), ("Lindenhof", -89000, "Wohnen")]);
+    let of = async |name: &str| c.bookings().await.into_iter().filter(|b| b["name"] == name).collect::<Vec<_>>();
+    let mut ids: Vec<Value> = of("Zirkus Bellini").await.iter().map(|b| b["id"].clone()).collect();
+    ids.push(of("Unklar").await[0]["id"].clone());
+
+    assert_eq!(c.act(json!({ "do": "takeIdeas", "ids": ids })).await, 2);
+    assert!(of("Zirkus Bellini").await.iter().all(|b| b["category"] == "Freizeit" && b["idea"].is_null()));
+    assert_eq!((&of("Unklar").await[0]["category"], &of("Lindenhof").await[0]["category"]), (&Value::Null, &Value::Null));
+    let state = c.state().await;
+    assert_eq!((state["rules"].as_array().unwrap().len(), &state["rules"][0]["name"], &state["rules"][0]["by"]), (1, &json!("Zirkus Bellini"), &json!("ki")));
+
+    c.import("Giro Lina", &["22.12.2026;Zirkus Bellini;-20,00"]).await;
+    assert!(of("Zirkus Bellini").await.iter().all(|b| b["category"] == "Freizeit"));
+}
+
+#[tokio::test]
+async fn a_name_with_several_ideas_becomes_no_rule() {
+    let (_fake, c) = assisted().await;
+    c.import("Giro Lina", &["18.12.2026;Basar am Tor;-39,90", "19.12.2026;Basar am Tor;-12,00"]).await;
+    suggest(&c, &[("Basar am Tor", -3990, "Freizeit"), ("Basar am Tor", -1200, "Wohnen")]);
+    let ids: Vec<Value> = c.bookings().await.iter().map(|b| b["id"].clone()).collect();
+    assert_eq!(c.act(json!({ "do": "takeIdeas", "ids": ids })).await, 2);
+    let state = c.state().await;
+    let mut places: Vec<&str> = state["bookings"].as_array().unwrap().iter().map(|b| b["category"].as_str().unwrap()).collect();
+    places.sort_unstable();
+    assert_eq!((places, &state["rules"]), (vec!["Freizeit", "Wohnen"], &json!([])));
+}
+
 #[tokio::test]
 async fn a_switch_that_is_off_keeps_its_task_from_running() {
     let (fake, c) = assisted().await;

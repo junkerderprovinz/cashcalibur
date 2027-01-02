@@ -2,10 +2,13 @@ package cashcalibur.halleluja.design.ui.bookings
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import cashcalibur.halleluja.design.logic.NO_CATEGORY
 import cashcalibur.halleluja.design.logic.Now
 import cashcalibur.halleluja.design.logic.Place
+import cashcalibur.halleluja.design.logic.count
 import cashcalibur.halleluja.design.logic.daysBetween
 import cashcalibur.halleluja.design.logic.joined
 import cashcalibur.halleluja.design.logic.longDay
@@ -21,11 +24,14 @@ import cashcalibur.halleluja.design.ui.App
 import cashcalibur.halleluja.design.ui.Btn
 import cashcalibur.halleluja.design.ui.Cap
 import cashcalibur.halleluja.design.ui.CategoryPick
+import cashcalibur.halleluja.design.ui.CategoryTile
 import cashcalibur.halleluja.design.ui.Fact
 import cashcalibur.halleluja.design.ui.Facts
 import cashcalibur.halleluja.design.ui.Note
+import cashcalibur.halleluja.design.ui.Rows
 import cashcalibur.halleluja.design.ui.Said
 import cashcalibur.halleluja.design.ui.SheetFrame
+import cashcalibur.halleluja.design.ui.SwitchRow
 import cashcalibur.halleluja.design.ui.people.Sum
 import cashcalibur.halleluja.design.ui.people.lasting
 import cashcalibur.halleluja.design.ui.rememberBusy
@@ -106,5 +112,36 @@ fun BulkWindow() {
     }
     SheetFrame(plural(ids.size, "Categorise 1 transaction", "Categorise {n} transactions"), steady = true, foot = { Btn(t("Cancel"), GlimGlyphs.close) { session.close() } }) {
         CategoryPick(null, income = true) { put(it) }
+    }
+}
+
+/** Everything the assistant would sort. Nothing moves before the yes. */
+@Composable
+fun SuggestionsWindow() {
+    val session = App.session
+    val all = App.books.suggested
+    val busy = rememberBusy()
+    var off by remember { mutableStateOf(emptySet<Pair<String, Place>>()) }
+    val ids = all.filter { it.name to it.place !in off }.flatMap { it.ids }
+    fun take() = session.run {
+        val sorted = busy.run { session.attempt { session.act(command("takeIdeas", "ids" to ids)).jsonPrimitive.int } } ?: return@run
+        session.close()
+        session.sayDone(plural(sorted, "1 transaction now has a category.", "{n} transactions now have a category."))
+    }
+    SheetFrame(
+        t("Suggestions from your AI"),
+        steady = true,
+        foot = {
+            Btn(t("Not now"), GlimGlyphs.close) { session.close() }
+            Btn(plural(ids.size, "Use {n}", "Use {n}"), GlimGlyphs.check, main = true, enabled = ids.isNotEmpty() && !busy.on, busy = busy.on) { take() }
+        },
+    ) {
+        Said(t("Switch off what doesn't fit. Later transactions of the same name are then categorised without being asked."))
+        Rows {
+            for (s in all) {
+                val key = s.name to s.place
+                SwitchRow(s.name, key !in off, "${named((s.place.sub ?: s.place.category).orEmpty())}, ${count(s.ids.size)}", tile = { CategoryTile(s.place.category, s.place.sub) }) { off = if (it) off - key else off + key }
+            }
+        }
     }
 }

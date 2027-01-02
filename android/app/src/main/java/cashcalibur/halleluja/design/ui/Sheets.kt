@@ -18,6 +18,7 @@ import cashcalibur.halleluja.design.ui.bookings.FreeWindow
 import cashcalibur.halleluja.design.ui.bookings.LimitWindow
 import cashcalibur.halleluja.design.ui.bookings.RuleWindow
 import cashcalibur.halleluja.design.ui.bookings.SortInWindow
+import cashcalibur.halleluja.design.ui.bookings.SuggestionsWindow
 import cashcalibur.halleluja.design.ui.contracts.CancelWindow
 import cashcalibur.halleluja.design.ui.contracts.ContractWindow
 import cashcalibur.halleluja.design.ui.contracts.GoalWindow
@@ -55,6 +56,7 @@ fun SheetFor(sheet: Sheet) {
         is Sheet.BookingCard -> BookingWindow(sheet.id)
         Sheet.Filter -> FilterWindow()
         Sheet.Bulk -> BulkWindow()
+        Sheet.Suggestions -> SuggestionsWindow()
         is Sheet.CategoryEdit -> CategoryWindow(sheet.id, sheet.assign)
         is Sheet.SortIn -> SortInWindow(sheet.id, sheet.hits)
         is Sheet.Limit -> LimitWindow(sheet.id)

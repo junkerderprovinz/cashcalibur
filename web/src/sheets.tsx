@@ -2,7 +2,7 @@ import { Show, type Accessor, type JSX } from "solid-js";
 import { AccountWindow, BalanceWindow } from "./account-window.tsx";
 import { PositionSheet } from "./account-pages.tsx";
 import { ImportWindow, UnlockWindow } from "./backups.tsx";
-import { BookingBody, BulkSheet, ComingSheet, FilterSheet, FreeSheet } from "./booking-windows.tsx";
+import { BookingBody, BulkSheet, ComingSheet, FilterSheet, FreeSheet, SuggestedSheet } from "./booking-windows.tsx";
 import { CancelWindow, NoticeWindow } from "./cancel.tsx";
 import { CardsWindow } from "./cards.tsx";
 import { CategoryWindow, LimitSheet, SortInWindow } from "./categories.tsx";
@@ -50,6 +50,7 @@ function windowOf(sheet: Sheet): JSX.Element {
     case "account": return <AccountWindow id={sheet.id} />;
     case "balance": return <BalanceWindow id={sheet.id} />;
     case "bulk": return <BulkSheet />;
+    case "suggested": return <SuggestedSheet />;
     case "booking": return <BookingBody shut id={sheet.id} frame={steady(() => { const b = bookingOf(sheet.id); return b ? nameOfBooking(b) : ""; })} />;
     case "contract": return <ContractWindow name={sheet.id} />;
     case "limit": return <LimitSheet name={sheet.id} />;
