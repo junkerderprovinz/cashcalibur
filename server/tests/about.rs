@@ -14,7 +14,10 @@ async fn a_newer_release_is_known_once_somebody_looked() {
     let c = Client::with(&fake).begun().await;
     let before = c.ok("GET", "/version", Value::Null).await;
     assert_eq!(before["version"], env!("CARGO_PKG_VERSION"));
-    assert!(before["sqlite"].as_str().unwrap().starts_with("3."), "{before}");
+    for (part, begins) in [("Argon2", "0."), ("aws-lc-rs", "1."), ("ChaCha20-Poly1305", "0."), ("SQLCipher", "4."), ("SQLite", "3.")] {
+        let version = before["parts"][part].as_str().unwrap_or_default();
+        assert!(version.starts_with(begins) && !version.contains(' '), "{part} in {before}");
+    }
     assert_eq!(before["newest"], Value::Null);
     assert!(fake.asked().is_empty(), "nothing is asked for by itself");
 
@@ -47,6 +50,7 @@ async fn a_report_says_what_went_wrong_and_nothing_about_the_money() {
     for told in [
         env!("CARGO_PKG_VERSION"),
         "SQLite 3.",
+        "SQLCipher 4.",
         "account: 1",
         "booking: 1",
         "fints: pin_wrong",

@@ -24,6 +24,7 @@ import cashcalibur.halleluja.design.data.Session
 import cashcalibur.halleluja.design.data.Sheet
 import cashcalibur.halleluja.design.logic.Freshness
 import cashcalibur.halleluja.design.logic.ago
+import cashcalibur.halleluja.design.logic.componentsOf
 import cashcalibur.halleluja.design.logic.freshnessOf
 import cashcalibur.halleluja.design.net.WIRE
 import cashcalibur.halleluja.design.ui.App
@@ -117,7 +118,7 @@ private fun Components(known: ServerVersion?) = Card(t("Components"), place = 1)
     Column(verticalArrangement = Arrangement.spacedBy(GlimMetrics.space5)) {
         Part(t("Server"), known?.version, t("Fetches your transactions and adds everything up."), REPO)
         Part(t("App"), BuildConfig.VERSION_NAME, t("Shows everything on your phone."), REPO)
-        if (known != null) Part("SQLite", known.sqlite, t("The database that holds your transactions."), "https://github.com/sqlite/sqlite")
+        for (component in componentsOf(known)) Part(component.name, component.version, component.hint, component.address)
         Part("GlimStone", BuildConfig.GLIMSTONE, t("The screens are built with this design system."), "https://github.com/junkerderprovinz/glimstone")
     }
 }

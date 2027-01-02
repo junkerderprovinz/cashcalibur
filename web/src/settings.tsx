@@ -5,6 +5,7 @@ import { COFFEE_BUTTON_SVG, LANGUAGES, MAIL_SVG } from "@glimstone/core";
 import { Backups } from "./backups.tsx";
 import { AccountTile } from "./bank-tile.tsx";
 import { Categories } from "./categories.tsx";
+import { componentRows } from "./components.ts";
 import { BankRow } from "./connect.tsx";
 import { saveFile } from "./files.ts";
 import { money } from "./format.ts";
@@ -172,7 +173,7 @@ const REPO = "https://github.com/junkerderprovinz/cashcalibur";
 const Art = (props: { svg: string }) => <span style={{ display: "contents" }} innerHTML={props.svg} />;
 const visit = (url: string) => () => { window.open(url, "_blank", "noopener"); };
 /** What the server says about itself. `newest` is missing until it has looked for a release. */
-interface Build { version: string; sqlite: string; newest?: string; checkedAt?: string }
+interface Build { version: string; parts: Record<string, string>; newest?: string; checkedAt?: string }
 function About() {
   const [build, setBuild] = createSignal<Build>();
   const [looking, setLooking] = createSignal<"checking" | "failed">();
@@ -190,7 +191,7 @@ function About() {
   };
   const rows = (): ComponentRow[] => [
     { kind: "part", name: t("Server"), version: version(), hint: t("Fetches your transactions and adds everything up."), repoUrl: REPO },
-    ...(build() ? [{ kind: "tool" as const, name: "SQLite", version: build()!.sqlite, hint: t("The database that holds your transactions."), repoUrl: "https://github.com/sqlite/sqlite" }] : []),
+    ...componentRows(build()?.parts),
   ];
   const report = async () => {
     const text = await attempt(ask<string>("GET", "report"));

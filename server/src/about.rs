@@ -1,5 +1,6 @@
 //! What the app says about itself.
 
+use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use axum::Json;
@@ -23,7 +24,7 @@ const SEEN: &str = "release";
 #[serde(rename_all = "camelCase")]
 pub struct Version {
     version: &'static str,
-    sqlite: &'static str,
+    parts: BTreeMap<&'static str, String>,
     #[serde(flatten)]
     seen: Option<Seen>,
 }
@@ -54,14 +55,31 @@ pub async fn look(State(app): State<App>) -> Result<Json<Version>> {
 }
 
 fn known(db: &Connection) -> Result<Json<Version>> {
-    Ok(Json(Version { version: VERSION, sqlite: rusqlite::version(), seen: settings::read(db, SEEN)? }))
+    Ok(Json(Version { version: VERSION, parts: parts(db)?, seen: settings::read(db, SEEN)? }))
+}
+
+/// What keeps and encrypts the data, each with its version.
+fn parts(db: &Connection) -> Result<BTreeMap<&'static str, String>> {
+    // It answers with the edition behind the number, as in `4.10.0 community`.
+    let cipher: String = db.query_row("PRAGMA cipher_version", [], |r| r.get(0))?;
+    Ok(BTreeMap::from([
+        ("Argon2", env!("ARGON2_VERSION").into()),
+        ("aws-lc-rs", env!("AWS_LC_RS_VERSION").into()),
+        ("ChaCha20-Poly1305", env!("CHACHA20POLY1305_VERSION").into()),
+        ("SQLCipher", cipher.split(' ').next().unwrap_or_default().into()),
+        ("SQLite", rusqlite::version().into()),
+    ]))
 }
 
 /// What helps to find a mistake, without amounts, names or access data.
 pub async fn report(State(app): State<App>, Extension(who): Extension<Who>) -> Result<Json<String>> {
     who.must_own()?;
     let db = app.read(&who)?;
-    let mut text = format!("CashCalibur {VERSION}\nSQLite {}\n{} {}\n\n", rusqlite::version(), std::env::consts::OS, std::env::consts::ARCH);
+    let mut text = format!("CashCalibur {VERSION}\n");
+    for (part, version) in parts(&db)? {
+        writeln!(text, "{part} {version}")?;
+    }
+    writeln!(text, "{} {}\n", std::env::consts::OS, std::env::consts::ARCH)?;
     for table in ["account", "booking", "contract", "category", "rule", "goal", "loan", "project"] {
         let count: i64 = db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))?;
         writeln!(text, "{table}: {count}")?;
