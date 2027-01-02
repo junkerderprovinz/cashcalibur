@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Design
 
-- **Four sign-in screens** to choose from, light and dark themes and your own accent colour, built with GlimStone 5.5.1.
+- **Four sign-in screens** to choose from, light and dark themes and your own accent colour, built with GlimStone 5.5.3.
 
 ### Translations
 
