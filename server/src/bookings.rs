@@ -190,7 +190,7 @@ pub fn add(db: &Connection, new: New, today: Date) -> Result<Id> {
     let name = limits::name(&new.name)?;
     let day = limits::day(new.day.unwrap_or(today))?;
     let category = match places::optional(db, new.category, new.sub)? {
-        None => Sorter::new(db)?.place(name, "", new.amount),
+        None => Sorter::new(db)?.place(name, "", new.amount, false),
         known => known,
     };
     let contract = new.contract.map(|c| contracts::find(db, &c)).transpose()?;

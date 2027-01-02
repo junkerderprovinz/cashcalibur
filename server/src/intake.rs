@@ -8,6 +8,7 @@ use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
 use crate::accounts::set_balance;
+use crate::app::as_person;
 use crate::bookings::NAMER;
 use crate::calendar::days_later;
 use crate::error::Result;
@@ -144,7 +145,7 @@ pub fn enter(db: &Connection, account: Id, statement: &Statement, origin: &Origi
                         entry.currency,
                         entry.nameless,
                         entry.reference,
-                        sorter.place(&payee.name, &entry.purpose, entry.amount),
+                        sorter.place(&payee.name, &entry.purpose, entry.amount, entry.nameless),
                         here.id
                     ],
                 )?;
@@ -170,7 +171,7 @@ pub fn enter(db: &Connection, account: Id, statement: &Statement, origin: &Origi
                         entry.raw,
                         entry.currency,
                         entry.nameless,
-                        sorter.place(&payee.name, &entry.purpose, entry.amount),
+                        sorter.place(&payee.name, &entry.purpose, entry.amount, entry.nameless),
                         entry.reference,
                         source
                     ],
@@ -225,15 +226,29 @@ pub fn connect<'a>(db: &Connection, fresh: impl IntoIterator<Item = &'a Fresh>) 
     Ok(())
 }
 
-/// Gives the bookings a category that came before there was one.
+/// Gives a category to the bookings without one, each by what the holder of its
+/// account sees.
 pub fn sort(db: &Connection) -> Result {
-    let sorter = Sorter::new(db)?;
-    let mut read = db.prepare("SELECT id, name, purpose, amount FROM booking WHERE category_id IS NULL AND route_from IS NULL AND NOT fix")?;
-    let loose = read.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<Vec<(i64, String, String, i64)>>>()?;
-    for (id, name, purpose, amount) in loose {
-        db.execute("UPDATE booking SET category_id = ? WHERE id = ?", params![sorter.place(&name, &purpose, amount), id])?;
+    let mut read = db.prepare("SELECT DISTINCT holder FROM account")?;
+    for holder in read.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()? {
+        as_person(db, holder, || sort_own(db))?;
     }
     db.execute("UPDATE booking SET category_id = ? WHERE category_id IS NULL AND route_from IS NOT NULL", [places::fixed(db, "move")?])?;
+    Ok(())
+}
+
+fn sort_own(db: &Connection) -> Result {
+    let sorter = Sorter::new(db)?;
+    let mut read = db.prepare(
+        "SELECT id, name, purpose, amount, nameless FROM booking
+         WHERE category_id IS NULL AND route_from IS NULL AND NOT fix AND account_id IN (SELECT id FROM account WHERE holder = (SELECT person_id FROM temp.me))",
+    )?;
+    let loose = read.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
+    for (id, name, purpose, amount, nameless) in loose.collect::<rusqlite::Result<Vec<(Id, String, String, i64, bool)>>>()? {
+        if let Some(place) = sorter.place(&name, &purpose, amount, nameless) {
+            db.execute("UPDATE booking SET category_id = ? WHERE id = ?", params![place, id])?;
+        }
+    }
     Ok(())
 }
 
@@ -242,16 +257,16 @@ pub fn sort(db: &Connection) -> Result {
 pub fn sort_trades(db: &Connection, before: &Sorter) -> Result {
     let sorter = Sorter::new(db)?;
     let mut read = db.prepare(
-        "SELECT id, name, purpose, amount, category_id FROM temp.seen_booking
+        "SELECT id, name, purpose, amount, nameless, category_id FROM temp.seen_booking
          WHERE contract_id IS NULL AND route_from IS NULL AND refund_of IS NULL AND NOT fix
            AND EXISTS (SELECT 1 FROM share WHERE person_id = (SELECT person_id FROM temp.me) AND instr(upper(name || ' ' || purpose), isin))",
     )?;
     let mut rows = read.query([])?;
     while let Some(r) = rows.next()? {
-        let (name, purpose, amount): (String, String, i64) = (r.get(1)?, r.get(2)?, r.get(3)?);
-        let category: Option<i64> = r.get(4)?;
-        if category.is_none() || category == before.place(&name, &purpose, amount) {
-            db.execute("UPDATE booking SET category_id = ? WHERE id = ?", params![sorter.place(&name, &purpose, amount), r.get::<_, Id>(0)?])?;
+        let (name, purpose, amount, nameless): (String, String, i64, bool) = (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?);
+        let category: Option<i64> = r.get(5)?;
+        if category.is_none() || category == before.place(&name, &purpose, amount, nameless) {
+            db.execute("UPDATE booking SET category_id = ? WHERE id = ?", params![sorter.place(&name, &purpose, amount, nameless), r.get::<_, Id>(0)?])?;
         }
     }
     Ok(())

@@ -332,10 +332,11 @@ pub fn remove(db: &Connection, who: &Who, name: &str, to: Option<To>) -> Result<
     let mut read = db.prepare("SELECT id FROM category WHERE id = ?1 OR parent_id = ?1")?;
     let family = read.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?;
     let mut read = db.prepare(
-        "SELECT b.id, b.name, b.purpose, b.amount, iif(b.account_id IN temp.visible, NULL, a.holder) FROM booking b JOIN account a ON a.id = b.account_id
+        "SELECT b.id, b.name, b.purpose, b.amount, b.nameless, iif(b.account_id IN temp.visible, NULL, a.holder) FROM booking b JOIN account a ON a.id = b.account_id
          WHERE b.category_id IN (SELECT id FROM category WHERE id = ?1 OR parent_id = ?1)",
     )?;
-    let list = read.query_map([id], |r| Ok((r.get(4)?, Loose { id: r.get(0)?, name: r.get(1)?, purpose: r.get(2)?, amount: r.get(3)? })))?;
+    let list =
+        read.query_map([id], |r| Ok((r.get(5)?, Loose { id: r.get(0)?, name: r.get(1)?, purpose: r.get(2)?, amount: r.get(3)?, nameless: r.get(4)? })))?;
     let mut hidden: BTreeMap<i64, Vec<Loose>> = BTreeMap::new();
     let mut seen = vec![];
     for booking in list.collect::<rusqlite::Result<Vec<(Option<i64>, Loose)>>>()? {
@@ -376,6 +377,7 @@ struct Loose {
     name: String,
     purpose: String,
     amount: i64,
+    nameless: bool,
 }
 
 /// Returns how many of them fit nowhere.
@@ -383,7 +385,7 @@ fn sort_anew(db: &Connection, bookings: &[Loose]) -> Result<usize> {
     let sorter = Sorter::new(db)?;
     let mut open = 0;
     for b in bookings {
-        let place = sorter.place(&b.name, &b.purpose, b.amount);
+        let place = sorter.place(&b.name, &b.purpose, b.amount, b.nameless);
         db.execute("UPDATE booking SET category_id = ? WHERE id = ?", params![place, b.id])?;
         open += usize::from(place.is_none());
     }

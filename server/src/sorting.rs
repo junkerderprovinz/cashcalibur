@@ -9,6 +9,9 @@ use crate::shares::is_payout;
 /// may be called | words in the name of a shop`.
 const KEYWORDS: &str = include_str!("keywords.txt");
 
+/// Goes up with every change that finds more shops.
+pub const SHOPS: i64 = 1;
+
 /// How many words the rules of one person can have. Every new booking goes
 /// through all of them.
 const MOST_WORDS: i64 = 5000;
@@ -56,14 +59,16 @@ impl Sorter {
         })
     }
 
-    pub fn place(&self, name: &str, purpose: &str, amount: i64) -> Option<i64> {
+    /// A bank that names nobody, as with many card payments, may still say in the
+    /// purpose which shop it was.
+    pub fn place(&self, name: &str, purpose: &str, amount: i64, nameless: bool) -> Option<i64> {
         self.by_rule(name).or_else(|| {
             if self.is_trade(&format!("{name} {purpose}"), amount) {
                 self.savings
             } else if amount > 0 {
                 self.income
             } else {
-                self.by_words(name)
+                self.by_words(name).or_else(|| nameless.then(|| self.by_shop(&told(&format!("{name} {purpose}")))).flatten())
             }
         })
     }
@@ -89,7 +94,12 @@ impl Sorter {
         if let Some(k) = subs.clone().find(own).or_else(|| self.all.iter().find(own)) {
             return Some(k.id);
         }
+        self.by_shop(&payee)
+    }
+
+    fn by_shop(&self, payee: &[String]) -> Option<i64> {
         let name = payee.join(" ");
+        let subs = self.all.iter().filter(|k| k.parent.is_some());
         KEYWORDS.lines().filter(|l| !l.starts_with('#')).find_map(|line| {
             let [arts, art, hints, shops] = line.splitn(4, " | ").collect::<Vec<_>>()[..] else { return None };
             // A word with an underscore stands for several that follow each other.
@@ -104,6 +114,12 @@ impl Sorter {
             Some(sub.unwrap_or(top).id)
         })
     }
+}
+
+/// The words of what a bank tells. Some number its lines without a space, as in
+/// `01REWE`.
+fn told(text: &str) -> Vec<String> {
+    words(text).iter().map(|w| w.trim_start_matches(|c: char| c.is_ascii_digit()).to_owned()).filter(|w| !w.is_empty()).collect()
 }
 
 /// Whether the word of a rule is in a name, both in lower case. Up to four

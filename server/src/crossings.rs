@@ -76,12 +76,12 @@ pub fn put(db: &Connection, account: Id, other: Id, moves: bool) -> Result {
 fn part(db: &Connection, account: Id, other: Id) -> Result {
     let (sorter, transfers) = (Sorter::new(db)?, places::fixed(db, "move")?);
     let mut read = db.prepare(
-        "SELECT id, name, purpose, amount, was_category_id FROM booking
+        "SELECT id, name, purpose, amount, nameless, was_category_id FROM booking
          WHERE account_id = ?1 AND iban = (SELECT iban FROM account WHERE id = ?2) AND (route_from, route_to) IN (VALUES (?1, ?2), (?2, ?1))",
     )?;
-    let tied = read.query_map([account, other], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
-    for (id, name, purpose, amount, was) in tied.collect::<rusqlite::Result<Vec<(Id, String, String, i64, Option<i64>)>>>()? {
-        let place = was.or_else(|| sorter.place(&name, &purpose, amount));
+    let tied = read.query_map([account, other], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?;
+    for (id, name, purpose, amount, nameless, was) in tied.collect::<rusqlite::Result<Vec<(Id, String, String, i64, bool, Option<i64>)>>>()? {
+        let place = was.or_else(|| sorter.place(&name, &purpose, amount, nameless));
         db.execute(
             "UPDATE booking SET route_from = NULL, route_to = NULL, aside = refund_of IS NOT NULL OR EXISTS (SELECT 1 FROM settlement WHERE booking_id = booking.id),
                     category_id = iif(category_id IS ?2, ?3, category_id), was_category_id = iif(refund_of IS NULL, NULL, was_category_id)

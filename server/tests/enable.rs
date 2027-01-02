@@ -69,6 +69,13 @@ struct Set {
 
 impl Set {
     async fn new() -> Set {
+        let set = Set::empty().await;
+        set.c.act(json!({ "do": "start", "categories": common::categories() })).await;
+        set
+    }
+
+    /// Without any categories yet.
+    async fn empty() -> Set {
         let fake = Fake::start().await;
         fake.answer("GET /application", json!({ "name": "Money", "kid": "app-1", "environment": "PRODUCTION", "active": true, "redirect_urls": [format!("{HOME}/api/enable/return")], "countries": ["DE"], "services": ["AIS"] }));
         fake.answer("GET /aspsps", banks());
@@ -76,7 +83,6 @@ impl Set {
         fake.answer("POST /sessions", session("s1", "u1"));
         deliver(&fake, "u1");
         let c = Client::with(&fake);
-        c.act(json!({ "do": "start", "categories": common::categories() })).await;
         let set = Set { c, fake, key: KeyPair::generate(KeySize::Rsa2048).unwrap() };
         set.c.ok("PUT", "/enable", json!({ "app": "app-1", "key": set.pem(), "address": HOME })).await;
         set
@@ -679,4 +685,61 @@ async fn a_consent_that_was_under_way_during_an_update_still_arrives() {
     let code = set.arrived(&format!("state={state}&code=c1")).await;
     assert_eq!(set.c.state().await["consent"], "");
     assert_eq!(set.confirm(&code).await["bank"], "Sparhafen");
+}
+
+/// What a bank sends of a card payment: nobody is paid, and the shop is only in
+/// the text.
+fn by_card(reference: &str, amount: &str, lines: &[&str]) -> Value {
+    let mut paid = booking(json!(reference), "BOOK", "DBIT", amount, json!("2026-12-04"), "");
+    paid["creditor"] = Value::Null;
+    paid["debtor"] = json!({ "name": "Mara Muster" });
+    paid["remittance_information"] = json!(lines);
+    paid
+}
+
+fn placed(state: &Value, amount: i64) -> Value {
+    state["bookings"].as_array().unwrap().iter().find(|b| b["amount"] == amount).unwrap_or_else(|| panic!("{amount} in {}", state["bookings"]))["category"]
+        .clone()
+}
+
+#[tokio::test]
+async fn bookings_find_their_category_whichever_comes_first_the_bank_or_the_categories() {
+    for bank_first in [true, false] {
+        let set = if bank_first { Set::empty().await } else { Set::new().await };
+        set.fake.answer(
+            "GET /accounts/first/transactions",
+            json!({ "continuation_key": null, "transactions": [
+                booking(json!("1"), "BOOK", "DBIT", "10.00", json!("2026-12-01"), "REWE Markt GmbH"),
+                booking(json!("2"), "BOOK", "DBIT", "20.00", json!("2026-12-02"), "ALDI SUED SAGT DANKE"),
+                booking(json!("3"), "BOOK", "CRDT", "3000.00", json!("2026-12-03"), "Muster Werke AG"),
+            ] }),
+        );
+        set.fake.answer("GET /accounts/first/balances", json!({ "balances": [] }));
+        set.allow(sparhafen(), &[FIRST]).await;
+        set.settled().await;
+        if bank_first {
+            set.c.act(json!({ "do": "start", "categories": common::categories() })).await;
+        }
+        let state = set.c.state().await;
+        assert_eq!([-1000, -2000, 300_000].map(|amount| placed(&state, amount)), ["Lebensmittel", "Lebensmittel", "Einkommen"], "bank first: {bank_first}");
+    }
+}
+
+#[tokio::test]
+async fn a_shop_that_only_the_text_names_is_known_as_well() {
+    let set = Set::new().await;
+    set.fake.answer("GET /accounts/first/balances", json!({ "balances": [] }));
+    set.fake.answer(
+        "GET /accounts/first/transactions",
+        json!({ "continuation_key": null, "transactions": [
+            by_card("1", "10.00", &["POS 10,00 AT D5 03.12. 18:32", "REWE SAGT DANKE 4711"]),
+            by_card("2", "20.00", &["Bezahlung Karte", "MC/000008123", "ALDI SUED 0815 MUSTERSTADT"]),
+            by_card("3", "30.00", &["01ALDI SUED", "02End-to-End-Ref.:", "03nicht angegeben"]),
+            by_card("4", "40.00", &["Kartenzahlung", "Lotte Muster"]),
+        ] }),
+    );
+    set.allow(sparhafen(), &[FIRST]).await;
+    let state = set.settled().await;
+    assert_eq!([-1000, -2000, -3000].map(|amount| placed(&state, amount)), ["Lebensmittel", "Lebensmittel", "Lebensmittel"]);
+    assert_eq!(placed(&state, -4000), Value::Null, "a shop nobody knows");
 }

@@ -198,7 +198,7 @@ fn propose(db: &Connection, said: Said, guess: Option<i64>, today: Date) -> Resu
     let known: Option<(String, Option<i64>)> =
         shop.map(|s| db.query_row(sql, params![amount, s], |r| Ok((r.get(0)?, r.get(1)?))).optional()).transpose()?.flatten();
     let (name, was) = known.map_or((said.shop.as_deref().map(capital), None), |(name, category)| (Some(name), category));
-    let sorted = name.as_deref().map(|n| Sorter::new(db).map(|s| s.by_rule(n).or(was).or_else(|| s.place(n, "", amount)))).transpose()?.flatten();
+    let sorted = name.as_deref().map(|n| Sorter::new(db).map(|s| s.by_rule(n).or(was).or_else(|| s.place(n, "", amount, false)))).transpose()?.flatten();
     let guess = if said.income { places::fixed(db, "in")? } else { guess };
     let place = sorted.or(guess).map(|id| Place::of(db, id)).transpose()?;
     Ok(Dictated::Entry(Entry { account, day, name, amount, place }))

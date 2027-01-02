@@ -21,7 +21,10 @@ use crate::load::{self, Load};
 use crate::outside::Outside;
 use crate::patience::Late;
 use crate::secrets::Vault;
-use crate::{about, backups, commands, db, export, import, ki, move_in, patience, people, pot, push, receipts, renewal, state, tax, undo, ways, web};
+use crate::sorting::SHOPS;
+use crate::{
+    about, backups, commands, db, export, import, intake, ki, move_in, patience, people, pot, push, receipts, renewal, settings, state, tax, undo, ways, web,
+};
 
 pub const DATABASE: &str = "cashcalibur.db";
 pub const KEY_FILE: &str = "key";
@@ -115,7 +118,10 @@ impl App {
         App::with(db::in_memory()?, Arc::new(Keybox::in_memory()), None, today)
     }
 
-    fn with(db: Connection, keybox: Arc<Keybox>, dir: Option<PathBuf>, today: fn() -> Date) -> anyhow::Result<App> {
+    fn with(mut db: Connection, keybox: Arc<Keybox>, dir: Option<PathBuf>, today: fn() -> Date) -> anyhow::Result<App> {
+        if let Err(e) = sort_again(&mut db) {
+            tracing::error!("sort the bookings without a category: {e:?}");
+        }
         let vault = Vault::with(keybox.key(keybox::VAULT).context("the key is locked")?).or(keybox.older(keybox::VAULT));
         Ok(App(Arc::new(Inner {
             db: Mutex::new(db),
@@ -353,4 +359,47 @@ pub fn show_accounts(db: &Connection) -> Result {
     db.execute("DELETE FROM temp.visible", [])?;
     db.execute("INSERT INTO temp.visible SELECT account_id FROM temp.reach WHERE person_id = (SELECT person_id FROM temp.me)", [])?;
     Ok(())
+}
+
+/// Gives bookings without a category another chance after an update that knows
+/// more shops.
+fn sort_again(db: &mut Connection) -> Result {
+    const DONE: &str = "sorted";
+    if settings::read::<i64>(db, DONE)? == Some(SHOPS) {
+        return Ok(());
+    }
+    let tx = db.transaction()?;
+    tx.execute("UPDATE clock SET rev = rev + 1", [])?;
+    see_as(&tx, tx.query_row("SELECT id FROM person WHERE owner", [], |r| r.get(0))?)?;
+    intake::sort(&tx)?;
+    settings::write(&tx, DONE, &SHOPS)?;
+    Ok(tx.commit()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::civil::date;
+
+    use super::*;
+
+    fn category(db: &Connection) -> Option<i64> {
+        db.query_row("SELECT category_id FROM booking", [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn bookings_left_over_are_sorted_once_when_more_shops_are_known() {
+        let db = db::in_memory().unwrap();
+        db.execute_batch(
+            "INSERT INTO category (id, name, art) VALUES (5, 'Lebensmittel', 'lebensmittel');
+             INSERT INTO account (id, holder, name) VALUES (1, 1, 'Giro');
+             INSERT INTO booking (account_id, day, name, payee_key, purpose, amount, nameless) VALUES (1, '2026-12-01', 'Karte', 'karte', 'REWE 4711', -1000, 1);",
+        )
+        .unwrap();
+        let app = App::with(db, Arc::new(Keybox::in_memory()), None, || date(2026, 12, 22)).unwrap();
+        assert_eq!(category(&app.db()), Some(5));
+
+        app.db().execute("UPDATE booking SET category_id = NULL", []).unwrap();
+        sort_again(&mut app.db()).unwrap();
+        assert_eq!(category(&app.db()), None);
+    }
 }
