@@ -14,6 +14,11 @@ vi.stubGlobal("history", { replaceState });
 
 const close = vi.fn();
 vi.stubGlobal("close", close);
+/** The pages of one test, which would otherwise hear what the next test says. */
+const lines: BroadcastChannel[] = [];
+vi.stubGlobal("BroadcastChannel", class extends BroadcastChannel {
+  constructor(name: string) { super(name); lines.push(this); }
+});
 
 /** The page as it opens under this address. */
 async function at(search: string) {
@@ -34,6 +39,7 @@ await at("");
 
 const account = (id: string, name: string, bank: string | null): Account => ({ id, holder: "1", name, bank, connected: !!bank, balance: 0, kind: "giro" });
 beforeEach(() => {
+  lines.splice(0).forEach((l) => l.close());
   vi.stubGlobal("localStorage", shelf());
   vi.clearAllMocks();
   Object.assign(shared, { stage: "ready", consent: "Hafenbank" });
