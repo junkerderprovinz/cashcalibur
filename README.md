@@ -24,7 +24,7 @@ Everything stays on your own server, in an encrypted database. Share single acco
 </p>
 
 <p align="center">
-If you like, connect an AI of your own. It explains your month, shows what has got more expensive, suggests categories and tells you where you can save. You can also just ask it something, such as "Will my money last until payday?" It can run at home on your own Ollama, or you pick a cloud service.
+If you like, connect an AI of your own. It explains your month, shows what has got more expensive, suggests categories and tells you where you can save. You can also just ask it something, such as "Will my money last until payday?" It can [run at home on your own Ollama](#8-connect-an-ai), or you pick a cloud service.
 </p>
 
 <p align="center">
@@ -45,8 +45,9 @@ If you like, connect an AI of your own. It explains your month, shows what has g
 5. [How it compares](#5-how-it-compares)
 6. [Getting started](#6-getting-started)
 7. [With or without a password](#7-with-or-without-a-password)
-8. [Work on it](#8-work-on-it)
-9. [How AI is used here](#9-how-ai-is-used-here)
+8. [Connect an AI](#8-connect-an-ai)
+9. [Work on it](#9-work-on-it)
+10. [How AI is used here](#10-how-ai-is-used-here)
 
 <br>
 
@@ -323,7 +324,35 @@ To use a domain without a password, list it in `ALLOWED_HOSTS`.
 
 <br>
 
-<p><a id="8-work-on-it" href="#8-work-on-it"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/sections/8-work-on-it-dark.svg"><img src=".github/assets/sections/8-work-on-it.svg" alt="8. Work on it" width="100%"></picture></a></p>
+<p><a id="8-connect-an-ai" href="#8-connect-an-ai"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/sections/8-connect-an-ai-dark.svg"><img src=".github/assets/sections/8-connect-an-ai.svg" alt="8. Connect an AI" width="100%"></picture></a></p>
+
+CashCalibur works without an AI. With one, you get suggestions for transactions that have no category yet, receipts that fill themselves in and answers to your questions. With [Ollama](https://ollama.com) the model runs at home and nobody else sees your transactions.
+
+1. Install Ollama on a computer with a graphics card. Started as an app, it only answers on that same computer, so set the environment variable `OLLAMA_HOST=0.0.0.0` there and restart it. The Ollama container for Docker does that already.
+2. Load a model on that computer:
+
+   ```sh
+   ollama pull gemma4:12b
+   ```
+
+3. In CashCalibur, go to Settings > AI, click **Connect an AI** and pick Ollama. Enter the address of that computer, such as `http://192.168.1.20:11434`, then choose the model. `localhost` doesn't work when CashCalibur runs in a container.
+
+CashCalibur then goes through your older transactions as well. What the AI suggests is listed on the Overview page under "Waiting for you". You can accept all of it at once, and nothing gets a category from it until you do.
+
+I tried both of these on a card with 16 GB, with German questions about made-up transactions and a photographed receipt:
+
+| Model | Graphics memory | How it did |
+|---|---|---|
+| `gemma4:12b` | about 10 GB | Got every amount right, mostly within three seconds, and read the whole receipt. This is the one I use. |
+| `gemma4:e4b` | about 5.5 GB | Just as quick and right about the amounts, but it had no real idea where to save money. On the receipt it got the bottle deposit (Pfand) wrong. |
+
+If you pick another model, it has to understand pictures to read receipts.
+
+Ollama has no password, so never make it reachable from the internet. You don't need to for the Android app either: the app asks your CashCalibur server, and the server asks Ollama.
+
+<br>
+
+<p><a id="9-work-on-it" href="#9-work-on-it"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/sections/9-work-on-it-dark.svg"><img src=".github/assets/sections/9-work-on-it.svg" alt="9. Work on it" width="100%"></picture></a></p>
 
 The server is written in Rust, the web client in Solid with [GlimStone](https://github.com/junkerderprovinz/glimstone).
 
@@ -335,7 +364,7 @@ cargo run --example demo   # made-up transactions on http://localhost:4481
 
 <br>
 
-<p><a id="9-how-ai-is-used-here" href="#9-how-ai-is-used-here"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/sections/9-how-ai-is-used-here-dark.svg"><img src=".github/assets/sections/9-how-ai-is-used-here.svg" alt="9. How AI is used here" width="100%"></picture></a></p>
+<p><a id="10-how-ai-is-used-here" href="#10-how-ai-is-used-here"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/sections/10-how-ai-is-used-here-dark.svg"><img src=".github/assets/sections/10-how-ai-is-used-here.svg" alt="10. How AI is used here" width="100%"></picture></a></p>
 
 One knight builds this, and AI is one of the tools I work with, the same way I work with an editor or a compiler. It helps me write code and documentation and it checks my work, and that saves me a good many evenings. It does not make the decisions, though. I read and understand everything before it ships, and if something here breaks, that is on me and not on the tool.
 
