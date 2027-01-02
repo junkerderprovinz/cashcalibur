@@ -310,6 +310,7 @@ export const shell = {
   "This model doesn't exist there.": "Dieses Modell gibt es dort nicht.",
   "That's neither a photo nor a PDF.": "Das ist weder ein Foto noch ein PDF.",
   "I can't open this picture.": "Dieses Bild kann ich nicht öffnen.",
+  "I can't make out a receipt in this photo.": "Auf diesem Foto erkenne ich keinen Kassenzettel.",
   "No AI has been set up yet.": "Es ist noch keine KI eingerichtet.",
   "Choose a model for the AI first.": "Such zuerst ein Modell für die KI aus.",
   "This model can't read pictures.": "Dieses Modell kann keine Bilder lesen.",

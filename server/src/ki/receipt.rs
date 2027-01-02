@@ -42,6 +42,7 @@ struct Item {
 
 #[derive(Deserialize)]
 struct Read {
+    legible: bool,
     total: f64,
     day: Option<String>,
     shop: Option<String>,
@@ -80,8 +81,9 @@ pub async fn read(State(app): State<App>, Extension(who): Extension<Who>, Query(
     let kind = kind(&photo).ok_or(Error::Invalid("picture_unknown"))?;
     let item = object(json!({ "name": { "type": "string" }, "amount": { "type": "number" }, "category": number_or_null() }));
     let question = Question {
-        task: "Read this receipt.\n\
-               total: what was paid. day: the date as YYYY-MM-DD, or null. shop: the name of the shop as people say it, or null.\n\
+        task: "Read the receipt in this photo.\n\
+               legible: whether the photo shows a receipt or bill and what was paid can be read on it. If not, total is 0 and items is empty.\n\
+               total: what was paid. day: the date as YYYY-MM-DD, or null. shop: the name of the shop, each word with one capital letter in front, or null.\n\
                category: the number of the category most of it belongs to, or null.\n\
                items: every line with what it cost in total, a discount or returned deposit with a minus. Write names in ordinary spelling. \
                category is the number of the one the item belongs to, or null if you are not sure.\n\
@@ -90,6 +92,7 @@ pub async fn read(State(app): State<App>, Extension(who): Extension<Who>, Query(
         text: json!({ "categories": choices.shown() }).to_string(),
         picture: Some(Picture { kind, bytes: photo.to_vec() }),
         shape: object(json!({
+            "legible": { "type": "boolean" },
             "total": { "type": "number" },
             "day": text_or_null(),
             "shop": text_or_null(),
@@ -97,7 +100,10 @@ pub async fn read(State(app): State<App>, Extension(who): Extension<Who>, Query(
             "items": { "type": "array", "items": item },
         })),
     };
-    let read = ask_for(&app, &who, &model, question, |r: &Read| (0.01..1e7).contains(&r.total) && r.items.len() <= LINES).await?;
+    let read = ask_for(&app, &who, &model, question, |r: &Read| !r.legible || (0.01..1e7).contains(&r.total) && r.items.len() <= LINES).await?;
+    if !read.legible {
+        return Err(Error::Invalid("no_receipt"));
+    }
     let place = |number: Option<usize>| number.and_then(|n| choices.place(n));
     let items: Vec<Item> = read.items.into_iter().map(|i| Item { name: i.name.trim().into(), amount: cents(i.amount), place: place(i.category) }).collect();
     let total = cents(read.total);

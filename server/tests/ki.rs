@@ -853,7 +853,7 @@ async fn a_new_category_learns_what_belongs_to_it() {
 async fn a_photo_of_a_receipt_becomes_items() {
     let (fake, c) = assisted().await;
     let items = json!([{ "name": "Brot", "amount": 3.2, "category": 4 }, { "name": "Kinokarte", "amount": 10.0, "category": 8 }, { "name": "Pfand", "amount": -0.25, "category": null }]);
-    fake.answer(OLLAMA, says(json!({ "total": 12.95, "day": "2026-12-20", "shop": "Rewe", "category": 4, "items": items })));
+    fake.answer(OLLAMA, says(json!({ "legible": true, "total": 12.95, "day": "2026-12-20", "shop": "Rewe", "category": 4, "items": items })));
     let photo = [&[0xff, 0xd8, 0xff][..], b"pixels"].concat();
     let (status, answer) = c.raw("POST", "/ki/receipt", photo.clone()).await;
     assert_eq!(status, StatusCode::OK);
@@ -872,13 +872,21 @@ async fn a_photo_of_a_receipt_becomes_items() {
 }
 
 #[tokio::test]
+async fn a_photo_without_a_receipt_has_no_amount() {
+    let (fake, c) = assisted().await;
+    fake.answer(OLLAMA, says(json!({ "legible": false, "total": 0, "day": null, "shop": null, "category": null, "items": [] })));
+    let (_, answer) = c.raw("POST", "/ki/receipt", vec![0xff, 0xd8, 0xff]).await;
+    assert_eq!(serde_json::from_slice::<Value>(&answer).unwrap()["error"], "no_receipt");
+}
+
+#[tokio::test]
 async fn ollama_gives_a_photo_to_a_model_that_sees() {
     let (fake, c) = assisted().await;
     let tags = "GET /api/tags";
     let talks = json!({ "name": "qwen3:14b", "size": 9, "capabilities": ["completion", "tools"] });
     let sees = |name: &str, size: u32| json!({ "name": name, "size": size, "capabilities": ["completion", "vision"] });
     fake.answer(tags, json!({ "models": [talks, sees("large", 22), sees("small", 17)] }));
-    fake.answer(OLLAMA, says(json!({ "total": 3.2, "day": null, "shop": "Rewe", "category": null, "items": [] })));
+    fake.answer(OLLAMA, says(json!({ "legible": true, "total": 3.2, "day": null, "shop": "Rewe", "category": null, "items": [] })));
     let photo = [&[0xff, 0xd8, 0xff][..], b"pixels"].concat();
     assert_eq!(c.raw("POST", "/ki/receipt", photo.clone()).await.0, StatusCode::OK);
     assert_eq!(asked(&fake)["model"], "small");
@@ -972,7 +980,7 @@ async fn a_receipt_stays_here_while_the_holder_keeps_the_assistant_away() {
     mara.act(json!({ "do": "addAccount", "name": "Haushalt", "balance": 50000 })).await;
     mara.import("Haushalt", &["02.12.2026;Zoohandlung Korn;-31,00"]).await;
     mara.share("Haushalt", &[&owner]).await;
-    fake.answer(OLLAMA, says(json!({ "total": 31.0, "day": null, "shop": null, "category": null, "items": [] })));
+    fake.answer(OLLAMA, says(json!({ "legible": true, "total": 31.0, "day": null, "shop": null, "category": null, "items": [] })));
     let of = [("booking", owner.booking("Zoohandlung Korn").await), ("account", owner.account("Haushalt").await)];
     let paths = of.map(|(what, on)| format!("/ki/receipt?{what}={}", on["id"].as_str().unwrap()));
     assert_eq!((&owner.account("Haushalt").await["withheld"], &owner.account("Giro Lina").await["withheld"]), (&json!(true), &Value::Null));
@@ -1015,7 +1023,7 @@ async fn an_answer_that_goes_on_forever_is_turned_down() {
     fake.answer(OLLAMA, says(json!({ "text": "Ja. ".repeat(5000), "rows": [] })));
     assert_eq!(refused(&c, "/ki/ask", json!({ "question": "Reicht mein Geld?" })).await, "ki_unclear");
     let items = vec![json!({ "name": "Brot", "amount": 0.01, "category": 4 }); 1001];
-    fake.answer(OLLAMA, says(json!({ "total": 10.01, "day": null, "shop": null, "category": null, "items": items })));
+    fake.answer(OLLAMA, says(json!({ "legible": true, "total": 10.01, "day": null, "shop": null, "category": null, "items": items })));
     let (_, answer) = c.raw("POST", "/ki/receipt", vec![0xff, 0xd8, 0xff]).await;
     assert_eq!(serde_json::from_slice::<Value>(&answer).unwrap()["error"], "ki_unclear");
     let draft = json!({ "name": "Auto", "words": "Tanken ".repeat(5000), "subs": [] });

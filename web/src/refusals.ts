@@ -125,6 +125,7 @@ const SENTENCES: Record<string, string> = {
   model_unknown: t("This model doesn't exist there."),
   receipt_unknown: t("That's neither a photo nor a PDF."),
   picture_unknown: t("I can't open this picture."),
+  no_receipt: t("I can't make out a receipt in this photo."),
   ki_service_missing: t("No AI has been set up yet."),
   ki_model_missing: t("Choose a model for the AI first."),
   model_blind: t("This model can't read pictures."),
